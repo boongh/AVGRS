@@ -1,0 +1,1666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AVGRS SwarmTerminal — Continual-Learning Radar &amp; Gate Pipeline</title>
+<script>
+window.__avgrsErrors = [];
+window.addEventListener('error', function(e) {
+  window.__avgrsErrors.push((e && e.message) ? e.message : String(e));
+});
+window.addEventListener('unhandledrejection', function(e) {
+  window.__avgrsErrors.push((e && e.reason) ? String(e.reason) : 'unhandledrejection');
+});
+</script>
+<style>
+:root {
+  --bg-outer: #05070b;
+  --bg-window: #0b0e14;
+  --bg-titlebar: #0d1118;
+  --bg-strip: #070a0f;
+  --bg-card: #0c1018;
+  --bg-inset: #080b11;
+  --border-dim: #182130;
+  --border-bright: #26354d;
+
+  --amber: #f59e0b;
+  --pink: #ec4899;
+  --crimson: #f43f5e;
+  --red-alert: #ef4444;
+  --teal: #14b8a6;
+  --cyan: #22d3ee;
+  --emerald: #10b981;
+  --green-bright: #22c55e;
+  --purple: #8b5cf6;
+  --gold: #eab308;
+
+  --text-bright: #f8fafc;
+  --text-primary: #e2e8f0;
+  --text-muted: #64748b;
+  --text-dim: #475569;
+
+  --font-sans: 'Noto Sans', 'Open Sans', 'Cantarell', 'DejaVu Sans', system-ui, sans-serif;
+  --font-mono: 'Noto Sans Mono', 'Adwaita Mono', 'Liberation Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: radial-gradient(circle at 50% 12%, #0f1929 0%, #05070b 65%);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.3;
+  overflow-x: hidden;
+  max-width: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); }
+
+.macos-window {
+  width: min(1240px, calc(100vw - 32px));
+  margin: 16px auto;
+  background: var(--bg-window);
+  border: 1px solid #1f2937;
+  border-radius: 12px;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255,255,255,0.03);
+  overflow: hidden;
+}
+
+/* Titlebar */
+.titlebar {
+  height: 34px;
+  background: var(--bg-titlebar);
+  border-bottom: 1px solid #161d29;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+}
+.traffic-lights {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.tl-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.tl-red { background: #ff5f56; box-shadow: 0 0 6px rgba(255,95,86,0.45); }
+.tl-yellow { background: #ffbd2e; box-shadow: 0 0 6px rgba(255,189,46,0.4); }
+.tl-green { background: #27c93f; box-shadow: 0 0 6px rgba(39,201,63,0.45); }
+.titlebar-text {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Hero Header */
+.hero-header {
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid #141b27;
+  background: linear-gradient(180deg, #0d121b 0%, #0b0e14 100%);
+}
+.hero-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.app-icon-wrap {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+  filter: drop-shadow(0 0 14px rgba(16, 185, 129, 0.35));
+}
+.hero-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 25px;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+.hero-title-bold { font-weight: 800; color: var(--text-bright); }
+.hero-title-light { font-weight: 300; color: #cbd5e1; }
+.hero-sub {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--amber);
+  letter-spacing: 0.08em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hero-callout {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 5px;
+  background: rgba(8, 47, 73, 0.35);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.14);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #a5f3fc;
+}
+
+.hero-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(118px, auto));
+  gap: 8px 28px;
+  flex-shrink: 0;
+}
+.hkpi-val {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--text-bright);
+}
+.hkpi-lbl {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+/* Cyan Gate Strip */
+.gate-strip {
+  min-height: 28px;
+  background: var(--bg-strip);
+  border-bottom: 1px solid #141c28;
+  padding: 4px 18px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-sub);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.gate-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cyan);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.glow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.gate-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #cbd5e1;
+}
+.gate-item b { color: var(--text-bright); }
+.gate-item em { font-style: normal; color: var(--text-muted); }
+
+/* 27% / 73% Main Split */
+.main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 27fr) minmax(0, 73fr);
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+.sidebar, .workspace {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sec-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  padding: 0 2px;
+}
+
+/* Neon Sidebar Cards */
+.neon-card {
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, #0d121b 0%, #090d14 100%);
+  border: 1px solid var(--border-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.card-amber {
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.12), inset 0 0 18px rgba(245, 158, 11, 0.04);
+}
+.card-pink {
+  border-color: rgba(236, 72, 153, 0.58);
+  box-shadow: 0 0 18px rgba(236, 72, 153, 0.14), inset 0 0 18px rgba(236, 72, 153, 0.04);
+}
+.card-crimson {
+  border-color: rgba(244, 63, 94, 0.58);
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.14), inset 0 0 18px rgba(244, 63, 94, 0.04);
+}
+.card-teal {
+  border-color: rgba(20, 184, 166, 0.55);
+  box-shadow: 0 0 18px rgba(20, 184, 166, 0.13), inset 0 0 18px rgba(20, 184, 166, 0.04);
+}
+
+.nc-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nc-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nc-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid rgba(255,255,255,0.12);
+}
+.nc-name {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-bright);
+}
+.nc-desc {
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+.nc-pill {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.amber-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  background: #070a10;
+  border: 1px solid #172030;
+  border-radius: 6px;
+  padding: 6px 8px;
+  text-align: center;
+}
+.as-lbl { font-size: 8px; color: var(--text-muted); letter-spacing: 0.08em; }
+.as-val { font-size: 16px; font-weight: 800; margin-top: 1px; }
+
+.pink-mid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pink-num { font-size: 22px; font-weight: 800; color: var(--pink); line-height: 1; }
+.pink-tag { font-size: 8.5px; color: var(--text-muted); letter-spacing: 0.08em; }
+.dark-pill {
+  flex: 1 1 auto;
+  background: #070a10;
+  border: 1px solid #1a2436;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-bright);
+  font-weight: 700;
+}
+
+.guard-chain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  background: #070a10;
+  border: 1px solid #182130;
+  border-radius: 6px;
+  padding: 7px 8px;
+}
+.gc-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 4px;
+  border: 1px solid;
+}
+.gc-on {
+  border-color: rgba(16, 185, 129, 0.65);
+  background: rgba(6, 78, 59, 0.38);
+  color: #34d399;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.18);
+}
+.gc-off {
+  border-color: #273244;
+  background: #0d131d;
+  color: var(--text-muted);
+}
+.gc-line-on { flex: 1; height: 2px; background: linear-gradient(90deg, #10b981, #34d399); box-shadow: 0 0 6px #10b981; }
+.gc-line-off { flex: 1; height: 1px; background: #223044; }
+
+.teal-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #070a10;
+  border: 1px solid #172334;
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+.node-chip {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid #1d3448;
+  background: #0b1420;
+  color: #99f6e4;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.nc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  border-top: 1px solid rgba(255,255,255,0.05);
+  padding-top: 5px;
+}
+
+/* Divider & Checklist Card */
+.flow-divider {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.checklist-card {
+  border-radius: 9px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-dim);
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1 1 auto;
+}
+.chk-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+}
+.auto-btn {
+  background: #0b1320;
+  border: 1px solid #233349;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.auto-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+.chk-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.chk-exp { font-family: var(--font-mono); font-size: 13px; font-weight: 800; color: var(--text-bright); }
+.chk-gates-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(244, 63, 94, 0.65);
+  background: rgba(127, 29, 29, 0.25);
+  color: #fda4af;
+}
+.chk-prog-track {
+  height: 4px;
+  background: #141c2b;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.chk-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #22c55e);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.5);
+  transition: width 0.35s ease;
+}
+.chk-rows {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1 1 auto;
+  gap: 5px;
+}
+.chk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  border: 1px solid transparent;
+}
+.chk-row.done { color: #cbd5e1; }
+.chk-row.done .chk-mark { color: var(--green-bright); font-weight: 800; }
+.chk-row.dim { color: var(--text-dim); }
+.chk-row.active {
+  border-color: rgba(34, 211, 238, 0.72);
+  background: rgba(8, 51, 68, 0.36);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.16);
+  color: var(--text-bright);
+  font-weight: 700;
+}
+.chk-row.active .chk-mark { color: var(--cyan); font-weight: 800; }
+.chk-meta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: #070a10;
+  border: 1px solid #162234;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--text-muted);
+}
+.chk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-dim);
+  letter-spacing: 0.1em;
+  padding-top: 2px;
+}
+
+/* Right Workspace Cards */
+.ws-card {
+  border-radius: 9px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-dim);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Band 1: Live Flow + Bus */
+.ticker-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.tick-card {
+  background: var(--bg-inset);
+  border: 1px solid #1b2638;
+  border-radius: 7px;
+  padding: 7px 10px;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  min-width: 0;
+}
+.tick-card:hover { border-color: #2f4666; }
+.tick-card.selected {
+  border-color: rgba(34, 211, 238, 0.65);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.16);
+  background: rgba(8, 30, 48, 0.42);
+}
+.tc-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-bot {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
+.bus-subhdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+.bus-svg-wrap {
+  background: radial-gradient(circle at 50% 50%, rgba(16, 26, 44, 0.55) 0%, #070a10 75%);
+  border: 1px solid #151e2e;
+  border-radius: 8px;
+  padding: 4px;
+}
+
+/* Band 2: Lineage + Report Gauges */
+.split-mid {
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.dot-grid-box {
+  background-color: #070a10;
+  background-image: radial-gradient(#1b2940 1px, transparent 1px);
+  background-size: 14px 14px;
+  border: 1px solid #151f30;
+  border-radius: 7px;
+  padding: 4px;
+}
+
+.gauges-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.gauge-box {
+  background: #070a10;
+  border: 1px solid #151e2e;
+  border-radius: 8px;
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.gauge-title { font-size: 10px; color: var(--text-muted); font-weight: 600; }
+.gauge-svg-wrap { position: relative; width: 88px; height: 88px; }
+.gauge-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.gauge-num { font-size: 21px; font-weight: 800; line-height: 1; }
+.gauge-denom { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); margin-top: 2px; }
+.gauge-sub { font-family: var(--font-mono); font-size: 8.5px; color: var(--text-dim); letter-spacing: 0.08em; }
+.report-foot {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+  letter-spacing: 0.1em;
+}
+
+/* Band 3: Since Baseline */
+.baseline-bar {
+  border-radius: 9px;
+  background: linear-gradient(90deg, #0b1018 0%, #091518 50%, #0b1018 100%);
+  border: 1px solid #182334;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.bl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+}
+.bl-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+.bl-num-l { font-size: 22px; font-weight: 800; color: var(--text-bright); }
+.bl-num-r { font-size: 22px; font-weight: 800; color: #34d399; text-shadow: 0 0 12px rgba(52,211,153,0.35); }
+.bl-sub { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-muted); }
+.bl-vector {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+}
+.bl-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(16,185,129,0.25), #10b981, rgba(16,185,129,0.25));
+  box-shadow: 0 0 10px rgba(16,185,129,0.5);
+}
+.bl-pill {
+  position: relative;
+  z-index: 2;
+  background: #06281e;
+  border: 1px solid rgba(52, 211, 153, 0.7);
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
+  border-radius: 6px;
+  padding: 3px 14px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #34d399;
+}
+
+/* Band 4: Kanban + Terminal */
+.kanban-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.k-col {
+  background: #080b11;
+  border: 1px solid #151d2b;
+  border-radius: 7px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.k-col-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.k-count {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #111827;
+  color: var(--text-sub);
+}
+.k-item {
+  background: #0c111a;
+  border: 1px solid #1b2638;
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+.k-item.promoted {
+  border-color: rgba(34, 197, 94, 0.65);
+  background: linear-gradient(180deg, rgba(6, 78, 59, 0.30) 0%, #0a1412 100%);
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.14);
+}
+.k-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.k-item-sub {
+  margin-top: 3px;
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+.k-prog {
+  margin-top: 5px;
+  height: 3px;
+  background: #172132;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.k-prog > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #6366f1, #22d3ee);
+}
+
+/* Terminal Tail */
+.tail-box {
+  background: #070a0f;
+  border: 1px solid #172030;
+  border-radius: 7px;
+  padding: 7px 10px;
+}
+.tail-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  border-bottom: 1px solid #121a28;
+  padding-bottom: 4px;
+  margin-bottom: 5px;
+}
+.tail-lines {
+  height: 76px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tail-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tl-ts { color: var(--text-dim); flex: 0 0 36px; }
+.tl-tag { font-weight: 800; flex: 0 0 74px; }
+.tl-txt { color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div class="macos-window">
+
+  <!-- 1. macOS TITLEBAR -->
+  <div class="titlebar">
+    <div class="traffic-lights">
+      <span class="tl-dot tl-red"></span>
+      <span class="tl-dot tl-yellow"></span>
+      <span class="tl-dot tl-green"></span>
+    </div>
+    <div class="titlebar-text">AVGRS &#47; CONTINUAL-LEARNING SWARM RADAR</div>
+    <div style="width:48px;"></div>
+  </div>
+
+  <!-- 2. HERO HEADER -->
+  <header class="hero-header">
+    <div class="hero-left">
+      <div class="app-icon-wrap">
+        <svg viewBox="0 0 56 56" width="56" height="56">
+          <defs>
+            <linearGradient id="iconBg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#134e4a"/>
+              <stop offset="100%" stop-color="#07191a"/>
+            </linearGradient>
+            <radialGradient id="iconGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#6ee7b7"/>
+              <stop offset="100%" stop-color="#10b981"/>
+            </radialGradient>
+          </defs>
+          <rect x="2" y="2" width="52" height="52" rx="13" fill="url(#iconBg)" stroke="#34d399" stroke-width="1.5"/>
+          <circle cx="28" cy="29" r="14" fill="url(#iconGlow)" opacity="0.92"/>
+          <circle cx="22" cy="27" r="2.2" fill="#06281e"/>
+          <circle cx="34" cy="27" r="2.2" fill="#06281e"/>
+          <path d="M24 33 Q28 36 32 33" stroke="#06281e" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <circle cx="28" cy="12" r="2.5" fill="#6ee7b7"/>
+          <line x1="28" y1="14.5" x2="28" y2="18" stroke="#6ee7b7" stroke-width="1.8"/>
+        </svg>
+      </div>
+      <div style="min-width:0;">
+        <div class="hero-title">
+          <span class="hero-title-bold">AVGRS</span>
+          <span class="hero-title-light">SwarmTerminal</span>
+        </div>
+        <div class="hero-sub">
+          <span class="glow-dot" style="background:var(--amber);box-shadow:0 0 6px var(--amber);"></span>
+          <span>CUDA RTX 3080 • AIR-GAPPED</span>
+        </div>
+        <div class="hero-callout">
+          <span id="callout-exp">exp_0412</span> · REPORT · Included in Lineage Radar
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-kpis tabular">
+      <div>
+        <div class="hkpi-val">1,184</div>
+        <div class="hkpi-lbl">steps&#47;sec peak</div>
+      </div>
+      <div>
+        <div class="hkpi-val">23,680</div>
+        <div class="hkpi-lbl">replay exemplars</div>
+      </div>
+      <div>
+        <div class="hkpi-val" style="color:var(--green-bright);">10</div>
+        <div class="hkpi-lbl">candidates passed</div>
+      </div>
+      <div>
+        <div class="hkpi-val" style="color:var(--amber);">85+</div>
+        <div class="hkpi-lbl">retain scores &#47; 100</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 3. CYAN GATE STRIP -->
+  <div class="gate-strip">
+    <span class="gate-badge">
+      <span class="glow-dot" style="background:var(--cyan);box-shadow:0 0 8px var(--cyan);"></span>
+      GATE
+    </span>
+    <span class="gate-item"><b id="gate-strip-status">exp_0412 6&#47;8 PASS</b> <em id="gate-strip-detail">AST + ruff + smoke · S-MNIST &amp; S-CIFAR10</em></span>
+    <span class="gate-item"><b>WORKTREE JAIL</b> <em>realpath() locked + session bound</em></span>
+    <span class="gate-item"><b>HOST DAEMON</b> <em>--network=none --read-only</em></span>
+  </div>
+
+  <!-- 4. 27% / 73% MAIN SPLIT -->
+  <div class="main-grid">
+
+    <!-- LEFT SIDEBAR (27%) -->
+    <aside class="sidebar">
+      <div class="sec-hdr"><span>DISCOVER</span><span>4 modules</span></div>
+
+      <!-- Card 1: Amber WORKTREE JAIL -->
+      <div class="neon-card card-amber">
+        <div class="nc-top">
+          <div class="nc-title-group">
+            <div class="nc-icon" style="background:rgba(245,158,11,0.16);border-color:rgba(245,158,11,0.5);color:var(--amber);">
+              <svg viewBox="0 0 20 20" width="14" height="14"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="2" fill="currentColor"/><line x1="10" y1="1" x2="10" y2="5" stroke="currentColor" stroke-width="1.6"/><line x1="10" y1="15" x2="10" y2="19" stroke="currentColor" stroke-width="1.6"/></svg>
+            </div>
+            <div>
+              <div class="nc-name">WORKTREE JAIL</div>
+              <div class="nc-desc">realpath() + session lock</div>
+            </div>
+          </div>
+          <span class="nc-pill" style="color:var(--amber);border-color:rgba(245,158,11,0.5);background:rgba(245,158,11,0.12);">ACTIVE</span>
+        </div>
+        <div class="amber-stats tabular">
+          <div><div class="as-lbl">QUEUED</div><div class="as-val" style="color:var(--amber);">1</div></div>
+          <div><div class="as-lbl">GATED</div><div class="as-val" style="color:var(--amber);">4</div></div>
+          <div><div class="as-lbl">PROMOTED</div><div class="as-val" style="color:var(--green-bright);">1</div></div>
+        </div>
+        <div class="nc-foot">
+          <span style="color:var(--amber);">Queued 1 · verifying 4</span>
+          <span style="color:var(--text-muted);">1 promoted</span>
+        </div>
+      </div>
+
+      <!-- Card 2: Pink AST + RUFF GATE -->
+      <div class="neon-card card-pink">
+        <div class="nc-top">
+          <div class="nc-title-group">
+            <div class="nc-icon" style="background:rgba(236,72,153,0.16);border-color:rgba(236,72,153,0.5);color:var(--pink);">
+              <svg viewBox="0 0 20 20" width="14" height="14"><polyline points="7,6 3,10 7,14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><polyline points="13,6 17,10 13,14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><line x1="11" y1="5" x2="9" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </div>
+            <div>
+              <div class="nc-name">AST + RUFF GATE</div>
+              <div class="nc-desc">BaseLearner &amp; lint rules</div>
+            </div>
+          </div>
+          <span class="nc-pill" style="color:var(--pink);border-color:rgba(236,72,153,0.5);background:rgba(236,72,153,0.12);">SIGNALS</span>
+        </div>
+        <div class="pink-mid tabular">
+          <div>
+            <div class="pink-num">52</div>
+            <div class="pink-tag">PROBE</div>
+          </div>
+          <div class="dark-pill">exp_0412</div>
+        </div>
+        <svg viewBox="0 0 260 32" width="100%" height="30" style="display:block;">
+          <defs>
+            <linearGradient id="pinkFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ec4899" stop-opacity="0.35"/>
+              <stop offset="100%" stop-color="#ec4899" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <path d="M2 24 L26 22 L46 25 L70 15 L96 19 L122 10 L150 16 L178 7 L206 13 L232 5 L258 9 L258 31 L2 31 Z" fill="url(#pinkFill)"/>
+          <path d="M2 24 L26 22 L46 25 L70 15 L96 19 L122 10 L150 16 L178 7 L206 13 L232 5 L258 9" fill="none" stroke="#ec4899" stroke-width="2"/>
+          <circle cx="232" cy="5" r="2.6" fill="#f9a8d4"/>
+        </svg>
+        <div class="nc-foot">
+          <span style="color:var(--pink);">BaseLearner · 0 violations</span>
+          <span style="color:var(--text-muted);">20 candidates</span>
+        </div>
+      </div>
+
+      <!-- Card 3: Crimson GPU GUARDRAILS -->
+      <div class="neon-card card-crimson">
+        <div class="nc-top">
+          <div class="nc-title-group">
+            <div class="nc-icon" style="background:rgba(244,63,94,0.16);border-color:rgba(244,63,94,0.5);color:var(--crimson);">
+              <svg viewBox="0 0 20 20" width="14" height="14"><path d="M10 2 L17 5 V10 C17 14 14 17 10 18 C6 17 3 14 3 10 V5 Z" fill="none" stroke="currentColor" stroke-width="1.7"/><polyline points="7,10 9.5,12.5 13.5,8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+            </div>
+            <div>
+              <div class="nc-name">GPU GUARDRAILS</div>
+              <div class="nc-desc">80% VRAM &amp; rate watchdog</div>
+            </div>
+          </div>
+          <span class="nc-pill" style="color:var(--crimson);border-color:rgba(244,63,94,0.5);background:rgba(244,63,94,0.12);">HARD</span>
+        </div>
+        <div class="guard-chain">
+          <span class="gc-pill gc-on">VRAM</span>
+          <span class="gc-line-on"></span>
+          <span class="gc-pill gc-on">RATE</span>
+          <span class="gc-line-off"></span>
+          <span class="gc-pill gc-off">CPU</span>
+        </div>
+        <div class="nc-foot">
+          <span style="color:var(--crimson);">RTX 3080 · cap 8.0 GB</span>
+          <span style="color:var(--text-muted);">20 candidates</span>
+        </div>
+      </div>
+
+      <!-- Card 4: Teal LINEAGE RADAR -->
+      <div class="neon-card card-teal">
+        <div class="nc-top">
+          <div class="nc-title-group">
+            <div class="nc-icon" style="background:rgba(20,184,166,0.16);border-color:rgba(20,184,166,0.5);color:var(--teal);">
+              <svg viewBox="0 0 20 20" width="14" height="14"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="10" y1="10" x2="15" y2="5" stroke="currentColor" stroke-width="1.6"/></svg>
+            </div>
+            <div>
+              <div class="nc-name">LINEAGE RADAR</div>
+              <div class="nc-desc">SQLite FTS5 2-hop CTE</div>
+            </div>
+          </div>
+          <span class="nc-pill" style="color:var(--teal);border-color:rgba(20,184,166,0.5);background:rgba(20,184,166,0.12);">20</span>
+        </div>
+        <div class="teal-mid">
+          <span class="node-chip"><span class="glow-dot" style="background:#2dd4bf;"></span>exp_0391</span>
+          <svg viewBox="0 0 80 22" width="64" height="20" style="flex-shrink:0;">
+            <polyline points="2,12 16,12 22,4 28,19 34,8 40,12 52,12 58,6 64,16 70,12 78,12" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="node-chip"><span class="glow-dot" style="background:#22d3ee;"></span>exp_0412</span>
+        </div>
+        <div class="nc-foot">
+          <span style="color:var(--teal);">EXTENDS · score 74</span>
+          <span style="color:var(--text-muted);">12 lineages</span>
+        </div>
+      </div>
+
+      <div class="flow-divider">SIGNALS → CHECKS → VERDICT</div>
+
+      <!-- 8-Row STOP HOOK & JAIL CHECKS -->
+      <div class="checklist-card">
+        <div class="chk-hdr">
+          <span>STOP HOOK &amp; JAIL CHECKS</span>
+          <button type="button" class="auto-btn" id="auto-toggle-btn">AUTO ⇄</button>
+        </div>
+        <div class="chk-sub">
+          <span class="chk-exp" id="chk-exp-id">exp_0412</span>
+          <span class="chk-gates-pill" id="chk-gates-pill">6&#47;8 GATES</span>
+        </div>
+        <div class="chk-prog-track"><div class="chk-prog-fill" id="chk-prog-fill" style="width:75%;"></div></div>
+        <div class="chk-rows tabular" id="chk-rows-list"></div>
+        <div class="chk-meta-strip tabular">
+          <span style="color:#94a3b8;">SESSION JAIL LOCKED</span>
+          <span style="color:#34d399;">T1 S-MNIST → T2 S-CIFAR10</span>
+        </div>
+        <div class="chk-foot">
+          <span>LINEAGE RADAR</span>
+          <span>0 ESCAPES</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE (73%) -->
+    <main class="workspace">
+
+      <!-- BAND 1: LIVE FLOW + 5-NODE PARALLEL VERIFICATION BUS -->
+      <section class="ws-card">
+        <div class="sec-hdr">
+          <span>LIVE FLOW • PARALLEL VERIFICATION</span>
+          <span>6 candidates · 5 gates</span>
+        </div>
+        <div class="ticker-strip" id="ticker-strip">
+          <div class="tick-card" data-exp="exp_0409">
+            <div class="tc-top"><span class="glow-dot" style="background:var(--amber);"></span>exp_0409 EWC-MLP</div>
+            <div class="tc-bot"><span>61.2%</span><span>BWT -0.04</span></div>
+          </div>
+          <div class="tick-card" data-exp="exp_0410">
+            <div class="tc-top"><span class="glow-dot" style="background:var(--crimson);"></span>exp_0410 Replay-CNN</div>
+            <div class="tc-bot"><span>68.9%</span><span>VRAM 6.4G</span></div>
+          </div>
+          <div class="tick-card selected" data-exp="exp_0412">
+            <div class="tc-top"><span class="glow-dot" style="background:var(--cyan);"></span>exp_0412 LoRA+EWC</div>
+            <div class="tc-bot"><span style="color:var(--emerald);">74.8%</span><span>TIER-2</span></div>
+          </div>
+          <div class="tick-card" data-exp="exp_0413">
+            <div class="tc-top"><span class="glow-dot" style="background:var(--purple);"></span>exp_0413 Fisher-MoE</div>
+            <div class="tc-bot"><span>71.4%</span><span>QUEUED</span></div>
+          </div>
+        </div>
+
+        <div class="bus-subhdr">
+          <span>PENDING QUEUE</span>
+          <span>5 GATES IN PARALLEL</span>
+        </div>
+
+        <div class="bus-svg-wrap">
+          <svg id="bus-svg" viewBox="0 0 840 240" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;">
+            <defs>
+              <filter id="busGlow" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3" result="b"/>
+                <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+            </defs>
+
+            <!-- Top target pill -->
+            <circle cx="420" cy="14" r="3.5" fill="#22c55e" filter="url(#busGlow)"/>
+            <rect x="374" y="23" width="92" height="22" rx="6" fill="#0b1320" stroke="#263852" stroke-width="1.2"/>
+            <text id="bus-exp-label" x="420" y="38" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="11" font-weight="800">exp_0412</text>
+
+            <!-- 5 Parallel Input Lanes -->
+            <path id="bus-in-0" d="M 420 45 L 420 56 L 100 56 L 100 76" fill="none" stroke="#f43f5e" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-in-1" d="M 420 45 L 420 56 L 260 56 L 260 76" fill="none" stroke="#22d3ee" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-in-2" d="M 420 45 L 420 76" fill="none" stroke="#8b5cf6" stroke-opacity="0.50" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-in-3" d="M 420 45 L 420 56 L 580 56 L 580 76" fill="none" stroke="#eab308" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-in-4" d="M 420 45 L 420 56 L 740 56 L 740 76" fill="none" stroke="#ec4899" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+            <!-- 5 Parallel Neon Gate Nodes -->
+            <g>
+              <rect x="74" y="76" width="52" height="52" rx="11" fill="#0f0b14" stroke="#f43f5e" stroke-width="1.6" filter="url(#busGlow)"/>
+              <rect x="90" y="91" width="20" height="22" rx="3" fill="none" stroke="#f43f5e" stroke-width="1.6"/>
+              <line x1="94" y1="98" x2="106" y2="98" stroke="#f43f5e" stroke-width="1.5"/>
+              <line x1="94" y1="104" x2="104" y2="104" stroke="#f43f5e" stroke-width="1.5"/>
+              <text x="100" y="143" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="10" font-weight="800">AST-CHECK</text>
+              <text x="100" y="154" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="8.5">VERIFYING</text>
+            </g>
+
+            <g>
+              <rect x="234" y="76" width="52" height="52" rx="11" fill="#08131d" stroke="#22d3ee" stroke-width="1.6" filter="url(#busGlow)"/>
+              <polyline points="253,96 247,102 253,108" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <polyline points="267,96 273,102 267,108" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <line x1="262" y1="94" x2="258" y2="110" stroke="#22d3ee" stroke-width="1.6" stroke-linecap="round"/>
+              <text x="260" y="143" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="10" font-weight="800">RUFF-LINT</text>
+              <text x="260" y="154" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="8.5">VERIFYING</text>
+            </g>
+
+            <g>
+              <rect x="394" y="76" width="52" height="52" rx="11" fill="#100c1f" stroke="#8b5cf6" stroke-width="1.6" filter="url(#busGlow)"/>
+              <rect x="412" y="94" width="16" height="16" rx="2.5" fill="none" stroke="#a78bfa" stroke-width="1.6"/>
+              <rect x="416.5" y="98.5" width="7" height="7" rx="1" fill="#a78bfa" fill-opacity="0.32" stroke="#a78bfa" stroke-width="1.2"/>
+              <line x1="416" y1="90" x2="416" y2="94" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="424" y1="90" x2="424" y2="94" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="416" y1="110" x2="416" y2="114" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="424" y1="110" x2="424" y2="114" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="408" y1="98" x2="412" y2="98" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="408" y1="106" x2="412" y2="106" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="428" y1="98" x2="432" y2="98" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="428" y1="106" x2="432" y2="106" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round"/>
+              <text x="420" y="143" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="10" font-weight="800">CPU-SMOKE</text>
+              <text x="420" y="154" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="8.5">VERIFYING</text>
+            </g>
+
+            <g>
+              <rect x="554" y="76" width="52" height="52" rx="11" fill="#151208" stroke="#eab308" stroke-width="1.6" filter="url(#busGlow)"/>
+              <rect x="571" y="100" width="18" height="13" rx="2.5" fill="none" stroke="#facc15" stroke-width="1.7"/>
+              <path d="M575 100 V96 A5 5 0 0 1 585 96 V100" fill="none" stroke="#facc15" stroke-width="1.7" stroke-linecap="round"/>
+              <circle cx="580" cy="106" r="1.7" fill="#facc15"/>
+              <line x1="580" y1="107.5" x2="580" y2="110" stroke="#facc15" stroke-width="1.5" stroke-linecap="round"/>
+              <text x="580" y="143" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="10" font-weight="800">JAIL-PATH</text>
+              <text x="580" y="154" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="8.5">VERIFYING</text>
+            </g>
+
+            <g>
+              <rect x="714" y="76" width="52" height="52" rx="11" fill="#170a15" stroke="#ec4899" stroke-width="1.6" filter="url(#busGlow)"/>
+              <rect x="729" y="92" width="22" height="17" rx="3" fill="none" stroke="#ec4899" stroke-width="1.6"/>
+              <line x1="734" y1="98" x2="746" y2="98" stroke="#ec4899" stroke-width="1.5"/>
+              <line x1="734" y1="103" x2="742" y2="103" stroke="#ec4899" stroke-width="1.5"/>
+              <text x="740" y="143" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="10" font-weight="800">GPU-DAEMON</text>
+              <text x="740" y="154" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="8.5">VERIFYING</text>
+            </g>
+
+            <!-- 5 Merge Tracks -->
+            <path id="bus-out-0" d="M 100 158 L 100 174 L 392 174" fill="none" stroke="#f43f5e" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-out-1" d="M 260 158 L 260 174 L 392 174" fill="none" stroke="#22d3ee" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-out-2" d="M 420 158 L 420 174" fill="none" stroke="#8b5cf6" stroke-opacity="0.50" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-out-3" d="M 580 158 L 580 174 L 448 174" fill="none" stroke="#eab308" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+            <path id="bus-out-4" d="M 740 158 L 740 174 L 448 174" fill="none" stroke="#ec4899" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+            <!-- Decision Outcome Flanks & RetainScore Badge -->
+            <line x1="290" y1="196" x2="390" y2="196" stroke="#ef4444" stroke-opacity="0.35" stroke-width="1.2"/>
+            <text x="275" y="200" text-anchor="end" fill="#ef4444" font-family="monospace" font-size="10" font-weight="800" letter-spacing="0.08em">REJECT</text>
+
+            <line x1="450" y1="196" x2="555" y2="196" stroke="#22c55e" stroke-opacity="0.45" stroke-width="1.2"/>
+            <text x="570" y="200" text-anchor="start" fill="#22c55e" font-family="monospace" font-size="10" font-weight="800" letter-spacing="0.08em">PROMOTE</text>
+
+            <rect x="392" y="170" width="56" height="50" rx="11" fill="#072219" stroke="#22c55e" stroke-width="1.8" filter="url(#busGlow)"/>
+            <text id="bus-score-val" x="420" y="203" text-anchor="middle" fill="#34d399" font-family="sans-serif" font-size="22" font-weight="800">74</text>
+            <text x="420" y="233" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="9">RetainScore</text>
+
+            <!-- 10 Animated Packet Dots -->
+            <circle id="pkt-in-0" r="3" fill="#f43f5e" filter="url(#busGlow)" cx="420" cy="45"/>
+            <circle id="pkt-in-1" r="3" fill="#22d3ee" filter="url(#busGlow)" cx="420" cy="45"/>
+            <circle id="pkt-in-2" r="3" fill="#a78bfa" filter="url(#busGlow)" cx="420" cy="45"/>
+            <circle id="pkt-in-3" r="3" fill="#facc15" filter="url(#busGlow)" cx="420" cy="45"/>
+            <circle id="pkt-in-4" r="3" fill="#ec4899" filter="url(#busGlow)" cx="420" cy="45"/>
+
+            <circle id="pkt-out-0" r="2.8" fill="#f43f5e" filter="url(#busGlow)" cx="100" cy="158"/>
+            <circle id="pkt-out-1" r="2.8" fill="#22d3ee" filter="url(#busGlow)" cx="260" cy="158"/>
+            <circle id="pkt-out-2" r="2.8" fill="#a78bfa" filter="url(#busGlow)" cx="420" cy="158"/>
+            <circle id="pkt-out-3" r="2.8" fill="#facc15" filter="url(#busGlow)" cx="580" cy="158"/>
+            <circle id="pkt-out-4" r="2.8" fill="#ec4899" filter="url(#busGlow)" cx="740" cy="158"/>
+          </svg>
+        </div>
+      </section>
+
+      <!-- BAND 2: LINEAGE DAG MAP + 3 SEGMENTED CANDIDATE REPORT GAUGES -->
+      <section class="split-mid">
+        <!-- Left: Lineage DAG Map -->
+        <div class="ws-card">
+          <div class="sec-hdr"><span>LINEAGE DAG MAP</span><span>2-HOP CTE</span></div>
+          <div class="dot-grid-box">
+            <svg id="lineage-svg" viewBox="0 0 360 170" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;">
+              <defs>
+                <filter id="dagGlow" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="3.5" result="b"/>
+                  <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+              </defs>
+
+              <!-- Bridge between primary hubs -->
+              <line x1="92" y1="86" x2="256" y2="86" stroke="#10b981" stroke-width="1.8" stroke-dasharray="4 4" stroke-opacity="0.75"/>
+              <text x="174" y="79" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="8.5">EXTENDS</text>
+
+              <!-- Left Hub child edges -->
+              <line x1="92" y1="86" x2="40" y2="40" stroke="#14b8a6" stroke-opacity="0.55" stroke-width="1.3"/>
+              <line x1="92" y1="86" x2="48" y2="132" stroke="#14b8a6" stroke-opacity="0.55" stroke-width="1.3"/>
+              <line x1="92" y1="86" x2="128" y2="34" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.3"/>
+              <line x1="92" y1="86" x2="146" y2="136" stroke="#14b8a6" stroke-opacity="0.55" stroke-width="1.3"/>
+
+              <!-- Right Hub child edges -->
+              <line x1="256" y1="86" x2="210" y2="38" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.3"/>
+              <line x1="256" y1="86" x2="314" y2="42" stroke="#10b981" stroke-opacity="0.65" stroke-width="1.4"/>
+              <line x1="256" y1="86" x2="318" y2="124" stroke="#ef4444" stroke-opacity="0.7" stroke-width="1.3" stroke-dasharray="3 3"/>
+              <line x1="256" y1="86" x2="230" y2="138" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.3"/>
+
+              <!-- Child Nodes -->
+              <g fill="#08161a" stroke="#14b8a6" stroke-width="1.3">
+                <circle cx="40" cy="40" r="8"/><circle cx="48" cy="132" r="8"/>
+                <circle cx="128" cy="34" r="9"/><circle cx="146" cy="136" r="8"/>
+                <circle cx="210" cy="38" r="9"/><circle cx="314" cy="42" r="10"/>
+              </g>
+              <circle cx="230" cy="138" r="8.5" fill="#171207" stroke="#f59e0b" stroke-width="1.4"/>
+              <circle cx="318" cy="124" r="9" fill="#1c0a0d" stroke="#ef4444" stroke-width="1.5" filter="url(#dagGlow)"/>
+
+              <!-- Relation micro labels -->
+              <text x="314" y="27" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="7.5">COMBINES</text>
+              <text x="318" y="143" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="7.5">CONTRADICTS</text>
+              <text x="230" y="155" text-anchor="middle" fill="#fcd34d" font-family="monospace" font-size="7.5">PIVOTS_FROM</text>
+
+              <!-- Primary Hubs -->
+              <circle cx="92" cy="86" r="24" fill="rgba(16,185,129,0.12)" stroke="#10b981" stroke-opacity="0.4" stroke-width="1.2"/>
+              <circle cx="92" cy="86" r="16" fill="#071b18" stroke="#34d399" stroke-width="1.8" filter="url(#dagGlow)"/>
+              <text x="92" y="89" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="8.5" font-weight="800">0391</text>
+
+              <circle cx="256" cy="86" r="26" fill="rgba(34,211,238,0.12)" stroke="#22d3ee" stroke-opacity="0.45" stroke-width="1.2"/>
+              <circle cx="256" cy="86" r="17" fill="#071a24" stroke="#22d3ee" stroke-width="1.9" filter="url(#dagGlow)"/>
+              <text x="256" y="89" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="8.5" font-weight="800">0412</text>
+            </svg>
+          </div>
+          <div class="nc-foot" style="border-top:0;padding-top:0;">
+            <span style="color:var(--text-muted);">Lineages mapped</span>
+            <span style="color:#f87171;font-weight:700;">● DEAD ENDS DB</span>
+          </div>
+        </div>
+
+        <!-- Right: CANDIDATE REPORT 3 Segmented Gauges -->
+        <div class="ws-card">
+          <div class="sec-hdr"><span>CANDIDATE REPORT</span><span style="color:var(--text-bright);" id="report-exp-id">exp_0412</span></div>
+          <div class="gauges-row tabular">
+            <div class="gauge-box">
+              <div class="gauge-title">RetainScore</div>
+              <div class="gauge-svg-wrap">
+                <svg id="gauge-retain" viewBox="0 0 96 96" width="88" height="88"></svg>
+                <div class="gauge-center">
+                  <div class="gauge-num" id="gval-retain" style="color:var(--green-bright);">74</div>
+                  <div class="gauge-denom">&#47;100</div>
+                </div>
+              </div>
+              <div class="gauge-sub">ASSEMBLING</div>
+            </div>
+
+            <div class="gauge-box">
+              <div class="gauge-title">Drift Risk</div>
+              <div class="gauge-svg-wrap">
+                <svg id="gauge-drift" viewBox="0 0 96 96" width="88" height="88"></svg>
+                <div class="gauge-center">
+                  <div class="gauge-num" id="gval-drift" style="color:var(--green-bright);">4</div>
+                  <div class="gauge-denom">&#47;100</div>
+                </div>
+              </div>
+              <div class="gauge-sub">ASSEMBLING</div>
+            </div>
+
+            <div class="gauge-box">
+              <div class="gauge-title">Speedup</div>
+              <div class="gauge-svg-wrap">
+                <svg id="gauge-speed" viewBox="0 0 96 96" width="88" height="88"></svg>
+                <div class="gauge-center">
+                  <div class="gauge-num" id="gval-speed" style="color:var(--cyan);">89</div>
+                  <div class="gauge-denom">&#47;100</div>
+                </div>
+              </div>
+              <div class="gauge-sub">ASSEMBLING</div>
+            </div>
+          </div>
+          <div class="report-foot">ANALYZING · 5 GATES</div>
+        </div>
+      </section>
+
+      <!-- BAND 3: SINCE BASELINE -->
+      <section class="baseline-bar tabular">
+        <div class="bl-top">
+          <span>SINCE BASELINE &nbsp;|&nbsp; <b style="color:var(--text-primary);">EXP_0412 · SPLIT-MNIST &amp; SPLIT-CIFAR10</b></span>
+          <span>BASE SGD · TASK 1-5 &nbsp;|&nbsp; <b style="color:#34d399;">TIER-1 96.4% · TIER-2 LORA+EWC</b></span>
+        </div>
+        <div class="bl-main">
+          <div>
+            <div class="bl-num-l">48.4%</div>
+            <div class="bl-sub">RetainScore 48 &#47; 100</div>
+          </div>
+          <div class="bl-vector">
+            <div class="bl-line"></div>
+            <div class="bl-pill">+26.4% <span style="font-size:10px;color:#a7f3d0;font-weight:700;margin-left:4px;">1.55×</span></div>
+          </div>
+          <div style="text-align:right;">
+            <div class="bl-num-r">74.8%</div>
+            <div class="bl-sub">Split-CIFAR10 · verified</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BAND 4: GATE QUEUE KANBAN + $ TAIL -F STREAM -->
+      <section class="ws-card">
+        <div class="sec-hdr">
+          <span>GATE QUEUE • CANDIDATE SELECTION</span>
+          <span>6 candidates in review</span>
+        </div>
+
+        <div class="kanban-grid tabular">
+          <div class="k-col">
+            <div class="k-col-hdr"><span>Queued</span><span class="k-count">1</span></div>
+            <div class="k-item">
+              <div class="k-item-top">
+                <span><span class="glow-dot" style="background:var(--purple);margin-right:5px;"></span>exp_0413</span>
+                <span style="color:var(--cyan);font-size:9px;">NEW</span>
+              </div>
+              <div class="k-item-sub">Fisher-MoE queued</div>
+            </div>
+          </div>
+
+          <div class="k-col">
+            <div class="k-col-hdr"><span>Verifying</span><span class="k-count">4</span></div>
+            <div class="k-item">
+              <div class="k-item-top">
+                <span><span class="glow-dot" style="background:var(--purple);margin-right:5px;"></span>exp_0411</span>
+                <span style="color:#a78bfa;">94%</span>
+              </div>
+              <div class="k-item-sub">In-depth Tier-2 review</div>
+              <div class="k-prog"><span style="width:94%;"></span></div>
+            </div>
+            <div class="k-item">
+              <div class="k-item-top">
+                <span><span class="glow-dot" style="background:var(--cyan);margin-right:5px;"></span>exp_0412</span>
+                <span style="color:var(--cyan);">75%</span>
+              </div>
+              <div class="k-item-sub">LoRA+EWC · StopHook + GPU</div>
+              <div class="k-prog"><span style="width:75%;"></span></div>
+            </div>
+          </div>
+
+          <div class="k-col">
+            <div class="k-col-hdr"><span style="color:var(--green-bright);">Promoted</span><span class="k-count" style="color:var(--green-bright);">1</span></div>
+            <div class="k-item promoted">
+              <div class="k-item-top">
+                <span><span class="glow-dot" style="background:var(--green-bright);margin-right:5px;"></span>exp_0404</span>
+                <span style="color:var(--green-bright);">92&#47;100</span>
+              </div>
+              <div class="k-item-sub" style="color:#6ee7b7;">EWC+REPLAY PROMOTED</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tail-box">
+          <div class="tail-hdr">
+            <span>$ tail -f state&#47;queue&#47;daemon.log</span>
+            <span class="tabular"><span id="log-count">54</span> events</span>
+          </div>
+          <div class="tail-lines tabular" id="tail-lines"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  var CANDIDATES = {
+    exp_0412: {
+      gates: '6/8 GATES',
+      passStr: '6/8 PASS',
+      detail: 'LoRA+EWC · AST + ruff + smoke · S-MNIST & S-CIFAR10',
+      pct: 75,
+      retain: 74,
+      drift: 4,
+      speed: 89,
+      rows: [
+        ['done',   '✓', 'BaseLearner AST', '84'],
+        ['done',   '✓', 'Forbidden Imports', '0'],
+        ['done',   '✓', 'Ruff Lint', 'CLEAN'],
+        ['done',   '✓', 'Tier-1 Split-MNIST', '96.4%'],
+        ['done',   '✓', 'CPU Smoke + Heartbeat', 'PASS'],
+        ['done',   '✓', 'PreToolUse Jail', 'BOUND'],
+        ['active', '>', 'Tier-2 Split-CIFAR10', 'VERIFYING'],
+        ['dim',    '•', 'Tier-3 Hard CL', 'PENDING']
+      ]
+    },
+    exp_0409: {
+      gates: '3/8 GATES',
+      passStr: '3/8 PASS',
+      detail: 'EWC-MLP · AST blocked subprocess · S-MNIST pending',
+      pct: 38,
+      retain: 61,
+      drift: 18,
+      speed: 72,
+      rows: [
+        ['done',   '✓', 'BaseLearner AST', '78'],
+        ['active', '>', 'Forbidden Imports', 'BLOCKED'],
+        ['dim',    '•', 'Ruff Lint', 'SKIPPED'],
+        ['dim',    '•', 'Tier-1 Split-MNIST', 'HOLD'],
+        ['done',   '✓', 'CPU Smoke + Heartbeat', 'ALIVE'],
+        ['done',   '✓', 'PreToolUse Jail', 'BOUND'],
+        ['dim',    '•', 'Tier-2 Split-CIFAR10', 'HOLD'],
+        ['dim',    '•', 'Tier-3 Hard CL', 'HOLD']
+      ]
+    },
+    exp_0410: {
+      gates: '6/8 GATES',
+      passStr: '6/8 PASS',
+      detail: 'Replay-CNN · realpath() jail check · S-MNIST 95.2%',
+      pct: 75,
+      retain: 69,
+      drift: 9,
+      speed: 81,
+      rows: [
+        ['done',   '✓', 'BaseLearner AST', '81'],
+        ['done',   '✓', 'Forbidden Imports', '0'],
+        ['done',   '✓', 'Ruff Lint', 'CLEAN'],
+        ['done',   '✓', 'Tier-1 Split-MNIST', '95.2%'],
+        ['done',   '✓', 'CPU Smoke + Heartbeat', 'PASS'],
+        ['active', '>', 'PreToolUse Jail', 'DENY ../'],
+        ['done',   '✓', 'Tier-2 Split-CIFAR10', '68.9%'],
+        ['dim',    '•', 'Tier-3 Hard CL', 'PENDING']
+      ]
+    },
+    exp_0413: {
+      gates: '5/8 GATES',
+      passStr: '5/8 PASS',
+      detail: 'Fisher-MoE · AST + ruff + S-MNIST pass · Jail check',
+      pct: 63,
+      retain: 71,
+      drift: 7,
+      speed: 84,
+      rows: [
+        ['done',   '✓', 'BaseLearner AST', '82'],
+        ['done',   '✓', 'Forbidden Imports', '0'],
+        ['done',   '✓', 'Ruff Lint', 'CLEAN'],
+        ['done',   '✓', 'Tier-1 Split-MNIST', '96.1%'],
+        ['done',   '✓', 'CPU Smoke + Heartbeat', 'PASS'],
+        ['active', '>', 'PreToolUse Jail', 'CHECKING'],
+        ['dim',    '•', 'Tier-2 Split-CIFAR10', 'QUEUED'],
+        ['dim',    '•', 'Tier-3 Hard CL', 'QUEUED']
+      ]
+    }
+  };
+
+  /* 1. Squircle 28-Segment LED Gauge Builder */
+  function buildSquircleGauge(svgId, score, activeColor) {
+    var svg = document.getElementById(svgId);
+    if (!svg) return;
+    var SVG_NS = svg.namespaceURI;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    /* Rounded square path: inset 10 -> 76x76, rx=16 */
+    var d = 'M 26 10 L 70 10 A 16 16 0 0 1 86 26 L 86 70 A 16 16 0 0 1 70 86 L 26 86 A 16 16 0 0 1 10 70 L 10 26 A 16 16 0 0 1 26 10 Z';
+    var guide = document.createElementNS(SVG_NS, 'path');
+    guide.setAttribute('d', d);
+    guide.setAttribute('fill', 'none');
+    guide.setAttribute('stroke', 'none');
+    svg.appendChild(guide);
+
+    var totalLen = typeof guide.getTotalLength === 'function' ? guide.getTotalLength() : 280;
+    var segs = 28;
+    var lit = Math.max(1, Math.round((score / 100) * segs));
+
+    for (var i = 0; i < segs; i++) {
+      var pt = typeof guide.getPointAtLength === 'function'
+        ? guide.getPointAtLength((i / segs) * totalLen)
+        : { x: 48, y: 10 };
+      var dot = document.createElementNS(SVG_NS, 'circle');
+      dot.setAttribute('cx', pt.x.toFixed(1));
+      dot.setAttribute('cy', pt.y.toFixed(1));
+      dot.setAttribute('r', '2.5');
+      dot.setAttribute('fill', i < lit ? activeColor : '#1b2538');
+      if (i < lit) {
+        dot.setAttribute('fill-opacity', '0.95');
+      }
+      svg.appendChild(dot);
+    }
+  }
+
+  /* 2. Render Checklist & Candidate State */
+  var currentExp = 'exp_0412';
+  function renderCandidate(expId) {
+    var data = CANDIDATES[expId] || CANDIDATES.exp_0412;
+    currentExp = expId;
+
+    var elExp = document.getElementById('chk-exp-id');
+    var elGates = document.getElementById('chk-gates-pill');
+    var elProg = document.getElementById('chk-prog-fill');
+    var elRows = document.getElementById('chk-rows-list');
+    var elCall = document.getElementById('callout-exp');
+    var elRep = document.getElementById('report-exp-id');
+    var elBus = document.getElementById('bus-exp-label');
+    var elBusScore = document.getElementById('bus-score-val');
+    var elGateStatus = document.getElementById('gate-strip-status');
+    var elGateDetail = document.getElementById('gate-strip-detail');
+
+    if (elExp) elExp.textContent = expId;
+    if (elGates) elGates.textContent = data.gates;
+    if (elProg) elProg.style.width = data.pct + '%';
+    if (elCall) elCall.textContent = expId;
+    if (elRep) elRep.textContent = expId;
+    if (elBus) elBus.textContent = expId;
+    if (elBusScore) elBusScore.textContent = String(data.retain);
+    if (elGateStatus) elGateStatus.textContent = expId + ' ' + data.passStr;
+    if (elGateDetail) elGateDetail.textContent = data.detail;
+
+    var rEl = document.getElementById('gval-retain');
+    var dEl = document.getElementById('gval-drift');
+    var sEl = document.getElementById('gval-speed');
+    if (rEl) rEl.textContent = String(data.retain);
+    if (dEl) dEl.textContent = String(data.drift);
+    if (sEl) sEl.textContent = String(data.speed);
+
+    buildSquircleGauge('gauge-retain', data.retain, '#22c55e');
+    buildSquircleGauge('gauge-drift', Math.max(8, data.drift * 2), '#10b981');
+    buildSquircleGauge('gauge-speed', data.speed, '#22d3ee');
+
+    if (elRows) {
+      var html = '';
+      for (var i = 0; i < data.rows.length; i++) {
+        var r = data.rows[i];
+        html += '<div class="chk-row ' + r[0] + '">' +
+          '<span><span class="chk-mark">' + r[1] + '</span> ' + r[2] + '</span>' +
+          '<span>' + r[3] + '</span>' +
+        '</div>';
+      }
+      elRows.innerHTML = html;
+    }
+
+    var cards = document.querySelectorAll('.tick-card');
+    for (var j = 0; j < cards.length; j++) {
+      if (cards[j].getAttribute('data-exp') === expId) cards[j].classList.add('selected');
+      else cards[j].classList.remove('selected');
+    }
+  }
+
+  /* Bind Ticker Clicks + AUTO Toggle */
+  var strip = document.getElementById('ticker-strip');
+  if (strip) {
+    strip.addEventListener('click', function(ev) {
+      var card = ev.target.closest ? ev.target.closest('.tick-card') : null;
+      if (card) {
+        var exp = card.getAttribute('data-exp');
+        if (exp) renderCandidate(exp);
+      }
+    });
+  }
+  var autoBtn = document.getElementById('auto-toggle-btn');
+  var expKeys = ['exp_0412', 'exp_0413', 'exp_0410', 'exp_0409'];
+  if (autoBtn) {
+    autoBtn.addEventListener('click', function() {
+      var idx = expKeys.indexOf(currentExp);
+      var next = expKeys[(idx + 1) % expKeys.length];
+      renderCandidate(next);
+    });
+  }
+
+  /* 3. Bus Packet Pulse Animation via getPointAtLength */
+  var busPackets = [];
+  for (var b = 0; b < 5; b++) {
+    busPackets.push({ pathId: 'bus-in-' + b, dotId: 'pkt-in-' + b, offset: b * 0.17, speed: 0.00055 });
+    busPackets.push({ pathId: 'bus-out-' + b, dotId: 'pkt-out-' + b, offset: b * 0.19 + 0.35, speed: 0.00050 });
+  }
+
+  function animateBus(now) {
+    for (var i = 0; i < busPackets.length; i++) {
+      var p = busPackets[i];
+      var path = document.getElementById(p.pathId);
+      var dot = document.getElementById(p.dotId);
+      if (!path || !dot || typeof path.getTotalLength !== 'function') continue;
+      var len = path.getTotalLength();
+      var t = ((now * p.speed) + p.offset) % 1;
+      var pt = path.getPointAtLength(t * len);
+      dot.setAttribute('cx', pt.x.toFixed(1));
+      dot.setAttribute('cy', pt.y.toFixed(1));
+    }
+    requestAnimationFrame(animateBus);
+  }
+
+  /* 4. Live $ tail -f state/queue/daemon.log Stream */
+  var LOG_POOL = [
+    ['00:18', 'AST_OK',    '#22d3ee', 'exp_0412 · BaseLearner(ABC) + 0 forbidden imports'],
+    ['00:19', 'SIGNAL',    '#34d399', 'exp_0412 · T1 Split-MNIST 96.4% · T2 Split-CIFAR10 74.82% bwt=-0.018'],
+    ['00:20', 'JAIL_DENY', '#f43f5e', 'exp_0410 · pre_tool_guard blocked ..&#47;state&#47;state.db'],
+    ['00:21', 'RUFF_OK',   '#38bdf8', 'exp_0413 · Fisher-MoE ruff check worktrees&#47;exp_0413&#47;src -> 0 errors'],
+    ['00:22', 'GPU_STEP',  '#a78bfa', 'RTX3080 --network=none --read-only · 7.42 GB (74.2% cap)'],
+    ['00:23', 'PROMOTE',   '#22c55e', 'db_cli.py finalize exp_0412 EXTENDS exp_0404 -> state.db'],
+    ['00:24', 'SMOKE_OK',  '#10b981', 'exp_0413 · Fisher-MoE T1 Split-MNIST 96.1% + smoke PASS'],
+    ['00:25', 'HEARTBEAT', '#eab308', 'daemon.py .daemon_heartbeat age=3s < TTL=120s']
+  ];
+
+  var tailBox = document.getElementById('tail-lines');
+  var logCountEl = document.getElementById('log-count');
+  var logCursor = 0;
+  var eventCount = 54;
+
+  function appendLogRow(entry) {
+    if (!tailBox) return;
+    var row = document.createElement('div');
+    row.className = 'tail-row';
+    row.innerHTML = '<span class="tl-ts">' + entry[0] + '</span>' +
+      '<span class="tl-tag" style="color:' + entry[2] + ';">' + entry[1] + '</span>' +
+      '<span class="tl-txt">' + entry[3] + '</span>';
+    tailBox.appendChild(row);
+    while (tailBox.children.length > 4) {
+      tailBox.removeChild(tailBox.firstChild);
+    }
+  }
+
+  /* Synchronously pre-populate 4 rows at t = 0 */
+  for (var initI = 0; initI < 4; initI++) {
+    appendLogRow(LOG_POOL[initI]);
+    logCursor = (initI + 1) % LOG_POOL.length;
+  }
+
+  setInterval(function() {
+    appendLogRow(LOG_POOL[logCursor]);
+    logCursor = (logCursor + 1) % LOG_POOL.length;
+    eventCount += 1;
+    if (logCountEl) logCountEl.textContent = String(eventCount);
+  }, 1800);
+
+  renderCandidate('exp_0412');
+  requestAnimationFrame(animateBus);
+})();
+</script>
+</body>
+</html>

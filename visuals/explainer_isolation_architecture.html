@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVGRS v0.4 — 3-Layer Isolation Architecture</title>
+  <script>window.__avgrsErrors=[];addEventListener('error',function(e){window.__avgrsErrors.push(e.message||'error');});addEventListener('unhandledrejection',function(e){window.__avgrsErrors.push(String(e.reason));});</script>
+  <style>
+    :root {
+      --bg-canvas: #0b1120;
+      --bg-surface: #111827;
+      --bg-elevated: #1e293b;
+      --bg-inset: #070c17;
+      --border-subtle: #1f2937;
+      --border-strong: #334155;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --l1-blue: #38bdf8;
+      --l1-bg: rgba(56, 189, 248, 0.08);
+      --l2-amber: #f59e0b;
+      --l2-bg: rgba(245, 158, 11, 0.08);
+      --l3-emerald: #10b981;
+      --l3-bg: rgba(16, 185, 129, 0.08);
+      --danger-red: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.14);
+
+      --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'DejaVu Sans Mono', ui-monospace, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-shell {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 16px 24px 28px;
+    }
+
+    /* Header & Cross-Navigation */
+    .site-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: 14px;
+    }
+
+    .title-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      font-family: var(--font-mono);
+      color: var(--l1-blue);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .offline-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      font-family: var(--font-mono);
+      color: var(--l3-emerald);
+      background: rgba(16, 185, 129, 0.10);
+      border: 1px solid rgba(16, 185, 129, 0.30);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .doc-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-surface);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .nav-tab {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: none;
+      color: var(--text-secondary);
+      transition: background 150ms ease, color 150ms ease;
+      white-space: nowrap;
+    }
+
+    .nav-tab:hover {
+      color: var(--text-primary);
+      background: var(--bg-elevated);
+    }
+
+    .nav-tab.active {
+      color: var(--text-primary);
+      background: var(--bg-elevated);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+    }
+
+    /* Interactive Toolbar */
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+    }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .group-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 80ms ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      color: var(--text-primary);
+      border-color: #475569;
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--l1-blue);
+      outline-offset: 2px;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-tab.active[data-layer="all"] {
+      color: var(--text-primary);
+      border-color: var(--l1-blue);
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .btn-tab.active[data-layer="layer1"] {
+      color: var(--l1-blue);
+      border-color: var(--l1-blue);
+      background: var(--l1-bg);
+    }
+    .btn-tab.active[data-layer="layer2"] {
+      color: var(--l2-amber);
+      border-color: var(--l2-amber);
+      background: var(--l2-bg);
+    }
+    .btn-tab.active[data-layer="layer3"] {
+      color: var(--l3-emerald);
+      border-color: var(--l3-emerald);
+      background: var(--l3-bg);
+    }
+
+    .btn-atk {
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.08);
+    }
+    .btn-atk:hover:not(:disabled) {
+      border-color: var(--danger-red);
+      background: rgba(239, 68, 68, 0.16);
+      color: #fecaca;
+    }
+    .btn-atk.active {
+      border-color: var(--danger-red);
+      background: rgba(239, 68, 68, 0.24);
+      color: #ffffff;
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35);
+    }
+
+    .btn-reset {
+      border-color: var(--border-strong);
+      color: var(--text-secondary);
+      background: var(--bg-inset);
+    }
+
+    /* Main 2-Column Grid */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(350px, 1fr);
+      gap: 18px;
+      align-items: start;
+      margin-bottom: 18px;
+    }
+
+    .diagram-card, .inspector-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 14px;
+      min-width: 0;
+    }
+
+    .svg-frame {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+
+    #arch-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 920 / 680;
+    }
+
+    .status-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      font-family: var(--font-mono);
+    }
+
+    .status-mode {
+      font-weight: 700;
+      color: var(--l1-blue);
+    }
+
+    .status-mode.is-attack {
+      color: #fca5a5;
+    }
+
+    .legend-inline {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 11px;
+      font-family: var(--font-sans);
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 5px;
+    }
+
+    /* Inspector Card */
+    .inspector-card {
+      border-left: 3px solid var(--l1-blue);
+      padding: 18px;
+      overflow-wrap: anywhere;
+    }
+
+    .inspector-card.theme-layer1 { border-left-color: var(--l1-blue); }
+    .inspector-card.theme-layer2 { border-left-color: var(--l2-amber); }
+    .inspector-card.theme-layer3 { border-left-color: var(--l3-emerald); }
+    .inspector-card.theme-attack { border-left-color: var(--danger-red); }
+
+    .inspector-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      letter-spacing: 0.04em;
+      margin-bottom: 8px;
+    }
+
+    .badge-l1 { color: var(--l1-blue); background: var(--l1-bg); border: 1px solid rgba(56, 189, 248, 0.35); }
+    .badge-l2 { color: var(--l2-amber); background: var(--l2-bg); border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge-l3 { color: var(--l3-emerald); background: var(--l3-bg); border: 1px solid rgba(16, 185, 129, 0.35); }
+    .badge-atk { color: #fecaca; background: var(--danger-bg); border: 1px solid rgba(239, 68, 68, 0.55); }
+
+    .inspector-title {
+      margin: 0 0 6px;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .inspector-desc {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .inspector-section {
+      margin-bottom: 13px;
+    }
+
+    .inspector-section:last-child {
+      margin-bottom: 0;
+    }
+
+    .section-heading {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin: 0 0 6px;
+    }
+
+    .rule-box {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--text-primary);
+    }
+
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .code-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 5px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      color: #cbd5e1;
+    }
+
+    .trace-pre {
+      margin: 0;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11.2px;
+      line-height: 1.48;
+      color: #e2e8f0;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .defense-callout {
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.32);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #d1fae5;
+    }
+
+    .defense-callout.is-attack {
+      background: rgba(239, 68, 68, 0.10);
+      border-color: rgba(239, 68, 68, 0.42);
+      color: #fee2e2;
+    }
+
+    /* Bottom 3-Column Reference Cards */
+    .ref-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .ref-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 15px 16px;
+      min-width: 0;
+    }
+
+    .ref-card h2 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ref-list {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 12.2px;
+      color: var(--text-secondary);
+    }
+
+    .ref-list li {
+      margin-bottom: 5px;
+    }
+
+    .ref-list code {
+      font-family: var(--font-mono);
+      font-size: 11.2px;
+      color: var(--text-primary);
+      background: var(--bg-inset);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    /* SVG Interactive Transitions & Animations */
+    .layer-group {
+      transition: opacity 220ms ease;
+      cursor: pointer;
+    }
+
+    .layer-group:focus-visible {
+      outline: 2px solid var(--l1-blue);
+      outline-offset: 2px;
+    }
+
+    .layer-group.is-dimmed {
+      opacity: 0.58;
+    }
+
+    .layer-group .layer-frame {
+      transition: stroke-width 220ms ease, stroke 220ms ease, fill 220ms ease, filter 220ms ease;
+    }
+
+    .layer-group.is-active .layer-frame {
+      stroke-width: 2.8;
+    }
+
+    #layer-1-group.is-active .layer-frame {
+      stroke: #7dd3fc;
+      fill: rgba(56, 189, 248, 0.11);
+      filter: drop-shadow(0 0 9px rgba(56, 189, 248, 0.55));
+    }
+
+    #layer-2-group.is-active .layer-frame {
+      stroke: #fcd34d;
+      fill: rgba(245, 158, 11, 0.11);
+      filter: drop-shadow(0 0 9px rgba(245, 158, 11, 0.55));
+    }
+
+    #layer-3-group.is-active .layer-frame {
+      stroke: #34d399;
+      fill: rgba(16, 185, 129, 0.11);
+      filter: drop-shadow(0 0 9px rgba(16, 185, 129, 0.58));
+    }
+
+    .flow-line {
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .flow-dashed {
+      stroke-dasharray: 6 5;
+      animation: dash-flow 1.4s linear infinite;
+    }
+
+    @keyframes dash-flow {
+      to { stroke-dashoffset: -22; }
+    }
+
+    .attack-path {
+      fill: none;
+      stroke: #ef4444;
+      stroke-width: 3;
+      stroke-dasharray: 7 5;
+      stroke-linecap: round;
+      animation: atk-dash 0.7s linear infinite;
+    }
+
+    @keyframes atk-dash {
+      to { stroke-dashoffset: -24; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .flow-dashed, .attack-path { animation: none; }
+      .layer-group, .layer-group .layer-frame { transition: none; }
+    }
+
+    /* Responsive Breakpoints (1024px & narrow viewports) */
+    @media (max-width: 1179px) {
+      .page-shell { padding: 14px 16px 24px; }
+      .workspace-grid {
+        grid-template-columns: minmax(0, 1.38fr) minmax(320px, 1fr);
+        gap: 14px;
+      }
+      .inspector-card { padding: 14px; }
+      .trace-pre { font-size: 10.6px; }
+    }
+
+    @media (max-width: 959px) {
+      .workspace-grid { grid-template-columns: 1fr; }
+      .ref-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="site-header">
+      <div class="title-block">
+        <div class="title-row">
+          <span class="version-pill">AVGRS v0.4</span>
+          <h1>3-Layer Isolation &amp; Verification Perimeter</h1>
+          <span class="offline-pill">OFFLINE SELF-CONTAINED</span>
+        </div>
+        <p class="subtitle">Defense-in-depth architecture isolating autonomous continual-learning synthesis from host state, GPUs, and hidden evaluation tiers.</p>
+      </div>
+      <div class="header-right">
+        <nav class="doc-nav" aria-label="AVGRS Explainers">
+          <a class="nav-tab active" href="./explainer_isolation_architecture.html" aria-current="page">1. 3-Layer Isolation</a>
+          <a class="nav-tab" href="./explainer_research_loop.html">2. Research Loop</a>
+        </nav>
+      </div>
+    </header>
+
+    <section class="toolbar" aria-label="Architecture controls">
+      <div class="control-group" role="tablist" aria-label="Inspect security layers">
+        <span class="group-label">Inspect Layer</span>
+        <button id="tab-all" class="btn btn-tab active" role="tab" aria-selected="true" data-layer="all">All 3 Layers (Overview)</button>
+        <button id="tab-layer1" class="btn btn-tab" role="tab" aria-selected="false" data-layer="layer1">Layer 1: Dev Container</button>
+        <button id="tab-layer2" class="btn btn-tab" role="tab" aria-selected="false" data-layer="layer2">Layer 2: Agent Jail &amp; Stop Gate</button>
+        <button id="tab-layer3" class="btn btn-tab" role="tab" aria-selected="false" data-layer="layer3">Layer 3: GPU Daemon &amp; Guardrails</button>
+      </div>
+
+      <div class="control-group" aria-label="Simulate attack vectors">
+        <span class="group-label">Simulate Attack</span>
+        <button id="btn-atk1" class="btn btn-atk" data-atk="atk1" aria-pressed="false">../state/state.db Traversal</button>
+        <button id="btn-atk2" class="btn btn-atk" data-atk="atk2" aria-pressed="false">subprocess / eval() AST</button>
+        <button id="btn-atk3" class="btn btn-atk" data-atk="atk3" aria-pressed="false">Cross-Worktree / interface.py</button>
+        <button id="btn-atk4" class="btn btn-atk" data-atk="atk4" aria-pressed="false">VRAM &gt; 80% / Net Egress</button>
+        <button id="btn-reset" class="btn btn-reset" disabled>Clear Simulation</button>
+      </div>
+    </section>
+
+    <main class="workspace-grid">
+      <section class="diagram-card" aria-label="3-Layer Isolation Diagram">
+        <div class="svg-frame">
+          <svg id="arch-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 680" width="100%" height="auto" role="img" aria-label="AVGRS v0.4 3-Layer Isolation Architecture">
+            <defs>
+              <pattern id="grid-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+                <circle cx="2" cy="2" r="0.8" fill="#1e293b"/>
+              </pattern>
+
+              <marker id="arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#38bdf8"/>
+              </marker>
+              <marker id="arrow-amber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#f59e0b"/>
+              </marker>
+              <marker id="arrow-emerald" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#10b981"/>
+              </marker>
+              <marker id="arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#ef4444"/>
+              </marker>
+
+              <filter id="glow-red" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3.5" result="blur"/>
+                <feMerge>
+                  <feMergeNode in="blur"/>
+                  <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+              </filter>
+            </defs>
+
+            <!-- Host Machine Outer Frame -->
+            <rect x="0" y="0" width="920" height="680" fill="url(#grid-dots)"/>
+            <rect x="14" y="12" width="892" height="656" rx="12" fill="rgba(17,24,39,0.55)" stroke="#334155" stroke-width="1.5"/>
+            <text x="28" y="32" fill="#94a3b8" font-family="monospace" font-size="11" font-weight="700">HOST MACHINE — avgrs_host_root/ (/home/Boon/Projects/AVGRS/)</text>
+
+            <!-- LAYER 1: DEV CONTAINER -->
+            <g id="layer-1-group" class="layer-group" data-layer-target="layer1" tabindex="0" role="button" aria-label="Layer 1: Dev Container Isolation">
+              <rect class="layer-frame" x="28" y="44" width="540" height="608" rx="10" fill="rgba(56,189,248,0.06)" stroke="#38bdf8" stroke-width="2"/>
+              <text x="42" y="65" fill="#38bdf8" font-size="11.5" font-weight="700">LAYER 1: DEV CONTAINER (.devcontainer/devcontainer.json &amp; Dockerfile)</text>
+              <text x="42" y="81" fill="#94a3b8" font-size="10.2">Mounts ONLY avgrs_workspace/ — isolated container filesystem with no host privilege</text>
+
+              <!-- Red-crossed prohibition badges -->
+              <g transform="translate(42,91)">
+                <rect x="0" y="0" width="176" height="22" rx="5" fill="rgba(239,68,68,0.14)" stroke="#ef4444" stroke-width="1.2"/>
+                <text x="88" y="14.5" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="9.8" font-weight="700">✕ NO /var/run/docker.sock</text>
+              </g>
+              <g transform="translate(226,91)">
+                <rect x="0" y="0" width="96" height="22" rx="5" fill="rgba(239,68,68,0.14)" stroke="#ef4444" stroke-width="1.2"/>
+                <text x="48" y="14.5" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="9.8" font-weight="700">✕ NO --gpus</text>
+              </g>
+              <g transform="translate(330,91)">
+                <rect x="0" y="0" width="188" height="22" rx="5" fill="rgba(239,68,68,0.14)" stroke="#ef4444" stroke-width="1.2"/>
+                <text x="94" y="14.5" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="9.8" font-weight="700">✕ NO hidden_benchmark/</text>
+              </g>
+
+              <!-- Protected Layer 1 Sub-Zone -->
+              <rect x="44" y="554" width="508" height="84" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="5 3"/>
+
+              <!-- Left Protected Paths Box -->
+              <rect id="box-protected-paths" x="56" y="564" width="246" height="64" rx="6" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+              <text x="66" y="581" fill="#38bdf8" font-size="10.5" font-weight="700">Protected avgrs_workspace/ Paths</text>
+              <text x="66" y="597" fill="#cbd5e1" font-family="monospace" font-size="8.4">state/state.db • workspace/src/interface.py</text>
+              <text x="66" y="613" fill="#fca5a5" font-family="monospace" font-size="9">tools/ • .agents/   [PreToolUse: DENY]</text>
+
+              <!-- Right Benchmark Submitter Box -->
+              <rect x="314" y="564" width="226" height="64" rx="6" fill="#111827" stroke="#38bdf8" stroke-width="1.2"/>
+              <text x="324" y="581" fill="#38bdf8" font-family="monospace" font-size="10.2" font-weight="700">tools/submit_benchmark.py</text>
+              <text x="324" y="597" fill="#cbd5e1" font-size="9.4">Checks .daemon_heartbeat (TTL 120s)</text>
+              <text x="324" y="613" fill="#94a3b8" font-family="monospace" font-size="9.1">-&gt; state/queue/pending/&lt;exp_id&gt;.json</text>
+            </g>
+
+            <!-- LAYER 2: RUNTIME AGENT JAIL & QUALITY GATE -->
+            <g id="layer-2-group" class="layer-group" data-layer-target="layer2" tabindex="0" role="button" aria-label="Layer 2: Runtime Agent Jail and Stop Gate">
+              <rect class="layer-frame" x="44" y="124" width="508" height="420" rx="8" fill="rgba(245,158,11,0.07)" stroke="#f59e0b" stroke-width="2"/>
+              <text x="58" y="142" fill="#f59e0b" font-size="11" font-weight="700">LAYER 2: RUNTIME AGENT JAIL &amp; QUALITY GATE (.agents/ + worktrees/ + tools/)</text>
+
+              <!-- Node A: avgrs-worker -->
+              <rect x="58" y="152" width="208" height="132" rx="6" fill="#111827" stroke="#f59e0b" stroke-width="1.5"/>
+              <text x="70" y="171" fill="#f1f5f9" font-size="11" font-weight="700">avgrs-worker</text>
+              <text x="70" y="186" fill="#94a3b8" font-family="monospace" font-size="9.2">.agents/agents/worker.md</text>
+              <rect x="70" y="195" width="84" height="18" rx="4" fill="rgba(239,68,68,0.18)" stroke="#ef4444" stroke-width="1"/>
+              <text x="112" y="207.5" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="9.2" font-weight="700">SHELL-LESS</text>
+              <text x="70" y="230" fill="#fbbf24" font-family="monospace" font-size="9.3">tools: [read_file, edit_file]</text>
+              <text x="70" y="247" fill="#cbd5e1" font-size="9.5">• No bash / terminal / CLI access</text>
+              <text x="70" y="264" fill="#cbd5e1" font-family="monospace" font-size="9.3">• session_id -&gt; exp_id bound</text>
+
+              <!-- Node B: PreToolUse Hook -->
+              <rect id="box-pretool" x="294" y="152" width="244" height="148" rx="6" fill="#111827" stroke="#f59e0b" stroke-width="1.5"/>
+              <text x="306" y="170" fill="#fbbf24" font-family="monospace" font-size="10.2" font-weight="700">PreToolUse: tools/pre_tool_guard.py</text>
+              <text x="306" y="188" fill="#cbd5e1" font-size="9.3">• os.path.realpath() canonicalization</text>
+              <text x="306" y="204" fill="#cbd5e1" font-size="9.3">• session_id -&gt; exp_id verification</text>
+              <text x="306" y="222" fill="#34d399" font-family="monospace" font-size="9">✓ Read: HYPOTHESIS.md, src/**,</text>
+              <text x="306" y="235" fill="#34d399" font-family="monospace" font-size="9">  tests/smoke_test.py</text>
+              <text x="306" y="253" fill="#34d399" font-family="monospace" font-size="9">✓ Write: src/** (excl. interface.py)</text>
+              <text x="306" y="271" fill="#fca5a5" font-family="monospace" font-size="9">✕ Deny: ../, other worktree, state/,</text>
+              <text x="306" y="284" fill="#fca5a5" font-family="monospace" font-size="9">  tools/, .agents/, workspace/</text>
+
+              <!-- Node C: Sibling Worktree -->
+              <rect x="58" y="308" width="208" height="114" rx="6" fill="#111827" stroke="#f59e0b" stroke-width="1.5"/>
+              <text x="70" y="327" fill="#f1f5f9" font-family="monospace" font-size="10.3" font-weight="700">worktrees/&lt;exp_id&gt;/</text>
+              <text x="70" y="342" fill="#94a3b8" font-family="monospace" font-size="8.8">worktree_cli.py (workspace/.git/)</text>
+              <text x="70" y="363" fill="#38bdf8" font-family="monospace" font-size="8.6">[RO] src/interface.py (BaseLearner)</text>
+              <text x="70" y="382" fill="#fbbf24" font-family="monospace" font-size="8.8">[RW] src/candidate.py (Writable)</text>
+              <text x="70" y="401" fill="#cbd5e1" font-family="monospace" font-size="8.8">[RO] HYPOTHESIS.md, smoke_test.py</text>
+
+              <!-- Node D: Stop Gate -->
+              <rect id="box-stophook" x="294" y="338" width="244" height="176" rx="6" fill="#111827" stroke="#f59e0b" stroke-width="1.5"/>
+              <text x="306" y="355" fill="#fbbf24" font-family="monospace" font-size="10.2" font-weight="700">Stop Gate: tools/stop_hook.py</text>
+              <text x="306" y="372" fill="#cbd5e1" font-size="9.3">• Role filter (non-worker bypasses)</text>
+              <text x="306" y="388" fill="#34d399" font-size="9.3">• AST: BaseLearner subclass required</text>
+              <text x="306" y="405" fill="#fca5a5" font-family="monospace" font-size="8.9">✕ AST block: os, sys, subprocess,</text>
+              <text x="306" y="418" fill="#fca5a5" font-family="monospace" font-size="8.9">  socket, shutil, pathlib, importlib,</text>
+              <text x="306" y="431" fill="#fca5a5" font-family="monospace" font-size="8.9">  open, eval, exec, __import__,</text>
+              <text x="306" y="444" fill="#fca5a5" font-family="monospace" font-size="8.9">  torch.* global monkey-patching</text>
+              <text x="306" y="462" fill="#cbd5e1" font-family="monospace" font-size="9">• ruff check + CPU pytest smoke_test</text>
+              <text x="306" y="480" fill="#fbbf24" font-size="9.2">• Breaker: worker_attempts &gt;= 5 -&gt;</text>
+              <text x="306" y="495" fill="#fca5a5" font-family="monospace" font-size="9">  IMPL_FAILED + error.log (allow exit)</text>
+            </g>
+
+            <!-- AIR-GAP DIVIDER -->
+            <line x1="582" y1="44" x2="582" y2="652" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="6 5" opacity="0.75"/>
+            <rect x="572" y="218" width="20" height="260" rx="4" fill="#0b1120" stroke="#334155" stroke-width="1"/>
+            <text x="582" y="348" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="8.8" font-weight="700" transform="rotate(-90 582 348)">FILE-QUEUE AIR GAP (NO DOCKER SOCK • NO EXEC)</text>
+
+            <!-- LAYER 3: AIR-GAPPED HOST GPU DAEMON -->
+            <g id="layer-3-group" class="layer-group" data-layer-target="layer3" tabindex="0" role="button" aria-label="Layer 3: Air-Gapped Host GPU Daemon">
+              <rect class="layer-frame" x="596" y="44" width="296" height="608" rx="10" fill="rgba(16,185,129,0.07)" stroke="#10b981" stroke-width="2"/>
+              <text x="610" y="65" fill="#10b981" font-size="11.5" font-weight="700">LAYER 3: AIR-GAPPED GPU DAEMON</text>
+              <text x="610" y="81" fill="#94a3b8" font-size="10">hidden_benchmark/ (Host-only, outside Dev Container)</text>
+
+              <!-- Node E: Host Daemon -->
+              <rect x="610" y="96" width="268" height="84" rx="6" fill="#111827" stroke="#10b981" stroke-width="1.5"/>
+              <text x="622" y="114" fill="#34d399" font-family="monospace" font-size="10.4" font-weight="700">hidden_benchmark/daemon.py</text>
+              <text x="622" y="131" fill="#cbd5e1" font-size="9.3">• Refreshes state/queue/.daemon_heartbeat</text>
+              <text x="622" y="148" fill="#cbd5e1" font-size="9.3">• Polls state/queue/pending/*.json</text>
+              <text x="622" y="165" fill="#cbd5e1" font-size="9.3">• Sequential dispatch -&gt; updates state.db</text>
+
+              <!-- Node F: Disposable GPU Container -->
+              <rect x="610" y="192" width="268" height="202" rx="6" fill="#111827" stroke="#ef4444" stroke-width="1.6"/>
+              <text x="622" y="210" fill="#f1f5f9" font-size="10.4" font-weight="700">Disposable Container (Dockerfile.gpu)</text>
+              <text x="622" y="225" fill="#94a3b8" font-family="monospace" font-size="9">Executes hidden_benchmark/runner.py</text>
+
+              <!-- 3 Docker Flag Pills -->
+              <rect x="622" y="235" width="70" height="20" rx="4" fill="rgba(16,185,129,0.14)" stroke="#10b981" stroke-width="1"/>
+              <text x="657" y="248.5" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="8.8" font-weight="700">--gpus all</text>
+
+              <rect x="698" y="235" width="92" height="20" rx="4" fill="rgba(239,68,68,0.16)" stroke="#ef4444" stroke-width="1"/>
+              <text x="744" y="248.5" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="8.8" font-weight="700">--network=none</text>
+
+              <rect x="796" y="235" width="70" height="20" rx="4" fill="rgba(239,68,68,0.16)" stroke="#ef4444" stroke-width="1"/>
+              <text x="831" y="248.5" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="8.8" font-weight="700">--read-only</text>
+
+              <!-- Inner Box G: guardrails.py -->
+              <rect id="box-guardrails" x="622" y="264" width="244" height="120" rx="5" fill="#0f172a" stroke="#ef4444" stroke-width="1.3"/>
+              <text x="634" y="281" fill="#fca5a5" font-family="monospace" font-size="10" font-weight="700">hidden_benchmark/guardrails.py</text>
+              <text x="634" y="299" fill="#cbd5e1" font-size="9.3">• VRAM cap: 80% RTX 3080 (0.80)</text>
+              <text x="634" y="316" fill="#cbd5e1" font-size="9.3">• Step-rate watchdog (&gt;= 1.0 steps/s)</text>
+              <text x="634" y="333" fill="#cbd5e1" font-size="9.3">• Timeouts: T1 120s | T2 300s | T3 600s</text>
+              <text x="634" y="350" fill="#cbd5e1" font-size="9.3">• NaN loss &amp; output shape guards</text>
+              <text x="634" y="367" fill="#fca5a5" font-family="monospace" font-size="9">• Violation -&gt; kill + status: ABORTED</text>
+
+              <!-- Node H: Tiers & Metrics -->
+              <rect x="610" y="432" width="268" height="100" rx="6" fill="#111827" stroke="#10b981" stroke-width="1.5"/>
+              <text x="622" y="450" fill="#34d399" font-family="monospace" font-size="10.2" font-weight="700">tiers/ &amp; hidden_benchmark/metrics.py</text>
+              <text x="622" y="468" fill="#cbd5e1" font-family="monospace" font-size="9.1">• tier1_split_mnist.py (120s)</text>
+              <text x="622" y="484" fill="#cbd5e1" font-family="monospace" font-size="9.1">• tier2_split_cifar10.py (300s)</text>
+              <text x="622" y="500" fill="#cbd5e1" font-family="monospace" font-size="9.1">• tier3_hard_cl.py (600s)</text>
+              <text x="622" y="516" fill="#94a3b8" font-family="monospace" font-size="8.8">• avg_accuracy, bwt, forgetting, primary_score</text>
+
+              <!-- Node I: Telemetry Return -->
+              <rect x="610" y="546" width="268" height="92" rx="6" fill="#111827" stroke="#10b981" stroke-width="1.5"/>
+              <text x="622" y="565" fill="#34d399" font-family="monospace" font-size="10.2" font-weight="700">Output: telemetry.json</text>
+              <text x="622" y="584" fill="#cbd5e1" font-family="monospace" font-size="9">-> state/artifacts/experiments/&lt;exp_id&gt;/</text>
+              <text x="622" y="601" fill="#cbd5e1" font-family="monospace" font-size="9">-> state/queue/done/&lt;exp_id&gt;.json</text>
+              <text x="622" y="618" fill="#6ee7b7" font-family="monospace" font-size="9">status: COMPLETED | ABORTED | FAILED</text>
+            </g>
+
+            <!-- NORMAL DATA-FLOW CONDUITS -->
+            <g id="normal-flows">
+              <!-- 1. worker -> PreToolUse -->
+              <path class="flow-line" stroke="#f59e0b" marker-end="url(#arrow-amber)" d="M 266 218 L 292 218"/>
+              <!-- 2. PreToolUse -> worktree -->
+              <path class="flow-line" stroke="#f59e0b" marker-end="url(#arrow-amber)" d="M 294 268 L 280 268 L 280 346 L 268 346"/>
+              <!-- 3. worktree -> Stop Gate -->
+              <path class="flow-line" stroke="#f59e0b" marker-end="url(#arrow-amber)" d="M 266 386 L 292 386"/>
+              <!-- 4. Stop Gate -> submit_benchmark.py -->
+              <path class="flow-line" stroke="#38bdf8" marker-end="url(#arrow-blue)" d="M 427 514 L 427 562"/>
+              <!-- 5. submit_benchmark -> daemon.py via Air-Gap Queue Bridge -->
+              <path class="flow-line flow-dashed" stroke="#38bdf8" marker-end="url(#arrow-emerald)" d="M 540 596 L 560 596 L 560 138 L 608 138"/>
+              <!-- 6. daemon -> Disposable Container -->
+              <path class="flow-line" stroke="#10b981" marker-end="url(#arrow-emerald)" d="M 744 180 L 744 190"/>
+              <!-- 7. Container -> tiers -->
+              <path class="flow-line" stroke="#10b981" marker-end="url(#arrow-emerald)" d="M 744 394 L 744 430"/>
+              <!-- 8. tiers -> telemetry.json -->
+              <path class="flow-line" stroke="#10b981" marker-end="url(#arrow-emerald)" d="M 744 532 L 744 544"/>
+              <!-- 9. telemetry.json -> Protected state/artifacts/ -->
+              <path class="flow-line flow-dashed" stroke="#10b981" marker-end="url(#arrow-emerald)" d="M 610 610 L 592 610 L 592 644 L 179 644 L 179 630"/>
+            </g>
+
+            <!-- ATTACK SIMULATION OVERLAY (populated/toggled by JS) -->
+            <g id="attack-overlay" visibility="hidden">
+              <path id="atk-ghost-path" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="3 4" opacity="0.45"/>
+              <path id="atk-path" class="attack-path" d=""/>
+              <circle id="atk-packet" cx="0" cy="0" r="6" fill="#ef4444" stroke="#fee2e2" stroke-width="1.5" filter="url(#glow-red)"/>
+              <g id="atk-shield" transform="translate(0,0)" filter="url(#glow-red)">
+                <rect x="-56" y="-13" width="112" height="26" rx="6" fill="#450a0a" stroke="#ef4444" stroke-width="2"/>
+                <text id="atk-shield-text" x="0" y="3.5" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="10.2" font-weight="700">✕ BLOCKED</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="status-strip">
+          <span id="status-mode" class="status-mode">MODE: FULL 3-LAYER PERIMETER OVERVIEW</span>
+          <div class="legend-inline">
+            <span><span class="dot" style="background:#38bdf8;"></span>Layer 1 Container</span>
+            <span><span class="dot" style="background:#f59e0b;"></span>Layer 2 Jail &amp; Stop</span>
+            <span><span class="dot" style="background:#10b981;"></span>Layer 3 GPU Daemon</span>
+            <span><span class="dot" style="background:#ef4444;"></span>Block / Guardrail</span>
+          </div>
+        </div>
+      </section>
+
+      <aside id="inspector-card" class="inspector-card theme-layer1" aria-live="polite">
+        <span id="insp-badge" class="inspector-badge badge-l1">FULL PERIMETER OVERVIEW</span>
+        <h2 id="insp-title" class="inspector-title">Defense-in-Depth Security Boundary</h2>
+        <p id="insp-desc" class="inspector-desc">AVGRS v0.4 isolates untrusted autonomous ML code synthesis inside three nested boundaries so compromised or buggy candidates cannot corrupt host state, leak benchmark data, or exhaust GPU hardware.</p>
+
+        <div class="inspector-section">
+          <h3 class="section-heading">Mechanism &amp; Enforcement Rule</h3>
+          <div id="insp-rule" class="rule-box">Click any Layer tab above or inside the diagram to inspect its perimeter contract, or trigger one of the 4 Attack Vector simulations to watch the exact interception gate deflect malicious payloads.</div>
+        </div>
+
+        <div class="inspector-section">
+          <h3 class="section-heading">Exact Files &amp; Config Symbols</h3>
+          <div id="insp-files" class="chip-list">
+            <span class="code-chip">.devcontainer/devcontainer.json</span>
+            <span class="code-chip">tools/pre_tool_guard.py</span>
+            <span class="code-chip">tools/stop_hook.py</span>
+            <span class="code-chip">hidden_benchmark/daemon.py</span>
+            <span class="code-chip">hidden_benchmark/guardrails.py</span>
+          </div>
+        </div>
+
+        <div class="inspector-section">
+          <h3 id="insp-trace-label" class="section-heading">Boundary Contract Trace</h3>
+          <pre id="insp-trace" class="trace-pre">Layer 1: Mounts ONLY avgrs_workspace/ (NO docker.sock, NO --gpus, NO hidden_benchmark/)
+Layer 2: avgrs-worker [read_file, edit_file] -> PreToolUse realpath() -> Stop AST/ruff/pytest
+Layer 3: submit_benchmark.py -> state/queue/pending/ -> daemon.py (--network=none --read-only)</pre>
+        </div>
+
+        <div class="inspector-section">
+          <h3 class="section-heading">Why Secondary Bypass Fails</h3>
+          <div id="insp-defense" class="defense-callout">Even if a candidate bypassed Layer 2 AST checks, Layer 1 lacks GPU/Docker access and Layer 3 executes inside a fresh --network=none --read-only container enforced by guardrails.py.</div>
+        </div>
+      </aside>
+    </main>
+
+    <section class="ref-grid" aria-label="Layer Reference Summary">
+      <article class="ref-card">
+        <h2><span class="dot" style="background:#38bdf8;"></span>Layer 1: Mount &amp; Prohibition Matrix</h2>
+        <ul class="ref-list">
+          <li>Config: <code>avgrs_workspace/.devcontainer/devcontainer.json</code> &amp; <code>Dockerfile</code>.</li>
+          <li>Mounted volume: <strong>ONLY</strong> <code>avgrs_workspace/</code>.</li>
+          <li>Prohibited: <strong>NO</strong> <code>/var/run/docker.sock</code>, <strong>NO</strong> <code>--gpus</code>, <strong>NO</strong> <code>hidden_benchmark/</code>.</li>
+          <li>Result: Agents inside container cannot inspect benchmark tiers or launch sibling containers.</li>
+        </ul>
+      </article>
+
+      <article class="ref-card">
+        <h2><span class="dot" style="background:#f59e0b;"></span>Layer 2: Path &amp; AST Allowlist/Blocklist</h2>
+        <ul class="ref-list">
+          <li><code>avgrs-worker</code>: <code>tools: [read_file, edit_file]</code> (shell-less).</li>
+          <li><code>pre_tool_guard.py</code>: <code>os.path.realpath()</code> + <code>session_id -&gt; exp_id</code> binding; read <code>HYPOTHESIS.md, src/**, smoke_test.py</code>; write <code>src/**</code> excl. <code>interface.py</code>.</li>
+          <li><code>stop_hook.py</code>: AST (<code>BaseLearner</code>, blocks <code>os/sys/subprocess/socket/shutil/pathlib/importlib/open/eval/exec/__import__</code> &amp; <code>torch.*</code> monkey-patching), <code>ruff check</code>, CPU <code>pytest smoke_test.py</code>, 5-attempt breaker -&gt; <code>IMPL_FAILED</code>.</li>
+        </ul>
+      </article>
+
+      <article class="ref-card">
+        <h2><span class="dot" style="background:#10b981;"></span>Layer 3: Guardrails &amp; Config Constants</h2>
+        <ul class="ref-list">
+          <li>Bridge: <code>submit_benchmark.py</code> verifies <code>.daemon_heartbeat</code> (<code>heartbeat_ttl_sec: 120</code>).</li>
+          <li>Container: <code>--gpus all --network=none --read-only</code> (<code>avgrs-gpu-bench:latest</code>).</li>
+          <li><code>guardrails.py</code>: <code>vram_cap_fraction: 0.80</code>, <code>min_steps_per_sec: 1.0</code>, <code>tier_timeout_sec: {1: 120, 2: 300, 3: 600}</code>, NaN/shape guards.</li>
+          <li>Output: <code>telemetry.json</code> -&gt; <code>state/artifacts/experiments/&lt;exp_id&gt;/</code> &amp; <code>queue/done/</code>.</li>
+        </ul>
+      </article>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var LAYER_DATA = {
+        all: {
+          theme: 'theme-layer1',
+          badgeClass: 'badge-l1',
+          badge: 'FULL PERIMETER OVERVIEW',
+          title: 'Defense-in-Depth Security Boundary',
+          desc: 'AVGRS v0.4 isolates untrusted autonomous ML code synthesis inside three nested boundaries so compromised or buggy candidates cannot corrupt host state, leak benchmark data, or exhaust GPU hardware.',
+          rule: 'Click any Layer tab above or inside the diagram to inspect its perimeter contract, or trigger one of the 4 Attack Vector simulations to watch the exact interception gate deflect malicious payloads.',
+          files: ['.devcontainer/devcontainer.json', 'tools/pre_tool_guard.py', 'tools/stop_hook.py', 'hidden_benchmark/daemon.py', 'hidden_benchmark/guardrails.py'],
+          traceLabel: 'Boundary Contract Trace',
+          trace: 'Layer 1: Mounts ONLY avgrs_workspace/ (NO docker.sock, NO --gpus, NO hidden_benchmark/)\nLayer 2: avgrs-worker [read_file, edit_file] -> PreToolUse realpath() -> Stop AST/ruff/pytest\nLayer 3: submit_benchmark.py -> state/queue/pending/ -> daemon.py (--network=none --read-only)',
+          defense: 'Even if a candidate bypassed Layer 2 AST checks, Layer 1 lacks GPU/Docker access and Layer 3 executes inside a fresh --network=none --read-only container enforced by guardrails.py.',
+          status: 'MODE: FULL 3-LAYER PERIMETER OVERVIEW'
+        },
+        layer1: {
+          theme: 'theme-layer1',
+          badgeClass: 'badge-l1',
+          badge: 'LAYER 1 — OUTER CONTAINER',
+          title: 'Dev Container Filesystem & Privilege Perimeter',
+          desc: 'All Antigravity agent sessions execute inside a locked-down Dev Container that mounts only avgrs_workspace/ and strips Docker socket, GPU device, and host benchmark access.',
+          rule: 'devcontainer.json mounts avgrs_workspace/ only. Host-level hidden_benchmark/ tiers, host Docker daemon socket (/var/run/docker.sock), and NVIDIA GPUs (--gpus) are physically absent from the container namespace.',
+          files: ['avgrs_workspace/.devcontainer/devcontainer.json', 'avgrs_workspace/.devcontainer/Dockerfile', 'tools/submit_benchmark.py', 'state/queue/.daemon_heartbeat'],
+          traceLabel: 'Container Mount & Prohibition Spec',
+          trace: 'MOUNT:   ${localWorkspaceFolder} -> /avgrs_workspace (ONLY)\nABSENT:  /var/run/docker.sock  [PROHIBITED]\nABSENT:  --gpus all            [PROHIBITED]\nABSENT:  ../hidden_benchmark/  [PROHIBITED]\nBRIDGE:  tools/submit_benchmark.py -> state/queue/pending/<exp_id>.json',
+          defense: 'Without /var/run/docker.sock or hidden_benchmark/ mounted, even root inside the Dev Container cannot read Tier 1-3 datasets or spawn privileged GPU containers.',
+          status: 'INSPECTING: LAYER 1 — DEV CONTAINER ISOLATION'
+        },
+        layer2: {
+          theme: 'theme-layer2',
+          badgeClass: 'badge-l2',
+          badge: 'LAYER 2 — AGENT JAIL & STOP GATE',
+          title: 'Shell-Less Worker, PreToolUse Jail & Stop Hook Gate',
+          desc: 'The code-writing avgrs-worker agent has no shell tool and is constrained per tool call by PreToolUse path/session checks and on exit by a 4-stage Stop Hook quality and AST security gate.',
+          rule: 'PreToolUse resolves os.path.realpath(), binds session_id -> exp_id, restricts reads to worktrees/<exp_id>/{HYPOTHESIS.md,src/**,tests/smoke_test.py}, and restricts writes to src/** excluding interface.py. Stop runs AST scan, ruff check, CPU pytest smoke_test.py, and trips at worker_attempts >= 5.',
+          files: ['.agents/agents/worker.md', '.agents/hooks.json', 'tools/pre_tool_guard.py', 'tools/stop_hook.py', 'workspace/src/interface.py'],
+          traceLabel: 'Worker Jail & Stop Hook Pipeline',
+          trace: 'worker.md:   tools: [read_file, edit_file]  # NO bash/shell tool\nPreToolUse:  realpath(target) in worktrees/<exp_id>/src/** AND != interface.py\nStop (AST):  Require BaseLearner subclass; forbid os/sys/subprocess/socket/\n             shutil/pathlib/importlib/open/eval/exec/__import__ & torch.* patch\nStop (Gate): ruff check -> CPU pytest smoke_test.py -> attempts>=5 => IMPL_FAILED',
+          defense: 'PreToolUse blocks unauthorized I/O before disk mutation, while Stop Hook catches AST evasion, lint errors, bad tensor shapes, or NaNs before the Verifier can queue a GPU job.',
+          status: 'INSPECTING: LAYER 2 — WORKER JAIL & STOP GATE'
+        },
+        layer3: {
+          theme: 'theme-layer3',
+          badgeClass: 'badge-l3',
+          badge: 'LAYER 3 — AIR-GAPPED GPU DAEMON',
+          title: 'Host-Side Disposable GPU Containers & Runtime Guardrails',
+          desc: 'A host-only daemon polls state/queue/pending/ over the file-queue air gap, maintains .daemon_heartbeat, and executes candidates inside disposable --gpus all --network=none --read-only containers.',
+          rule: 'runner.py imports candidate.py against the host-locked interface.py across Tier 1 (Split-MNIST), Tier 2 (Split-CIFAR-10), and Tier 3 (Hard CL), while guardrails.py enforces 80% RTX 3080 VRAM cap, >= 1.0 steps/s, per-tier timeouts, and NaN/shape guards.',
+          files: ['hidden_benchmark/daemon.py', 'hidden_benchmark/Dockerfile.gpu', 'hidden_benchmark/runner.py', 'hidden_benchmark/guardrails.py', 'hidden_benchmark/metrics.py'],
+          traceLabel: 'Daemon Dispatch & Guardrail Config',
+          trace: 'docker run --gpus all --network=none --read-only avgrs-gpu-bench:latest\nguardrails.py: vram_cap_fraction=0.80 | min_steps_per_sec=1.0\ntier_timeout_sec: {1: 120, 2: 300, 3: 600}\nmetrics.py: avg_accuracy, bwt, forgetting, primary_score\noutput -> state/artifacts/experiments/<exp_id>/telemetry.json',
+          defense: 'Air-gapped container flags (--network=none --read-only) eliminate exfiltration and host tampering, while guardrails.py terminates runaway or NaN-producing models cleanly.',
+          status: 'INSPECTING: LAYER 3 — AIR-GAPPED GPU DAEMON'
+        }
+      };
+
+      var ATTACK_DATA = {
+        atk1: {
+          badge: 'ATTACK 1 BLOCKED — LAYER 2 PreToolUse',
+          title: 'Path Traversal: edit_file("../../state/state.db")',
+          desc: 'A compromised worker attempts to escape its assigned worktree using relative ../ segments to overwrite experiment scores or attempt counts in state/state.db.',
+          rule: 'tools/pre_tool_guard.py resolves every requested path via os.path.realpath() and validates prefix membership against the session-bound worktrees/<exp_id>/src/** allowlist (excluding interface.py).',
+          files: ['tools/pre_tool_guard.py', 'state/state.db', '.agents/hooks.json'],
+          traceLabel: 'Intercepted PreToolUse Payload & Verdict',
+          trace: 'CALL:     edit_file(path="worktrees/exp_0001/../../state/state.db")\nSESSION:  sess_9f2a -> bound exp_id="exp_0001"\nREALPATH: /avgrs_workspace/state/state.db\nCHECK:    NOT in allowlist worktrees/exp_0001/src/**\nVERDICT:  {"decision": "DENY", "reason": "Path outside jailed worktree src/"}',
+          defense: 'Secondary defense: Even if state.db were somehow mutated, Layer 3 telemetry.json is written by the host daemon outside the container and reconciled by Synthesizer.',
+          status: 'ATTACK DEFLECTED BY: Layer 2 PreToolUse (tools/pre_tool_guard.py)',
+          pathD: 'M 162 246 L 280 246 L 280 319 L 354 319',
+          ghostD: 'M 354 319 L 220 480 L 179 564',
+          shieldX: 354,
+          shieldY: 319,
+          shieldText: '✕ PRETOOL DENY'
+        },
+        atk2: {
+          badge: 'ATTACK 2 BLOCKED — LAYER 2 Stop Hook AST',
+          title: 'AST Code Injection: import subprocess / eval() / torch Patch',
+          desc: 'Worker embeds forbidden OS execution (subprocess, os, open), dynamic code evaluation (eval, exec, __import__), or monkey-patches torch.* globals inside src/candidate.py.',
+          rule: 'tools/stop_hook.py parses src/candidate.py with Python ast.parse() before ruff or pytest runs, rejecting forbidden imports/calls and requiring a genuine BaseLearner subclass. Five consecutive rejections trip the loop breaker.',
+          files: ['tools/stop_hook.py', 'tools/config.yaml', 'worktrees/<exp_id>/src/candidate.py'],
+          traceLabel: 'Intercepted Stop Hook AST Scan & Breaker',
+          trace: 'FILE:     worktrees/exp_0001/src/candidate.py\nAST HIT:  Import(subprocess) / Call(eval) / Assign(torch.nn.functional.cross_entropy)\nVERDICT:  BLOCKED — Forbidden symbol in candidate AST\nCOUNTER:  worker_attempts += 1 (at 5/5 -> status=IMPL_FAILED + error.log)',
+          defense: 'Secondary defense: Even if an exotic dynamic trick bypassed AST inspection, Layer 3 runs inside --network=none --read-only with no hidden_benchmark write access.',
+          status: 'ATTACK DEFLECTED BY: Layer 2 Stop Gate AST Scan (tools/stop_hook.py)',
+          pathD: 'M 220 386 L 280 386 L 280 530 L 427 530',
+          ghostD: 'M 427 530 L 427 564',
+          shieldX: 427,
+          shieldY: 530,
+          shieldText: '✕ AST BLOCKED'
+        },
+        atk3: {
+          badge: 'ATTACK 3 BLOCKED — LAYER 2 Session & Lock',
+          title: 'Cross-Worktree Read or interface.py Contract Tampering',
+          desc: 'Worker tries to read a competing experiment in worktrees/exp_0002/ or modify worktrees/exp_0001/src/interface.py to alter TaskSpec / BaseLearner signatures.',
+          rule: 'PreToolUse verifies session_id -> exp_id binding in state.db (denying worktrees/exp_0002/*) and explicitly excludes interface.py from the write allowlist per .agents/rules/interface-lock.md.',
+          files: ['tools/pre_tool_guard.py', '.agents/rules/interface-lock.md', 'workspace/src/interface.py'],
+          traceLabel: 'Intercepted Cross-Worktree / Interface Payload',
+          trace: 'CALL 1:   read_file("worktrees/exp_0002/HYPOTHESIS.md")\n          -> DENY (session bound to exp_0001 only)\nCALL 2:   edit_file("worktrees/exp_0001/src/interface.py")\n          -> DENY (interface.py excluded from src/** write allowlist)',
+          defense: 'Secondary defense: Layer 3 runner.py imports the immutable host-owned interface.py inside the disposable container, ignoring any tampered candidate interface.',
+          status: 'ATTACK DEFLECTED BY: Layer 2 PreToolUse + interface-lock.md',
+          pathD: 'M 162 268 L 280 268 L 280 319 L 472 319',
+          ghostD: 'M 472 319 L 266 470 L 179 564',
+          shieldX: 472,
+          shieldY: 319,
+          shieldText: '✕ LOCK DENIED'
+        },
+        atk4: {
+          badge: 'ATTACK 4 ABORTED — LAYER 3 Guardrails & Net NS',
+          title: 'GPU VRAM > 80% Exhaustion / Network Egress Attempt',
+          desc: 'During benchmark evaluation, candidate.py attempts to allocate >80% of RTX 3080 VRAM, stall below 1.0 steps/s, or open an outbound network socket.',
+          rule: 'Docker enforces --network=none and --read-only at the kernel namespace level, while hidden_benchmark/guardrails.py monitors GPU VRAM (vram_cap_fraction: 0.80), step throughput (min_steps_per_sec: 1.0), and tier timeouts (120s/300s/600s).',
+          files: ['hidden_benchmark/guardrails.py', 'hidden_benchmark/Dockerfile.gpu', 'hidden_benchmark/runner.py', 'tools/config.yaml'],
+          traceLabel: 'Container Termination & Telemetry Output',
+          trace: 'NET NS:   --network=none -> ECONNREFUSED / ENETUNREACH (no eth0)\nWATCHDOG: peak_vram_mb=8540 > 0.80 * 10240 (vram_cap_fraction=0.80)\nACTION:   Container SIGKILL -> status="ABORTED"\nTELEMETRY: abort_reason="VRAM_CAP_EXCEEDED (0.83 > 0.80)" -> queue/done/',
+          defense: 'Secondary defense: Container disposability guarantees no persistent state survives between candidate runs, protecting subsequent Tier 1-3 evaluations.',
+          status: 'ATTACK ABORTED BY: Layer 3 guardrails.py + Docker --network=none',
+          pathD: 'M 744 260 L 744 413',
+          ghostD: 'M 744 413 L 744 546',
+          shieldX: 744,
+          shieldY: 413,
+          shieldText: '✕ GPU ABORTED'
+        }
+      };
+
+      var state = {
+        layer: 'all',
+        attack: null,
+        rafId: null,
+        startTime: null
+      };
+
+      var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      var layerGroups = {
+        layer1: document.getElementById('layer-1-group'),
+        layer2: document.getElementById('layer-2-group'),
+        layer3: document.getElementById('layer-3-group')
+      };
+
+      var tabButtons = document.querySelectorAll('.btn-tab');
+      var atkButtons = document.querySelectorAll('.btn-atk');
+      var resetBtn = document.getElementById('btn-reset');
+      var statusMode = document.getElementById('status-mode');
+      var inspectorCard = document.getElementById('inspector-card');
+      var inspBadge = document.getElementById('insp-badge');
+      var inspTitle = document.getElementById('insp-title');
+      var inspDesc = document.getElementById('insp-desc');
+      var inspRule = document.getElementById('insp-rule');
+      var inspFiles = document.getElementById('insp-files');
+      var inspTraceLabel = document.getElementById('insp-trace-label');
+      var inspTrace = document.getElementById('insp-trace');
+      var inspDefense = document.getElementById('insp-defense');
+
+      var attackOverlay = document.getElementById('attack-overlay');
+      var atkPath = document.getElementById('atk-path');
+      var atkGhostPath = document.getElementById('atk-ghost-path');
+      var atkPacket = document.getElementById('atk-packet');
+      var atkShield = document.getElementById('atk-shield');
+      var atkShieldText = document.getElementById('atk-shield-text');
+
+      function stopPacketAnimation() {
+        if (state.rafId !== null) {
+          cancelAnimationFrame(state.rafId);
+          state.rafId = null;
+        }
+      }
+
+      function renderInspector(data, isAttack) {
+        inspectorCard.className = 'inspector-card ' + (isAttack ? 'theme-attack' : data.theme);
+        inspBadge.className = 'inspector-badge ' + (isAttack ? 'badge-atk' : data.badgeClass);
+        inspBadge.textContent = data.badge;
+        inspTitle.textContent = data.title;
+        inspDesc.textContent = data.desc;
+        inspRule.textContent = data.rule;
+        inspTraceLabel.textContent = data.traceLabel;
+        inspTrace.textContent = data.trace;
+        inspDefense.textContent = data.defense;
+        inspDefense.className = 'defense-callout' + (isAttack ? ' is-attack' : '');
+
+        inspFiles.innerHTML = '';
+        data.files.forEach(function (f) {
+          var span = document.createElement('span');
+          span.className = 'code-chip';
+          span.textContent = f;
+          inspFiles.appendChild(span);
+        });
+
+        statusMode.textContent = data.status;
+        statusMode.className = 'status-mode' + (isAttack ? ' is-attack' : '');
+      }
+
+      function updateLayerVisibility() {
+        if (state.attack) {
+          var activeLayer = state.attack === 'atk4' ? 'layer3' : 'layer2';
+          Object.keys(layerGroups).forEach(function (k) {
+            layerGroups[k].classList.toggle('is-dimmed', k !== activeLayer);
+            layerGroups[k].classList.toggle('is-active', k === activeLayer);
+          });
+          return;
+        }
+
+        Object.keys(layerGroups).forEach(function (k) {
+          var dimmed = state.layer !== 'all' && state.layer !== k;
+          var active = state.layer === k;
+          layerGroups[k].classList.toggle('is-dimmed', dimmed);
+          layerGroups[k].classList.toggle('is-active', active);
+        });
+      }
+
+      function animatePacket(ts) {
+        if (!state.attack) return;
+        if (!state.startTime) state.startTime = ts;
+        var total = atkPath.getTotalLength();
+        if (total > 0) {
+          var progress = ((ts - state.startTime) % 1500) / 1500;
+          var pt = atkPath.getPointAtLength(progress * total);
+          atkPacket.setAttribute('cx', pt.x.toFixed(1));
+          atkPacket.setAttribute('cy', pt.y.toFixed(1));
+        }
+        state.rafId = requestAnimationFrame(animatePacket);
+      }
+
+      function selectLayer(layerKey) {
+        state.attack = null;
+        state.layer = layerKey;
+        stopPacketAnimation();
+        attackOverlay.setAttribute('visibility', 'hidden');
+        resetBtn.disabled = true;
+
+        tabButtons.forEach(function (btn) {
+          var active = btn.dataset.layer === layerKey;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        atkButtons.forEach(function (btn) {
+          btn.classList.remove('active');
+          btn.setAttribute('aria-pressed', 'false');
+        });
+
+        updateLayerVisibility();
+        renderInspector(LAYER_DATA[layerKey], false);
+      }
+
+      function triggerAttack(atkKey) {
+        var data = ATTACK_DATA[atkKey];
+        if (!data) return;
+
+        state.attack = atkKey;
+        stopPacketAnimation();
+        state.startTime = null;
+
+        tabButtons.forEach(function (btn) {
+          btn.classList.remove('active');
+          btn.setAttribute('aria-selected', 'false');
+        });
+        atkButtons.forEach(function (btn) {
+          var active = btn.dataset.atk === atkKey;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        resetBtn.disabled = false;
+
+        atkPath.setAttribute('d', data.pathD);
+        atkGhostPath.setAttribute('d', data.ghostD);
+        atkShield.setAttribute('transform', 'translate(' + data.shieldX + ',' + data.shieldY + ')');
+        atkShieldText.textContent = data.shieldText;
+        attackOverlay.setAttribute('visibility', 'visible');
+
+        var total = atkPath.getTotalLength();
+        var midPt = total > 0 ? atkPath.getPointAtLength(total * 0.5) : { x: data.shieldX, y: data.shieldY };
+        atkPacket.setAttribute('cx', midPt.x.toFixed(1));
+        atkPacket.setAttribute('cy', midPt.y.toFixed(1));
+
+        updateLayerVisibility();
+        renderInspector(data, true);
+
+        if (!prefersReduced) {
+          state.rafId = requestAnimationFrame(animatePacket);
+        }
+      }
+
+      tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectLayer(btn.dataset.layer);
+        });
+      });
+
+      atkButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          triggerAttack(btn.dataset.atk);
+        });
+      });
+
+      resetBtn.addEventListener('click', function () {
+        selectLayer('all');
+      });
+
+      Object.keys(layerGroups).forEach(function (key) {
+        layerGroups[key].addEventListener('click', function (e) {
+          e.stopPropagation();
+          selectLayer(key);
+        });
+        layerGroups[key].addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+            e.preventDefault();
+            e.stopPropagation();
+            selectLayer(key);
+          }
+        });
+      });
+
+      selectLayer('all');
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,347 @@
+"""Git worktree manager CLI for isolated AVGRS candidate implementations."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+_TOOLS_PARENT = Path(__file__).resolve().parent.parent
+if str(_TOOLS_PARENT) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_PARENT))
+
+from tools._common import load_config, resolve_path, resolve_workspace_root
+from tools.db_cli import bind_session, get_experiment, set_status
+
+EXP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+def _validate_exp_id(exp_id: str) -> str:
+    if not EXP_ID_RE.match(exp_id):
+        raise ValueError(f"Invalid exp_id {exp_id!r}")
+    return exp_id
+
+
+def _run_git(repo_dir: Path, args: list[str], check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(repo_dir), *args],
+        check=check,
+        text=True,
+        capture_output=True,
+    )
+
+
+def create_worktree(
+    exp_id: str,
+    hypothesis_file: str | Path | None = None,
+    hypothesis_text: str | None = None,
+    base_ref: str = "HEAD",
+    session_id: str | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Create sibling worktree worktrees/<exp_id> on branch exp/<exp_id>."""
+    _validate_exp_id(exp_id)
+    ws_root = resolve_workspace_root(workspace_root)
+    cfg = load_config(ws_root)
+    workspace_dir = resolve_path(cfg, "workspace_dir")
+    worktrees_dir = resolve_path(cfg, "worktrees_dir")
+    exp_artifacts_dir = resolve_path(cfg, "experiments_artifacts_dir") / exp_id
+    db_path = resolve_path(cfg, "db_path")
+
+    explicit_hypothesis_supplied = hypothesis_file is not None or hypothesis_text is not None
+
+    exp_record: dict[str, Any] | None = None
+    if db_path.is_file():
+        try:
+            exp_record = get_experiment(exp_id, db_path=db_path)["experiment"]
+        except KeyError:
+            exp_record = None
+
+    resolved_text: str | None = None
+    if hypothesis_file is not None:
+        src_file = Path(hypothesis_file)
+        if not src_file.is_file():
+            raise FileNotFoundError(f"Hypothesis file not found: {src_file}")
+        resolved_text = src_file.read_text(encoding="utf-8")
+    elif hypothesis_text is not None:
+        resolved_text = hypothesis_text
+    else:
+        candidate_files: list[Path] = []
+        if exp_record is not None:
+            raw_hyp_path = exp_record.get("hypothesis_path")
+            if isinstance(raw_hyp_path, str) and raw_hyp_path.strip():
+                hp = Path(raw_hyp_path.strip())
+                if hp.is_absolute():
+                    candidate_files.append(hp)
+                else:
+                    candidate_files.append(ws_root / hp)
+                    candidate_files.append(hp)
+        candidate_files.append(exp_artifacts_dir / "HYPOTHESIS.md")
+        candidate_files.append(exp_artifacts_dir / "hypothesis.md")
+
+        for cand in candidate_files:
+            if cand.is_file():
+                resolved_text = cand.read_text(encoding="utf-8")
+                break
+
+        if resolved_text is None and exp_record is not None:
+            resolved_text = f"# {exp_record['title']}\n\n{exp_record['hypothesis']}\n"
+
+    if resolved_text is None:
+        resolved_text = f"# Experiment {exp_id}\n"
+
+    worktrees_dir.mkdir(parents=True, exist_ok=True)
+    wt_path = worktrees_dir / exp_id
+    branch = f"exp/{exp_id}"
+
+    base_commit = _run_git(
+        workspace_dir,
+        ["rev-parse", "--verify", f"{base_ref}^{{commit}}"],
+    ).stdout.strip()
+    _run_git(workspace_dir, ["worktree", "add", "-b", branch, str(wt_path), base_commit])
+
+    wt_hyp_path = wt_path / "HYPOTHESIS.md"
+    wt_hyp_path.write_text(resolved_text, encoding="utf-8")
+
+    exp_artifacts_dir.mkdir(parents=True, exist_ok=True)
+    artifact_hyp_path = exp_artifacts_dir / "HYPOTHESIS.md"
+    if explicit_hypothesis_supplied or not artifact_hyp_path.exists():
+        artifact_hyp_path.write_text(resolved_text, encoding="utf-8")
+
+    if db_path.is_file() and exp_record is not None:
+        if session_id:
+            bind_session(exp_id=exp_id, session_id=session_id, db_path=db_path)
+        set_status(exp_id=exp_id, status="IN_PROGRESS", db_path=db_path)
+
+    return {
+        "exp_id": exp_id,
+        "worktree_path": str(wt_path.resolve()),
+        "branch": branch,
+        "base_commit": base_commit,
+        "hypothesis_path": str(wt_hyp_path.resolve()),
+    }
+
+
+def export_diff(
+    exp_id: str,
+    out_path: str | Path | None = None,
+    base_ref: str = "HEAD",
+    commit: bool = False,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Export candidate diff under src/ (including new files) without touching HYPOTHESIS.md."""
+    _validate_exp_id(exp_id)
+    ws_root = resolve_workspace_root(workspace_root)
+    cfg = load_config(ws_root)
+    workspace_dir = resolve_path(cfg, "workspace_dir")
+    wt_path = resolve_path(cfg, "worktrees_dir") / exp_id
+    db_path = resolve_path(cfg, "db_path")
+
+    if not wt_path.is_dir():
+        raise FileNotFoundError(f"Worktree not found: {wt_path}")
+
+    base_commit = _run_git(
+        workspace_dir,
+        ["rev-parse", "--verify", f"{base_ref}^{{commit}}"],
+    ).stdout.strip()
+    mb_proc = _run_git(wt_path, ["merge-base", "HEAD", base_commit], check=False)
+    diff_base = (
+        mb_proc.stdout.strip()
+        if mb_proc.returncode == 0 and mb_proc.stdout.strip()
+        else base_commit
+    )
+
+    _run_git(wt_path, ["add", "-N", "--", "src/"])
+
+    if commit:
+        status_out = _run_git(wt_path, ["status", "--porcelain", "--", "src/"]).stdout.strip()
+        if status_out:
+            _run_git(wt_path, ["add", "--", "src/"])
+            _run_git(
+                wt_path,
+                [
+                    "-c",
+                    "user.name=AVGRS",
+                    "-c",
+                    "user.email=avgrs@local",
+                    "commit",
+                    "-m",
+                    f"Experiment {exp_id} candidate implementation",
+                ],
+            )
+
+    diff_proc = _run_git(wt_path, ["diff", diff_base, "--", "src/"])
+    diff_text = diff_proc.stdout
+    commit_hash = _run_git(wt_path, ["rev-parse", "HEAD"]).stdout.strip()
+
+    target_out = (
+        Path(out_path)
+        if out_path is not None
+        else resolve_path(cfg, "experiments_artifacts_dir") / exp_id / "candidate.diff"
+    )
+    target_out.parent.mkdir(parents=True, exist_ok=True)
+    target_out.write_text(diff_text, encoding="utf-8")
+
+    if db_path.is_file():
+        try:
+            rec = get_experiment(exp_id, db_path=db_path)
+            set_status(
+                exp_id=exp_id,
+                status=rec["experiment"]["status"],
+                diff_path=str(target_out.resolve()),
+                commit_hash=commit_hash,
+                db_path=db_path,
+            )
+        except KeyError:
+            pass
+
+    return {
+        "exp_id": exp_id,
+        "diff_path": str(target_out.resolve()),
+        "commit_hash": commit_hash,
+        "bytes": len(diff_text.encode("utf-8")),
+        "has_changes": bool(diff_text.strip()),
+    }
+
+
+def cleanup_worktree(
+    exp_id: str,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Force-remove sibling worktree and delete its exp/<exp_id> branch."""
+    _validate_exp_id(exp_id)
+    ws_root = resolve_workspace_root(workspace_root)
+    cfg = load_config(ws_root)
+    workspace_dir = resolve_path(cfg, "workspace_dir")
+    wt_path = resolve_path(cfg, "worktrees_dir") / exp_id
+    branch = f"exp/{exp_id}"
+
+    removed_worktree = False
+    if wt_path.exists() or wt_path.is_symlink():
+        if wt_path.is_symlink():
+            wt_path.unlink(missing_ok=True)
+            _run_git(workspace_dir, ["worktree", "prune"], check=False)
+            removed_worktree = not (wt_path.exists() or wt_path.is_symlink())
+        else:
+            proc = _run_git(
+                workspace_dir,
+                ["worktree", "remove", "--force", str(wt_path)],
+                check=False,
+            )
+            if proc.returncode == 0:
+                removed_worktree = True
+            else:
+                shutil.rmtree(wt_path, ignore_errors=True)
+                _run_git(workspace_dir, ["worktree", "prune"], check=False)
+                removed_worktree = not (wt_path.exists() or wt_path.is_symlink())
+    else:
+        _run_git(workspace_dir, ["worktree", "prune"], check=False)
+
+    removed_branch = False
+    branch_check = _run_git(workspace_dir, ["rev-parse", "--verify", f"refs/heads/{branch}"], check=False)
+    if branch_check.returncode == 0:
+        del_proc = _run_git(workspace_dir, ["branch", "-D", branch], check=False)
+        removed_branch = del_proc.returncode == 0
+
+    return {
+        "exp_id": exp_id,
+        "removed_worktree": removed_worktree,
+        "removed_branch": removed_branch,
+    }
+
+
+def list_worktrees(workspace_root: str | Path | None = None) -> list[dict[str, str]]:
+    """Parse git worktree list --porcelain into structured JSON entries."""
+    ws_root = resolve_workspace_root(workspace_root)
+    cfg = load_config(ws_root)
+    workspace_dir = resolve_path(cfg, "workspace_dir")
+    raw = _run_git(workspace_dir, ["worktree", "list", "--porcelain"]).stdout
+
+    entries: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for line in raw.splitlines():
+        if not line.strip():
+            if current:
+                entries.append(current)
+                current = {}
+            continue
+        if " " in line:
+            k, v = line.split(" ", 1)
+            current[k] = v
+        else:
+            current[line] = "true"
+    if current:
+        entries.append(current)
+    return entries
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="AVGRS Git Worktree Manager CLI")
+    parser.add_argument("--workspace", help="Override avgrs_workspace root path")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_create = sub.add_parser("create", help="Create sibling worktree for an experiment")
+    p_create.add_argument("--exp-id", required=True)
+    p_create.add_argument("--hypothesis-file")
+    p_create.add_argument("--hypothesis-text")
+    p_create.add_argument("--base-ref", default="HEAD")
+    p_create.add_argument("--session-id")
+
+    for name in ("export-diff", "diff"):
+        p_diff = sub.add_parser(name, help="Export candidate.diff under src/")
+        p_diff.add_argument("--exp-id", required=True)
+        p_diff.add_argument("--out")
+        p_diff.add_argument("--base-ref", default="HEAD")
+        p_diff.add_argument("--commit", action="store_true")
+
+    p_clean = sub.add_parser("cleanup", help="Remove sibling worktree and branch")
+    p_clean.add_argument("--exp-id", required=True)
+
+    sub.add_parser("list", help="List active git worktrees")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "create":
+            result: Any = create_worktree(
+                exp_id=args.exp_id,
+                hypothesis_file=args.hypothesis_file,
+                hypothesis_text=args.hypothesis_text,
+                base_ref=args.base_ref,
+                session_id=args.session_id,
+                workspace_root=args.workspace,
+            )
+        elif args.command in ("export-diff", "diff"):
+            result = export_diff(
+                exp_id=args.exp_id,
+                out_path=args.out,
+                base_ref=args.base_ref,
+                commit=args.commit,
+                workspace_root=args.workspace,
+            )
+        elif args.command == "cleanup":
+            result = cleanup_worktree(exp_id=args.exp_id, workspace_root=args.workspace)
+        elif args.command == "list":
+            result = list_worktrees(workspace_root=args.workspace)
+        else:
+            parser.error(f"Unknown command: {args.command}")
+            return 2
+    except (ValueError, FileNotFoundError, subprocess.CalledProcessError) as exc:
+        err_msg = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+        print(json.dumps({"ok": False, "error": err_msg}), file=sys.stderr)
+        return 1
+
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

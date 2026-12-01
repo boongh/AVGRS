@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVGRS v0.4 — Closed-Loop Research Lifecycle</title>
+  <script>window.__avgrsErrors=[];addEventListener('error',function(e){window.__avgrsErrors.push(e.message||'error');});addEventListener('unhandledrejection',function(e){window.__avgrsErrors.push(String(e.reason));});</script>
+  <style>
+    :root {
+      --bg-canvas: #0b1120;
+      --bg-surface: #111827;
+      --bg-elevated: #1e293b;
+      --bg-inset: #070c17;
+      --border-subtle: #1f2937;
+      --border-strong: #334155;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-blue: #38bdf8;
+      --accent-indigo: #818cf8;
+      --accent-amber: #fbbf24;
+      --accent-emerald: #34d399;
+      --accent-cyan: #22d3ee;
+      --accent-purple: #c084fc;
+      --accent-crimson: #f87171;
+
+      --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'DejaVu Sans Mono', ui-monospace, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-shell {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 16px 24px 28px;
+    }
+
+    /* Header & Cross-Navigation */
+    .site-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: 14px;
+    }
+
+    .title-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      font-family: var(--font-mono);
+      color: var(--accent-blue);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .offline-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      font-family: var(--font-mono);
+      color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.10);
+      border: 1px solid rgba(52, 211, 153, 0.30);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .doc-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-surface);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .nav-tab {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: none;
+      color: var(--text-secondary);
+      transition: background 150ms ease, color 150ms ease;
+      white-space: nowrap;
+    }
+
+    .nav-tab:hover {
+      color: var(--text-primary);
+      background: var(--bg-elevated);
+    }
+
+    .nav-tab.active {
+      color: var(--text-primary);
+      background: var(--bg-elevated);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+    }
+
+    /* Interactive Toolbar */
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+    }
+
+    .scrubber-group, .playback-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .step-pills {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 11.8px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .btn:hover {
+      color: var(--text-primary);
+      border-color: #475569;
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--accent-blue);
+      outline-offset: 2px;
+    }
+
+    .btn-step.active {
+      color: var(--text-primary);
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--accent-blue);
+    }
+
+    .btn-step.active[data-step="3"],
+    .btn-step.active[data-step="4"] {
+      background: rgba(251, 191, 36, 0.16);
+      border-color: var(--accent-amber);
+    }
+
+    .btn-step.active[data-step="5"] {
+      background: rgba(52, 211, 153, 0.16);
+      border-color: var(--accent-emerald);
+    }
+
+    .btn-step.active[data-step="6"] {
+      background: rgba(34, 211, 238, 0.16);
+      border-color: var(--accent-cyan);
+    }
+
+    .btn-step.active[data-step="7"] {
+      background: rgba(192, 132, 252, 0.16);
+      border-color: var(--accent-purple);
+    }
+
+    .btn-play.is-playing {
+      color: var(--accent-emerald);
+      border-color: var(--accent-emerald);
+      background: rgba(52, 211, 153, 0.12);
+    }
+
+    .btn-failure {
+      border-color: rgba(248, 113, 113, 0.42);
+      color: #fca5a5;
+      background: rgba(248, 113, 113, 0.08);
+    }
+
+    .btn-failure.active {
+      color: #ffffff;
+      border-color: var(--accent-crimson);
+      background: rgba(248, 113, 113, 0.24);
+      box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.35);
+    }
+
+    .btn-hub.active {
+      color: #c7d2fe;
+      border-color: var(--accent-indigo);
+      background: rgba(129, 140, 248, 0.18);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    /* Main 2-Column Workspace */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.72fr) minmax(340px, 1fr);
+      gap: 18px;
+      align-items: start;
+      margin-bottom: 18px;
+    }
+
+    .diagram-card, .inspector-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 14px;
+      min-width: 0;
+    }
+
+    .svg-frame {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+
+    #loop-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1080 / 640;
+    }
+
+    .legend-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .legend-swatch {
+      display: inline-block;
+      width: 16px;
+      height: 2px;
+      vertical-align: middle;
+      margin-right: 5px;
+    }
+
+    /* Inspector Card */
+    .inspector-card {
+      border-left: 3px solid var(--accent-blue);
+      padding: 16px 18px;
+      overflow-wrap: anywhere;
+    }
+
+    .failure-banner {
+      display: none;
+      margin-bottom: 12px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: rgba(248, 113, 113, 0.13);
+      border: 1px solid rgba(248, 113, 113, 0.50);
+      font-size: 12px;
+      color: #fee2e2;
+    }
+
+    .failure-banner.visible {
+      display: block;
+    }
+
+    .inspector-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .stage-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      letter-spacing: 0.04em;
+    }
+
+    .inspector-title {
+      margin: 0 0 8px;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 12px;
+    }
+
+    .code-chip {
+      font-family: var(--font-mono);
+      font-size: 10.8px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      color: #cbd5e1;
+    }
+
+    .section-heading {
+      font-size: 10.8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin: 0 0 6px;
+    }
+
+    .bullet-list {
+      margin: 0 0 12px;
+      padding-left: 17px;
+      font-size: 12.6px;
+      color: var(--text-secondary);
+    }
+
+    .bullet-list li {
+      margin-bottom: 4px;
+    }
+
+    .io-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .io-box {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 11.8px;
+      color: var(--text-primary);
+    }
+
+    .io-label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+      text-transform: uppercase;
+    }
+
+    .code-box {
+      margin: 0 0 12px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.46;
+      color: #e2e8f0;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .branch-box {
+      background: rgba(251, 191, 36, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.34);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12.2px;
+      color: #fef3c7;
+    }
+
+    .branch-box.is-crimson {
+      background: rgba(248, 113, 113, 0.11);
+      border-color: rgba(248, 113, 113, 0.50);
+      color: #fee2e2;
+    }
+
+    /* Bottom 3-Card Reference Strip */
+    .ref-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .ref-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 15px 16px;
+      min-width: 0;
+    }
+
+    .ref-card h2 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ref-list {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 12.2px;
+      color: var(--text-secondary);
+    }
+
+    .ref-list li {
+      margin-bottom: 5px;
+    }
+
+    .ref-list code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-primary);
+      background: var(--bg-inset);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    /* SVG Interactive Styling */
+    .stage-node {
+      cursor: pointer;
+      transition: opacity 180ms ease;
+    }
+
+    .stage-node:focus {
+      outline: none;
+    }
+
+    .stage-node .node-box {
+      transition: stroke-width 180ms ease, stroke 180ms ease;
+    }
+
+    .stage-node.is-active .node-box {
+      stroke-width: 2.6;
+    }
+
+    .stage-node.is-dimmed {
+      opacity: 0.70;
+    }
+
+    .edge-path {
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: opacity 180ms ease, stroke-width 180ms ease;
+    }
+
+    .edge-path.is-dimmed {
+      opacity: 0.48;
+    }
+
+    .edge-path.is-active {
+      opacity: 1;
+      stroke-width: 2.8;
+    }
+
+    .edge-memory, .edge-loop-cue {
+      stroke-dasharray: 6 5;
+    }
+
+    .edge-branch {
+      stroke-dasharray: 6 4;
+      opacity: 0.35;
+    }
+
+    #loop-svg.failure-mode .edge-branch {
+      opacity: 1 !important;
+      stroke-width: 2.6;
+    }
+
+    #loop-svg.failure-mode #node-breaker {
+      opacity: 1 !important;
+    }
+
+    .edge-label-bg {
+      fill: #070c17;
+      stroke: #1f2937;
+      stroke-width: 1;
+    }
+
+    .edge-label-text {
+      font-family: var(--font-mono);
+      font-size: 9.2px;
+      font-weight: 600;
+      transition: opacity 180ms ease;
+    }
+
+    .edge-label-text.is-compact {
+      font-size: 8.3px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .stage-node, .edge-path { transition: none; }
+    }
+
+    /* Responsive Breakpoints (1024px & narrow viewports) */
+    @media (max-width: 1179px) {
+      .page-shell { padding: 14px 16px 24px; }
+      .workspace-grid {
+        grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+        gap: 14px;
+      }
+      .inspector-card { padding: 14px; }
+    }
+
+    @media (max-width: 959px) {
+      .workspace-grid { grid-template-columns: 1fr; }
+      .ref-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="site-header">
+      <div class="title-block">
+        <div class="title-row">
+          <span class="version-pill">AVGRS v0.4</span>
+          <h1>Closed-Loop Research Lifecycle</h1>
+          <span class="offline-pill">OFFLINE SELF-CONTAINED</span>
+        </div>
+        <p class="subtitle">7-stage verifier-gated continual learning pipeline with SQLite + FTS5 lineage memory, retry loops, and circuit breaker feedback.</p>
+      </div>
+      <nav class="doc-nav" aria-label="AVGRS Explainers">
+        <a class="nav-tab" href="./explainer_isolation_architecture.html">1. 3-Layer Isolation</a>
+        <a class="nav-tab active" href="./explainer_research_loop.html" aria-current="page">2. Research Loop</a>
+      </nav>
+    </header>
+
+    <section class="toolbar" aria-label="Research loop controls">
+      <div class="scrubber-group">
+        <button id="btn-prev" class="btn" type="button">&larr; Prev</button>
+        <div class="step-pills" role="group" aria-label="Research stages">
+          <button id="btn-step-1" class="btn btn-step active" type="button" data-step="1"><span class="dot" style="background:#38bdf8;"></span>1 Orchestrator</button>
+          <button id="btn-step-2" class="btn btn-step" type="button" data-step="2"><span class="dot" style="background:#38bdf8;"></span>2 Researcher</button>
+          <button id="btn-step-3" class="btn btn-step" type="button" data-step="3"><span class="dot" style="background:#fbbf24;"></span>3 Worker</button>
+          <button id="btn-step-4" class="btn btn-step" type="button" data-step="4"><span class="dot" style="background:#fbbf24;"></span>4 Stop Hook</button>
+          <button id="btn-step-5" class="btn btn-step" type="button" data-step="5"><span class="dot" style="background:#34d399;"></span>5 Verifier</button>
+          <button id="btn-step-6" class="btn btn-step" type="button" data-step="6"><span class="dot" style="background:#22d3ee;"></span>6 GPU Daemon</button>
+          <button id="btn-step-7" class="btn btn-step" type="button" data-step="7"><span class="dot" style="background:#c084fc;"></span>7 Synthesizer</button>
+        </div>
+        <button id="btn-next" class="btn" type="button">Next &rarr;</button>
+      </div>
+
+      <div class="playback-group">
+        <button id="btn-play-pause" class="btn btn-play" type="button" aria-pressed="false">&#9654; Play Loop</button>
+        <button id="btn-failure-branch" class="btn btn-failure" type="button" aria-pressed="false">&#9889; Show Failure / Retry Branch</button>
+        <button id="btn-db-hub" class="btn btn-hub" type="button">SQLite+FTS5 DB</button>
+      </div>
+    </section>
+
+    <main class="workspace-grid">
+      <section class="diagram-card" aria-label="Research Loop State Machine Diagram">
+        <div class="svg-frame">
+          <svg id="loop-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 640" width="100%" height="auto" role="img" aria-label="AVGRS v0.4 Closed-Loop Research Lifecycle State Machine">
+            <defs>
+              <pattern id="loop-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+                <circle cx="2" cy="2" r="0.8" fill="#1e293b"/>
+              </pattern>
+
+              <marker id="arrow-happy" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#38bdf8"/>
+              </marker>
+              <marker id="arrow-emerald" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#34d399"/>
+              </marker>
+              <marker id="arrow-memory" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#818cf8"/>
+              </marker>
+              <marker id="arrow-retry" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#fbbf24"/>
+              </marker>
+              <marker id="arrow-crimson" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#f87171"/>
+              </marker>
+
+              <filter id="glow-soft" x="-25%" y="-25%" width="150%" height="150%">
+                <feGaussianBlur stdDeviation="3" result="blur"/>
+                <feMerge>
+                  <feMergeNode in="blur"/>
+                  <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+              </filter>
+            </defs>
+
+            <rect x="0" y="0" width="1080" height="640" fill="url(#loop-dots)"/>
+
+            <!-- EDGES LAYER -->
+            <g id="edges-layer">
+              <!-- Happy Path -->
+              <path id="edge-1-2" class="edge-path" stroke="#38bdf8" marker-end="url(#arrow-happy)" d="M 254 81 L 382 81"/>
+              <path id="edge-2-3" class="edge-path" stroke="#38bdf8" marker-end="url(#arrow-happy)" d="M 604 81 L 732 81"/>
+              <path id="edge-3-4" class="edge-path" stroke="#fbbf24" marker-end="url(#arrow-retry)" d="M 844 128 L 844 248"/>
+              <path id="edge-4-5" class="edge-path" stroke="#34d399" marker-end="url(#arrow-emerald)" d="M 844 360 L 844 510"/>
+              <path id="edge-5-6" class="edge-path" stroke="#22d3ee" marker-end="url(#arrow-emerald)" d="M 734 559 L 606 559"/>
+              <path id="edge-6-7" class="edge-path" stroke="#c084fc" marker-end="url(#arrow-happy)" d="M 384 559 L 256 559"/>
+
+              <!-- Loop Cue (Synthesizer -> Orchestrator next batch) -->
+              <path id="edge-7-1-loop" class="edge-path edge-loop-cue" stroke="#c084fc" marker-end="url(#arrow-happy)" d="M 122 512 L 122 130"/>
+
+              <!-- Lineage Memory Hub Edges -->
+              <path id="edge-7-db" class="edge-path edge-memory" stroke="#818cf8" marker-end="url(#arrow-memory)" d="M 196 512 C 208 418, 266 336, 324 322"/>
+              <path id="edge-db-1" class="edge-path edge-memory" stroke="#818cf8" marker-end="url(#arrow-memory)" d="M 362 242 C 330 184, 240 174, 198 130"/>
+              <path id="edge-db-2" class="edge-path edge-memory" stroke="#818cf8" marker-end="url(#arrow-memory)" d="M 516 242 L 516 130"/>
+
+              <!-- Failure / Retry / Dead-End Branches -->
+              <path id="edge-4-3-retry" class="edge-path edge-branch" stroke="#fbbf24" marker-end="url(#arrow-retry)" d="M 954 305 C 1026 305, 1026 81, 956 81"/>
+              <path id="edge-4-breaker" class="edge-path edge-branch" stroke="#f87171" marker-end="url(#arrow-crimson)" d="M 734 338 L 664 338 Q 650 338, 650 352 L 650 400"/>
+              <path id="edge-breaker-7" class="edge-path edge-branch" stroke="#f87171" marker-end="url(#arrow-crimson)" d="M 516 435 C 360 435, 254 454, 218 510"/>
+              <path id="edge-dead-end" class="edge-path edge-branch" stroke="#f87171" marker-end="url(#arrow-crimson)" d="M 456 242 L 456 130"/>
+            </g>
+
+            <!-- EDGE LABELS -->
+            <g id="edge-labels">
+              <rect class="edge-label-bg" x="267" y="52" width="104" height="19" rx="4"/>
+              <text class="edge-label-text is-compact" x="319" y="64.5" text-anchor="middle" fill="#7dd3fc">batch + 2-hop CTE</text>
+
+              <rect class="edge-label-bg" x="621" y="38" width="96" height="33" rx="5"/>
+              <text class="edge-label-text is-compact" x="669" y="51.5" text-anchor="middle" fill="#7dd3fc">HYPOTHESIS.md</text>
+              <text class="edge-label-text is-compact" x="669" y="64.5" text-anchor="middle" fill="#bae6fd">+ worktree</text>
+
+              <rect class="edge-label-bg" x="856" y="179" width="86" height="19" rx="4"/>
+              <text class="edge-label-text" x="899" y="191.5" text-anchor="middle" fill="#fde68a">candidate.py</text>
+
+              <rect class="edge-label-bg" x="856" y="426" width="108" height="19" rx="4"/>
+              <text class="edge-label-text is-compact" x="910" y="438.5" text-anchor="middle" fill="#6ee7b7">IMPL_READY (PASS)</text>
+
+              <rect class="edge-label-bg" x="617" y="530" width="104" height="19" rx="4"/>
+              <text class="edge-label-text is-compact" x="669" y="542.5" text-anchor="middle" fill="#67e8f9">pending/&lt;id&gt;.json</text>
+
+              <rect class="edge-label-bg" x="271" y="530" width="96" height="19" rx="4"/>
+              <text class="edge-label-text" x="319" y="542.5" text-anchor="middle" fill="#d8b4fe">telemetry.json</text>
+
+              <rect class="edge-label-bg" x="16" y="296" width="92" height="38" rx="5"/>
+              <text class="edge-label-text" x="62" y="310" text-anchor="middle" fill="#d8b4fe">next batch</text>
+              <text class="edge-label-text" x="62" y="327" text-anchor="middle" fill="#94a3b8">iteration</text>
+
+              <rect class="edge-label-bg" x="188" y="378" width="108" height="19" rx="4"/>
+              <text class="edge-label-text" x="242" y="390.5" text-anchor="middle" fill="#c7d2fe">finalize + edges</text>
+
+              <rect class="edge-label-bg" x="148" y="176" width="110" height="19" rx="4"/>
+              <text class="edge-label-text" x="203" y="188.5" text-anchor="middle" fill="#c7d2fe">2-hop CTE context</text>
+
+              <rect class="edge-label-bg" x="528" y="176" width="92" height="19" rx="4"/>
+              <text class="edge-label-text" x="574" y="188.5" text-anchor="middle" fill="#c7d2fe">FTS5 + priors</text>
+
+              <rect class="edge-label-bg" x="346" y="176" width="98" height="19" rx="4"/>
+              <text class="edge-label-text" x="395" y="188.5" text-anchor="middle" fill="#fca5a5">KNOWN_DEAD_END</text>
+
+              <rect class="edge-label-bg" x="966" y="174" width="92" height="38" rx="5"/>
+              <text class="edge-label-text" x="1012" y="188" text-anchor="middle" fill="#fde68a">attempt &lt; 5</text>
+              <text class="edge-label-text" x="1012" y="205" text-anchor="middle" fill="#fbbf24">Retry Worker</text>
+
+              <rect class="edge-label-bg" x="633" y="307" width="74" height="19" rx="4"/>
+              <text class="edge-label-text is-compact" x="670" y="319.5" text-anchor="middle" fill="#fca5a5">attempt==5</text>
+
+              <rect class="edge-label-bg" x="324" y="468" width="148" height="19" rx="4"/>
+              <text class="edge-label-text" x="398" y="480.5" text-anchor="middle" fill="#fca5a5">IMPL_FAILED + error.log</text>
+            </g>
+
+            <!-- NODES LAYER -->
+            <!-- Node 1: Orchestrator -->
+            <g id="node-1" class="stage-node is-active" data-node="1" tabindex="0" role="button" aria-label="Stage 1 Orchestrator">
+              <rect class="node-box" x="34" y="34" width="220" height="94" rx="11" fill="#111827" stroke="#38bdf8" stroke-width="2.4" filter="url(#glow-soft)"/>
+              <rect x="34" y="34" width="220" height="6" rx="3" fill="#38bdf8"/>
+              <text x="48" y="59" fill="#f1f5f9" font-size="13" font-weight="700">1. Orchestrator</text>
+              <text x="48" y="76" fill="#94a3b8" font-family="monospace" font-size="8.7">.agents/agents/orchestrator.md</text>
+              <text x="48" y="95" fill="#cbd5e1" font-size="10">• Checks heartbeat + state.db</text>
+              <text x="48" y="112" fill="#7dd3fc" font-family="monospace" font-size="8.6">db_cli list + context --hops 2</text>
+            </g>
+
+            <!-- Node 2: Researcher -->
+            <g id="node-2" class="stage-node" data-node="2" tabindex="0" role="button" aria-label="Stage 2 Researcher">
+              <rect class="node-box" x="384" y="34" width="220" height="94" rx="11" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+              <rect x="384" y="34" width="220" height="6" rx="3" fill="#38bdf8"/>
+              <text x="398" y="59" fill="#f1f5f9" font-size="13" font-weight="700">2. Researcher</text>
+              <text x="398" y="76" fill="#94a3b8" font-family="monospace" font-size="8.7">.agents/agents/researcher.md</text>
+              <text x="398" y="95" fill="#cbd5e1" font-size="10">• Searches FTS5 + literature</text>
+              <text x="398" y="112" fill="#7dd3fc" font-family="monospace" font-size="8.7">db_cli propose • EXTENDS/PIVOTS</text>
+            </g>
+
+            <!-- Node 3: Worker (Jailed) -->
+            <g id="node-3" class="stage-node" data-node="3" tabindex="0" role="button" aria-label="Stage 3 Worker Jailed">
+              <rect class="node-box" x="734" y="34" width="220" height="94" rx="11" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+              <rect x="734" y="34" width="220" height="6" rx="3" fill="#fbbf24"/>
+              <text x="748" y="59" fill="#f1f5f9" font-size="13" font-weight="700">3. Worker (Jailed)</text>
+              <text x="748" y="76" fill="#94a3b8" font-family="monospace" font-size="9.2">tools: [read_file, edit_file]</text>
+              <text x="748" y="95" fill="#cbd5e1" font-size="10">• Shell-less • PreToolUse jail</text>
+              <text x="748" y="112" fill="#fde68a" font-family="monospace" font-size="8.6">worktrees/&lt;id&gt;/src/candidate.py</text>
+            </g>
+
+            <!-- Node 4: Stop Hook (Gate) -->
+            <g id="node-4" class="stage-node" data-node="4" tabindex="0" role="button" aria-label="Stage 4 Stop Hook Gate">
+              <rect class="node-box" x="734" y="250" width="220" height="110" rx="11" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+              <rect x="734" y="250" width="220" height="6" rx="3" fill="#fbbf24"/>
+              <text x="748" y="275" fill="#f1f5f9" font-size="13" font-weight="700">4. Stop Hook (Gate)</text>
+              <text x="748" y="292" fill="#94a3b8" font-family="monospace" font-size="9.5">tools/stop_hook.py (hooks.json)</text>
+              <g transform="translate(748,302)">
+                <rect x="0" y="0" width="38" height="18" rx="4" fill="#1e293b" stroke="#fbbf24" stroke-width="0.9"/>
+                <text x="19" y="12.5" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="8.8" font-weight="700">AST</text>
+                <rect x="43" y="0" width="42" height="18" rx="4" fill="#1e293b" stroke="#fbbf24" stroke-width="0.9"/>
+                <text x="64" y="12.5" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="8.8" font-weight="700">ruff</text>
+                <rect x="90" y="0" width="48" height="18" rx="4" fill="#1e293b" stroke="#fbbf24" stroke-width="0.9"/>
+                <text x="114" y="12.5" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="8.8" font-weight="700">smoke</text>
+                <rect x="143" y="0" width="48" height="18" rx="4" fill="#1e293b" stroke="#f87171" stroke-width="0.9"/>
+                <text x="167" y="12.5" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="8.8" font-weight="700">cnt&lt;5</text>
+              </g>
+              <text x="748" y="342" fill="#cbd5e1" font-size="9.6">BaseLearner + CPU pytest + breaker</text>
+            </g>
+
+            <!-- Node 5: Verifier -->
+            <g id="node-5" class="stage-node" data-node="5" tabindex="0" role="button" aria-label="Stage 5 Verifier">
+              <rect class="node-box" x="734" y="512" width="220" height="94" rx="11" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+              <rect x="734" y="512" width="220" height="6" rx="3" fill="#34d399"/>
+              <text x="748" y="537" fill="#f1f5f9" font-size="13" font-weight="700">5. Verifier</text>
+              <text x="748" y="554" fill="#94a3b8" font-family="monospace" font-size="8.7">.agents/agents/verifier.md</text>
+              <text x="748" y="573" fill="#cbd5e1" font-size="9.8">• Checks .daemon_heartbeat (&lt;120s)</text>
+              <text x="748" y="590" fill="#6ee7b7" font-family="monospace" font-size="8.7">submit_benchmark.py -&gt; pending/</text>
+            </g>
+
+            <!-- Node 6: Host GPU Daemon -->
+            <g id="node-6" class="stage-node" data-node="6" tabindex="0" role="button" aria-label="Stage 6 Host GPU Daemon">
+              <rect class="node-box" x="384" y="512" width="220" height="94" rx="11" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+              <rect x="384" y="512" width="220" height="6" rx="3" fill="#22d3ee"/>
+              <text x="398" y="537" fill="#f1f5f9" font-size="13" font-weight="700">6. Host GPU Daemon</text>
+              <text x="398" y="554" fill="#94a3b8" font-family="monospace" font-size="8.6">hidden_benchmark/{daemon,runner}.py</text>
+              <text x="398" y="573" fill="#cbd5e1" font-size="9.2">• --gpus all --network=none --read-only</text>
+              <text x="398" y="590" fill="#67e8f9" font-family="monospace" font-size="8.8">Tiers 1-3 + 80% VRAM guardrails</text>
+            </g>
+
+            <!-- Node 7: Synthesizer -->
+            <g id="node-7" class="stage-node" data-node="7" tabindex="0" role="button" aria-label="Stage 7 Synthesizer">
+              <rect class="node-box" x="34" y="512" width="220" height="94" rx="11" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+              <rect x="34" y="512" width="220" height="6" rx="3" fill="#c084fc"/>
+              <text x="48" y="537" fill="#f1f5f9" font-size="13" font-weight="700">7. Synthesizer</text>
+              <text x="48" y="554" fill="#94a3b8" font-family="monospace" font-size="8.7">.agents/agents/synthesizer.md</text>
+              <text x="48" y="573" fill="#cbd5e1" font-size="9.8">• db_cli finalize + lineage edges</text>
+              <text x="48" y="590" fill="#d8b4fe" font-family="monospace" font-size="8.6">Flags CONTRADICTS &amp; KNOWN_DEAD_END</text>
+            </g>
+
+            <!-- Persistent Hub: SQLite + FTS5 Lineage DB -->
+            <g id="node-db" class="stage-node" data-node="db" tabindex="0" role="button" aria-label="SQLite plus FTS5 Lineage DB">
+              <rect class="node-box" x="326" y="242" width="280" height="126" rx="12" fill="#0f172a" stroke="#818cf8" stroke-width="1.8"/>
+              <text x="466" y="263" text-anchor="middle" fill="#c7d2fe" font-size="12.5" font-weight="700">SQLite + FTS5 Lineage DB</text>
+              <text x="466" y="282" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="9.5">state/state.db (tools/db_cli.py)</text>
+
+              <g transform="translate(340,294)">
+                <rect x="0" y="0" width="82" height="20" rx="4" fill="#1e293b" stroke="#4f46e5" stroke-width="0.9"/>
+                <text x="41" y="13.5" text-anchor="middle" fill="#e0e7ff" font-family="monospace" font-size="8.8">experiments</text>
+                <rect x="88" y="0" width="58" height="20" rx="4" fill="#1e293b" stroke="#4f46e5" stroke-width="0.9"/>
+                <text x="117" y="13.5" text-anchor="middle" fill="#e0e7ff" font-family="monospace" font-size="8.8">edges</text>
+                <rect x="152" y="0" width="100" height="20" rx="4" fill="#1e293b" stroke="#4f46e5" stroke-width="0.9"/>
+                <text x="202" y="13.5" text-anchor="middle" fill="#e0e7ff" font-family="monospace" font-size="8.8">literature</text>
+
+                <rect x="0" y="26" width="106" height="20" rx="4" fill="#1e293b" stroke="#6366f1" stroke-width="0.9"/>
+                <text x="53" y="39.5" text-anchor="middle" fill="#c7d2fe" font-family="monospace" font-size="8.6">experiments_fts</text>
+                <rect x="112" y="26" width="140" height="20" rx="4" fill="#1e293b" stroke="#6366f1" stroke-width="0.9"/>
+                <text x="182" y="39.5" text-anchor="middle" fill="#c7d2fe" font-family="monospace" font-size="8.6">literature_fts + 2-hop CTE</text>
+              </g>
+              <text x="466" y="358" text-anchor="middle" fill="#94a3b8" font-size="9.2">Persistent causal graph &amp; dead-end memory</text>
+            </g>
+
+            <!-- Circuit Breaker Node -->
+            <g id="node-breaker" class="stage-node" data-node="breaker" tabindex="0" role="button" aria-label="Circuit Breaker IMPL_FAILED">
+              <rect class="node-box" x="516" y="402" width="162" height="66" rx="9" fill="#2a0e14" stroke="#f87171" stroke-width="1.6" stroke-dasharray="4 3"/>
+              <text x="597" y="420" text-anchor="middle" fill="#fecaca" font-size="11.2" font-weight="700">Circuit Breaker</text>
+              <text x="597" y="439" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="9.4">attempt == 5</text>
+              <text x="597" y="456" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="9">IMPL_FAILED + error.log</text>
+            </g>
+
+            <!-- ANIMATED FLOW PACKETS LAYER -->
+            <g id="packet-layer"></g>
+          </svg>
+        </div>
+
+        <div class="legend-strip">
+          <div class="legend-items">
+            <span><span class="legend-swatch" style="background:#38bdf8;"></span>Solid = Happy Path</span>
+            <span><span class="legend-swatch" style="border-top:2px dashed #818cf8;background:none;"></span>Dashed Indigo = Lineage DB Read/Write</span>
+            <span><span class="legend-swatch" style="border-top:2px dashed #fbbf24;background:none;"></span>Dashed Amber = Retry Loop (attempt &lt; 5)</span>
+            <span><span class="legend-swatch" style="border-top:2px dashed #f87171;background:none;"></span>Dashed Crimson = Breaker &amp; KNOWN_DEAD_END</span>
+          </div>
+          <span id="loop-status-pill" style="font-family:var(--font-mono);color:var(--accent-blue);font-weight:700;">STAGE 01 / 07</span>
+        </div>
+      </section>
+
+      <aside id="inspector-card" class="inspector-card" aria-live="polite">
+        <div id="failure-banner" class="failure-banner">
+          <strong>Failure &amp; Retry Branches Active:</strong> Stop Hook retries Worker while <code>attempt &lt; 5</code>, trips <code>IMPL_FAILED</code> + <code>error.log</code> at <code>attempt == 5</code>, and Synthesizer logs <code>KNOWN_DEAD_END</code> back to Researcher.
+        </div>
+
+        <div class="inspector-head">
+          <span id="insp-badge" class="stage-badge">STAGE 01 / 07</span>
+        </div>
+        <h2 id="insp-title" class="inspector-title">1. Orchestrator</h2>
+        <div id="insp-files" class="chip-list"></div>
+
+        <h3 class="section-heading">What Happens Here</h3>
+        <ul id="insp-bullets" class="bullet-list"></ul>
+
+        <div class="io-grid">
+          <div class="io-box">
+            <span class="io-label">Inputs</span>
+            <span id="insp-in"></span>
+          </div>
+          <div class="io-box">
+            <span class="io-label">Outputs</span>
+            <span id="insp-out"></span>
+          </div>
+        </div>
+
+        <h3 class="section-heading">CLI / Hook / Container Contract</h3>
+        <pre id="insp-code" class="code-box"></pre>
+
+        <h3 class="section-heading">Failure Mode &amp; Branch Handling</h3>
+        <div id="insp-branch" class="branch-box"></div>
+      </aside>
+    </main>
+
+    <section class="ref-grid" aria-label="Pipeline Reference Summary">
+      <article class="ref-card">
+        <h2><span class="dot" style="background:#fbbf24;"></span>Stop Hook 4-Part Gate &amp; Breaker</h2>
+        <ul class="ref-list">
+          <li><strong>Role Filter:</strong> Non-worker roles bypass immediately.</li>
+          <li><strong>AST Scan:</strong> Enforces <code>BaseLearner</code>; blocks <code>os/sys/subprocess/socket/shutil/pathlib/importlib/open/eval/exec/__import__</code> &amp; <code>torch.*</code> monkey-patching.</li>
+          <li><strong>Lint &amp; Smoke:</strong> Runs <code>ruff check</code> + CPU <code>pytest smoke_test.py</code>.</li>
+          <li><strong>5-Attempt Breaker:</strong> <code>attempt &lt; 5</code> retries Worker; <code>attempt == 5</code> writes <code>IMPL_FAILED</code> + <code>error.log</code> -&gt; Synthesizer.</li>
+        </ul>
+      </article>
+
+      <article class="ref-card">
+        <h2><span class="dot" style="background:#818cf8;"></span>Lineage Graph &amp; Literature Taxonomy</h2>
+        <ul class="ref-list">
+          <li><strong>Tables:</strong> <code>experiments</code>, <code>edges</code>, <code>literature</code>, <code>experiment_literature</code>, plus FTS5 virtual tables <code>experiments_fts</code> &amp; <code>literature_fts</code>.</li>
+          <li><strong>Edge Relations:</strong> <code>EXTENDS</code>, <code>PIVOTS_FROM</code>, <code>CONTRADICTS</code>, <code>COMBINES</code>.</li>
+          <li><strong>Literature Categories:</strong> <code>KNOWN_BASELINE</code>, <code>KNOWN_DEAD_END</code>, <code>RELATED_PRIOR_ART</code>.</li>
+          <li><strong>Context Query:</strong> 2-hop recursive CTE bounds prompt context while preserving causal history.</li>
+        </ul>
+      </article>
+
+      <article class="ref-card">
+        <h2><span class="dot" style="background:#22d3ee;"></span>GPU Benchmark Tiers &amp; Guardrails</h2>
+        <ul class="ref-list">
+          <li><strong>Isolation:</strong> Disposable <code>--gpus all --network=none --read-only</code> containers (<code>avgrs-gpu-bench:latest</code>).</li>
+          <li><strong>Tiers:</strong> <code>tier1_split_mnist.py</code> (120s), <code>tier2_split_cifar10.py</code> (300s), <code>tier3_hard_cl.py</code> (600s).</li>
+          <li><strong>Guardrails:</strong> <code>vram_cap_fraction: 0.80</code>, <code>min_steps_per_sec: 1.0</code>, NaN &amp; shape checks.</li>
+          <li><strong>Metrics:</strong> <code>avg_accuracy</code>, <code>bwt</code>, <code>forgetting</code>, <code>primary_score</code> -&gt; <code>telemetry.json</code>.</li>
+        </ul>
+      </article>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var STAGES = {
+        '1': {
+          badge: 'STAGE 01 / 07',
+          color: '#38bdf8',
+          title: '1. Orchestrator',
+          files: ['.agents/agents/orchestrator.md', '.agents/workflows/run-research-batch.md', 'tools/db_cli.py', 'tools/worktree_cli.py'],
+          bullets: [
+            'Inspects state/state.db via db_cli.py list and 2-hop recursive CTE context to review recent scores, edges, and dead ends.',
+            'Verifies state/queue/.daemon_heartbeat health and passes batch context + 2-hop CTE to Researcher.',
+            'After Researcher proposes an experiment, provisions an isolated sibling git worktree (worktree_cli.py create) and binds session_id for Worker.'
+          ],
+          inp: '2-hop CTE context from state/state.db + clean workspace/.git/ HEAD',
+          out: 'Batch + 2-hop CTE brief to Researcher; sibling worktrees/<exp_id>/ + bound session_id for Worker',
+          code: 'python3 tools/db_cli.py list --limit 10\npython3 tools/db_cli.py context --exp-id exp_0004 --hops 2\n# After Researcher proposes exp_0005:\npython3 tools/worktree_cli.py create --exp-id exp_0005 --session-id sess_0005',
+          branch: 'Aborts batch cleanly if workspace/.git/ is dirty or sibling worktree creation fails before any agent writes code.',
+          edges: ['edge-db-1', 'edge-1-2', 'edge-7-1-loop']
+        },
+        '2': {
+          badge: 'STAGE 02 / 07',
+          color: '#38bdf8',
+          title: '2. Researcher',
+          files: ['.agents/agents/researcher.md', 'tools/db_cli.py', 'state/artifacts/experiments/<exp_id>/HYPOTHESIS.md'],
+          bullets: [
+            'Searches experiments_fts and literature_fts via db_cli.py search for baselines and KNOWN_DEAD_END entries.',
+            'Registers the proposal in state.db via db_cli.py propose with required --title, --hypothesis, and causal lineage edge.',
+            'Authors HYPOTHESIS.md detailing model architecture, continual-learning loss terms, and hyperparameters for worktree handoff.'
+          ],
+          inp: 'batch + 2-hop CTE context, experiments_fts, literature_fts, KNOWN_DEAD_END priors',
+          out: 'PROPOSED row + lineage edges in state.db + HYPOTHESIS.md (+ provisioned worktree handoff)',
+          code: 'python3 tools/db_cli.py search --query "EWC Fisher replay"\npython3 tools/db_cli.py propose --exp-id exp_0005 --title "..." \\\n  --hypothesis "..." --parent exp_0003 --relation EXTENDS',
+          branch: 'KNOWN_DEAD_END entries from previous Synthesizer cycles block repeating architectures with known catastrophic forgetting or OOM failures.',
+          edges: ['edge-1-2', 'edge-db-2', 'edge-2-3', 'edge-dead-end']
+        },
+        '3': {
+          badge: 'STAGE 03 / 07',
+          color: '#fbbf24',
+          title: '3. Worker (Jailed)',
+          files: ['.agents/agents/worker.md', 'tools/pre_tool_guard.py', 'worktrees/<exp_id>/src/candidate.py'],
+          bullets: [
+            'Declared with tools: [read_file, edit_file] only — completely shell-less (no bash or terminal tool).',
+            'Every tool call is intercepted by PreToolUse (tools/pre_tool_guard.py) via os.path.realpath() and session_id -> exp_id binding.',
+            'Implements BaseLearner inside worktrees/<exp_id>/src/candidate.py without touching interface.py.'
+          ],
+          inp: 'HYPOTHESIS.md (RO) + worktrees/<exp_id>/, src/interface.py (RO), tests/smoke_test.py (RO)',
+          out: 'Modified worktrees/<exp_id>/src/candidate.py implementing BaseLearner',
+          code: 'PreToolUse allowlist:\n  READ:  worktrees/<exp_id>/{HYPOTHESIS.md,src/**,tests/smoke_test.py}\n  WRITE: worktrees/<exp_id>/src/** (EXCLUDING src/interface.py)\n  DENY:  ../, other worktree, state/, tools/, .agents/, hidden_benchmark/',
+          branch: 'Path traversal (../), cross-worktree access, or interface.py edits are rejected by PreToolUse before any disk mutation occurs.',
+          edges: ['edge-2-3', 'edge-3-4', 'edge-4-3-retry']
+        },
+        '4': {
+          badge: 'STAGE 04 / 07',
+          color: '#fbbf24',
+          title: '4. Stop Hook (4-Part Gate)',
+          files: ['.agents/hooks.json', 'tools/stop_hook.py', 'tools/config.yaml'],
+          bullets: [
+            'Non-worker roles bypass immediately; Worker exit triggers the 4-part Stop gate.',
+            'Checks AST (BaseLearner subclass + zero forbidden imports/calls or torch.* monkey-patching), ruff check, and CPU pytest smoke_test.py.',
+            'Increments worker_attempts in state.db on failure and trips the circuit breaker at attempt == 5.'
+          ],
+          inp: 'worktrees/<exp_id>/src/candidate.py + worker_attempts counter',
+          out: 'IMPL_READY (PASS) -> Verifier | FAIL (attempt < 5) -> Retry Worker | FAIL (attempt == 5) -> IMPL_FAILED',
+          code: 'AST forbidden: os, sys, subprocess, socket, shutil, pathlib,\n               importlib, open, eval, exec, __import__, torch.* patch\nGates: ast_scan() -> ruff check -> pytest smoke_test.py\nBreaker: worker_attempts >= 5 => status=IMPL_FAILED + error.log',
+          branch: 'Retry loop (attempt < 5) blocks exit and returns diagnostics to Worker. At attempt == 5, Circuit Breaker logs IMPL_FAILED + error.log and routes to Synthesizer.',
+          edges: ['edge-3-4', 'edge-4-5', 'edge-4-3-retry', 'edge-4-breaker'],
+          isCrimsonBranch: true
+        },
+        '5': {
+          badge: 'STAGE 05 / 07',
+          color: '#34d399',
+          title: '5. Verifier',
+          files: ['.agents/agents/verifier.md', 'tools/submit_benchmark.py', 'tools/worktree_cli.py'],
+          bullets: [
+            'Exports clean candidate.diff artifact from the gate-passed sibling worktree.',
+            'Checks state/queue/.daemon_heartbeat freshness against heartbeat_ttl_sec: 120.',
+            'Writes immutable job payload into state/queue/pending/<exp_id>.json across the file-queue air gap.'
+          ],
+          inp: 'IMPL_READY worktree + fresh state/queue/.daemon_heartbeat',
+          out: 'candidate.diff artifact + state/queue/pending/<exp_id>.json',
+          code: 'python3 tools/worktree_cli.py export-diff --exp-id exp_0005 --commit\npython3 tools/submit_benchmark.py --exp-id exp_0005 --max-tier 3\n# Payload: {exp_id, commit_hash, candidate_path, hparams, submitted_at, max_tier}',
+          branch: 'Detects missing or stale .daemon_heartbeat (> 120s TTL) cleanly without hanging, refusing to queue jobs into a dead GPU daemon.',
+          edges: ['edge-4-5', 'edge-5-6']
+        },
+        '6': {
+          badge: 'STAGE 06 / 07',
+          color: '#22d3ee',
+          title: '6. Host GPU Daemon',
+          files: ['hidden_benchmark/daemon.py', 'hidden_benchmark/runner.py', 'hidden_benchmark/guardrails.py', 'hidden_benchmark/metrics.py'],
+          bullets: [
+            'Host-only daemon consumes state/queue/pending/ sequentially and launches disposable Docker GPU containers.',
+            'Runs Tier 1 (Split-MNIST), Tier 2 (Split-CIFAR-10), and Tier 3 (Hard CL) while enforcing runtime guardrails.',
+            'Writes telemetry.json to state/artifacts/experiments/<exp_id>/ and moves job JSON to state/queue/done/.'
+          ],
+          inp: 'pending/<exp_id>.json + hidden_benchmark/tiers/tier{1,2,3}_*.py',
+          out: 'state/artifacts/experiments/<exp_id>/telemetry.json + queue/done/',
+          code: 'docker run --gpus all --network=none --read-only avgrs-gpu-bench:latest\nguardrails: vram_cap_fraction=0.80 | min_steps_per_sec=1.0\ntimeouts:   {1: 120s, 2: 300s, 3: 600s} + NaN/shape checks',
+          branch: 'Any VRAM (>80%), step-rate (<1.0/s), NaN/shape, or tier timeout violation kills the disposable container and writes status="ABORTED" + abort_reason.',
+          edges: ['edge-5-6', 'edge-6-7']
+        },
+        '7': {
+          badge: 'STAGE 07 / 07',
+          color: '#c084fc',
+          title: '7. Synthesizer',
+          files: ['.agents/agents/synthesizer.md', 'tools/db_cli.py finalize', 'state/state.db'],
+          bullets: [
+            'Parses telemetry.json (avg_accuracy, bwt, forgetting, primary_score, peak_vram_mb) or IMPL_FAILED error.log.',
+            'Finalizes experiment status in state/state.db, triggering FTS5 index synchronization.',
+            'Updates causal lineage edges and tags failed/catastrophic hypotheses as KNOWN_DEAD_END for the next batch.'
+          ],
+          inp: 'telemetry.json or Circuit Breaker IMPL_FAILED + error.log',
+          out: 'Updated experiments, edges, literature, and FTS5 indexes in state.db',
+          code: 'python3 tools/db_cli.py finalize --exp-id exp_0005 --status COMPLETED \\\n  --telemetry-path state/artifacts/experiments/exp_0005/telemetry.json\npython3 tools/db_cli.py add-lit --title "..." --category KNOWN_DEAD_END --summary "..."',
+          branch: 'Receives both completed benchmark runs and Circuit Breaker IMPL_FAILED traces, closing the feedback loop via CONTRADICTS edges and KNOWN_DEAD_END records.',
+          edges: ['edge-6-7', 'edge-7-db', 'edge-7-1-loop', 'edge-breaker-7'],
+          isCrimsonBranch: true
+        },
+        'db': {
+          badge: 'MEMORY HUB',
+          color: '#818cf8',
+          title: 'SQLite + FTS5 Lineage DB',
+          files: ['state/state.db', 'tools/db_cli.py'],
+          bullets: [
+            'Stores experiments, lineage edges (EXTENDS, PIVOTS_FROM, CONTRADICTS, COMBINES), and literature taxonomy.',
+            'Keeps FTS5 full-text indexes (experiments_fts, literature_fts) automatically synced via SQL triggers.',
+            'Serves bounded 2-hop recursive CTE context queries to Orchestrator and dead-end priors to Researcher.'
+          ],
+          inp: 'Synthesizer finalize writes + Researcher lineage edge declarations',
+          out: '2-hop CTE context, FTS5 search results, KNOWN_DEAD_END priors',
+          code: 'Tables: experiments | edges | literature | experiment_literature\nFTS5:   experiments_fts | literature_fts (INSERT/UPDATE/DELETE triggers)\nQuery:  WITH RECURSIVE ancestry(id, depth) AS (... depth < 2 ...)',
+          branch: 'Bounded 2-hop CTE prevents unbounded context growth across dozens of research batches while retaining dead-end memory.',
+          edges: ['edge-7-db', 'edge-db-1', 'edge-db-2', 'edge-dead-end']
+        },
+        'breaker': {
+          badge: 'CIRCUIT BREAKER',
+          color: '#f87171',
+          title: 'Circuit Breaker (IMPL_FAILED)',
+          files: ['tools/stop_hook.py', 'tools/config.yaml', 'state/artifacts/experiments/<exp_id>/error.log'],
+          bullets: [
+            'Activates when worker_attempts reaches max_worker_attempts: 5 inside tools/stop_hook.py.',
+            'Prevents infinite Worker repair loops by marking the experiment status as IMPL_FAILED.',
+            'Writes diagnostic error.log and exits cleanly (allow) so Synthesizer can record the failure in state.db.'
+          ],
+          inp: '5th consecutive Stop Hook gate failure (AST, ruff, or CPU smoke_test)',
+          out: 'status="IMPL_FAILED" + error.log artifact -> Synthesizer',
+          code: 'if attempts >= config["max_worker_attempts"]:  # 5\n    write_error_log(exp_id, diagnostics)\n    db_mark_impl_failed(exp_id)\n    return {"decision": "allow"}',
+          branch: 'Preserves exact implementation failure traces in state.db so subsequent Researcher iterations avoid unviable code patterns.',
+          edges: ['edge-4-breaker', 'edge-breaker-7'],
+          isCrimsonBranch: true
+        }
+      };
+
+      var PACKET_SPECS = [
+        { edgeId: 'edge-1-2', color: '#38bdf8', steps: ['1', '2'], branchOnly: false },
+        { edgeId: 'edge-2-3', color: '#38bdf8', steps: ['2', '3'], branchOnly: false },
+        { edgeId: 'edge-3-4', color: '#fbbf24', steps: ['3', '4'], branchOnly: false },
+        { edgeId: 'edge-4-5', color: '#34d399', steps: ['4', '5'], branchOnly: false },
+        { edgeId: 'edge-5-6', color: '#22d3ee', steps: ['5', '6'], branchOnly: false },
+        { edgeId: 'edge-6-7', color: '#c084fc', steps: ['6', '7'], branchOnly: false },
+        { edgeId: 'edge-7-db', color: '#818cf8', steps: ['7', 'db'], branchOnly: false },
+        { edgeId: 'edge-db-1', color: '#818cf8', steps: ['1', 'db'], branchOnly: false },
+        { edgeId: 'edge-db-2', color: '#818cf8', steps: ['2', 'db'], branchOnly: false },
+        { edgeId: 'edge-7-1-loop', color: '#c084fc', steps: ['7', '1'], branchOnly: false },
+        { edgeId: 'edge-4-3-retry', color: '#fbbf24', steps: ['4', '3'], branchOnly: true },
+        { edgeId: 'edge-4-breaker', color: '#f87171', steps: ['4', 'breaker'], branchOnly: true },
+        { edgeId: 'edge-breaker-7', color: '#f87171', steps: ['7', 'breaker'], branchOnly: true },
+        { edgeId: 'edge-dead-end', color: '#f87171', steps: ['2', '7', 'db'], branchOnly: true }
+      ];
+
+      var state = {
+        activeNode: '1',
+        isPlaying: false,
+        showFailureBranch: false,
+        playTimer: null,
+        rafId: null,
+        animStart: null
+      };
+
+      var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      var loopSvg = document.getElementById('loop-svg');
+      var packetLayer = document.getElementById('packet-layer');
+      var stepButtons = document.querySelectorAll('.btn-step');
+      var prevBtn = document.getElementById('btn-prev');
+      var nextBtn = document.getElementById('btn-next');
+      var playBtn = document.getElementById('btn-play-pause');
+      var failureBtn = document.getElementById('btn-failure-branch');
+      var dbBtn = document.getElementById('btn-db-hub');
+      var statusPill = document.getElementById('loop-status-pill');
+
+      var inspectorCard = document.getElementById('inspector-card');
+      var failureBanner = document.getElementById('failure-banner');
+      var inspBadge = document.getElementById('insp-badge');
+      var inspTitle = document.getElementById('insp-title');
+      var inspFiles = document.getElementById('insp-files');
+      var inspBullets = document.getElementById('insp-bullets');
+      var inspIn = document.getElementById('insp-in');
+      var inspOut = document.getElementById('insp-out');
+      var inspCode = document.getElementById('insp-code');
+      var inspBranch = document.getElementById('insp-branch');
+
+      var packets = [];
+      PACKET_SPECS.forEach(function (spec, idx) {
+        var pathEl = document.getElementById(spec.edgeId);
+        if (!pathEl) return;
+        var circle = document.createElementNS(loopSvg.namespaceURI, 'circle');
+        circle.setAttribute('r', '4.2');
+        circle.setAttribute('fill', spec.color);
+        circle.setAttribute('stroke', '#0b1120');
+        circle.setAttribute('stroke-width', '1.2');
+        circle.setAttribute('filter', 'url(#glow-soft)');
+        packetLayer.appendChild(circle);
+        packets.push({
+          el: circle,
+          path: pathEl,
+          spec: spec,
+          offset: (idx * 0.17) % 1
+        });
+      });
+
+      function renderInspector() {
+        var data = STAGES[state.activeNode] || STAGES['1'];
+        inspectorCard.style.borderLeftColor = data.color;
+        inspBadge.textContent = data.badge;
+        inspBadge.style.color = data.color;
+        inspBadge.style.background = 'rgba(15, 23, 42, 0.9)';
+        inspBadge.style.border = '1px solid ' + data.color;
+
+        inspTitle.textContent = data.title;
+
+        inspFiles.innerHTML = '';
+        data.files.forEach(function (f) {
+          var span = document.createElement('span');
+          span.className = 'code-chip';
+          span.textContent = f;
+          inspFiles.appendChild(span);
+        });
+
+        inspBullets.innerHTML = '';
+        data.bullets.forEach(function (b) {
+          var li = document.createElement('li');
+          li.textContent = b;
+          inspBullets.appendChild(li);
+        });
+
+        inspIn.textContent = data.inp;
+        inspOut.textContent = data.out;
+        inspCode.textContent = data.code;
+        inspBranch.textContent = data.branch;
+        inspBranch.className = 'branch-box' + (state.showFailureBranch || data.isCrimsonBranch ? ' is-crimson' : '');
+
+        failureBanner.classList.toggle('visible', state.showFailureBranch);
+        statusPill.textContent = data.badge;
+        statusPill.style.color = data.color;
+      }
+
+      function updateDiagram() {
+        var data = STAGES[state.activeNode] || STAGES['1'];
+        var activeEdges = new Set(data.edges);
+
+        document.querySelectorAll('.stage-node').forEach(function (node) {
+          var nid = node.dataset.node;
+          var isActive = nid === state.activeNode;
+          var box = node.querySelector('.node-box');
+          node.classList.toggle('is-active', isActive);
+          node.classList.toggle('is-dimmed', !isActive && nid !== 'db' && !(state.showFailureBranch && nid === 'breaker'));
+          if (box) {
+            if (isActive) {
+              box.setAttribute('stroke', data.color);
+              box.setAttribute('filter', 'url(#glow-soft)');
+            } else {
+              var baseStroke = nid === 'db' ? '#818cf8' : (nid === 'breaker' ? '#f87171' : '#334155');
+              box.setAttribute('stroke', baseStroke);
+              box.removeAttribute('filter');
+            }
+          }
+        });
+
+        document.querySelectorAll('.edge-path').forEach(function (edge) {
+          var isBranch = edge.classList.contains('edge-branch');
+          var isActive = activeEdges.has(edge.id);
+          edge.classList.toggle('is-active', isActive);
+          if (state.showFailureBranch && isBranch) {
+            edge.classList.remove('is-dimmed');
+          } else {
+            edge.classList.toggle('is-dimmed', !isActive && !isBranch);
+          }
+        });
+
+        stepButtons.forEach(function (btn) {
+          btn.classList.toggle('active', btn.dataset.step === state.activeNode);
+        });
+
+        dbBtn.classList.toggle('active', state.activeNode === 'db');
+
+        loopSvg.classList.toggle('failure-mode', state.showFailureBranch);
+        failureBtn.classList.toggle('active', state.showFailureBranch);
+        failureBtn.setAttribute('aria-pressed', state.showFailureBranch ? 'true' : 'false');
+
+        updatePacketPositions(performance.now());
+      }
+
+      function updatePacketPositions(ts) {
+        if (!state.animStart) state.animStart = ts;
+        var elapsed = (ts - state.animStart) / 2200;
+
+        packets.forEach(function (p) {
+          var show = false;
+          if (p.spec.branchOnly) {
+            show = state.showFailureBranch || p.spec.steps.indexOf(state.activeNode) !== -1;
+          } else {
+            show = p.spec.steps.indexOf(state.activeNode) !== -1;
+          }
+
+          p.el.setAttribute('visibility', show ? 'visible' : 'hidden');
+          if (!show) return;
+
+          var total = p.path.getTotalLength();
+          if (total > 0) {
+            var t = prefersReduced ? 0.5 : ((elapsed + p.offset) % 1);
+            var pt = p.path.getPointAtLength(t * total);
+            p.el.setAttribute('cx', pt.x.toFixed(1));
+            p.el.setAttribute('cy', pt.y.toFixed(1));
+          }
+        });
+      }
+
+      function tick(ts) {
+        updatePacketPositions(ts);
+        if (!prefersReduced) {
+          state.rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      function pauseTour() {
+        if (!state.isPlaying) return;
+        state.isPlaying = false;
+        clearInterval(state.playTimer);
+        state.playTimer = null;
+        playBtn.classList.remove('is-playing');
+        playBtn.setAttribute('aria-pressed', 'false');
+        playBtn.innerHTML = '&#9654; Play Loop';
+      }
+
+      function togglePlay() {
+        if (state.isPlaying) {
+          pauseTour();
+          return;
+        }
+        state.isPlaying = true;
+        playBtn.classList.add('is-playing');
+        playBtn.setAttribute('aria-pressed', 'true');
+        playBtn.innerHTML = '&#9208; Pause';
+        state.playTimer = setInterval(function () {
+          var cur = /^[1-7]$/.test(state.activeNode) ? parseInt(state.activeNode, 10) : 0;
+          var nxt = (cur % 7) + 1;
+          state.activeNode = String(nxt);
+          updateDiagram();
+          renderInspector();
+        }, 2800);
+      }
+
+      function selectNode(nodeId, fromUser) {
+        if (fromUser) pauseTour();
+        state.activeNode = String(nodeId);
+        updateDiagram();
+        renderInspector();
+      }
+
+      stepButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectNode(btn.dataset.step, true);
+        });
+      });
+
+      prevBtn.addEventListener('click', function () {
+        var cur = /^[1-7]$/.test(state.activeNode) ? parseInt(state.activeNode, 10) : 1;
+        var prev = cur === 1 ? 7 : cur - 1;
+        selectNode(String(prev), true);
+      });
+
+      nextBtn.addEventListener('click', function () {
+        var cur = /^[1-7]$/.test(state.activeNode) ? parseInt(state.activeNode, 10) : 7;
+        var nxt = cur === 7 ? 1 : cur + 1;
+        selectNode(String(nxt), true);
+      });
+
+      playBtn.addEventListener('click', togglePlay);
+
+      failureBtn.addEventListener('click', function () {
+        state.showFailureBranch = !state.showFailureBranch;
+        updateDiagram();
+        renderInspector();
+      });
+
+      dbBtn.addEventListener('click', function () {
+        selectNode('db', true);
+      });
+
+      document.querySelectorAll('.stage-node').forEach(function (node) {
+        node.addEventListener('click', function () {
+          selectNode(node.dataset.node, true);
+        });
+        node.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectNode(node.dataset.node, true);
+          }
+        });
+      });
+
+      updateDiagram();
+      renderInspector();
+      if (!prefersReduced) {
+        state.rafId = requestAnimationFrame(tick);
+      }
+    })();
+  </script>
+</body>
+</html>

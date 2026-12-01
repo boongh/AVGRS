@@ -1,0 +1,20 @@
+# Host Python 3.12 test/lint environment
+.venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# AVGRS runtime worktrees and state artifacts
+avgrs_workspace/worktrees/*
+avgrs_workspace/state/state.db
+avgrs_workspace/state/state.db-*
+avgrs_workspace/state/queue/pending/*
+avgrs_workspace/state/queue/done/*
+avgrs_workspace/state/queue/.daemon_heartbeat
+avgrs_workspace/state/artifacts/experiments/*
+avgrs_workspace/state/artifacts/literature/*
+avgrs_workspace/state/reports/*

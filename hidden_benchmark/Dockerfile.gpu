@@ -1,0 +1,18 @@
+FROM pytorch/pytorch:2.4.0-cuda12.1-cudnn9-runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    TORCH_HOME=/tmp/torch \
+    MPLCONFIGDIR=/tmp/mpl \
+    XDG_CACHE_HOME=/tmp/cache
+
+RUN pip install --no-cache-dir pyyaml>=6.0
+
+WORKDIR /bench
+
+# Runtime mounts expected at invocation:
+#   -v <host_bench_dir>:/bench:ro
+#   -v <candidate_src_dir>:/candidate:ro
+#   -v <experiment_out_dir>:/out:rw
+# Invoked with --gpus all --network=none --read-only --tmpfs /tmp:size=2g
+ENTRYPOINT ["python", "/bench/runner.py"]

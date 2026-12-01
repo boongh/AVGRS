@@ -1,0 +1,22 @@
+{
+  "name": "AVGRS v0.4 Research Workspace",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/avgrs_workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/avgrs_workspace,type=bind,consistency=cached",
+  "runArgs": [
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges"
+  ],
+  "remoteUser": "avgrs",
+  "postCreateCommand": "bash tools/init_workspace.sh",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python"
+      }
+    }
+  }
+}

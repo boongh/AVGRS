@@ -1,0 +1,2967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AVGRS-v0.4 &#47;&#47; SWARM CORE — Neural Terminal HUD</title>
+<script>
+window.__avgrsErrors = [];
+window.addEventListener('error', function(e) {
+  window.__avgrsErrors.push((e && e.message) ? e.message : String(e));
+});
+window.addEventListener('unhandledrejection', function(e) {
+  window.__avgrsErrors.push((e && e.reason) ? String(e.reason) : 'unhandledrejection');
+});
+</script>
+<style>
+:root {
+  --bg-void: #04070d;
+  --bg-panel: #070d17;
+  --bg-inset: #050a12;
+  --bg-elev: #0b1423;
+  --border-dim: #162336;
+  --border-mid: #1f334d;
+  --tick-color: #34608d;
+
+  --cyan: #22d3ee;
+  --sky: #38bdf8;
+  --ice: #b8f6ff;
+  --emerald: #00ffa3;
+  --emerald-dim: #10b981;
+  --crimson: #ef4444;
+  --crimson-hot: #ff2e55;
+  --amber: #f59e0b;
+  --amber-bright: #fbbf24;
+  --purple: #8b5cf6;
+  --violet: #a855f7;
+
+  --text-main: #e2e8f0;
+  --text-sub: #94a3b8;
+  --text-muted: #64748b;
+  --text-dim: #3e516b;
+
+  --font-mono: 'Noto Sans Mono', 'Adwaita Mono', 'Liberation Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+  --font-sans: 'Noto Sans', 'Open Sans', 'Cantarell', 'DejaVu Sans', system-ui, sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-void);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.25;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+#terminal-shell {
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-x: clip;
+}
+
+/* Panel Chrome + Corner Ticks */
+.panel {
+  position: relative;
+  background: linear-gradient(180deg, #08101d 0%, #060b14 100%);
+  border: 1px solid var(--border-dim);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.col {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+}
+.ticks i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-color: var(--tick-color);
+  border-style: solid;
+  border-width: 0;
+}
+.ticks i:nth-child(1) { top: -1px; left: -1px; border-top-width: 1.5px; border-left-width: 1.5px; }
+.ticks i:nth-child(2) { top: -1px; right: -1px; border-top-width: 1.5px; border-right-width: 1.5px; }
+.ticks i:nth-child(3) { bottom: -1px; left: -1px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+.ticks i:nth-child(4) { bottom: -1px; right: -1px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+
+.panel-hdr {
+  height: 22px;
+  flex: 0 0 22px;
+  padding: 0 8px;
+  border-bottom: 1px solid #121e30;
+  background: #08101c;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.hdr-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hdr-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.dot-cyan { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+.dot-emerald { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
+.dot-crimson { background: var(--crimson-hot); box-shadow: 0 0 6px var(--crimson-hot); }
+.dot-amber { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--border-mid);
+  background: #0b1627;
+  color: var(--text-sub);
+  white-space: nowrap;
+}
+.pill-cyan { border-color: rgba(34,211,238,0.45); background: rgba(8,47,73,0.45); color: var(--cyan); }
+.pill-emerald { border-color: rgba(0,255,163,0.4); background: rgba(6,78,59,0.42); color: var(--emerald); }
+.pill-crimson { border-color: rgba(239,68,68,0.5); background: rgba(127,29,29,0.38); color: #fca5a5; }
+.pill-amber { border-color: rgba(245,158,11,0.5); background: rgba(120,53,15,0.38); color: var(--amber-bright); }
+.pill-purple { border-color: rgba(139,92,246,0.5); background: rgba(76,29,149,0.38); color: #c4b5fd; }
+
+.canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.canvas-wrap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Row 1: Header Bar */
+#cmd-header {
+  height: 48px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  background: linear-gradient(90deg, #070e1a 0%, #091424 55%, #070d17 100%);
+  gap: 10px;
+}
+
+.hdr-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.monogram {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  background: #0b1a2e;
+  border: 1px solid #1e4268;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--cyan);
+  text-shadow: 0 0 10px rgba(34,211,238,0.55);
+  box-shadow: inset 0 0 10px rgba(34,211,238,0.12);
+}
+
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.brand-slash { color: #475569; font-weight: 400; }
+.brand-sub {
+  font-size: 8.5px;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hdr-metrics {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.kpi-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-right: 12px;
+  border-right: 1px solid #142236;
+}
+.kpi-tile-lbl {
+  font-size: 8px;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.kpi-tile-val {
+  font-size: 13px;
+  font-weight: 800;
+  margin-top: 1px;
+}
+
+.clock-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 124px;
+}
+.clock-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.clock-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 8px;
+  color: var(--text-sub);
+}
+.mini-bar {
+  width: 58px;
+  height: 5px;
+  background: #142033;
+  border: 1px solid #1e324b;
+  display: flex;
+  overflow: hidden;
+}
+.mini-bar > span:first-child { background: var(--emerald); width: 88.4%; }
+.mini-bar > span:last-child { background: var(--crimson); width: 11.6%; }
+
+/* Row 2: Live Feed Marquee */
+#live-feed-bar {
+  height: 24px;
+  flex-direction: row;
+  align-items: center;
+  background: #060b13;
+}
+
+.live-badge {
+  height: 100%;
+  padding: 0 10px;
+  background: linear-gradient(90deg, #dc2626 0%, #991b1b 100%);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border-right: 1px solid #ef4444;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+.pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px #ffffff;
+  animation: pulseDot 1.3s ease-in-out infinite;
+}
+
+.ticker-viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+@keyframes marqueeScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.ticker-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  animation: marqueeScroll 42s linear infinite;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  color: #cbd5e1;
+}
+.ticker-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 14px;
+}
+.t-sep { color: #334155; }
+.t-hi { color: var(--cyan); font-weight: 700; }
+.t-ok { color: var(--emerald); font-weight: 700; }
+.t-warn { color: var(--amber-bright); font-weight: 700; }
+.t-bad { color: #fca5a5; font-weight: 700; }
+
+/* Row 3: Upper Tier */
+#upper-tier {
+  display: grid;
+  grid-template-columns: minmax(0, 24fr) minmax(0, 45fr) minmax(0, 31fr);
+  gap: 4px;
+  height: 354px;
+  min-width: 0;
+}
+
+.col-u1 { grid-template-rows: minmax(0, 58fr) minmax(0, 42fr); }
+.col-u2 { grid-template-rows: minmax(0, 52fr) minmax(0, 48fr); }
+
+/* Panel 1A: Hero KPI */
+.hero-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.hero-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+  color: var(--text-sub);
+}
+.hero-label {
+  font-size: 8.5px;
+  color: var(--text-muted);
+  letter-spacing: 0.1em;
+  margin-top: 2px;
+}
+.hero-value {
+  font-family: var(--font-sans);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  color: var(--emerald);
+  text-shadow: 0 0 12px rgba(0,255,163,0.68), 0 0 28px rgba(0,255,163,0.38), 0 0 4px rgba(210,255,240,0.55);
+}
+.hero-delta {
+  font-size: 9.5px;
+  color: var(--emerald-dim);
+  font-weight: 700;
+}
+.hero-micro-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px 0;
+  border-top: 1px solid #121e30;
+  border-bottom: 1px solid #121e30;
+}
+.micro-lbl { font-size: 7.5px; color: var(--text-muted); letter-spacing: 0.06em; }
+.micro-val { font-size: 11px; font-weight: 800; color: var(--text-main); margin-top: 1px; }
+
+.balance-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.balance-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 8.5px;
+  color: var(--text-sub);
+}
+.dual-prog {
+  height: 5px;
+  width: 100%;
+  background: #101b2c;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid #182840;
+}
+.dual-prog > span:first-child { width: 71.2%; background: linear-gradient(90deg, #06b6d4, #22d3ee); }
+.dual-prog > span:last-child { width: 28.8%; background: linear-gradient(90deg, #d97706, #f59e0b); }
+
+/* Panel 1B: Bowtie */
+.bowtie-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px;
+  gap: 4px;
+  padding: 4px 6px;
+}
+.bowtie-stats {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: flex-end;
+  border-left: 1px solid #121e30;
+  padding-left: 6px;
+}
+.bstat-val { font-size: 12px; font-weight: 800; line-height: 1.05; }
+.bstat-lbl { font-size: 7.5px; color: var(--text-muted); letter-spacing: 0.07em; }
+
+/* Panel 2A: Drift */
+.drift-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 98px;
+}
+.drift-rail {
+  border-left: 1px solid #121e30;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #060b14;
+}
+.rail-item {
+  border-bottom: 1px solid #101a2b;
+  padding-bottom: 3px;
+}
+.rail-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.rail-lbl { font-size: 7.5px; color: var(--text-muted); letter-spacing: 0.06em; }
+.rail-val { font-size: 11.5px; font-weight: 800; margin-top: 1px; }
+
+/* Panel 2B: EWC Curve */
+.ewc-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  border-bottom: 1px solid #101b2c;
+  font-size: 8.5px;
+  background: #060c16;
+  flex-shrink: 0;
+}
+.ewc-foot {
+  padding: 3px 8px;
+  border-top: 1px solid #101b2c;
+  background: #050a12;
+  font-size: 8px;
+  color: var(--text-sub);
+  display: flex;
+  justify-content: space-between;
+  white-space: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+/* Col 3: Phase Portrait + Spec Table */
+.phase-canvas-box {
+  position: relative;
+  height: 164px;
+  flex: 0 0 164px;
+  border-bottom: 1px solid #121e30;
+}
+.spec-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #060b14;
+}
+.spec-hero {
+  border-bottom: 1px solid #142236;
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+}
+.spec-hero-lbl { font-size: 8.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.spec-hero-val { font-size: 17px; font-weight: 800; color: #f8fafc; margin-top: 1px; }
+.spec-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 9.5px;
+  padding: 1.5px 0;
+  border-bottom: 1px dashed rgba(30,48,74,0.5);
+}
+.spec-row:last-child { border-bottom: 0; }
+.spec-k { color: var(--text-muted); }
+.spec-v { font-weight: 700; color: var(--text-main); }
+
+/* Row 4: Middle Tier */
+#middle-tier {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 48fr) minmax(0, 52fr);
+  gap: 5px;
+  height: 556px;
+  min-width: 0;
+}
+
+#tether-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 25;
+  overflow: visible;
+}
+
+#neural-shell {
+  position: relative;
+}
+
+.torus-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  background: radial-gradient(circle at 48% 49%, rgba(16,45,74,0.34) 0%, rgba(5,10,18,0.96) 72%);
+  overflow: hidden;
+}
+
+.torus-label-tl {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 5;
+  pointer-events: none;
+}
+.torus-label-tl .tl-title {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--cyan);
+  letter-spacing: 0.1em;
+}
+.torus-label-tl .tl-sub {
+  font-size: 8px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.torus-label-tr {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 5;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-sub);
+  background: rgba(7,13,23,0.82);
+  border: 1px solid var(--border-dim);
+  padding: 2px 6px;
+  pointer-events: none;
+}
+
+.elev-scale {
+  position: absolute;
+  left: 6px;
+  top: 52px;
+  bottom: 92px;
+  width: 48px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  font-size: 8px;
+  color: var(--text-dim);
+}
+.elev-tick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.elev-tick::before {
+  content: "";
+  width: 8px;
+  height: 1px;
+  background: #274466;
+}
+
+#torus-callout {
+  position: absolute;
+  top: 24px;
+  left: 31%;
+  z-index: 12;
+  background: rgba(6, 13, 25, 0.92);
+  border: 1px solid rgba(34,211,238,0.62);
+  box-shadow: 0 0 18px rgba(34,211,238,0.22);
+  padding: 5px 9px;
+  font-size: 8.5px;
+}
+#torus-callout .tc-head { color: var(--cyan); font-weight: 800; letter-spacing: 0.08em; }
+#torus-callout .tc-body { color: #f8fafc; font-weight: 700; margin-top: 2px; }
+
+#signal-box {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 22px;
+  z-index: 10;
+  border: 1px solid var(--amber);
+  background: rgba(9, 14, 22, 0.88);
+  box-shadow: 0 0 16px rgba(245,158,11,0.18);
+  padding: 4px 8px;
+}
+.sig-line1 { font-size: 9.5px; font-weight: 800; color: var(--amber-bright); letter-spacing: 0.05em; }
+.sig-line2 { font-size: 8.5px; color: var(--text-sub); margin-top: 2px; }
+
+.torus-micro-foot {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 5px;
+  z-index: 10;
+  font-size: 8px;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Middle Col 2 */
+.col-m2 { grid-template-rows: minmax(0, 54fr) minmax(0, 46fr); }
+
+#experiment-queue .queue-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 6px;
+  display: grid;
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.q-card {
+  position: relative;
+  border: 1px solid #162438;
+  border-left: 3px solid var(--q-accent, #274466);
+  background: #08101c;
+  padding: 4px 8px 4px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+.q-card.q-active {
+  border-color: rgba(34,211,238,0.45);
+  border-left-color: var(--cyan);
+  background: linear-gradient(90deg, rgba(14,40,66,0.52) 0%, #08101c 65%);
+}
+.q-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.q-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.q-title { font-weight: 700; color: #f1f5f9; }
+.q-hash { color: var(--text-muted); font-size: 8.5px; }
+.q-metrics { color: var(--text-sub); font-size: 9px; margin-left: auto; padding-right: 4px; }
+.q-sub {
+  font-size: 8px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tether-dst {
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.sub-stat-foot {
+  flex: 0 0 auto;
+  border-top: 1px solid #101b2c;
+  background: #040911;
+  padding: 2px 6px;
+  font-size: 7.5px;
+  line-height: 1.3;
+  color: var(--text-sub);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ssf-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ssf-k { color: var(--text-muted); }
+.ssf-v { font-weight: 700; color: var(--text-main); }
+
+/* Panel 4B: RTX 3080 Telemetry */
+.gpu-meta-strip {
+  padding: 2px 8px;
+  border-bottom: 1px solid #101b2c;
+  background: #050a12;
+  font-size: 8px;
+  color: var(--cyan);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+.gpu-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
+  grid-template-rows: minmax(0, 52fr) minmax(0, 48fr);
+  gap: 4px;
+}
+.sub-cell {
+  border: 1px solid #121e30;
+  background: #050a12;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.sub-hdr {
+  height: 16px;
+  flex: 0 0 16px;
+  padding: 0 6px;
+  border-bottom: 1px solid #0e1826;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 7.5px;
+  font-weight: 700;
+  color: var(--text-sub);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Row 5: Bottom Tier */
+#bottom-tier {
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 26fr) minmax(0, 28fr);
+  gap: 4px;
+  height: 332px;
+  min-width: 0;
+}
+
+.stats-quad {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+/* Trace Log */
+.trace-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 7px;
+  background: #050911;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.trace-row {
+  display: grid;
+  grid-template-columns: 34px 52px minmax(0, 1fr);
+  gap: 5px;
+  align-items: center;
+  font-size: 8.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tr-time { color: var(--text-muted); }
+.tr-verb { font-weight: 800; text-transform: lowercase; }
+.tr-msg { color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; }
+
+.v-pretool { color: var(--cyan); }
+.v-jail { color: var(--crimson-hot); }
+.v-ast { color: var(--amber-bright); }
+.v-ruff { color: var(--sky); }
+.v-smoke { color: var(--emerald); }
+.v-daemon { color: var(--purple); }
+.v-vram { color: #38bdf8; }
+.v-promote { color: var(--emerald); }
+.v-sqlite { color: #a78bfa; }
+
+/* Col 3: Heatmap & Arrival */
+.arrival-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.heatmap-box {
+  position: relative;
+  height: 118px;
+  flex: 0 0 118px;
+  border: 1px solid #121e30;
+  background: #040810;
+}
+.arrival-mid {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-top: 1px solid #121e30;
+  border-bottom: 1px solid #121e30;
+}
+.arr-big { font-size: 16px; font-weight: 800; color: var(--emerald); }
+.arr-big2 { font-size: 14px; font-weight: 800; color: var(--cyan); }
+.arr-lbl { font-size: 7.5px; color: var(--text-muted); letter-spacing: 0.06em; }
+.arrival-foot {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 9px;
+}
+.arr-row {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px dashed rgba(30,48,74,0.45);
+  padding: 1px 0;
+}
+.arr-row:last-child { border-bottom: 0; }
+
+/* Row 6: Footer Bar */
+#footer-bar {
+  height: 22px;
+  padding: 0 10px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: #050a12;
+  font-size: 8.5px;
+  color: var(--text-muted);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+</style>
+</head>
+<body>
+<div id="terminal-shell">
+
+  <!-- ROW 1: COMMAND HEADER -->
+  <header id="cmd-header" class="panel">
+    <div class="ticks"><i></i><i></i><i></i><i></i></div>
+    <div class="hdr-brand">
+      <div class="monogram">AV</div>
+      <div style="min-width:0;">
+        <div class="brand-title-row">
+          <span>AVGRS-v0.4</span>
+          <span class="brand-slash">&#47;&#47;</span>
+          <span style="color:var(--cyan);">SWARM CORE</span>
+          <span class="pill pill-cyan">TIER 1-3 • S-MNIST S-CIFAR10 HARD-CL</span>
+        </div>
+        <div class="brand-sub">CONTINUAL LEARNING • EWC + REPLAY + LORA • PRETOOL_GUARD REALPATH() • STOP_HOOK AST+RUFF • RTX 3080 DAEMON</div>
+      </div>
+    </div>
+    <div class="hdr-metrics tabular">
+      <div class="kpi-tile">
+        <span class="kpi-tile-lbl">SPLIT-CIFAR10 <span class="pill pill-emerald" style="padding:0 3px;">TIER2</span></span>
+        <span class="kpi-tile-val" style="color:var(--emerald);">74.82%</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-tile-lbl">AVG BWT</span>
+        <span class="kpi-tile-val" style="color:var(--amber-bright);">-0.018</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-tile-lbl">PEAK VRAM</span>
+        <span class="kpi-tile-val" style="color:var(--cyan);">7.42 GB</span>
+      </div>
+      <div class="kpi-tile" style="border-right:0;padding-right:4px;">
+        <span class="kpi-tile-lbl">WORKTREES</span>
+        <span class="kpi-tile-val" style="color:#f8fafc;">4 ACTIVE</span>
+      </div>
+      <div class="clock-block">
+        <div class="clock-main">
+          <span class="dot dot-cyan"></span>
+          <span id="utc-clock">04:35:18 UTC</span>
+        </div>
+        <div class="clock-sub">
+          <div class="mini-bar"><span></span><span></span></div>
+          <span>88.4% PASS RATE</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ROW 2: CRIMSON LIVE FEED MARQUEE -->
+  <div id="live-feed-bar" class="panel">
+    <div class="live-badge"><span class="pulse-dot"></span>LIVE FEED</div>
+    <div class="ticker-viewport">
+      <div class="ticker-track tabular">
+        <div class="ticker-seg">
+          <span class="t-ok">EXP_0412 PROMOTED 74.82%</span><span class="t-sep">•</span>
+          <span>TIER2 SPLIT-CIFAR10 TASK 4&#47;5</span><span class="t-sep">•</span>
+          <span class="t-hi">EWC LAMBDA=420.0 + LORA R=8</span><span class="t-sep">•</span>
+          <span>PRETOOL_GUARD ALLOW worktrees&#47;exp_0412&#47;src&#47;candidate.py</span><span class="t-sep">•</span>
+          <span class="t-ok">STOP_HOOK AST CLEAN • RUFF 0 ERR • SMOKE 0.42S</span><span class="t-sep">•</span>
+          <span class="t-warn">PEAK VRAM 7.42&#47;10.0 GB (CAP 80%)</span><span class="t-sep">•</span>
+          <span>STEP 142.8&#47;S • BWT -0.018</span><span class="t-sep">•</span>
+          <span class="t-bad">EXP_0410 JAIL DENY ..&#47;state&#47;state.db</span><span class="t-sep">•</span>
+          <span>DAEMON --GPUS ALL --NETWORK=NONE --READ-ONLY</span><span class="t-sep">•</span>
+          <span class="t-hi">SQLITE FTS5 + 2-HOP CTE SYNCED</span><span class="t-sep">•</span>
+        </div>
+        <div class="ticker-seg" aria-hidden="true">
+          <span class="t-ok">EXP_0412 PROMOTED 74.82%</span><span class="t-sep">•</span>
+          <span>TIER2 SPLIT-CIFAR10 TASK 4&#47;5</span><span class="t-sep">•</span>
+          <span class="t-hi">EWC LAMBDA=420.0 + LORA R=8</span><span class="t-sep">•</span>
+          <span>PRETOOL_GUARD ALLOW worktrees&#47;exp_0412&#47;src&#47;candidate.py</span><span class="t-sep">•</span>
+          <span class="t-ok">STOP_HOOK AST CLEAN • RUFF 0 ERR • SMOKE 0.42S</span><span class="t-sep">•</span>
+          <span class="t-warn">PEAK VRAM 7.42&#47;10.0 GB (CAP 80%)</span><span class="t-sep">•</span>
+          <span>STEP 142.8&#47;S • BWT -0.018</span><span class="t-sep">•</span>
+          <span class="t-bad">EXP_0410 JAIL DENY ..&#47;state&#47;state.db</span><span class="t-sep">•</span>
+          <span>DAEMON --GPUS ALL --NETWORK=NONE --READ-ONLY</span><span class="t-sep">•</span>
+          <span class="t-hi">SQLITE FTS5 + 2-HOP CTE SYNCED</span><span class="t-sep">•</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROW 3: UPPER TIER (24 / 45 / 31) -->
+  <section id="upper-tier">
+    <!-- COL 1 -->
+    <div class="col col-u1">
+      <!-- Panel 1A: Hero KPI -->
+      <div class="panel">
+        <div class="ticks"><i></i><i></i><i></i><i></i></div>
+        <div class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-emerald"></span><span>SWARM BEST • exp_0412</span></div>
+          <div class="hdr-right"><span class="pill pill-crimson">● ACTIVE</span></div>
+        </div>
+        <div class="hero-body tabular">
+          <div class="hero-subrow">
+            <span>exp_0412 • LoRA+EWC (a7f3c91)</span>
+            <span class="pill pill-cyan">LIVE</span>
+          </div>
+          <div>
+            <div class="hero-label">TIER-2 PRIMARY SCORE</div>
+            <div class="hero-value" id="hero-score">74.82%</div>
+            <div class="hero-delta">▲ +26.42% vs BASE SGD • BWT -0.018</div>
+          </div>
+          <div class="hero-micro-grid">
+            <div><div class="micro-lbl">STEPS &#47; S</div><div class="micro-val">142.8</div></div>
+            <div><div class="micro-lbl">RETAIN</div><div class="micro-val" style="color:var(--cyan);">88.4%</div></div>
+            <div><div class="micro-lbl">WALL TIME</div><div class="micro-val">4M 12S</div></div>
+          </div>
+          <div class="balance-row">
+            <div class="balance-top">
+              <span>STABILITY &#47; PLASTICITY <b style="color:var(--cyan);">71.2%</b></span>
+              <span class="pill pill-emerald">EWC+REPLAY</span>
+            </div>
+            <div class="dual-prog"><span></span><span></span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel 1B: Payoff Bowtie -->
+      <div class="panel">
+        <div class="ticks"><i></i><i></i><i></i><i></i></div>
+        <div class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-cyan"></span><span>RETENTION BOWTIE • T1..T5</span></div>
+          <div class="hdr-right"><span style="color:var(--text-muted);font-size:8px;">BWT FAN</span></div>
+        </div>
+        <div class="bowtie-body">
+          <div class="canvas-wrap"><canvas id="canvas-bowtie"></canvas></div>
+          <div class="bowtie-stats tabular">
+            <div><div class="bstat-val" style="color:var(--emerald);">+74.82%</div><div class="bstat-lbl">CIFAR10</div></div>
+            <div><div class="bstat-val" style="color:var(--crimson);">-0.018</div><div class="bstat-lbl">AVG BWT</div></div>
+            <div><div class="bstat-val" style="color:var(--sky);">+96.40%</div><div class="bstat-lbl">S-MNIST</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- COL 2 -->
+    <div class="col col-u2">
+      <!-- Panel 2A: Drift -->
+      <div class="panel">
+        <div class="ticks"><i></i><i></i><i></i><i></i></div>
+        <div class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-cyan"></span><span>PLASTICITY-STABILITY DRIFT</span></div>
+          <div class="hdr-right">
+            <span class="pill pill-cyan">SPLIT-CIFAR10</span>
+            <span class="pill pill-amber">BWT -0.018</span>
+            <span class="pill pill-crimson">● LIVE</span>
+          </div>
+        </div>
+        <div class="drift-body">
+          <div class="canvas-wrap"><canvas id="canvas-drift"></canvas></div>
+          <div class="drift-rail tabular">
+            <div class="rail-item"><div class="rail-lbl">PLASTICITY</div><div class="rail-val" style="color:#fb7185;">78.4%</div></div>
+            <div class="rail-item"><div class="rail-lbl">STABILITY</div><div class="rail-val" style="color:var(--cyan);">71.2%</div></div>
+            <div class="rail-item"><div class="rail-lbl">RETAIN ACC</div><div class="rail-val" style="color:var(--emerald);">88.4%</div></div>
+            <div class="rail-item"><div class="rail-lbl">STEP RATE</div><div class="rail-val" style="color:#f8fafc;">142.8 &#47; S</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel 2B: Convex EWC Curve -->
+      <div class="panel">
+        <div class="ticks"><i></i><i></i><i></i><i></i></div>
+        <div class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-amber"></span><span>FISHER-EWC LOSS LANDSCAPE • PENALTY CURVE</span></div>
+          <div class="hdr-right">
+            <span class="pill pill-amber">EWC λ 420.0</span>
+            <span class="pill pill-cyan">RETAINING</span>
+          </div>
+        </div>
+        <div class="ewc-subbar tabular">
+          <span>EXP_0412 • LoRA+EWC <span class="pill pill-cyan" style="margin-left:4px;">BASELEARNER</span></span>
+          <span style="color:var(--text-muted);">EWC FISHER PENALTY</span>
+          <span style="color:var(--emerald);font-weight:700;">SCORE 74.82%</span>
+        </div>
+        <div class="canvas-wrap"><canvas id="canvas-ewc-curve"></canvas></div>
+        <div class="ewc-foot tabular">
+          <span>4 TASKS • 23,680 EXEMPLARS • PEAK VRAM 7.42 GB</span>
+          <span style="color:var(--emerald);">BWT -0.018 • STOP_HOOK 5&#47;5 PASS</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- COL 3 -->
+    <div class="panel">
+      <div class="ticks"><i></i><i></i><i></i><i></i></div>
+      <div class="panel-hdr">
+        <div class="hdr-left"><span class="dot dot-crimson"></span><span>TASK-SPACE PHASE PORTRAIT</span></div>
+        <div class="hdr-right"><span class="pill pill-crimson">● LIVE</span></div>
+      </div>
+      <div class="phase-canvas-box">
+        <div class="canvas-wrap" style="height:100%;"><canvas id="canvas-phase"></canvas></div>
+      </div>
+      <div class="spec-table-wrap tabular">
+        <div class="spec-hero">
+          <div class="spec-hero-lbl">NET BACKWARD TRANSFER (BWT)</div>
+          <div class="spec-hero-val">-0.018 <span style="color:var(--amber-bright);font-size:12px;">(-1.80%)</span></div>
+        </div>
+        <div class="spec-row"><span class="spec-k">peak vram (rtx 3080)</span><span class="spec-v" style="color:var(--cyan);">7,420 &#47; 10,240 MB</span></div>
+        <div class="spec-row"><span class="spec-k">tier-2 primary score</span><span class="spec-v" style="color:var(--emerald);">74.82%</span></div>
+        <div class="spec-row"><span class="spec-k">stability &#47; plasticity</span><span class="spec-v">71.2% &#47; 78.4%</span></div>
+        <div class="spec-row"><span class="spec-k">replay exemplar cap</span><span class="spec-v">2,048 samples</span></div>
+        <div class="spec-row"><span class="spec-k">worktree &#47; commit</span><span class="spec-v" style="color:var(--sky);">exp_0412 (a7f3c91)</span></div>
+        <div class="spec-row"><span class="spec-k">stop hook gate</span><span class="spec-v" style="color:var(--emerald);">PASS (attempt 1&#47;5)</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROW 4: MIDDLE TIER (48 / 52 + SVG BEZIER TETHERS) -->
+  <section id="middle-tier">
+    <svg id="tether-overlay" aria-hidden="true">
+      <defs>
+        <filter id="tether-glow" x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="2.6" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <!-- Callout leader line to upper torus rim -->
+      <path id="callout-leader" fill="none" stroke="#b8f6ff" stroke-width="1.0" stroke-opacity="0.72" stroke-dasharray="2 2" d="M0 0"/>
+      <circle id="callout-node" r="2.6" fill="#ffffff" stroke="#22d3ee" stroke-width="1.1" filter="url(#tether-glow)" cx="0" cy="0"/>
+
+      <!-- 4 Sweeping Umbilical Cables anchored on Torus Right Perimeter -> Queue Card Left Strips -->
+      <path id="tether-path-0" fill="none" stroke="#22d3ee" stroke-width="1.7" stroke-opacity="0.90" filter="url(#tether-glow)" d="M0 0"/>
+      <path id="tether-path-1" fill="none" stroke="#00ffa3" stroke-width="1.6" stroke-opacity="0.86" filter="url(#tether-glow)" d="M0 0"/>
+      <path id="tether-path-2" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-opacity="0.84" stroke-dasharray="5 3" filter="url(#tether-glow)" d="M0 0"/>
+      <path id="tether-path-3" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-opacity="0.86" filter="url(#tether-glow)" d="M0 0"/>
+
+      <!-- Torus Perimeter Anchor Nodes (outer glow ring + hot core) -->
+      <circle id="tether-halo-0" r="6.5" fill="rgba(34,211,238,0.16)" stroke="#22d3ee" stroke-width="1.0" stroke-opacity="0.65" cx="0" cy="0"/>
+      <circle id="tether-src-0" r="3.0" fill="#e0faff" stroke="#22d3ee" stroke-width="1.4" filter="url(#tether-glow)" cx="0" cy="0"/>
+      <circle id="tether-halo-1" r="6.5" fill="rgba(0,255,163,0.16)" stroke="#00ffa3" stroke-width="1.0" stroke-opacity="0.65" cx="0" cy="0"/>
+      <circle id="tether-src-1" r="3.0" fill="#d1fae5" stroke="#00ffa3" stroke-width="1.4" filter="url(#tether-glow)" cx="0" cy="0"/>
+      <circle id="tether-halo-2" r="6.0" fill="rgba(239,68,68,0.16)" stroke="#ef4444" stroke-width="1.0" stroke-opacity="0.65" cx="0" cy="0"/>
+      <circle id="tether-src-2" r="2.8" fill="#fecaca" stroke="#ef4444" stroke-width="1.4" filter="url(#tether-glow)" cx="0" cy="0"/>
+      <circle id="tether-halo-3" r="6.5" fill="rgba(245,158,11,0.16)" stroke="#f59e0b" stroke-width="1.0" stroke-opacity="0.65" cx="0" cy="0"/>
+      <circle id="tether-src-3" r="3.0" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.4" filter="url(#tether-glow)" cx="0" cy="0"/>
+
+      <!-- Animated Signal Pulse Dots -->
+      <circle id="tether-dot-0" r="3.0" fill="#ffffff" filter="url(#tether-glow)" cx="0" cy="0"/>
+      <circle id="tether-dot-1" r="2.8" fill="#a7f3d0" filter="url(#tether-glow)" cx="0" cy="0"/>
+      <circle id="tether-dot-2" r="2.6" fill="#fca5a5" filter="url(#tether-glow)" cx="0" cy="0"/>
+      <circle id="tether-dot-3" r="2.8" fill="#fde68a" filter="url(#tether-glow)" cx="0" cy="0"/>
+    </svg>
+
+    <!-- COL 1: 3D FISHER-EWC TORUS -->
+    <div id="neural-shell" class="panel">
+      <div class="ticks"><i></i><i></i><i></i><i></i></div>
+      <div class="panel-hdr">
+        <div class="hdr-left"><span class="dot dot-cyan"></span><span>NEURAL SHELL • FISHER-EWC TORUS</span></div>
+        <div class="hdr-right tabular" style="font-size:8.5px;color:var(--text-sub);">PARAMS 1.84M • FISHER 1,250 • TIERS 3</div>
+      </div>
+      <div class="torus-stage">
+        <div class="torus-label-tl">
+          <div class="tl-title">FISHER-EWC TORUS</div>
+          <div class="tl-sub">2,800 WEIGHT STRANDS • 136 GRAD SPIKES</div>
+        </div>
+        <div class="torus-label-tr tabular">SPIN <span id="torus-angle">114.1</span>° • AXIS LOCK</div>
+
+        <div class="elev-scale tabular">
+          <div class="elev-tick">+5 DEG</div>
+          <div class="elev-tick">0 DEG</div>
+          <div class="elev-tick">-5 DEG</div>
+          <div class="elev-tick">-10 DEG</div>
+        </div>
+
+        <div class="canvas-wrap" style="height:100%;"><canvas id="canvas-torus"></canvas></div>
+
+        <div id="torus-callout" class="tabular">
+          <div class="tc-head">[TIER-2 SCAN • EXP-0412]</div>
+          <div class="tc-body">ACC 74.82% &gt; BASE 48.40% (+26.4%)</div>
+        </div>
+
+        <div id="signal-box" class="tabular">
+          <div class="sig-line1">SIGNAL #0412 | TIER-2 CIFAR10 | EWC+LoRA +26.4% | T-412S</div>
+          <div class="sig-line2">REPLAY 2,048 EX • VRAM 7.42 GB • BWT -0.018 • PRETOOL JAIL LOCKED</div>
+        </div>
+
+        <div class="torus-micro-foot tabular">
+          <span>AVG ACC 74.82% &#47; MED 71.40% • S-MNIST &#47; S-CIFAR10 &#47; HARD-CL</span>
+          <span>PASS RATE 88.4% • 142.8 STEPS&#47;S</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- COL 2: EXPERIMENT QUEUE + RTX 3080 TELEMETRY -->
+    <div class="col col-m2">
+      <!-- Panel 4A: Experiment Queue -->
+      <div id="experiment-queue" class="panel">
+        <div class="ticks"><i></i><i></i><i></i><i></i></div>
+        <div class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-emerald"></span><span>EXPERIMENT QUEUE • TIER 1-3 • GPU &#47; JAIL</span></div>
+          <div class="hdr-right"><span class="pill pill-cyan">STOP HOOK GATED</span></div>
+        </div>
+        <div class="queue-list tabular">
+          <div class="q-card q-active" id="card-0" style="--q-accent:#22d3ee;">
+            <span class="tether-dst" id="dst-0" style="color:var(--cyan);"></span>
+            <div class="q-top">
+              <div class="q-left">
+                <span class="pill pill-emerald">GPU PASS</span>
+                <span class="q-title">exp_0412 • LoRA+EWC</span>
+                <span class="q-hash">#a7f3c91</span>
+              </div>
+              <span class="q-metrics" style="color:var(--emerald);font-weight:700;">74.82% • 7.42G • 142.8 st&#47;s</span>
+              <span class="pill pill-emerald">PROMOTED</span>
+            </div>
+            <div class="q-sub">stop_hook: AST clean • ruff 0 • smoke pass | T1 96.4% T2 74.8% BWT -0.018</div>
+          </div>
+
+          <div class="q-card" id="card-1" style="--q-accent:#00ffa3;">
+            <span class="tether-dst" id="dst-1" style="color:var(--emerald);"></span>
+            <div class="q-top">
+              <div class="q-left">
+                <span class="pill pill-purple">TIER-2 WIN</span>
+                <span class="q-title">exp_0411 • Replay+LwF</span>
+                <span class="q-hash">#9e21b04</span>
+              </div>
+              <span class="q-metrics">71.15% • 6.80G • 128.4 st&#47;s</span>
+              <span class="pill pill-cyan">VERIFIED</span>
+            </div>
+            <div class="q-sub">Edges: EXTENDS exp_0404 • BWT -0.024 | T1 95.8% T2 71.2% | 2-hop CTE synced</div>
+          </div>
+
+          <div class="q-card" id="card-2" style="--q-accent:#ef4444;">
+            <span class="tether-dst" id="dst-2" style="color:var(--crimson);"></span>
+            <div class="q-top">
+              <div class="q-left">
+                <span class="pill pill-crimson">JAIL DENY</span>
+                <span class="q-title">exp_0410 • PreToolGuard</span>
+                <span class="q-hash">#c4410d2</span>
+              </div>
+              <span class="q-metrics" style="color:#fca5a5;">BLOCKED • ..&#47;state&#47;state.db</span>
+              <span class="pill pill-crimson">DENIED</span>
+            </div>
+            <div class="q-sub">pre_tool_guard.py: realpath() escaped worktrees&#47;exp_0410&#47; • session_id locked</div>
+          </div>
+
+          <div class="q-card" id="card-3" style="--q-accent:#f59e0b;">
+            <span class="tether-dst" id="dst-3" style="color:var(--amber);"></span>
+            <div class="q-top">
+              <div class="q-left">
+                <span class="pill pill-amber">STOP BLOCK</span>
+                <span class="q-title">exp_0409 • AST Scan</span>
+                <span class="q-hash">#f8831a0</span>
+              </div>
+              <span class="q-metrics" style="color:var(--amber-bright);">ATTEMPT 3&#47;5 • import subprocess</span>
+              <span class="pill pill-amber">RETRY</span>
+            </div>
+            <div class="q-sub">stop_hook.py: ForbiddenImport(subprocess) • ruff &amp; CPU smoke skipped</div>
+          </div>
+
+          <div class="q-card" id="card-4" style="--q-accent:#ef4444;">
+            <div class="q-top">
+              <div class="q-left">
+                <span class="pill pill-crimson">IMPL_FAIL</span>
+                <span class="q-title">exp_0408 • Loop Breaker</span>
+                <span class="q-hash">#b104e88</span>
+              </div>
+              <span class="q-metrics" style="color:#fca5a5;">ATTEMPT 5&#47;5 • NaN loss @ T2</span>
+              <span class="pill pill-crimson">DEAD_END</span>
+            </div>
+            <div class="q-sub">stop_hook.py: worker_attempts==5 -&gt; IMPL_FAILED + state&#47;artifacts&#47;error.log</div>
+          </div>
+
+          <div class="q-card" id="card-5" style="--q-accent:#38bdf8;">
+            <div class="q-top">
+              <div class="q-left">
+                <span class="pill pill-cyan">GPU QUEUED</span>
+                <span class="q-title">exp_0413 • Orthogonal-EWC</span>
+                <span class="q-hash">#d920f11</span>
+              </div>
+              <span class="q-metrics" style="color:var(--cyan);">PENDING • heartbeat 3s</span>
+              <span class="pill pill-cyan">QUEUED</span>
+            </div>
+            <div class="q-sub">submit_benchmark.py -&gt; state&#47;queue&#47;pending&#47;exp_0413.json • --network=none</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel 4B: RTX 3080 Telemetry 2x2 -->
+      <div class="panel">
+        <div class="ticks"><i></i><i></i><i></i><i></i></div>
+        <div class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-amber"></span><span>RTX 3080 TELEMETRY • VRAM &amp; LATENCY</span></div>
+          <div class="hdr-right tabular"><span style="color:var(--amber-bright);">EXP_0412 #a7f3c91 • T-412S</span></div>
+        </div>
+        <div class="gpu-meta-strip tabular">CUDA: RTX 3080 10GB | SM 8.6 | FP16 AMP | VRAM 7.42&#47;10.0 GB (CAP 80%) | STEP 7.0ms | TEMP 68°C | 265W</div>
+        <div class="gpu-grid">
+          <div class="sub-cell">
+            <div class="sub-hdr"><span>LOSS OHLC + EMA</span><span style="color:var(--emerald);">0.214</span></div>
+            <div class="canvas-wrap"><canvas id="canvas-candles"></canvas></div>
+          </div>
+          <div class="sub-cell">
+            <div class="sub-hdr"><span>TIER TASK MATRIX</span><span style="color:var(--cyan);">E405..412</span></div>
+            <div class="canvas-wrap"><canvas id="canvas-task-bars"></canvas></div>
+          </div>
+          <div class="sub-cell">
+            <div class="sub-hdr"><span>BENCHMARK SPARKS</span><span style="color:var(--amber-bright);">CHOP BANDS</span></div>
+            <div class="canvas-wrap"><canvas id="canvas-sparklines"></canvas></div>
+          </div>
+          <div class="sub-cell">
+            <div class="sub-hdr"><span>Z-SCORE DRIFT</span><span style="color:var(--emerald);">+2.10z</span></div>
+            <div class="canvas-wrap"><canvas id="canvas-zscores"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROW 5: BOTTOM TIER (46 / 26 / 28) -->
+  <section id="bottom-tier">
+    <!-- Col 1: Statistical Significance 2x2 -->
+    <div class="panel">
+      <div class="ticks"><i></i><i></i><i></i><i></i></div>
+      <div class="panel-hdr">
+        <div class="hdr-left"><span class="dot dot-purple"></span><span>STATISTICAL SIGNIFICANCE • SEQUENTIAL TIER TESTS</span></div>
+        <div class="hdr-right tabular"><span style="color:var(--crimson-hot);">PSR 99.1% • HI = 7</span></div>
+      </div>
+      <div class="stats-quad">
+        <div class="sub-cell">
+          <div class="sub-hdr"><span>POSTERIOR • GAIN PER TIER</span><span style="color:var(--emerald);">P(&gt;0) 99.1%</span></div>
+          <div class="canvas-wrap"><canvas id="canvas-posterior"></canvas></div>
+          <div class="sub-stat-foot tabular">
+            <div class="ssf-row"><span class="ssf-k">TASKS 15 • SEEDS 3</span><span class="ssf-v" style="color:var(--emerald);">PASS RATE 88.4%</span></div>
+          </div>
+        </div>
+        <div class="sub-cell">
+          <div class="sub-hdr"><span>CUMULATIVE RETENTION CONE</span><span style="color:var(--emerald);">SR +2.14</span></div>
+          <div class="canvas-wrap"><canvas id="canvas-cone"></canvas></div>
+        </div>
+        <div class="sub-cell">
+          <div class="sub-hdr"><span>CUSUM • FORGETTING DRIFT</span><span style="color:var(--crimson);">k=4&#47;5 T=14</span></div>
+          <div class="canvas-wrap"><canvas id="canvas-cusum"></canvas></div>
+          <div class="sub-stat-foot tabular">
+            <div class="ssf-row"><span class="ssf-k">SHOCK RESET T4</span><span class="ssf-v" style="color:var(--amber-bright);">ARL 142 STEPS</span></div>
+          </div>
+        </div>
+        <div class="sub-cell">
+          <div class="sub-hdr"><span>BOOTSTRAP BWT • B=700</span><span style="color:var(--amber-bright);">p 0.008</span></div>
+          <div class="canvas-wrap"><canvas id="canvas-bootstrap"></canvas></div>
+          <div class="sub-stat-foot tabular">
+            <div class="ssf-row"><span class="ssf-k">95% CI [-0.026, -0.010]</span><span class="ssf-v" style="color:var(--emerald);">DEFLATED SR 94.2%</span></div>
+            <div class="ssf-row"><span class="ssf-k">SKEW -0.14 • KURT 2.91</span><span class="ssf-v" style="color:var(--cyan);">H1 ACC 74.82%</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Col 2: Hook & Jail Trace -->
+    <div class="panel">
+      <div class="ticks"><i></i><i></i><i></i><i></i></div>
+      <div class="panel-hdr">
+        <div class="hdr-left"><span class="dot dot-amber"></span><span>HOOK &amp; JAIL TRACE • GUARDRAIL LOG</span></div>
+        <div class="hdr-right"><span class="pill pill-emerald">● LIVE</span></div>
+      </div>
+      <div class="trace-wrap tabular" id="trace-log-body"></div>
+    </div>
+
+    <!-- Col 3: GPU Step Arrival -->
+    <div class="panel">
+      <div class="ticks"><i></i><i></i><i></i><i></i></div>
+      <div class="panel-hdr">
+        <div class="hdr-left"><span class="dot dot-emerald"></span><span>GPU STEP ARRIVAL • TIER KERNELS</span></div>
+        <div class="hdr-right"><span class="pill pill-cyan">TIER 1-3 • CUDA</span></div>
+      </div>
+      <div class="arrival-body tabular">
+        <div class="heatmap-box">
+          <div class="canvas-wrap" style="height:100%;"><canvas id="canvas-heatmap"></canvas></div>
+        </div>
+        <div class="arrival-mid">
+          <div>
+            <div class="arr-lbl">STEP RATE • ACTIVE GPU</div>
+            <div class="arr-big" id="arr-rate">142.8 &#47; SEC</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="arr-lbl">THROUGHPUT</div>
+            <div class="arr-big2">14.2 EX&#47;MS</div>
+          </div>
+        </div>
+        <div class="arrival-foot">
+          <div class="arr-row"><span class="spec-k">avg step latency</span><span class="spec-v">7.00 ms</span></div>
+          <div class="arr-row"><span class="spec-k">peak vram (80% cap)</span><span class="spec-v" style="color:var(--cyan);">7.42 GB &#47; 8.00 GB</span></div>
+          <div class="arr-row"><span class="spec-k">tier timeout margin</span><span class="spec-v" style="color:var(--emerald);">188.0 s</span></div>
+          <div class="arr-row"><span class="spec-k">backward transfer</span><span class="spec-v" style="color:var(--amber-bright);">-0.018</span></div>
+          <div class="arr-row"><span class="spec-k">worker attempt avg</span><span class="spec-v">1.4 &#47; 5</span></div>
+          <div class="arr-row"><span class="spec-k">daemon heartbeat</span><span class="spec-v" style="color:var(--emerald);">ONLINE (3s)</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROW 6: FOOTER FORMULA BAR -->
+  <footer id="footer-bar" class="panel tabular">
+    <span>AVGRS v0.4 • BaseLearner(ABC) • TaskSpec(input_shape, num_classes, num_tasks, device) • pre_tool_guard realpath() • stop_hook AST+ruff+smoke</span>
+    <span>--gpus all --network=none --read-only • PRIMARY_SCORE = AVG_ACC - 0.5 * MAX(0, -BWT)</span>
+  </footer>
+
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  /* Deterministic PRNG mulberry32 */
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function setupCanvas(canvas) {
+    if (!canvas || !canvas.parentElement) return null;
+    var rect = canvas.parentElement.getBoundingClientRect();
+    var w = Math.max(1, Math.floor(rect.width));
+    var h = Math.max(1, Math.floor(rect.height));
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var pw = Math.floor(w * dpr);
+    var ph = Math.floor(h * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  /* 1. UTC Clock */
+  var clockEl = document.getElementById('utc-clock');
+  function updateClock() {
+    if (!clockEl) return;
+    var iso = new Date().toISOString();
+    clockEl.textContent = iso.slice(11, 19) + ' UTC';
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  /* 2. Trace Log Ring Buffer (14 visible rows fixed) */
+  var TRACE_POOL = [
+    ['04:18', 'promote', 'exp_0412 T2=74.82% BWT=-0.018 -> state.db'],
+    ['04:17', 'daemon',  'telemetry.json written • --network=none exit=0'],
+    ['04:16', 'vram',    'RTX3080 peak 7420/10240 MB (74.2% < 80% cap)'],
+    ['04:15', 'smoke',   'pytest smoke_test.py 4/4 PASS (0.42s CPU)'],
+    ['04:14', 'ruff',    'ruff check worktrees/exp_0412/src/ -> 0 errors'],
+    ['04:13', 'ast',     'BaseLearner(ABC) verified • 0 forbidden imports'],
+    ['04:12', 'pretool', 'ALLOW edit worktrees/exp_0412/src/candidate.py'],
+    ['04:11', 'sqlite',  'FTS5 + 2-hop CTE context synced (14 edges)'],
+    ['04:10', 'jail',    'DENY exp_0410 read ../state/state.db (realpath)'],
+    ['04:09', 'ast',     'BLOCK exp_0409 ForbiddenImport(subprocess) 3/5'],
+    ['04:08', 'jail',    'IMPL_FAILED exp_0408 attempt 5/5 -> error.log'],
+    ['04:07', 'daemon',  '.daemon_heartbeat age=3s < TTL=120s OK'],
+    ['04:06', 'pretool', 'session_id=w_0412 bound -> worktrees/exp_0412'],
+    ['04:05', 'vram',    'step_rate=142.8/s (>1.0/s watchdog clear)'],
+    ['04:04', 'sqlite',  'edge EXTENDS exp_0412 -> exp_0404 committed'],
+    ['04:03', 'smoke',   'Tier-1 Split-MNIST avg_acc=96.40% bwt=-0.004'],
+    ['04:02', 'daemon',  'docker run --gpus all --read-only exp_0412'],
+    ['04:01', 'pretool', 'ALLOW read worktrees/exp_0412/HYPOTHESIS.md']
+  ];
+  var traceOffset = 0;
+  var traceBody = document.getElementById('trace-log-body');
+  function renderTraceLog() {
+    if (!traceBody) return;
+    var html = '';
+    for (var i = 0; i < 14; i++) {
+      var row = TRACE_POOL[(traceOffset + i) % TRACE_POOL.length];
+      html += '<div class="trace-row">' +
+        '<span class="tr-time">' + row[0] + '</span>' +
+        '<span class="tr-verb v-' + row[1] + '">' + row[1] + '</span>' +
+        '<span class="tr-msg">' + row[2] + '</span>' +
+      '</div>';
+    }
+    traceBody.innerHTML = html;
+  }
+  renderTraceLog();
+
+  /* 3. Static / Semi-Live Chart Renderers */
+  var driftShift = 0;
+  var heatShift = 0;
+
+  /* Pre-generate deterministic high-frequency continual-learning drift stream (AR(1) + task shocks) */
+  var DRIFT_TOTAL = 340;
+  var DRIFT_WIN = 210;
+  var driftMain = new Float32Array(DRIFT_TOTAL);
+  var driftRef = new Float32Array(DRIFT_TOTAL);
+  (function buildDriftSeries() {
+    var rng = mulberry32(0xD81F7A21);
+    var v = -0.95;
+    var r = -0.35;
+    for (var i = 0; i < DRIFT_TOTAL; i++) {
+      var phasePos = (i % DRIFT_WIN) / DRIFT_WIN;
+      /* Piecewise target regime across T1..T5 task transitions */
+      var target = -0.15;
+      if (phasePos < 0.14) target = -1.48;
+      else if (phasePos < 0.24) target = 0.65;
+      else if (phasePos < 0.34) target = 1.42;
+      else if (phasePos < 0.56) target = 1.58;
+      else if (phasePos < 0.66) target = 0.05;
+      else if (phasePos < 0.77) target = 1.38;
+      else if (phasePos < 0.90) target = -0.45;
+      else target = -1.35;
+
+      /* Gaussian-like high-frequency microstructure noise */
+      var eps = (rng() + rng() + rng() - 1.5) * 0.52;
+      v = 0.80 * v + 0.20 * target + eps;
+
+      /* Sharp task-boundary forgetting shocks */
+      if (i % DRIFT_WIN === 42 || i % DRIFT_WIN === 94 || i % DRIFT_WIN === 148) {
+        v += 0.95 + rng() * 0.45;
+      }
+      /* EWC consolidation snap-back drops */
+      if (i % DRIFT_WIN === 120 || i % DRIFT_WIN === 168) {
+        v -= 0.75 + rng() * 0.35;
+      }
+      v = Math.max(-2.15, Math.min(2.15, v));
+      driftMain[i] = v;
+
+      var eps2 = (rng() + rng() - 1.0) * 0.24;
+      r = 0.88 * r + 0.12 * (target * 0.42 - 0.18) + eps2;
+      driftRef[i] = Math.max(-1.85, Math.min(1.85, r));
+    }
+  })();
+
+  function drawBowtie() {
+    var s = setupCanvas(document.getElementById('canvas-bowtie'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var midY = h * 0.52;
+    ctx.strokeStyle = '#18283e';
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(6, midY); ctx.lineTo(w - 6, midY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    var rng = mulberry32(0x101);
+    var curves = 9;
+    for (var c = 0; c < curves; c++) {
+      var up = c % 2 === 0;
+      var amp = (0.14 + (c / curves) * 0.30) * h;
+      ctx.beginPath();
+      ctx.strokeStyle = up ? 'rgba(0, 255, 163, ' + (0.28 + c * 0.06) + ')' : 'rgba(239, 68, 68, ' + (0.25 + c * 0.05) + ')';
+      ctx.lineWidth = c >= 7 ? 1.8 : 1.0;
+      var steps = 24;
+      for (var i = 0; i <= steps; i++) {
+        var t = i / steps;
+        var x = 8 + t * (w - 16);
+        var spread = Math.pow(t, 1.35) * amp * (0.85 + 0.3 * rng());
+        var y = midY + (up ? -spread : spread);
+        if (i === 0) ctx.moveTo(x, midY);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '8px monospace';
+    ctx.fillText('T1', 8, midY - 4);
+    ctx.fillText('T5', w - 20, midY - 4);
+  }
+
+  function drawDrift() {
+    var s = setupCanvas(document.getElementById('canvas-drift'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var padL = 28, padR = 10, padT = 8, padB = 14;
+    var pw = w - padL - padR;
+    var ph = h - padT - padB;
+
+    function zToY(z) {
+      /* Map z in [-2.3, +2.3] -> [padT + ph, padT] */
+      var u = (2.3 - z) / 4.6;
+      return padT + u * ph;
+    }
+
+    var yUpper = zToY(1.2);
+    var yZero = zToY(0.0);
+    var yLower = zToY(-1.2);
+
+    /* Subtle alarm / retain zone bands */
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.07)';
+    ctx.fillRect(padL, padT, pw, yUpper - padT);
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.07)';
+    ctx.fillRect(padL, yLower, pw, padT + ph - yLower);
+
+    /* Vertical task-boundary gridlines T1..T5 */
+    var taskNames = ['T1', 'T2', 'T3', 'T4', 'T5'];
+    ctx.font = '7.5px monospace';
+    for (var tk = 0; tk < 5; tk++) {
+      var gx = padL + (tk / 5) * pw;
+      ctx.strokeStyle = tk === 0 ? 'rgba(38, 62, 96, 0.7)' : 'rgba(28, 45, 70, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, padT + ph); ctx.stroke();
+      ctx.fillStyle = '#4e6785';
+      ctx.fillText(taskNames[tk], gx + 3, h - 3);
+    }
+    ctx.fillStyle = '#64748b';
+    ctx.fillText('NOW', w - 24, h - 3);
+
+    /* Threshold dashed lines */
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#253d5c';
+    ctx.beginPath(); ctx.moveTo(padL, yZero); ctx.lineTo(w - padR, yZero); ctx.stroke();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+    ctx.beginPath(); ctx.moveTo(padL, yUpper); ctx.lineTo(w - padR, yUpper); ctx.stroke();
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+    ctx.beginPath(); ctx.moveTo(padL, yLower); ctx.lineTo(w - padR, yLower); ctx.stroke();
+    ctx.setLineDash([]);
+
+    /* Y-axis scale ticks */
+    ctx.font = '7.5px monospace';
+    ctx.fillStyle = '#f87171';
+    ctx.fillText('+1.2', 2, yUpper + 3);
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(' 0.0', 2, yZero + 3);
+    ctx.fillStyle = '#34d399';
+    ctx.fillText('-1.2', 2, yLower + 3);
+
+    ctx.font = 'bold 7.5px monospace';
+    ctx.fillStyle = 'rgba(5, 10, 18, 0.72)';
+    ctx.fillRect(padL + 3, padT + 1, 118, 11);
+    ctx.fillStyle = 'rgba(248, 113, 113, 0.94)';
+    ctx.fillText('FORGETTING ALARM (+1.2σ)', padL + 6, padT + 9);
+    ctx.fillStyle = 'rgba(5, 10, 18, 0.72)';
+    ctx.fillRect(padL + pw - 96, padT + ph - 11, 94, 10);
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.94)';
+    ctx.fillText('RETAIN ZONE (-1.2σ)', padL + pw - 93, padT + ph - 3);
+
+    /* Build pixel coordinates from deterministic rolling window */
+    var pts = [];
+    var refPts = [];
+    for (var i = 0; i < DRIFT_WIN; i++) {
+      var idx = (i + driftShift) % DRIFT_TOTAL;
+      var x = padL + (i / (DRIFT_WIN - 1)) * pw;
+      pts.push([x, zToY(driftMain[idx]), driftMain[idx]]);
+      refPts.push([x, zToY(driftRef[idx])]);
+    }
+
+    /* Subtle secondary EWC-EMA stability reference trace */
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.30)';
+    ctx.lineWidth = 0.9;
+    for (var r = 0; r < refPts.length; r++) {
+      if (r === 0) ctx.moveTo(refPts[r][0], refPts[r][1]);
+      else ctx.lineTo(refPts[r][0], refPts[r][1]);
+    }
+    ctx.stroke();
+
+    /* Translucent breach fills above +1.2σ (crimson) and below -1.2σ (emerald) */
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, pw, yUpper - padT);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], yUpper);
+    for (var k = 0; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+    ctx.lineTo(pts[pts.length - 1][0], yUpper);
+    ctx.closePath();
+    var redFill = ctx.createLinearGradient(0, padT, 0, yUpper);
+    redFill.addColorStop(0, 'rgba(255, 46, 85, 0.38)');
+    redFill.addColorStop(1, 'rgba(239, 68, 68, 0.08)');
+    ctx.fillStyle = redFill;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, yLower, pw, padT + ph - yLower);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], yLower);
+    for (var k2 = 0; k2 < pts.length; k2++) ctx.lineTo(pts[k2][0], pts[k2][1]);
+    ctx.lineTo(pts[pts.length - 1][0], yLower);
+    ctx.closePath();
+    var grnFill = ctx.createLinearGradient(0, yLower, 0, padT + ph);
+    grnFill.addColorStop(0, 'rgba(0, 255, 163, 0.08)');
+    grnFill.addColorStop(1, 'rgba(0, 255, 163, 0.34)');
+    ctx.fillStyle = grnFill;
+    ctx.fill();
+    ctx.restore();
+
+    /* Dynamic threshold-regime clipped crisp jagged strokes */
+    function drawClippedTrace(clipY, clipH, color) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(padL - 1, clipY, pw + 2, clipH);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.55;
+      ctx.lineJoin = 'round';
+      for (var m = 0; m < pts.length; m++) {
+        if (m === 0) ctx.moveTo(pts[m][0], pts[m][1]);
+        else ctx.lineTo(pts[m][0], pts[m][1]);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawClippedTrace(padT - 2, (yUpper - padT) + 2, '#ff3358');
+    drawClippedTrace(yUpper, yLower - yUpper, '#38bdf8');
+    drawClippedTrace(yLower, (padT + ph - yLower) + 2, '#00ffa3');
+
+    /* Glowing live tip dot */
+    var last = pts[pts.length - 1];
+    var tipColor = last[2] > 1.2 ? '#ff3358' : (last[2] < -1.2 ? '#00ffa3' : '#22d3ee');
+    ctx.beginPath();
+    ctx.fillStyle = tipColor;
+    ctx.shadowColor = tipColor;
+    ctx.shadowBlur = 10;
+    ctx.arc(last[0], last[1], 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  function drawEwcCurve() {
+    var s = setupCanvas(document.getElementById('canvas-ewc-curve'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(28, 45, 70, 0.45)';
+    ctx.lineWidth = 1;
+    for (var gx = 40; gx < w; gx += 65) {
+      ctx.beginPath(); ctx.moveTo(gx, 6); ctx.lineTo(gx, h - 14); ctx.stroke();
+    }
+    for (var gy = 22; gy < h - 16; gy += 28) {
+      ctx.beginPath(); ctx.moveTo(8, gy); ctx.lineTo(w - 8, gy); ctx.stroke();
+    }
+
+    var padL = 16, padR = 16, padT = 14, padB = 18;
+    var cw = w - padL - padR, ch = h - padT - padB;
+    var pts = [];
+    for (var i = 0; i <= 50; i++) {
+      var u = i / 50;
+      var x = padL + u * cw;
+      var val = 0.08 + 0.88 * Math.pow(u, 2.25);
+      var y = padT + ch * (1 - val);
+      pts.push([x, y]);
+    }
+
+    var grad = ctx.createLinearGradient(padL, 0, padL + cw, 0);
+    grad.addColorStop(0, '#22d3ee');
+    grad.addColorStop(0.55, '#f59e0b');
+    grad.addColorStop(1, '#ef4444');
+
+    /* Fill area */
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], padT + ch);
+    for (var i = 0; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.lineTo(pts[pts.length - 1][0], padT + ch);
+    ctx.closePath();
+    var fillGrad = ctx.createLinearGradient(0, padT, 0, padT + ch);
+    fillGrad.addColorStop(0, 'rgba(245, 158, 11, 0.24)');
+    fillGrad.addColorStop(1, 'rgba(34, 211, 238, 0.03)');
+    ctx.fillStyle = fillGrad;
+    ctx.fill();
+
+    /* Curve stroke */
+    ctx.beginPath();
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.3;
+    for (var i = 0; i < pts.length; i++) {
+      if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+      else ctx.lineTo(pts[i][0], pts[i][1]);
+    }
+    ctx.stroke();
+
+    /* Optimal threshold inflection point with blazing starburst glow */
+    var idx = 31;
+    var ix = pts[idx][0], iy = pts[idx][1];
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
+    ctx.beginPath(); ctx.moveTo(ix, padT); ctx.lineTo(ix, padT + ch); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var burst = ctx.createRadialGradient(ix, iy, 1, ix, iy, 32);
+    burst.addColorStop(0, 'rgba(255, 255, 230, 0.95)');
+    burst.addColorStop(0.22, 'rgba(251, 191, 36, 0.68)');
+    burst.addColorStop(0.55, 'rgba(245, 158, 11, 0.24)');
+    burst.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = burst;
+    ctx.beginPath();
+    ctx.arc(ix, iy, 32, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* 4-point starburst flare rays */
+    ctx.strokeStyle = 'rgba(255, 245, 185, 0.85)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(ix - 17, iy); ctx.lineTo(ix + 17, iy);
+    ctx.moveTo(ix, iy - 13); ctx.lineTo(ix, iy + 13);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(ix - 9, iy - 9); ctx.lineTo(ix + 9, iy + 9);
+    ctx.moveTo(ix - 9, iy + 9); ctx.lineTo(ix + 9, iy - 9);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(ix, iy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    /* Callout badge */
+    var bx = Math.max(12, ix - 175), by = 10;
+    ctx.fillStyle = 'rgba(7, 13, 24, 0.92)';
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(bx, by, 168, 26);
+    ctx.strokeRect(bx, by, 168, 26);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 8px monospace';
+    ctx.fillText('λ*=420 • OPTIMAL FISHER KNEE', bx + 6, by + 11);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '8px monospace';
+    ctx.fillText('BWT COLLAPSE -> FLIP TO REPLAY', bx + 6, by + 21);
+
+    /* Legend inset */
+    ctx.fillStyle = 'rgba(5, 10, 18, 0.85)';
+    ctx.strokeStyle = '#192a42';
+    ctx.fillRect(padL + 4, padT + 4, 112, 36);
+    ctx.strokeRect(padL + 4, padT + 4, 112, 36);
+    ctx.font = '8px monospace';
+    ctx.fillStyle = '#22d3ee'; ctx.fillText('■ EARLY TASK (λ=120)', padL + 10, padT + 14);
+    ctx.fillStyle = '#fbbf24'; ctx.fillText('■ NOW (λ=420)', padL + 10, padT + 24);
+    ctx.fillStyle = '#ef4444'; ctx.fillText('■ OVER-REG (λ=900)', padL + 10, padT + 34);
+  }
+
+  function drawPhasePortrait() {
+    var s = setupCanvas(document.getElementById('canvas-phase'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var ox = w * 0.24, oy = h * 0.56;
+    ctx.strokeStyle = '#152336';
+    ctx.lineWidth = 1;
+    for (var gx = 20; gx < w; gx += 32) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
+    for (var gy = 18; gy < h; gy += 28) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+
+    /* Axes */
+    ctx.strokeStyle = '#33537a';
+    ctx.beginPath(); ctx.moveTo(ox, 8); ctx.lineTo(ox, h - 8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(8, oy); ctx.lineTo(w - 8, oy); ctx.stroke();
+
+    /* Radiating amber wedge cone */
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(w - 14, oy - 48);
+    ctx.lineTo(w - 14, oy + 42);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+    ctx.fill();
+
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(w - 14, oy - 48); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(w - 14, oy + 42); ctx.stroke();
+    ctx.setLineDash([]);
+
+    /* Dashed orbit arc */
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = '#264466';
+    ctx.beginPath();
+    ctx.arc(ox, oy, 76, -0.75, 0.72);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    /* 4 trajectories */
+    var trajs = [
+      { label: 'LORA',   dx: 158, dy: -36, color: '#00ffa3' },
+      { label: 'REPLAY', dx: 132, dy: -12, color: '#22d3ee' },
+      { label: 'EWC',    dx: 112, dy: 16,  color: '#fbbf24' },
+      { label: 'SGD',    dx: 76,  dy: 46,  color: '#ef4444' }
+    ];
+    for (var i = 0; i < trajs.length; i++) {
+      var tr = trajs[i];
+      var ex = ox + tr.dx, ey = oy + tr.dy;
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.quadraticCurveTo(ox + tr.dx * 0.52, oy + tr.dy * 0.25, ex, ey);
+      ctx.stroke();
+      ctx.fillStyle = tr.color;
+      ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.font = 'bold 8.5px monospace';
+      ctx.fillText(tr.label, ex + 5, ey + 3);
+    }
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 8px monospace';
+    ctx.fillText('+ SPLIT-CIFAR10', ox + 6, 13);
+    ctx.fillText('+ HARD CL', w - 62, oy - 5);
+  }
+
+  /* 4. 3D Fisher-EWC Neural Torus (2,800 layered filaments + 136 radial spikes) */
+  var torusCanvas = document.getElementById('canvas-torus');
+  var torusAngleEl = document.getElementById('torus-angle');
+  var OUTER_STRANDS = 1000;
+  var MID_STRANDS = 900;
+  var THROAT_STRANDS = 900;
+  var SPIKE_COUNT = 136;
+  var rngTorus = mulberry32(0x41564752);
+
+  /* Outer curved helical filaments (3-segment arcs) */
+  var outU = new Float32Array(OUTER_STRANDS);
+  var outV = new Float32Array(OUTER_STRANDS);
+  var outDU = new Float32Array(OUTER_STRANDS);
+  var outDV = new Float32Array(OUTER_STRANDS);
+  for (var i = 0; i < OUTER_STRANDS; i++) {
+    outU[i] = rngTorus() * Math.PI * 2;
+    outV[i] = rngTorus() * Math.PI * 2;
+    outDU[i] = (rngTorus() > 0.5 ? 1 : -1) * (0.28 + rngTorus() * 0.58);
+    outDV[i] = (rngTorus() > 0.5 ? 1 : -1) * (0.45 + rngTorus() * 0.95);
+  }
+
+  /* Mid-shell tangent filaments */
+  var midU = new Float32Array(MID_STRANDS);
+  var midV = new Float32Array(MID_STRANDS);
+  var midDU = new Float32Array(MID_STRANDS);
+  var midDV = new Float32Array(MID_STRANDS);
+  for (var m = 0; m < MID_STRANDS; m++) {
+    midU[m] = rngTorus() * Math.PI * 2;
+    midV[m] = rngTorus() * Math.PI * 2;
+    midDU[m] = 0.34 + rngTorus() * 0.62;
+    midDV[m] = (rngTorus() > 0.5 ? 1 : -1) * (0.55 + rngTorus() * 1.15);
+  }
+
+  /* High-density inner-throat caustic filaments biased near v = PI */
+  var thrU = new Float32Array(THROAT_STRANDS);
+  var thrV = new Float32Array(THROAT_STRANDS);
+  var thrDU = new Float32Array(THROAT_STRANDS);
+  var thrDV = new Float32Array(THROAT_STRANDS);
+  for (var q = 0; q < THROAT_STRANDS; q++) {
+    thrU[q] = rngTorus() * Math.PI * 2;
+    /* Triangular distribution centered tightly on inner hole v = PI */
+    var spread = (rngTorus() + rngTorus() - 1.0) * 1.32;
+    thrV[q] = Math.PI + spread;
+    thrDU[q] = (rngTorus() > 0.5 ? 1 : -1) * (0.22 + rngTorus() * 0.52);
+    thrDV[q] = (rngTorus() > 0.5 ? 1 : -1) * (0.38 + rngTorus() * 0.82);
+  }
+
+  /* 136 dense outer radial gradient spikes */
+  var spikeU = new Float32Array(SPIKE_COUNT);
+  var spikeV = new Float32Array(SPIKE_COUNT);
+  var spikeLen = new Float32Array(SPIKE_COUNT);
+  var spikeCol = [];
+  var SPIKE_COLORS = ['#ffffff', '#b8f6ff', '#22d3ee', '#00ffa3', '#e0f2fe', '#fbbf24'];
+  for (var j = 0; j < SPIKE_COUNT; j++) {
+    spikeU[j] = (j / SPIKE_COUNT) * Math.PI * 2 + (rngTorus() - 0.5) * 0.06;
+    spikeV[j] = (rngTorus() - 0.5) * 2.15;
+    spikeLen[j] = 1.12 + rngTorus() * 0.25;
+    spikeCol.push(SPIKE_COLORS[j % SPIKE_COLORS.length]);
+  }
+
+  function getTorusParams(w, h) {
+    var cx = w * 0.435;
+    var cy = h * 0.475;
+    var dim = Math.min(w * 0.92, h * 0.98);
+    var R = dim * 0.305;
+    var r = dim * 0.185;
+    var focal = dim * 1.95;
+    var pitch = 0.44;
+    var yaw = -0.48;
+    return {
+      cx: cx, cy: cy, dim: dim, R: R, r: r, focal: focal,
+      cp: Math.cos(pitch), sp: Math.sin(pitch),
+      cyw: Math.cos(yaw), syw: Math.sin(yaw)
+    };
+  }
+
+  function projectTorus(p, u, v, radScale) {
+    var rr = p.r * radScale;
+    var x0 = (p.R + rr * Math.cos(v)) * Math.cos(u);
+    var y0 = (p.R + rr * Math.cos(v)) * Math.sin(u);
+    var z0 = rr * Math.sin(v);
+    var y1 = y0 * p.cp - z0 * p.sp;
+    var z1 = y0 * p.sp + z0 * p.cp;
+    var x2 = x0 * p.cyw + z1 * p.syw;
+    var z2 = -x0 * p.syw + z1 * p.cyw;
+    var scale = p.focal / (p.focal + z2 + p.R * 0.28);
+    return [p.cx + x2 * scale, p.cy + y1 * scale, z2];
+  }
+
+  /* Compute exact stationary right-perimeter silhouette anchor nodes on the torus */
+  function computeTorusRightAnchors(w, h) {
+    var p = getTorusParams(w, h);
+    var samples = [];
+    var minY = 1e9, maxY = -1e9;
+    var uSteps = 140, vSteps = 22;
+    for (var iu = 0; iu < uSteps; iu++) {
+      var u = (iu / uSteps) * Math.PI * 2;
+      for (var iv = 0; iv < vSteps; iv++) {
+        var v = -Math.PI + (iv / vSteps) * Math.PI * 2;
+        var pt = projectTorus(p, u, v, 1.01);
+        if (pt[1] < minY) minY = pt[1];
+        if (pt[1] > maxY) maxY = pt[1];
+        if (pt[0] > p.cx) samples.push(pt);
+      }
+    }
+    var midY = (minY + maxY) * 0.5;
+    var halfY = (maxY - minY) * 0.5;
+    var fracTargets = [-0.26, 0.02, 0.28, 0.52];
+    var anchors = [];
+    for (var t = 0; t < fracTargets.length; t++) {
+      var ty = midY + halfY * fracTargets[t];
+      var best = [p.cx + p.R, ty];
+      var bestX = -1e9;
+      for (var s = 0; s < samples.length; s++) {
+        var sp = samples[s];
+        if (Math.abs(sp[1] - ty) <= 10 && sp[0] > bestX) {
+          bestX = sp[0];
+          best = [sp[0], sp[1]];
+        }
+      }
+      anchors.push(best);
+    }
+    /* Upper-crown rim anchor for callout leader line */
+    var callX = p.cx + p.R * 0.22;
+    var callBest = [callX, minY + 12];
+    var callBestY = 1e9;
+    for (var c = 0; c < samples.length; c++) {
+      var cp = samples[c];
+      if (Math.abs(cp[0] - callX) <= 14 && cp[1] < callBestY) {
+        callBestY = cp[1];
+        callBest = [cp[0], cp[1]];
+      }
+    }
+    return { anchors: anchors, calloutRim: callBest };
+  }
+
+  var torusSpin = 1.99; /* ~114.1 deg initial */
+  function renderTorus() {
+    var s = setupCanvas(torusCanvas);
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var p = getTorusParams(w, h);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    /* 1. Soft atmospheric ambient shell glow */
+    var ambGrad = ctx.createRadialGradient(p.cx, p.cy, p.dim * 0.04, p.cx, p.cy, p.dim * 0.48);
+    ambGrad.addColorStop(0, 'rgba(184, 246, 255, 0.12)');
+    ambGrad.addColorStop(0.45, 'rgba(34, 211, 238, 0.07)');
+    ambGrad.addColorStop(1, 'rgba(4, 7, 13, 0)');
+    ctx.fillStyle = ambGrad;
+    ctx.beginPath();
+    ctx.arc(p.cx, p.cy, p.dim * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* 2. Outer curved 3-segment geodesic filament shell (1,000 arcs) */
+    var outerStyles = [
+      'rgba(56, 189, 248, 0.14)',
+      'rgba(34, 211, 238, 0.15)',
+      'rgba(147, 197, 253, 0.12)'
+    ];
+    ctx.lineWidth = 0.8;
+    for (var b = 0; b < 3; b++) {
+      ctx.beginPath();
+      ctx.strokeStyle = outerStyles[b];
+      for (var i = b; i < OUTER_STRANDS; i += 3) {
+        var u0 = outU[i] + torusSpin, v0 = outV[i];
+        var du = outDU[i], dv = outDV[i];
+        var p0 = projectTorus(p, u0, v0, 1.0);
+        var p1 = projectTorus(p, u0 + du * 0.35, v0 + dv * 0.35, 1.0);
+        var p2 = projectTorus(p, u0 + du * 0.70, v0 + dv * 0.70, 1.0);
+        var p3 = projectTorus(p, u0 + du, v0 + dv, 1.0);
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.lineTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.lineTo(p3[0], p3[1]);
+      }
+      ctx.stroke();
+    }
+
+    /* 3. Mid-shell dense ice-cyan woven tangent chords (900 filaments) */
+    var midStyles = [
+      'rgba(186, 230, 253, 0.16)',
+      'rgba(165, 243, 252, 0.18)',
+      'rgba(125, 211, 252, 0.13)'
+    ];
+    ctx.lineWidth = 0.75;
+    for (var mb = 0; mb < 3; mb++) {
+      ctx.beginPath();
+      ctx.strokeStyle = midStyles[mb];
+      for (var m = mb; m < MID_STRANDS; m += 3) {
+        var mu0 = midU[m] + torusSpin, mv0 = midV[m];
+        var mp0 = projectTorus(p, mu0, mv0, 1.0);
+        var mp1 = projectTorus(p, mu0 + midDU[m] * 0.5, mv0 + midDV[m] * 0.5, 1.0);
+        var mp2 = projectTorus(p, mu0 + midDU[m], mv0 + midDV[m], 1.0);
+        ctx.moveTo(mp0[0], mp0[1]);
+        ctx.lineTo(mp1[0], mp1[1]);
+        ctx.lineTo(mp2[0], mp2[1]);
+      }
+      ctx.stroke();
+    }
+
+    /* 4. Incandescent inner-throat caustic filaments (900 bright white/ice strands) */
+    var thrStyles = [
+      'rgba(224, 248, 255, 0.24)',
+      'rgba(255, 255, 255, 0.30)',
+      'rgba(165, 243, 252, 0.22)'
+    ];
+    ctx.lineWidth = 0.85;
+    for (var tb = 0; tb < 3; tb++) {
+      ctx.beginPath();
+      ctx.strokeStyle = thrStyles[tb];
+      for (var q = tb; q < THROAT_STRANDS; q += 3) {
+        var tu0 = thrU[q] + torusSpin, tv0 = thrV[q];
+        var tp0 = projectTorus(p, tu0, tv0, 1.0);
+        var tp1 = projectTorus(p, tu0 + thrDU[q] * 0.5, tv0 + thrDV[q] * 0.5, 1.0);
+        var tp2 = projectTorus(p, tu0 + thrDU[q], tv0 + thrDV[q], 1.0);
+        ctx.moveTo(tp0[0], tp0[1]);
+        ctx.lineTo(tp1[0], tp1[1]);
+        ctx.lineTo(tp2[0], tp2[1]);
+      }
+      ctx.stroke();
+    }
+
+    /* 5. Incandescent white inner-hole rim crescent bloom (tracks exact 3D throat) */
+    var rimPts = [];
+    var rimN = 28;
+    for (var rk = 0; rk < rimN; rk++) {
+      var ru = (rk / rimN) * Math.PI * 2;
+      rimPts.push(projectTorus(p, ru, Math.PI, 1.0));
+    }
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.lineWidth = 1.6;
+    for (var r2 = 0; r2 <= rimN; r2++) {
+      var rp = rimPts[r2 % rimN];
+      if (r2 === 0) ctx.moveTo(rp[0], rp[1]);
+      else ctx.lineTo(rp[0], rp[1]);
+    }
+    ctx.stroke();
+
+    for (var rg = 0; rg < rimN; rg += 2) {
+      var gp = rimPts[rg];
+      var bloomR = p.dim * 0.052;
+      var rgGrad = ctx.createRadialGradient(gp[0], gp[1], 0.5, gp[0], gp[1], bloomR);
+      rgGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+      rgGrad.addColorStop(0.38, 'rgba(186, 246, 255, 0.12)');
+      rgGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+      ctx.fillStyle = rgGrad;
+      ctx.beginPath();
+      ctx.arc(gp[0], gp[1], bloomR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    /* 6. 136 dense, bright outer radial gradient spikes + pinpoint stars */
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(196, 242, 255, 0.44)';
+    ctx.lineWidth = 0.95;
+    var tipCache = [];
+    for (var j = 0; j < SPIKE_COUNT; j++) {
+      var su = spikeU[j] + torusSpin;
+      var basePt = projectTorus(p, su, spikeV[j], 1.0);
+      var tipPt = projectTorus(p, su, spikeV[j], spikeLen[j]);
+      ctx.moveTo(basePt[0], basePt[1]);
+      ctx.lineTo(tipPt[0], tipPt[1]);
+      tipCache.push(tipPt);
+    }
+    ctx.stroke();
+
+    for (var j2 = 0; j2 < SPIKE_COUNT; j2++) {
+      var tp = tipCache[j2];
+      var rad = j2 % 5 === 0 ? 2.2 : 1.5;
+      ctx.fillStyle = spikeCol[j2];
+      ctx.beginPath();
+      ctx.arc(tp[0], tp[1], rad, 0, Math.PI * 2);
+      ctx.fill();
+      if (j2 % 6 === 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.beginPath();
+        ctx.arc(tp[0], tp[1], 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    /* 7. 16 Fisher constellation highlight nodes */
+    ctx.strokeStyle = 'rgba(0, 255, 163, 0.24)';
+    ctx.lineWidth = 0.85;
+    var prevNode = null;
+    for (var k = 0; k < 16; k++) {
+      var np = projectTorus(p, k * 0.41 + torusSpin, k * 0.88, 1.03);
+      if (prevNode) {
+        ctx.beginPath();
+        ctx.moveTo(prevNode[0], prevNode[1]);
+        ctx.lineTo(np[0], np[1]);
+        ctx.stroke();
+      }
+      ctx.fillStyle = k % 3 === 0 ? '#00ffa3' : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(np[0], np[1], 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      prevNode = np;
+    }
+
+    ctx.restore();
+
+    if (torusAngleEl) {
+      var deg = ((torusSpin * 180 / Math.PI) % 360 + 360) % 360;
+      torusAngleEl.textContent = deg.toFixed(1);
+    }
+  }
+
+  /* 5. Dynamic Cross-Gutter SVG Bezier Umbilical Cables anchored on Torus Right Perimeter */
+  var tetherSpecs = [
+    { dstId: 'dst-0', pathId: 'tether-path-0', dotId: 'tether-dot-0', srcId: 'tether-src-0', haloId: 'tether-halo-0' },
+    { dstId: 'dst-1', pathId: 'tether-path-1', dotId: 'tether-dot-1', srcId: 'tether-src-1', haloId: 'tether-halo-1' },
+    { dstId: 'dst-2', pathId: 'tether-path-2', dotId: 'tether-dot-2', srcId: 'tether-src-2', haloId: 'tether-halo-2' },
+    { dstId: 'dst-3', pathId: 'tether-path-3', dotId: 'tether-dot-3', srcId: 'tether-src-3', haloId: 'tether-halo-3' }
+  ];
+  var cachedBeziers = [];
+
+  function updateTethers() {
+    var container = document.getElementById('middle-tier');
+    if (!container || !torusCanvas || !torusCanvas.parentElement) return;
+    var base = container.getBoundingClientRect();
+    var cRect = torusCanvas.parentElement.getBoundingClientRect();
+    var cw = Math.max(1, Math.floor(cRect.width));
+    var ch = Math.max(1, Math.floor(cRect.height));
+    var offX = cRect.left - base.left;
+    var offY = cRect.top - base.top;
+
+    var geom = computeTorusRightAnchors(cw, ch);
+
+    /* Route callout leader line from bottom-left of #torus-callout to upper-right torus rim */
+    var callBox = document.getElementById('torus-callout');
+    var callPath = document.getElementById('callout-leader');
+    var callNode = document.getElementById('callout-node');
+    if (callBox && callPath && callNode) {
+      var cr = callBox.getBoundingClientRect();
+      var lx1 = cr.left + 12 - base.left;
+      var ly1 = cr.bottom - base.top;
+      var lx2 = offX + geom.calloutRim[0];
+      var ly2 = offY + geom.calloutRim[1];
+      callPath.setAttribute('d', 'M ' + lx1.toFixed(1) + ' ' + ly1.toFixed(1) + ' L ' + lx2.toFixed(1) + ' ' + ly2.toFixed(1));
+      callNode.setAttribute('cx', lx2.toFixed(1));
+      callNode.setAttribute('cy', ly2.toFixed(1));
+    }
+
+    cachedBeziers = [];
+    for (var i = 0; i < tetherSpecs.length; i++) {
+      var sp = tetherSpecs[i];
+      var dst = document.getElementById(sp.dstId);
+      var pEl = document.getElementById(sp.pathId);
+      var sEl = document.getElementById(sp.srcId);
+      var hEl = document.getElementById(sp.haloId);
+      if (!dst || !pEl) continue;
+
+      var anchor = geom.anchors[i];
+      var dr = dst.getBoundingClientRect();
+      var x1 = offX + anchor[0];
+      var y1 = offY + anchor[1];
+      var x2 = dr.left + dr.width * 0.5 - base.left;
+      var y2 = dr.top + dr.height * 0.5 - base.top;
+
+      /* Sweeping harness S-curve exiting torus perimeter horizontally -> entering card strip */
+      var spanX = Math.max(48, x2 - x1);
+      var cx1 = x1 + spanX * (0.48 + i * 0.045);
+      var cy1 = y1;
+      var cx2 = x2 - spanX * (0.50 - i * 0.03);
+      var cy2 = y2;
+
+      var d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) +
+              ' C ' + cx1.toFixed(1) + ' ' + cy1.toFixed(1) + ', ' +
+                      cx2.toFixed(1) + ' ' + cy2.toFixed(1) + ', ' +
+                      x2.toFixed(1) + ' ' + y2.toFixed(1);
+      pEl.setAttribute('d', d);
+
+      if (sEl) { sEl.setAttribute('cx', x1.toFixed(1)); sEl.setAttribute('cy', y1.toFixed(1)); }
+      if (hEl) { hEl.setAttribute('cx', x1.toFixed(1)); hEl.setAttribute('cy', y1.toFixed(1)); }
+
+      cachedBeziers.push({ dotId: sp.dotId, x1: x1, y1: y1, cx1: cx1, cy1: cy1, cx2: cx2, cy2: cy2, x2: x2, y2: y2 });
+    }
+  }
+
+  function updateTetherDots(timeMs) {
+    for (var i = 0; i < cachedBeziers.length; i++) {
+      var b = cachedBeziers[i];
+      var dot = document.getElementById(b.dotId);
+      if (!dot) continue;
+      var t = ((timeMs * 0.00042) + i * 0.23) % 1;
+      var u = 1 - t;
+      var x = u*u*u*b.x1 + 3*u*u*t*b.cx1 + 3*u*t*t*b.cx2 + t*t*t*b.x2;
+      var y = u*u*u*b.y1 + 3*u*u*t*b.cy1 + 3*u*t*t*b.cy2 + t*t*t*b.y2;
+      dot.setAttribute('cx', x.toFixed(1));
+      dot.setAttribute('cy', y.toFixed(1));
+    }
+  }
+
+  /* 6. RTX 3080 2x2 Sub-Charts */
+  function drawCandles() {
+    var s = setupCanvas(document.getElementById('canvas-candles'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var divY = Math.round(h * 0.70);
+    var padL = 6, padR = 30, padT = 4;
+    var mainH = divY - padT - 3;
+    var plotW = w - padL - padR;
+
+    /* Subtle horizontal gridlines + right scale */
+    ctx.strokeStyle = 'rgba(26, 42, 66, 0.55)';
+    ctx.lineWidth = 1;
+    var gridVals = [[0.14, '0.84'], [0.50, '0.52'], [0.86, '0.21']];
+    ctx.font = '7px monospace';
+    for (var g = 0; g < gridVals.length; g++) {
+      var gy = padT + mainH * gridVals[g][0];
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+      ctx.fillStyle = '#4e6785';
+      ctx.fillText(gridVals[g][1], w - padR + 3, gy + 2.5);
+    }
+
+    var rng = mulberry32(0x3080FA);
+    var n = 28;
+    var step = plotW / n;
+    var candles = [];
+    /* Multi-wave task-boundary loss trajectory spanning full plot height */
+    var waveTargets = [
+      0.56, 0.48, 0.42, 0.35, 0.28, 0.44, 0.68, 0.79, 0.64, 0.51,
+      0.38, 0.31, 0.24, 0.49, 0.76, 0.88, 0.72, 0.58, 0.43, 0.34,
+      0.54, 0.71, 0.61, 0.46, 0.35, 0.27, 0.23, 0.18
+    ];
+    var prev = 0.58;
+    for (var i = 0; i < n; i++) {
+      var open = prev;
+      var target = waveTargets[i];
+      var close = Math.max(0.10, Math.min(0.92, target + (rng() - 0.5) * 0.08));
+      var wickUp = 0.04 + rng() * 0.09;
+      var wickDn = 0.04 + rng() * 0.09;
+      var high = Math.min(0.98, Math.max(open, close) + wickUp);
+      var low = Math.max(0.04, Math.min(open, close) - wickDn);
+      var vol = 0.30 + rng() * 0.65 + (Math.abs(close - open) > 0.14 ? 0.35 : 0);
+      prev = close;
+      candles.push({ open: open, close: close, high: high, low: low, vol: Math.min(1.25, vol) });
+    }
+
+    /* Normalize OHLC cleanly across nearly full vertical height of main plot */
+    var minV = 1e9, maxV = -1e9;
+    for (var i2 = 0; i2 < n; i2++) {
+      if (candles[i2].low < minV) minV = candles[i2].low;
+      if (candles[i2].high > maxV) maxV = candles[i2].high;
+    }
+    var span = Math.max(0.1, maxV - minV);
+    function valToY(val) {
+      return padT + (1 - (val - minV) / span) * (mainH - 4) + 2;
+    }
+
+    var emaFast = [], emaSlow = [];
+    var ef = candles[0].close, es = candles[0].close;
+    var bw = Math.max(3.2, step * 0.62);
+
+    /* Translucent bottom step-rate / volume bars inside main plot */
+    for (var iv = 0; iv < n; iv++) {
+      var c0 = candles[iv];
+      var vx = padL + iv * step + step * 0.5;
+      var good0 = c0.close <= c0.open;
+      var vh = (c0.vol / 1.25) * (mainH * 0.34);
+      ctx.fillStyle = good0 ? 'rgba(0, 255, 163, 0.28)' : 'rgba(239, 68, 68, 0.30)';
+      ctx.fillRect(vx - bw * 0.46, divY - 2 - vh, bw * 0.92, vh);
+    }
+
+    /* Candlesticks */
+    for (var ic = 0; ic < n; ic++) {
+      var c = candles[ic];
+      var x = padL + ic * step + step * 0.5;
+      var yO = valToY(c.open);
+      var yC = valToY(c.close);
+      var yH = valToY(c.high);
+      var yL = valToY(c.low);
+      var good = c.close <= c.open;
+
+      ctx.strokeStyle = good ? '#00ffa3' : '#ff4d6d';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, yH); ctx.lineTo(x, yL); ctx.stroke();
+
+      ctx.fillStyle = good ? '#10b981' : '#ef4444';
+      ctx.fillRect(x - bw * 0.5, Math.min(yO, yC), bw, Math.max(2, Math.abs(yC - yO)));
+
+      ef = 0.34 * c.close + 0.66 * ef;
+      es = 0.16 * c.close + 0.84 * es;
+      emaFast.push([x, valToY(ef)]);
+      emaSlow.push([x, valToY(es)]);
+    }
+
+    /* Slow EMA (amber) + Fast EMA (cyan) */
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
+    ctx.lineWidth = 1.1;
+    for (var k0 = 0; k0 < emaSlow.length; k0++) {
+      if (k0 === 0) ctx.moveTo(emaSlow[k0][0], emaSlow[k0][1]);
+      else ctx.lineTo(emaSlow[k0][0], emaSlow[k0][1]);
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 1.4;
+    for (var k1 = 0; k1 < emaFast.length; k1++) {
+      if (k1 === 0) ctx.moveTo(emaFast[k1][0], emaFast[k1][1]);
+      else ctx.lineTo(emaFast[k1][0], emaFast[k1][1]);
+    }
+    ctx.stroke();
+
+    /* Current loss pill tag on right edge */
+    var lastY = valToY(candles[n - 1].close);
+    ctx.setLineDash([2, 2]);
+    ctx.strokeStyle = 'rgba(0, 255, 163, 0.45)';
+    ctx.beginPath(); ctx.moveTo(padL, lastY); ctx.lineTo(w - padR, lastY); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#065f46';
+    ctx.fillRect(w - padR + 1, Math.max(padT, Math.min(divY - 12, lastY - 5)), padR - 2, 10);
+    ctx.fillStyle = '#00ffa3';
+    ctx.font = 'bold 7px monospace';
+    ctx.fillText('0.214', w - padR + 3, Math.max(padT + 8, Math.min(divY - 4, lastY + 2.5)));
+
+    /* Compact Secondary Mini-Strip: GRAD NORM / GPU UTIL % (analogous to RSI strip) */
+    ctx.strokeStyle = '#162840';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, divY); ctx.lineTo(w, divY); ctx.stroke();
+
+    var sTop = divY + 3;
+    var sH = Math.max(10, h - sTop - 2);
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = 'rgba(139, 92, 246, 0.35)';
+    ctx.beginPath(); ctx.moveTo(padL, sTop + sH * 0.28); ctx.lineTo(w - padR, sTop + sH * 0.28); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, sTop + sH * 0.72); ctx.lineTo(w - padR, sTop + sH * 0.72); ctx.stroke();
+    ctx.setLineDash([]);
+
+    var utilPts = [], gradPts = [];
+    var uVal = 0.72;
+    for (var iu = 0; iu < n; iu++) {
+      var ux = padL + iu * step + step * 0.5;
+      uVal = Math.max(0.42, Math.min(0.96, uVal * 0.72 + (0.82 + (rng() - 0.5) * 0.32) * 0.28));
+      if (iu === 6 || iu === 14 || iu === 20) uVal = 0.94;
+      var gn = 0.22 + rng() * 0.38 + ((iu === 6 || iu === 14 || iu === 20) ? 0.36 : 0);
+      utilPts.push([ux, sTop + (1 - uVal) * sH]);
+      gradPts.push([ux, sTop + (1 - Math.min(0.96, gn)) * sH]);
+    }
+
+    /* GPU Util area fill + stroke */
+    ctx.beginPath();
+    ctx.moveTo(utilPts[0][0], sTop + sH);
+    for (var p1 = 0; p1 < utilPts.length; p1++) ctx.lineTo(utilPts[p1][0], utilPts[p1][1]);
+    ctx.lineTo(utilPts[utilPts.length - 1][0], sTop + sH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.18)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 1.25;
+    for (var p2 = 0; p2 < utilPts.length; p2++) {
+      if (p2 === 0) ctx.moveTo(utilPts[p2][0], utilPts[p2][1]);
+      else ctx.lineTo(utilPts[p2][0], utilPts[p2][1]);
+    }
+    ctx.stroke();
+
+    /* Grad norm amber spark */
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+    ctx.lineWidth = 0.95;
+    for (var p3 = 0; p3 < gradPts.length; p3++) {
+      if (p3 === 0) ctx.moveTo(gradPts[p3][0], gradPts[p3][1]);
+      else ctx.lineTo(gradPts[p3][0], gradPts[p3][1]);
+    }
+    ctx.stroke();
+
+    ctx.font = 'bold 6.8px monospace';
+    ctx.fillStyle = '#c4b5fd';
+    ctx.fillText('UTIL/GRAD', padL + 2, sTop + 7);
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillText('94%', w - padR + 4, sTop + sH * 0.65);
+  }
+
+  function drawTaskBars() {
+    var s = setupCanvas(document.getElementById('canvas-task-bars'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var rows = [
+      ['E412', 0.40, 0.34, 0.18, '74.8%'],
+      ['E411', 0.38, 0.31, 0.16, '71.2%'],
+      ['E410', 0.32, 0.14, 0.08, 'DENY'],
+      ['E409', 0.28, 0.18, 0.05, 'AST'],
+      ['E408', 0.25, 0.10, 0.02, 'FAIL'],
+      ['E407', 0.36, 0.28, 0.14, '66.1%'],
+      ['E406', 0.35, 0.26, 0.12, '63.4%'],
+      ['E405', 0.34, 0.22, 0.09, '58.9%']
+    ];
+    var rh = (h - 8) / rows.length;
+    for (var i = 0; i < rows.length; i++) {
+      var y = 4 + i * rh;
+      var r = rows[i];
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '8px monospace';
+      ctx.fillText(r[0], 5, y + rh * 0.72);
+      var bx = 34, bw = w - 74;
+      var bh = Math.max(4, rh - 4);
+      ctx.fillStyle = '#22d3ee'; ctx.fillRect(bx, y + 2, bw * r[1], bh);
+      ctx.fillStyle = '#00ffa3'; ctx.fillRect(bx + bw * r[1], y + 2, bw * r[2], bh);
+      ctx.fillStyle = '#f59e0b'; ctx.fillRect(bx + bw * (r[1] + r[2]), y + 2, bw * r[3], bh);
+      ctx.fillStyle = r[4] === 'DENY' || r[4] === 'FAIL' ? '#f87171' : '#e2e8f0';
+      ctx.fillText(r[4], w - 34, y + rh * 0.72);
+    }
+  }
+
+  function drawSparklines() {
+    var s = setupCanvas(document.getElementById('canvas-sparklines'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    /* Shaded guardrail chop bands */
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.10)';
+    ctx.fillRect(w * 0.34, 0, w * 0.14, h);
+    ctx.fillRect(w * 0.72, 0, w * 0.12, h);
+
+    var labels = [
+      ['S-MNIST', '#22d3ee', 0.91],
+      ['S-CIFAR', '#00ffa3', 0.75],
+      ['HARD-CL', '#fbbf24', 0.62],
+      ['REPLAY',  '#a855f7', 0.84]
+    ];
+    var rng = mulberry32(0x55AA);
+    var rh = h / 4;
+    for (var i = 0; i < 4; i++) {
+      var y0 = i * rh;
+      if (i > 0) {
+        ctx.strokeStyle = '#101a2a';
+        ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(w, y0); ctx.stroke();
+      }
+      ctx.fillStyle = labels[i][1];
+      ctx.font = 'bold 7.5px monospace';
+      ctx.fillText(labels[i][0], 5, y0 + rh * 0.64);
+
+      ctx.beginPath();
+      ctx.strokeStyle = labels[i][1];
+      ctx.lineWidth = 1.4;
+      for (var k = 0; k < 24; k++) {
+        var x = 52 + (k / 23) * (w - 60);
+        var y = y0 + rh * (0.28 + 0.50 * (0.5 + 0.42 * Math.sin(k * 0.55 + i) + (rng() - 0.5) * 0.25));
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function drawZScores() {
+    var s = setupCanvas(document.getElementById('canvas-zscores'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var midX = w * 0.56;
+    ctx.strokeStyle = '#1e324b';
+    ctx.beginPath(); ctx.moveTo(midX, 4); ctx.lineTo(midX, h - 14); ctx.stroke();
+
+    var items = [
+      ['S-MNIST', +1.84, '#22d3ee'],
+      ['S-CIFAR', +1.42, '#00ffa3'],
+      ['HARD-CL', -0.68, '#ef4444'],
+      ['EWC-FIM', +2.10, '#fbbf24']
+    ];
+    var rh = (h - 16) / 4;
+    for (var i = 0; i < items.length; i++) {
+      var y = 4 + i * rh;
+      var it = items[i];
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '8px monospace';
+      ctx.fillText(it[0], 5, y + rh * 0.65);
+
+      var barMax = w * 0.28;
+      var len = (Math.abs(it[1]) / 2.4) * barMax;
+      ctx.fillStyle = it[2];
+      if (it[1] >= 0) ctx.fillRect(midX, y + 3, len, Math.max(5, rh - 6));
+      else ctx.fillRect(midX - len, y + 3, len, Math.max(5, rh - 6));
+
+      ctx.fillStyle = it[2];
+      ctx.fillText((it[1] > 0 ? '+' : '') + it[1].toFixed(2) + 'z', w - 34, y + rh * 0.65);
+    }
+    ctx.fillStyle = '#64748b';
+    ctx.font = '7.5px monospace';
+    ctx.fillText('TEMP 68°C • PWR 265W • 80% CAP OK', 5, h - 4);
+  }
+
+  /* 7. Statistical Significance 2x2 */
+  function drawPosterior() {
+    var s = setupCanvas(document.getElementById('canvas-posterior'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var padB = 14, baseH = h - padB;
+    function gauss(x, mu, sig) {
+      var d = (x - mu) / sig;
+      return Math.exp(-0.5 * d * d);
+    }
+
+    /* Purple baseline PDF */
+    ctx.beginPath();
+    ctx.moveTo(8, baseH);
+    for (var x = 8; x <= w - 8; x += 3) {
+      var u = (x - 8) / (w - 16);
+      var y = baseH - gauss(u, 0.36, 0.14) * (baseH - 16);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w - 8, baseH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(139, 92, 246, 0.25)';
+    ctx.fill();
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    /* Emerald LoRA+EWC PDF */
+    ctx.beginPath();
+    ctx.moveTo(8, baseH);
+    for (var x2 = 8; x2 <= w - 8; x2 += 3) {
+      var u2 = (x2 - 8) / (w - 16);
+      var y2 = baseH - gauss(u2, 0.65, 0.11) * (baseH - 12);
+      ctx.lineTo(x2, y2);
+    }
+    ctx.lineTo(w - 8, baseH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(0, 255, 163, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = '#00ffa3';
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+
+    ctx.fillStyle = '#00ffa3';
+    ctx.font = 'bold 8px monospace';
+    ctx.fillText('μ=+26.4%', w * 0.74, 15);
+  }
+
+  function drawCone() {
+    var s = setupCanvas(document.getElementById('canvas-cone'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var divY = Math.round(h * 0.66);
+    var sx = 10, sy = divY * 0.76;
+
+    /* +-2 sigma cone */
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(w - 10, 8);
+    ctx.lineTo(w - 10, divY - 4);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.11)';
+    ctx.fill();
+
+    /* +-1 sigma cone */
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(w - 10, divY * 0.28);
+    ctx.lineTo(w - 10, divY * 0.80);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.16)';
+    ctx.fill();
+
+    /* Baseline dashed SGD */
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = '#475569';
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(w - 10, sy - 6); ctx.stroke();
+    ctx.setLineDash([]);
+
+    /* Realized EWC+LoRA retention trajectory */
+    var rng = mulberry32(0xC04E);
+    ctx.beginPath();
+    ctx.strokeStyle = '#00ffa3';
+    ctx.lineWidth = 1.75;
+    var lastX = sx, lastY = sy;
+    for (var i = 0; i <= 26; i++) {
+      var u = i / 26;
+      var x = sx + u * (w - 20);
+      var y = sy - Math.pow(u, 0.88) * (divY * 0.56) + (rng() - 0.5) * 6;
+      if (i === 0) ctx.moveTo(x, sy); else ctx.lineTo(x, y);
+      lastX = x; lastY = y;
+    }
+    ctx.stroke();
+
+    /* Glowing gain badge at end of cone */
+    ctx.fillStyle = '#065f46';
+    ctx.fillRect(Math.max(sx, lastX - 38), Math.max(4, lastY - 6), 36, 11);
+    ctx.fillStyle = '#00ffa3';
+    ctx.font = 'bold 7px monospace';
+    ctx.fillText('+26.4%', Math.max(sx + 2, lastX - 35), Math.max(12, lastY + 2));
+
+    /* Mini Forgetting-Reduction Strip underneath Cone */
+    ctx.strokeStyle = '#142338';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, divY); ctx.lineTo(w, divY); ctx.stroke();
+
+    var rTop = divY + 11;
+    var rBot = h - 3;
+    var rH = Math.max(8, rBot - rTop);
+    ctx.font = 'bold 6.8px monospace';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('FORGETTING REDUX • EWC vs SGD', 6, divY + 8);
+    ctx.fillStyle = '#00ffa3';
+    ctx.fillText('-68.4% BWT', w - 50, divY + 8);
+
+    var rPts = [];
+    for (var k = 0; k <= 24; k++) {
+      var uk = k / 24;
+      var kx = sx + uk * (w - 20);
+      /* Steep forgetting-variance reduction curve */
+      var red = 0.88 * Math.exp(-uk * 1.9) + 0.12 + (rng() - 0.5) * 0.08;
+      var ky = rBot - Math.max(0.06, Math.min(0.95, red)) * rH;
+      rPts.push([kx, ky]);
+    }
+    ctx.beginPath();
+    ctx.moveTo(sx, rBot);
+    for (var k1 = 0; k1 < rPts.length; k1++) ctx.lineTo(rPts[k1][0], rPts[k1][1]);
+    ctx.lineTo(w - 10, rBot);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(139, 92, 246, 0.28)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 1.25;
+    for (var k2 = 0; k2 < rPts.length; k2++) {
+      if (k2 === 0) ctx.moveTo(rPts[k2][0], rPts[k2][1]);
+      else ctx.lineTo(rPts[k2][0], rPts[k2][1]);
+    }
+    ctx.stroke();
+  }
+
+  function drawCusum() {
+    var s = setupCanvas(document.getElementById('canvas-cusum'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var alarmY = h * 0.28;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#ef4444';
+    ctx.beginPath(); ctx.moveTo(8, alarmY); ctx.lineTo(w - 8, alarmY); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#f87171';
+    ctx.font = 'bold 7.5px monospace';
+    ctx.fillText('ALARM THRESHOLD', 10, alarmY - 3);
+
+    var rng = mulberry32(0xC050);
+    var n = 28;
+    ctx.beginPath();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.6;
+    var alarmX = 0;
+    for (var i = 0; i < n; i++) {
+      var x = 8 + (i / (n - 1)) * (w - 16);
+      var val = i === 18 ? 0.88 : (i > 18 ? 0.45 + rng() * 0.3 : 0.10 + rng() * 0.32);
+      if (i === 18) alarmX = x;
+      var y = h - 10 - val * (h - 22);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
+    ctx.beginPath(); ctx.moveTo(alarmX, 8); ctx.lineTo(alarmX, h - 8); ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath(); ctx.arc(alarmX, h - 10 - 0.88 * (h - 22), 3, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawBootstrap() {
+    var s = setupCanvas(document.getElementById('canvas-bootstrap'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var bins = 22;
+    var bw = (w - 20) / bins;
+    var baseH = h - 12;
+    ctx.beginPath();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+
+    for (var i = 0; i < bins; i++) {
+      var u = (i + 0.5) / bins;
+      var d = (u - 0.54) / 0.16;
+      var dens = Math.exp(-0.5 * d * d);
+      var bh = dens * (baseH - 18);
+      var x = 10 + i * bw;
+      ctx.fillStyle = 'rgba(139, 92, 246, 0.65)';
+      ctx.fillRect(x + 1, baseH - bh, Math.max(2, bw - 2), bh);
+      if (i === 0) ctx.moveTo(x + bw * 0.5, baseH - bh);
+      else ctx.lineTo(x + bw * 0.5, baseH - bh);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 7.5px monospace';
+    ctx.fillText('μ=-0.018', w - 48, 12);
+    ctx.fillStyle = '#00ffa3';
+    ctx.fillText('σ=0.004', w - 48, 22);
+  }
+
+  /* 8. GPU Step Arrival Heatmap (5x20) */
+  function drawHeatmap() {
+    var s = setupCanvas(document.getElementById('canvas-heatmap'));
+    if (!s) return;
+    var ctx = s.ctx, w = s.w, h = s.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var rows = ['T1-MNIST', 'T2-CIFAR', 'T3-HARD', 'REPLAY', 'EWC-FIM'];
+    var cols = 20;
+    var labelW = 54;
+    var cw = (w - labelW - 6) / cols;
+    var rh = (h - 16) / rows.length;
+    var rng = mulberry32(0xBEEF + heatShift);
+
+    for (var r = 0; r < rows.length; r++) {
+      var y = 4 + r * rh;
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '8px monospace';
+      ctx.fillText(rows[r], 4, y + rh * 0.68);
+      for (var c = 0; c < cols; c++) {
+        var v = rng();
+        if (r === 1 && c > 12) v = Math.min(1, v + 0.35);
+        var x = labelW + c * cw;
+        var col = v > 0.80 ? 'rgba(0, 255, 163, 0.88)' :
+                  v > 0.55 ? 'rgba(34, 211, 238, 0.70)' :
+                  v > 0.30 ? 'rgba(245, 158, 11, 0.45)' :
+                             'rgba(22, 35, 54, 0.75)';
+        ctx.fillStyle = col;
+        ctx.fillRect(x + 1, y + 1, Math.max(2, cw - 2), Math.max(3, rh - 3));
+      }
+    }
+    ctx.fillStyle = '#64748b';
+    ctx.font = '7.5px monospace';
+    ctx.fillText('-19s', labelW, h - 3);
+    ctx.fillText('now', w - 22, h - 3);
+  }
+
+  function redrawAllStatic() {
+    drawBowtie();
+    drawDrift();
+    drawEwcCurve();
+    drawPhasePortrait();
+    drawCandles();
+    drawTaskBars();
+    drawSparklines();
+    drawZScores();
+    drawPosterior();
+    drawCone();
+    drawCusum();
+    drawBootstrap();
+    drawHeatmap();
+    updateTethers();
+  }
+
+  /* Animation Loop: 3D Torus + Tether Tracer Dots */
+  function frame(now) {
+    torusSpin += 0.0045;
+    renderTorus();
+    updateTetherDots(now);
+    requestAnimationFrame(frame);
+  }
+
+  /* Periodic Live Updates */
+  var arrRateEl = document.getElementById('arr-rate');
+  setInterval(function() {
+    driftShift = (driftShift + 3) % DRIFT_TOTAL;
+    heatShift = (heatShift + 1) % 100;
+    traceOffset = (traceOffset + 1) % TRACE_POOL.length;
+    drawDrift();
+    drawHeatmap();
+    renderTraceLog();
+    if (arrRateEl) {
+      var rate = 141.6 + ((heatShift % 5) * 0.4);
+      arrRateEl.innerHTML = rate.toFixed(1) + ' &#47; SEC';
+    }
+  }, 2200);
+
+  window.addEventListener('resize', redrawAllStatic);
+  if (typeof ResizeObserver === 'function') {
+    var ro = new ResizeObserver(function() {
+      redrawAllStatic();
+    });
+    var mid = document.getElementById('middle-tier');
+    if (mid) ro.observe(mid);
+  }
+
+  redrawAllStatic();
+  renderTorus();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
