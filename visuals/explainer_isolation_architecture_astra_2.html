@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candidate in transit · AVGRS</title><meta name="color-scheme" content="light">
+<style>
+:root{--ink:#173a32;--paper:#fff8df;--faint:#e9dfba;--leaf:#143f35;--copper:#a44123;--rule:#b0a88c}
+*{box-sizing:border-box}body{margin:0;background:#e9e6d8;color:var(--ink);font:16px/1.5 "Source Sans 3","Segoe UI",sans-serif}button{font:inherit;cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #047195;outline-offset:4px}button:disabled{cursor:default;opacity:.4}
+main{max-width:1120px;margin:auto;padding:clamp(16px,4.8vw,64px)}.mast{display:flex;align-items:center;gap:12px;border-block:2px solid var(--ink);padding:9px 0}.brand{font:800 1.1rem "Archivo Black","Arial Black",sans-serif;letter-spacing:.07em}.mast small,.field,.stamp span,.route dt,.number,.rmark{font:700 .69rem/1.45 "IBM Plex Mono",Consolas,monospace;letter-spacing:.11em;text-transform:uppercase}.mast small{padding-left:12px;border-left:1px solid #68766b}
+h1{font:normal clamp(3rem,8vw,6.6rem)/.95 "Instrument Serif",Georgia,serif;letter-spacing:-.072em;margin:clamp(22px,4.5vw,51px) 0 14px}header>p{max-width:66ch;color:#405a50;margin:0 0 25px}
+.scenario{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}.scenario label{font:700 .77rem/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:.08em}select{font:inherit;font-weight:600;max-width:100%;background:transparent;border:1px solid #869487;color:var(--ink);border-radius:4px;padding:7px 26px 7px 10px}
+.ticket{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(225px,.78fr);box-shadow:0 15px 26px -19px #50471999}.ticket article{background-color:var(--paper);background-image:repeating-linear-gradient(108deg,transparent 0 13px,#b4ae8510 13px 14px);padding:clamp(21px,4vw,43px);position:relative;border:1px solid #aeaa90;border-right:0;border-radius:6px 0 0 6px;min-width:0}
+.meta-line{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:2px solid var(--ink);padding-bottom:10px}.field,.number{color:#536657}
+h2{font:normal clamp(2.35rem,5vw,4.2rem)/1 "Instrument Serif",Georgia,serif;letter-spacing:-.055em;margin:23px 0 10px}
+.desc{min-height:3em;max-width:55ch;margin:0 0 18px;font-size:1.02rem}.route{margin:0}.route div{border-top:1px solid var(--rule);padding:10px 0;display:grid;grid-template-columns:7.3em minmax(0,1fr);gap:10px}.route dt{color:#59645a;line-height:1.7}.route dd{margin:0;overflow-wrap:anywhere}.route code{font: .83rem/1.4 Consolas,monospace}
+.stub{display:flex;align-items:center;flex-direction:column;justify-content:space-between;gap:24px;position:relative;padding:clamp(25px,3vw,42px) 18px;color:#f3e9bb;background:var(--leaf);border-left:3px dashed #cdc5a1;border-radius:0 6px 6px 0;overflow:hidden}
+.stub:before,.stub:after{content:"";position:absolute;left:-13px;width:24px;height:24px;border-radius:50%;background:#e9e6d8}.stub:before{top:-12px}.stub:after{bottom:-12px}.rmark{color:#c5d9bc;text-align:center}
+.stamp{width:min(100%,177px);aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;border:3px double #d5d8ac;border-radius:50%;outline:1px solid #b1bc92;outline-offset:5px;transform:rotate(-8deg);background:repeating-radial-gradient(ellipse at 0% 0%,#c6cea50c 0 1px,transparent 1px 5px)}
+.stamp:before,.stamp:after{content:"";position:absolute;inset:8px;border:1px dashed #d5d8ac;border-radius:50%}.stamp:after{inset:17px;border-style:solid;opacity:.4}.stamp b{font:normal clamp(2.7rem,6vw,4.2rem)/1.1 Georgia,serif}
+.stub.pending{background:#763a24}.stub .batch{display:flex;gap:3px;align-items:center}.batch i{width:25px;height:7px;border:1px solid #e2ddb9;transform:skewX(-22deg)}.batch i.marked{background:#e2ddb9}
+.controls{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 0}.controls button{padding:9px 16px;border-radius:3px;border:1px solid #7c8774;background:transparent;color:var(--leaf);font-weight:650}.controls .advance{background:var(--ink);color:white;border-color:var(--ink)}
+.manifest{margin-top:12px;border-top:2px solid var(--ink)}h3{font:normal 1.65rem/1.15 Georgia,serif;letter-spacing:-.04em;margin:18px 0 12px}.stops{display:flex;flex-wrap:wrap;gap:8px}.stops button{font-size:.87rem;background:#f6f3e7;border:1px solid #a4ac98;color:var(--ink);border-radius:20px;padding:6px 11px}.stops button[aria-current="step"]{background:var(--ink);border-color:var(--ink);color:#fff}.note{max-width:70ch;font-size:.86rem;color:#4b5f53}
+@media(max-width:670px){.ticket{grid-template-columns:1fr}.ticket article{border:1px solid #aeaa90;border-bottom:0;border-radius:5px 5px 0 0}.stub{border-left:0;border-top:3px dashed #c1bd9d;border-radius:0 0 5px 5px;flex-direction:row;justify-content:space-between;padding:10px 17px;gap:10px}.stub:after{right:-12px;left:auto;top:-13px}.stamp{aspect-ratio:auto;min-height:40px;width:auto;border-radius:2px;transform:rotate(-3deg);padding:4px 11px;outline:0}.stamp:after,.stamp:before{display:none}.stamp b{font-size:1.3rem}.stamp span{font-size:.54rem}.stub .rmark{max-width:12ch;text-align:left}.batch i{width:10px}.route div{grid-template-columns:1fr;gap:1px}.desc{min-height:0}.controls button{padding:8px 12px}}
+@media(prefers-reduced-motion:no-preference){.stamp.fresh{animation:impress .24s ease-out}@keyframes impress{0%{opacity:.3;scale:1.13}100%{opacity:1;scale:1}}}
+</style></head><body><main>
+<header><div class="mast"><span class="brand">AVGRS</span><small>Experiment transit office</small></div><h1>Candidate in transit</h1>
+<p>Follow a learner from its worktree to a hidden GPU benchmark. Change the example run to see where an experiment can be held or stopped.</p></header>
+<div class="scenario"><label for="case">Example run</label><select id="case"><option value="normal">Passing candidate</option><option value="offline">Stale daemon heartbeat</option><option value="limit">GPU memory cap exceeded</option></select></div>
+<section class="ticket" aria-label="Current checkpoint"><article aria-live="polite" aria-atomic="true"><div class="meta-line"><span class="field">Checkpoint record</span><span id="position" class="number">01 / 05</span></div>
+<h2 id="title">Author the learner</h2><p id="description" class="desc">The assigned worker edits the learner in its experiment worktree. Its tools check each requested path against that assignment.</p>
+<dl class="route"><div><dt>Handled by</dt><dd id="owner">Code-writing worker</dd></div><div><dt>Crossing</dt><dd id="crossing">The edit reaches the experiment's learner source. The locked interface stays intact.</dd></div><div><dt>Trace</dt><dd><code id="trace">tools/pre_tool_guard.py</code></dd></div></dl></article>
+<aside class="stub" id="stub" aria-hidden="true"><span class="rmark">AVGRS / candidate passage</span><div id="stamp" class="stamp"><span>Checkpoint</span><b id="stamp-no">01</b><span id="seal">Assigned</span></div><div class="batch" id="batch"></div></aside></section>
+<div class="controls"><button type="button" id="prev" disabled>← Previous</button><button type="button" class="advance" id="next">Next checkpoint →</button></div>
+<nav class="manifest" aria-label="Checkpoint navigation"><h3>Route manifest</h3><div class="stops" id="stops"></div></nav>
+<p class="note">Each record illustrates a possible handoff. The queue carries the evaluation request across the boundary. The hidden benchmark remains with the host.</p>
+</main><script>
+const checkpoints = [
+  {label:'Worktree',title:'Author the learner',description:'The assigned worker edits the learner in its experiment worktree. Its tools check each requested path against that assignment.',owner:'Code-writing worker',crossing:"The edit reaches the experiment's learner source. The locked interface stays intact.",trace:'tools/pre_tool_guard.py',seal:'Assigned'},
+  {label:'Stop gate',title:'Clear the stop gate',description:'The stop hook examines the candidate, runs lint and exercises a small CPU smoke test. A failure can return the worker to its implementation.',owner:'Worker stop hook',crossing:'A passing candidate is eligible for submission. The smoke test gives no hidden benchmark score.',trace:'tools/stop_hook.py',seal:'Checked'},
+  {label:'Queue',title:'Queue the request',description:'The submitter checks the host daemon heartbeat and writes a pending job for the experiment.',owner:'Benchmark submission tool',crossing:'A file in the shared queue identifies the experiment for evaluation. The agent requires no direct GPU access.',trace:'tools/submit_benchmark.py · state/queue/pending/',seal:'Queued'},
+  {label:'GPU run',title:'Run the hidden tiers',description:'The host daemon starts a disposable evaluator with GPU access, a read-only root and networking disabled. Runtime checks monitor the candidate as it executes.',owner:'Host daemon and benchmark runner',crossing:'The candidate enters the isolated evaluator. Tier logic and evaluation data stay with the benchmark.',trace:'hidden_benchmark/daemon.py · hidden_benchmark/runner.py',seal:'Evaluated'},
+  {label:'Return',title:'Return the evidence',description:'The experiment receives benchmark telemetry. The research loop can use accuracy, backward transfer and forgetting to evaluate the learner.',owner:'Benchmark daemon',crossing:'Outcome data returns through the experiment artifacts and completion queue.',trace:'telemetry.json · state/queue/done/',seal:'Recorded'}
+];
+const stale = {label:'Queue held',title:'Hold at submission',description:'The heartbeat is older than the submission window. The submitter cannot establish that the daemon is ready to accept this run.',owner:'Benchmark submission tool',crossing:'This example stops before enqueueing. A later submission can proceed once the daemon refreshes its heartbeat.',trace:'state/queue/.daemon_heartbeat · tools/submit_benchmark.py',seal:'Held',halt:true};
+const capped = {label:'Run stopped',title:'Stop the GPU run',description:'The evaluator detects that the candidate has exceeded its configured GPU memory budget. The run ends early.',owner:'Benchmark runtime guardrails',crossing:'The evaluation records an abort reason. A partial run cannot establish a full set of tier scores.',trace:'hidden_benchmark/guardrails.py · telemetry.json',seal:'Stopped',halt:true};
+const scenarios = {normal:checkpoints,offline:[...checkpoints.slice(0,2),stale],limit:[...checkpoints.slice(0,3),capped]};
+let route = scenarios.normal;
+let current = 0;
+const byId = id => document.getElementById(id);
+function show(i) {
+  current = i;
+  const step = route[current];
+  ['title','description','owner','crossing','trace','seal'].forEach(key => byId(key).textContent = step[key]);
+  const serial = String(current+1).padStart(2,'0');
+  byId('position').textContent = serial + ' / ' + String(route.length).padStart(2,'0');
+  byId('stamp-no').textContent = serial;
+  byId('stub').classList.toggle('pending',Boolean(step.halt));
+  const stamp = byId('stamp');
+  stamp.classList.remove('fresh');
+  void stamp.offsetWidth;
+  stamp.classList.add('fresh');
+  Array.from(byId('batch').children).forEach((mark,j) => mark.classList.toggle('marked', j<=current));
+  Array.from(byId('stops').children).forEach((button,j) => {
+    if (j===current) button.setAttribute('aria-current','step'); else button.removeAttribute('aria-current');
+  });
+  byId('prev').disabled = current===0;
+  byId('next').textContent = current===route.length-1 ? 'Restart route ↺' : 'Next checkpoint →';
+}
+function buildRoute() {
+  route = scenarios[byId('case').value];
+  byId('stops').replaceChildren();
+  byId('batch').replaceChildren();
+  route.forEach((step,j) => {
+    const button = document.createElement('button');
+    button.type='button';
+    button.textContent=(j+1)+' · '+step.label;
+    button.addEventListener('click',()=>show(j));
+    byId('stops').append(button);
+    byId('batch').append(document.createElement('i'));
+  });
+  show(0);
+}
+byId('case').addEventListener('change',buildRoute);
+byId('prev').addEventListener('click',()=>show(Math.max(0,current-1)));
+byId('next').addEventListener('click',()=>show((current+1)%route.length));
+buildRoute();
+</script></body></html>

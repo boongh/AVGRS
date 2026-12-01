@@ -6,20 +6,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 tools/pre_tool_guard.py"
+            "command": "if [ -f ../tools/pre_tool_guard.py ]; then exec python3 ../tools/pre_tool_guard.py; else exec python3 tools/pre_tool_guard.py; fi"
           }
         ]
       }
     ],
     "Stop": [
       {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 tools/stop_hook.py"
-          }
-        ]
+        "type": "command",
+        "command": "if [ -f ../tools/stop_hook.py ]; then exec python3 ../tools/stop_hook.py; else exec python3 tools/stop_hook.py; fi",
+        "timeout": 100
       }
     ]
   }

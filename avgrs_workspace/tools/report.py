@@ -16,8 +16,9 @@ _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root
-from tools.db_cli import init_db, list_all_edges, list_all_literature, list_experiments
+from tools._common import load_config, resolve_path, resolve_workspace_root  # noqa: E402
+from tools.db_cli import init_db, list_all_edges, list_all_literature, list_experiments  # noqa: E402
+from tools.score_evidence import REAL_SOURCES, load_telemetry, verified_tier_scores  # noqa: E402
 
 ACTIVE_STATUSES = {"PROPOSED", "IN_PROGRESS", "IMPL_READY", "QUEUED", "RUNNING"}
 
@@ -29,6 +30,7 @@ STATUS_COLORS: dict[str, str] = {
     "QUEUED": "#fbbf24",
     "RUNNING": "#a78bfa",
     "COMPLETED": "#10b981",
+    "SYNTHETIC": "#94a3b8",
     "ABORTED": "#fb923c",
     "FAILED": "#ef4444",
 }
@@ -58,13 +60,8 @@ def _format_score(score: float) -> str:
     return f"{score:.4f}"
 
 
-def _render_score_chart_svg(experiments: list[dict[str, Any]]) -> str:
-    scored: list[tuple[dict[str, Any], float]] = []
-    for exp in experiments:
-        val = _finite_float(exp.get("primary_score"))
-        if val is not None:
-            scored.append((exp, val))
-    scored.sort(key=lambda item: item[1], reverse=True)
+def _render_score_chart_svg(scored: list[tuple[dict[str, Any], float]]) -> str:
+    """Draw the first twelve entries of one sorted, verified tier."""
     scored = scored[:12]
 
     if not scored:
@@ -74,7 +71,7 @@ def _render_score_chart_svg(experiments: list[dict[str, Any]]) -> str:
             '<rect x="1" y="1" width="678" height="118" rx="8" fill="#0f172a" stroke="#1e293b"/>'
             '<text x="340" y="65" text-anchor="middle" fill="#94a3b8" '
             'font-family="monospace" font-size="13">'
-            "No benchmark-scored experiments recorded yet."
+            "No verified real-data scores available."
             "</text></svg>"
         )
 
@@ -87,11 +84,6 @@ def _render_score_chart_svg(experiments: list[dict[str, Any]]) -> str:
     height = pad_top + len(scored) * (bar_h + gap) + 18
     plot_w = width - pad_left - pad_right
 
-    scores_only = [s for _, s in scored]
-    min_score = min(scores_only)
-    max_score = max(scores_only)
-    has_negative = min_score < 0.0
-
     parts = [
         (
             f'<svg viewBox="0 0 {width} {height}" width="100%" height="{height}" '
@@ -100,37 +92,11 @@ def _render_score_chart_svg(experiments: list[dict[str, Any]]) -> str:
         f'<rect x="0" y="0" width="{width}" height="{height}" rx="8" fill="#0f172a" stroke="#1e293b"/>',
     ]
 
-    if has_negative:
-        min_bound = min(min_score, 0.0)
-        max_bound = max(max_score, 0.0)
-        span = max(max_bound - min_bound, 1e-9)
-        zero_x = pad_left + ((-min_bound) / span) * plot_w
-        parts.append(
-            f'<line x1="{zero_x:.1f}" y1="{pad_top - 6}" x2="{zero_x:.1f}" '
-            f'y2="{height - 12}" stroke="#475569" stroke-width="1" stroke-dasharray="3,3"/>'
-        )
-    else:
-        max_val = max(max_score, 1.0)
-        span = max_val
-        zero_x = float(pad_left)
-
     for idx, (exp, score) in enumerate(scored):
         y = pad_top + idx * (bar_h + gap)
-        if has_negative:
-            if score >= 0.0:
-                max_avail = max(2.0, pad_left + plot_w - zero_x)
-                bar_w = min(max(2.0, (score / span) * plot_w), max_avail)
-                bar_x = min(zero_x, pad_left + plot_w - bar_w)
-                val_x = bar_x + bar_w + 8.0
-            else:
-                max_avail = max(2.0, zero_x - pad_left)
-                bar_w = min(max(2.0, (abs(score) / span) * plot_w), max_avail)
-                bar_x = max(float(pad_left), zero_x - bar_w)
-                val_x = zero_x + 8.0
-        else:
-            bar_x = float(pad_left)
-            bar_w = min(max(2.0, (score / span) * plot_w), float(plot_w))
-            val_x = bar_x + bar_w + 8.0
+        bar_x = pad_left
+        bar_w = score * plot_w
+        val_x = bar_x + bar_w + 8.0
 
         color = STATUS_COLORS.get(str(exp["status"]), "#38bdf8")
         full_id = str(exp["exp_id"])
@@ -349,15 +315,12 @@ def _render_lineage_dag_svg(
         exp = exp_map[eid]
         status = str(exp["status"])
         stroke = STATUS_COLORS.get(status, "#38bdf8")
-        score_val = _finite_float(exp.get("primary_score"))
-        score_txt = f" | {score_val:.3f}" if score_val is not None else ""
-        full_status_line = status + score_txt
         disp_eid = _truncate_label(eid, 18)
-        disp_status = _truncate_label(full_status_line, 22)
+        disp_status = _truncate_label(status, 22)
         parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{node_w}" height="{node_h}" '
             f'rx="6" fill="#1e293b" stroke="{stroke}" stroke-width="2">'
-            f"<title>{html.escape(eid)} ({html.escape(full_status_line)})</title></rect>"
+            f"<title>{html.escape(eid)} ({html.escape(status)})</title></rect>"
         )
         parts.append(f'<g clip-path="url(#node-clip-{idx})">')
         parts.append(
@@ -368,7 +331,7 @@ def _render_lineage_dag_svg(
         parts.append(
             f'<text x="{x + 10:.1f}" y="{y + 36:.1f}" fill="{stroke}" '
             'font-family="monospace" font-size="10">'
-            f"<title>{html.escape(full_status_line)}</title>{html.escape(disp_status)}</text>"
+            f"<title>{html.escape(status)}</title>{html.escape(disp_status)}</text>"
         )
         parts.append("</g>")
 
@@ -376,13 +339,14 @@ def _render_lineage_dag_svg(
     return "\n".join(parts)
 
 
-def _render_leaderboard_row(e: dict[str, Any]) -> str:
+def _render_leaderboard_row(
+    e: dict[str, Any], tier: int, score_num: float | None, *, unverified: bool = False,
+) -> str:
     exp_id_str = str(e["exp_id"])
     title_str = str(e["title"])
     status_str = str(e["status"])
-    tier_val = int(e.get("tier_reached") or 0)
-
-    score_num = _finite_float(e.get("primary_score"))
+    status_label = f"{status_str} · Unverified" if unverified else status_str
+    tier_text = str(tier) if type(tier) is int and tier > 0 else ""
     score_disp = _format_score(score_num) if score_num is not None else "-"
     score_sort = f"{score_num:.12g}" if score_num is not None else ""
 
@@ -402,8 +366,8 @@ def _render_leaderboard_row(e: dict[str, Any]) -> str:
         f'          <td data-type="text" data-sort="{html.escape(title_str, quote=True)}">'
         f"{html.escape(title_str)}</td>\n"
         f'          <td data-type="text" data-sort="{html.escape(status_str, quote=True)}">'
-        f'<span class="badge" style="border-color:{color}">{html.escape(status_str)}</span></td>\n'
-        f'          <td data-type="num" data-sort="{tier_val}">{tier_val}</td>\n'
+        f'<span class="badge" style="border-color:{color}">{html.escape(status_label)}</span></td>\n'
+        f'          <td data-type="num" data-sort="{tier_text}">{tier_text or "-"}</td>\n'
         f'          <td data-type="num" data-sort="{score_sort}">{score_disp}</td>\n'
         f'          <td data-type="num" data-sort="{wc_sort}">{wc_disp}</td>\n'
         f'          <td data-type="num" data-sort="{vram_sort}">{vram_disp}</td>\n'
@@ -411,11 +375,25 @@ def _render_leaderboard_row(e: dict[str, Any]) -> str:
     )
 
 
+def _experiment_table(rows: str, score_heading: str, tier_heading: str) -> str:
+    columns = [
+        ("Exp ID", "text"), ("Title", "text"), ("Status", "text"), (tier_heading, "num"),
+        (score_heading, "num"), ("Run wall clock", "num"), ("Peak VRAM", "num"),
+    ]
+    headers = "".join(
+        f'<th data-col="{i}" data-type="{kind}">{label}</th>'
+        for i, (label, kind) in enumerate(columns)
+    )
+    return f'<table class="sortable"><thead><tr>{headers}</tr></thead><tbody>{rows}</tbody></table>'
+
+
 def render_report_html(
     experiments: list[dict[str, Any]],
     edges: list[dict[str, Any]],
     literature: list[dict[str, Any]],
     generated_at: str | None = None,
+    *,
+    verified_scores: dict[str, dict[int, float]] | None = None,
 ) -> str:
     """Render a completely offline, self-contained HTML5 report string."""
     ts_str = generated_at or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -423,15 +401,51 @@ def render_report_html(
     active_exps = [e for e in experiments if str(e["status"]) in ACTIVE_STATUSES]
     completed_exps = [e for e in experiments if str(e["status"]) == "COMPLETED"]
     failed_exps = [e for e in experiments if str(e["status"]) in ("IMPL_FAILED", "ABORTED", "FAILED")]
-    scored_exps = [e for e in experiments if _finite_float(e.get("primary_score")) is not None]
-    best_exp = max(scored_exps, key=lambda e: float(e["primary_score"]), default=None)
     dead_ends = [item for item in literature if str(item["category"]) == "KNOWN_DEAD_END"]
 
-    best_score_disp = (
-        f"{_format_score(float(best_exp['primary_score']))} ({html.escape(str(best_exp['exp_id']))})"
-        if best_exp is not None
-        else "N/A"
-    )
+    verified_scores = verified_scores or {}
+    by_tier: dict[int, list[tuple[dict[str, Any], float]]] = {}
+    unranked = []
+    for exp in experiments:
+        scores = verified_scores.get(exp["exp_id"], {})
+        if not scores:
+            unranked.append(exp)
+        for tier, score in scores.items():
+            by_tier.setdefault(tier, []).append((exp, score))
+
+    leaders = []
+    tier_sections = []
+    for tier, entries in sorted(by_tier.items(), reverse=True):
+        entries.sort(key=lambda item: (-item[1], item[0]["exp_id"]))
+        best_exp, best_score = entries[0]
+        leaders.append(
+            f'<div class="card"><div class="kpi-label">Tier {tier} leader</div>'
+            f'<div class="kpi-val">{_format_score(best_score)}</div>'
+            f'<code>{html.escape(best_exp["exp_id"])}</code></div>'
+        )
+        rows = "".join(_render_leaderboard_row(exp, tier, score) for exp, score in entries)
+        tier_sections.append(
+            f'<section id="tier-{tier}"><h3>Tier {tier} ({REAL_SOURCES[tier]})</h3>'
+            f'<div class="svg-wrap">{_render_score_chart_svg(entries)}</div>'
+            f'{_experiment_table(rows, "Tier score", "Tier")}</section>'
+        )
+    if not tier_sections:
+        tier_sections.append(_render_score_chart_svg([]))
+
+    unranked_html = ""
+    if unranked:
+        rows = "".join(
+            _render_leaderboard_row(
+                exp, exp.get("tier_reached") or 0, _finite_float(exp.get("primary_score")),
+                unverified=exp["status"] == "COMPLETED",
+            )
+            for exp in unranked
+        )
+        unranked_html = (
+            '<section id="unranked"><h3>Unranked runs</h3>'
+            '<p>Rerun unverified experiments on real data to qualify for ranking.</p>'
+            f'{_experiment_table(rows, "Recorded score", "Last tier")}</section>'
+        )
 
     active_rows_html = "\n".join(
         f"""
@@ -446,16 +460,6 @@ def render_report_html(
         for e in active_exps
     ) or '<tr><td colspan="5" class="muted">No active experiments.</td></tr>'
 
-    def _leaderboard_sort_key(e: dict[str, Any]) -> tuple[bool, float]:
-        val = _finite_float(e.get("primary_score"))
-        return (val is not None, val if val is not None else float("-inf"))
-
-    sorted_leaderboard = sorted(experiments, key=_leaderboard_sort_key, reverse=True)
-    leaderboard_rows_html = (
-        "\n".join(_render_leaderboard_row(e) for e in sorted_leaderboard)
-        or '<tr><td colspan="7" class="muted">No experiments recorded yet.</td></tr>'
-    )
-
     lit_rows_html = "\n".join(
         f"""
         <tr>
@@ -469,7 +473,6 @@ def render_report_html(
         for item in literature
     ) or '<tr><td colspan="5" class="muted">No literature or dead-end records yet.</td></tr>'
 
-    score_svg = _render_score_chart_svg(experiments)
     dag_svg = _render_lineage_dag_svg(experiments, edges)
 
     return f"""<!DOCTYPE html>
@@ -537,7 +540,7 @@ def render_report_html(
       <div class="card"><div class="kpi-label">Active</div><div class="kpi-val">{len(active_exps)}</div></div>
       <div class="card"><div class="kpi-label">Completed</div><div class="kpi-val">{len(completed_exps)}</div></div>
       <div class="card"><div class="kpi-label">Failed / Aborted</div><div class="kpi-val">{len(failed_exps)}</div></div>
-      <div class="card"><div class="kpi-label">Top Primary Score</div><div class="kpi-val">{best_score_disp}</div></div>
+      {"".join(leaders)}
       <div class="card"><div class="kpi-label">Literature / Dead Ends</div><div class="kpi-val">{len(literature)} / {len(dead_ends)}</div></div>
     </div>
   </section>
@@ -555,24 +558,9 @@ def render_report_html(
   </section>
 
   <section id="leaderboard">
-    <h2>3. Sortable Leaderboard &amp; Primary Score Chart</h2>
-    <div class="svg-wrap" style="margin-bottom: 14px;">{score_svg}</div>
-    <table id="leaderboard-table">
-      <thead>
-        <tr>
-          <th data-col="0" data-type="text">Exp ID</th>
-          <th data-col="1" data-type="text">Title</th>
-          <th data-col="2" data-type="text">Status</th>
-          <th data-col="3" data-type="num">Tier</th>
-          <th data-col="4" data-type="num">Primary Score</th>
-          <th data-col="5" data-type="num">Wall Clock</th>
-          <th data-col="6" data-type="num">Peak VRAM</th>
-        </tr>
-      </thead>
-      <tbody>
-        {leaderboard_rows_html}
-      </tbody>
-    </table>
+    <h2>3. Verified real-data scores by tier</h2>
+    {"".join(tier_sections)}
+    {unranked_html}
   </section>
 
   <section id="lineage-dag">
@@ -593,9 +581,7 @@ def render_report_html(
   </section>
 
   <script>
-    (function () {{
-      const table = document.getElementById("leaderboard-table");
-      if (!table) return;
+    document.querySelectorAll("table.sortable").forEach((table) => {{
       const headers = table.querySelectorAll("th[data-col]");
       let sortDir = {{}};
       headers.forEach((th) => {{
@@ -639,7 +625,7 @@ def render_report_html(
           rows.forEach((r) => tbody.appendChild(r));
         }});
       }});
-    }})();
+    }});
   </script>
 </body>
 </html>
@@ -660,6 +646,11 @@ def generate_report(
     experiments = list_experiments(limit=100000, db_path=db_path)
     edges = list_all_edges(db_path=db_path)
     literature = list_all_literature(db_path=db_path)
+    artifacts = resolve_path(cfg, "experiments_artifacts_dir")
+    scores = {
+        exp["exp_id"]: verified_tier_scores(exp, load_telemetry(exp, ws_root, artifacts))
+        for exp in experiments if exp["status"] == "COMPLETED"
+    }
 
     now = datetime.now(UTC)
     html_text = render_report_html(
@@ -667,6 +658,7 @@ def generate_report(
         edges=edges,
         literature=literature,
         generated_at=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        verified_scores=scores,
     )
 
     if out_path is not None:

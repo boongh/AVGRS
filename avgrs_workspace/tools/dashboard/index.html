@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVGRS · Research monitor</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap mast-inner">
+      <a class="wordmark" href="/" aria-label="AVGRS dashboard home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>AVGRS</a>
+      <div class="sync">
+        <span id="connection" class="connection" aria-live="off">Connecting…</span>
+        <button type="button" id="refresh">Refresh</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>Research overview</h1>
+    <noscript><p class="notice">Enable JavaScript to load the live dashboard.</p></noscript>
+    <p class="notice" id="notice" role="status" hidden></p>
+    <section class="bench" aria-label="GPU benchmark status">
+      <div class="metric">
+        <h2>Benchmark daemon</h2>
+        <p id="daemon" class="metric-value">—</p>
+        <p id="daemon-age" class="caption"></p>
+      </div>
+      <div class="metric">
+        <h2>Current benchmark</h2>
+        <p id="running" class="metric-value">—</p>
+        <p id="running-age" class="caption"></p>
+      </div>
+      <div class="metric">
+        <h2>Queue depth</h2>
+        <p id="backlog" class="metric-value">—</p>
+        <p id="wait" class="caption"></p>
+      </div>
+    </section>
+    <section class="section" aria-labelledby="swarm-title">
+      <div class="section-head"><h2 id="swarm-title">Research swarms</h2><span id="swarm-count" class="count"></span></div>
+      <div id="swarm-empty" class="empty"><strong id="swarm-empty-title">Loading workflows…</strong><span id="swarm-empty-detail"></span></div>
+      <div id="swarms" class="runs"></div>
+    </section>
+    <section class="section" aria-labelledby="exp-title">
+      <div class="section-head">
+        <div class="title-group"><h2 id="exp-title">Experiments</h2><span id="experiment-count" class="count"></span></div>
+        <label id="filter-wrap" hidden><span class="sr-only">Filter displayed experiments by status</span><select id="status-filter"><option value="">All statuses</option></select></label>
+      </div>
+      <div id="exp-empty" class="empty"><strong id="exp-empty-title">Loading experiments…</strong><span id="exp-empty-detail"></span></div>
+      <div id="experiment-panel" class="table-scroll" tabindex="0" role="region" aria-label="Experiment results" hidden>
+        <table>
+          <thead>
+            <tr><th scope="col">Experiment</th><th scope="col">Status</th><th scope="col">Gate failures</th><th scope="col">Benchmark</th><th scope="col" class="numeric">Score</th><th scope="col" class="numeric">Updated</th></tr>
+          </thead>
+          <tbody id="experiments"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

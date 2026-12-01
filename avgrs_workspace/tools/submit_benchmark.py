@@ -5,9 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
+import uuid
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,8 +21,8 @@ _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso
-from tools.db_cli import get_experiment, set_status
+from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
+from tools.db_cli import get_connection, get_experiment, init_db  # noqa: E402
 
 
 def _parse_heartbeat_epoch(hb_path: Path) -> float:
@@ -93,20 +98,16 @@ def check_daemon_heartbeat(
     }
 
 
-def _resolve_commit_hash(exp_id: str, exp_row: dict[str, Any], cfg: dict[str, Any]) -> str:
-    if exp_row.get("commit_hash"):
-        return str(exp_row["commit_hash"])
-    wt_path = resolve_path(cfg, "worktrees_dir") / exp_id
-    repo_dir = wt_path if wt_path.is_dir() else resolve_path(cfg, "workspace_dir")
+def _git(repo_dir: Path, *args: str) -> str:
+    if not (repo_dir / ".git").exists():
+        raise ValueError(f"Initialize the candidate Git repository at {repo_dir} first")
     proc = subprocess.run(
-        ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
-        check=False,
-        text=True,
-        capture_output=True,
+        ["git", "-C", str(repo_dir), "-c", "core.longpaths=true", "--no-replace-objects", "--literal-pathspecs", *args],
+        text=True, encoding="utf-8", errors="replace", capture_output=True, check=False,
     )
-    if proc.returncode == 0:
-        return proc.stdout.strip()
-    return "unknown"
+    if proc.returncode:
+        raise ValueError(f"Cannot pin benchmark source: {proc.stderr.strip()}")
+    return proc.stdout.strip()
 
 
 def submit_benchmark(
@@ -116,6 +117,7 @@ def submit_benchmark(
     candidate_path: str | None = None,
     workspace_root: str | Path | None = None,
     force: bool = False,
+    approved_commit: str | None = None,
 ) -> dict[str, Any]:
     """Check heartbeat and atomically queue an experiment benchmark job."""
     ws_root = resolve_workspace_root(workspace_root)
@@ -124,6 +126,10 @@ def submit_benchmark(
     if not hb_ok:
         return hb_info
 
+    pending_dir = resolve_path(cfg, "queue_pending_dir")
+    job_path = pending_dir / f"{exp_id}.json"
+    if not exp_id or job_path.parent != pending_dir or job_path.stem != exp_id:
+        raise ValueError(f"Invalid experiment ID: {exp_id!r}")
     db_path = resolve_path(cfg, "db_path")
     exp_record = get_experiment(exp_id, db_path=db_path)["experiment"]
     if not force and exp_record.get("status") != "IMPL_READY":
@@ -137,36 +143,105 @@ def submit_benchmark(
                 "must be 'IMPL_READY' before queuing (pass --force to override)."
             ),
         }
-    commit_hash = _resolve_commit_hash(exp_id, exp_record, cfg)
-
+    repo = resolve_path(cfg, "workspace_dir")
+    worktree = resolve_path(cfg, "worktrees_dir") / exp_id
+    source_root = worktree if worktree.is_dir() or exp_record.get("diff_path") else repo
+    candidate = source_root / "src" / "candidate.py"
     if candidate_path is not None:
-        resolved_candidate = candidate_path
+        # The path identifies a Git entry. Its current working-copy bytes are irrelevant.
+        candidate = Path(os.path.abspath(ws_root / candidate_path))
+        source_root = worktree if candidate.is_relative_to(worktree) else repo
+    if not candidate.is_relative_to(source_root / "src") or candidate.suffix != ".py":
+        raise ValueError("Candidate must identify a Python file inside the experiment's committed src/")
+    source_entry = candidate.relative_to(source_root).as_posix()
+
+    if force:
+        if approved_commit:
+            raise ValueError("--force and --approved-commit cannot be combined")
+        commit_hash = exp_record.get("commit_hash") or _git(source_root, "rev-parse", "--verify", "HEAD")
     else:
-        wt_cand = resolve_path(cfg, "worktrees_dir") / exp_id / "src" / "candidate.py"
-        if wt_cand.is_file():
-            resolved_candidate = str(wt_cand.resolve())
-        elif exp_record.get("diff_path"):
-            resolved_candidate = str(exp_record["diff_path"])
-        else:
-            resolved_candidate = str((resolve_path(cfg, "workspace_dir") / "src" / "candidate.py").resolve())
+        verification = resolve_path(cfg, "experiments_artifacts_dir") / exp_id / "verification.json"
+        if not verification.is_file():
+            raise ValueError("Verifier approval is missing; obtain a review or use --force for a manual run")
+        approval = json.loads(verification.read_text(encoding="utf-8"))
+        if (not isinstance(approval, dict) or approval.get("approved") is not True
+                or approval.get("exp_id") != exp_id or approval.get("source_entry") != source_entry):
+            raise ValueError("No verifier approval for this experiment and source entry")
+        commit_hash = approval.get("commit_hash")
+        if approved_commit is not None and commit_hash != approved_commit:
+            raise ValueError("Verifier approval no longer matches the requested commit")
+        if commit_hash != exp_record.get("commit_hash"):
+            raise ValueError("Experiment revision has changed since verifier approval; obtain a new review")
+    if not isinstance(commit_hash, str) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit_hash):
+        raise ValueError("Benchmark source requires a full Git commit hash")
+    if _git(repo, "cat-file", "-t", commit_hash) != "commit":
+        raise ValueError("Benchmark source must identify a Git commit")
+    entry = _git(repo, "ls-tree", commit_hash, "--", source_entry)
+    if not entry.startswith(("100644 blob ", "100755 blob ")):
+        raise ValueError(f"{source_entry} must be a committed regular file at {commit_hash}")
 
-    pending_dir = resolve_path(cfg, "queue_pending_dir")
     pending_dir.mkdir(parents=True, exist_ok=True)
-    job_path = pending_dir / f"{exp_id}.json"
-    tmp_path = pending_dir / f".{exp_id}.json.tmp.{os.getpid()}"
-
+    run_id = uuid.uuid4().hex
     job_payload = {
         "exp_id": exp_id,
+        "run_id": run_id,
         "commit_hash": commit_hash,
-        "candidate_path": resolved_candidate,
+        "source_version": 2,
+        "source_entry": source_entry,
+        "approval_mode": "manual" if force else "verifier",
+        # An older daemon rejects this as an invalid Python path rather than running live files.
+        "candidate_path": None,
         "hparams": dict(hparams or {}),
         "submitted_at": utc_now_iso(),
         "max_tier": int(max_tier if max_tier is not None else cfg.get("default_max_tier", 3)),
     }
-    tmp_path.write_text(json.dumps(job_payload, indent=2), encoding="utf-8")
-    os.replace(tmp_path, job_path)
-
-    set_status(exp_id=exp_id, status="QUEUED", commit_hash=commit_hash, db_path=db_path)
+    ticket_json = json.dumps(job_payload, indent=2)
+    init_db(db_path=db_path)
+    with closing(get_connection(db_path=db_path)) as conn, conn:
+        # The daemon claims jobs with a DB write, which waits for this transaction.
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT status, commit_hash FROM experiments WHERE exp_id = ?", (exp_id,)).fetchone()
+        if row is None or (not force and row["status"] != "IMPL_READY"):
+            raise ValueError(f"Experiment {exp_id!r} is no longer IMPL_READY")
+        if job_path.exists() or row["status"] in {"QUEUED", "RUNNING"}:
+            raise ValueError(f"Experiment {exp_id!r} already has a benchmark in flight")
+        if conn.execute(
+            "SELECT 1 FROM synthesis_jobs WHERE exp_id = ? AND completed_at IS NULL", (exp_id,),
+        ).fetchone():
+            raise ValueError(f"Experiment {exp_id!r} has pending synthesis or cleanup")
+        if row["commit_hash"] != exp_record.get("commit_hash"):
+            raise ValueError("Experiment revision changed during submission; retry")
+        # Normal cleanup deletes the experiment branch. Retain the object for replays and Git GC.
+        _git(repo, "update-ref", f"refs/avgrs/benchmarks/{commit_hash}", commit_hash)
+        conn.execute(
+            "UPDATE experiments SET status = 'QUEUED', commit_hash = ?, updated_at = ? WHERE exp_id = ?",
+            (commit_hash, utc_now_iso(), exp_id),
+        )
+        if not force:
+            now = time.time()
+            conn.execute(
+                """INSERT INTO synthesis_jobs (run_id, exp_id, commit_hash, created_at, available_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (run_id, exp_id, commit_hash, now, now),
+            )
+        tmp_path = None
+        published = False
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=pending_dir, prefix=f".{exp_id}.", delete=False
+            ) as ticket:
+                tmp_path = Path(ticket.name)
+                ticket.write(ticket_json)
+            os.replace(tmp_path, job_path)
+            published = True
+            conn.commit()
+        except (OSError, sqlite3.Error):
+            if published:
+                job_path.unlink(missing_ok=True)
+            raise
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
     return {
         "ok": True,
         "job_path": str(job_path.resolve()),
@@ -181,10 +256,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hparams", default="{}", help="JSON dict of hyperparameters")
     parser.add_argument("--max-tier", type=int)
     parser.add_argument("--candidate-path")
+    parser.add_argument("--approved-commit", help="Require the verifier's saved approval for this exact commit")
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Allow queuing even if experiment status is not IMPL_READY",
+        help="Queue a committed revision as a manual run without requiring verifier approval or IMPL_READY",
     )
     return parser
 
@@ -203,8 +279,9 @@ def main(argv: list[str] | None = None) -> int:
             candidate_path=args.candidate_path,
             workspace_root=args.workspace,
             force=args.force,
+            approved_commit=args.approved_commit,
         )
-    except (TypeError, ValueError, KeyError, json.JSONDecodeError) as exc:
+    except (TypeError, ValueError, KeyError, OSError, sqlite3.Error) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
         return 1
 

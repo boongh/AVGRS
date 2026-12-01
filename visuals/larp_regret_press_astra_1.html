@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RP–08 / Press floor · AVGRS</title>
+<style>
+:root{color-scheme:light;--paper:#f1f0e7;--black:#232820;--line:#b9bdac;--muted:#545e4f;--signal:#d6ee49;--mono:"IBM Plex Mono",Consolas,monospace;font:16px/1.45 "Barlow",Arial,sans-serif;color:var(--black);background:var(--paper)}
+*{box-sizing:border-box}body{margin:0}button,select{font:inherit}button,select{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #8d4e18;outline-offset:3px}.shell{max-width:1440px;margin:auto;padding:0 clamp(16px,4.2vw,76px) 24px}
+header,.titlebar,.station-title,.mode,.key,.bottom,.meta{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:2px solid var(--black);min-height:62px}.identity{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.055em}.mark{width:28px;height:24px;display:inline-block;background:repeating-linear-gradient(123deg,var(--black) 0 5px,transparent 5px 8px);clip-path:polygon(0 100%,48% 0,100% 100%)}.tiny,.station-title,.key,.bottom,.cap,.num,.chip,select,button{font:600 .7rem/1.35 var(--mono);letter-spacing:.055em;text-transform:uppercase}.tiny,.cap,.key,.bottom{color:var(--muted)}.titlebar{align-items:end;margin:clamp(24px,4vw,56px) 0 24px}.titlebar h1{margin:0;font-size:clamp(2.8rem,6vw,6.6rem);line-height:.94;letter-spacing:-.07em;font-weight:750}.mode{align-items:stretch;gap:5px}.mode select,.mode button{border:1px solid var(--black);background:transparent;color:var(--black);padding:10px 12px}.mode button{background:var(--black);color:var(--paper);min-width:80px}.mode button:hover{background:#46503e}.metrics{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--black);margin-bottom:22px}.meter{min-width:0;padding:13px 18px 15px;border-right:1px solid var(--line)}.meter:first-child{padding-left:0}.meter:last-child{border:0}.num{display:block;font-size:clamp(1.7rem,3.2vw,3.1rem);font-weight:400;letter-spacing:-.09em;line-height:1.16;margin-top:5px}.num small{font-size:.78rem;letter-spacing:0}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(222px,26%);border:1px solid var(--black)}.station-title{background:var(--black);color:var(--paper);padding:12px 16px}.chip{background:var(--signal);color:var(--black);padding:2px 6px}.drawing{border-right:1px solid var(--black);min-width:0;display:flex;flex-direction:column}.blueprint{flex:1;display:grid;align-items:center;background-color:#e8ebdf;background-image:radial-gradient(#9fa791 1px,transparent 1px);background-size:11px 11px;min-width:0}.blueprint svg{width:100%;display:block}.key{padding:9px 15px;border-top:1px solid var(--line);font-size:.62rem}.key span:first-child::before{content:"";display:inline-block;width:9px;height:9px;background:var(--signal);border:1px solid var(--black);margin-right:6px;vertical-align:-1px}
+.receipt{padding:17px 15px 13px;border-bottom:1px solid var(--line)}.receipt .meta{margin-bottom:8px}.receipt strong{font:700 clamp(.95rem,1.45vw,1.36rem)/1.15 "Barlow",Arial,sans-serif;display:block}.receipt p{font-size:.8rem;margin:5px 0 0;color:var(--muted)}.tickets .receipt:first-child{background:var(--signal)}.tickets .receipt:last-child{border-bottom:0}.bottom{padding:14px 0;font-size:.62rem}.stamp{animation:stroke 3s cubic-bezier(.48,.01,.48,1) infinite}.slip{animation:feed 3s ease-in-out infinite}.stopped *{animation-play-state:paused!important}@keyframes stroke{0%,25%,68%,100%{transform:translateY(0)}43%,51%{transform:translateY(25px)}}@keyframes feed{0%,55%{transform:translateX(0)}85%,100%{transform:translateX(24px)}}@media(prefers-reduced-motion:reduce){.stamp,.slip{animation:none!important}}@media(max-width:760px){.layout{grid-template-columns:1fr}.drawing{border-right:0}.tickets{display:grid;grid-template-columns:repeat(2,1fr)}.receipt{border-right:1px solid var(--line)}.receipt:nth-child(even){border-right:0}.receipt:nth-last-child(-n+2){border-bottom:0}.titlebar{align-items:start;flex-direction:column}.tiny{font-size:.59rem}.mode{margin-top:4px}}@media(max-width:480px){.meter{padding:9px 8px}.cap{font-size:.58rem}.metrics{grid-template-columns:repeat(2,1fr)}.meter:nth-child(2){border-right:0}.meter:nth-child(3){padding-left:0}.meter:nth-child(-n+2){border-bottom:1px solid var(--line)}.key{gap:6px;font-size:.52rem;padding-inline:8px}.receipt{padding:10px}.receipt .tiny{font-size:.53rem}header>span{max-width:110px;text-align:right}}
+</style>
+</head>
+<body><main class="shell">
+<header><div class="identity"><i class="mark" aria-hidden="true"></i> AVGRS <span class="tiny">/ Works division</span></div><span class="tiny">Bureau of unrun experiments</span></header>
+<div class="titlebar"><div><div class="cap">Station RP–08</div><h1>Press floor</h1></div><div class="mode"><select aria-label="Press feed mode" id="feed"><option value="0">Omen intake</option><option value="1">Date inverter</option><option value="2">Void archive</option></select><button type="button" id="hold">Hold line</button></div></div>
+<div class="metrics"><div class="meter"><div class="cap">Impression load</div><span class="num"><span id="load">82.4</span> <small>kR</small></span></div><div class="meter"><div class="cap">Temporal offset</div><span class="num">−<span id="offset">14</span> <small>shifts</small></span></div><div class="meter"><div class="cap">Void yield</div><span class="num"><span id="yield">107</span><small>%</small></span></div><div class="meter"><div class="cap">Forms sealed</div><span class="num" id="total">00816</span></div></div>
+<div class="layout"><section class="drawing" aria-label="Press sectional drawing"><div class="station-title">Section A–A <span class="chip" id="status">Line active</span></div>
+<div class="blueprint"><svg viewBox="0 0 760 365" role="img" aria-label="A cutaway of the Type 08-R press with a large flywheel, reciprocating void die, and a belt carrying future-dated forms.">
+<defs><pattern id="cross" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0v6" stroke="#78816e" stroke-width="2"/></pattern><pattern id="teeth" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 11 11 0" stroke="#808878" stroke-width="2"/></pattern><g id="bolt"><circle r="4" fill="#eef0e3" stroke="#30382b"/><path d="m-2 2 4-4" stroke="#30382b"/></g><g id="form"><path d="M0 0h68l9 6H9Z" fill="#d6ee49" stroke="#30382b"/><path d="M12 3h15m5 0h20" stroke="#465038"/></g></defs>
+<g fill="none" stroke="#6e7865" stroke-width="1"><path d="M60 280v49m630-49v49M60 319h630m-628 0 7-3m-7 3 7 3m618-3-7-3m7 3-7 3M504 73h53v-16h65M196 178h-68v-14H70M399 194h125v-13h72" stroke-dasharray="3 2"/></g>
+<g font-family="monospace" font-size="10" fill="#4d5947"><text x="307" y="340">6 400 / NOMINAL SPAN</text><text x="626" y="61">01 / HOUSING</text><text x="40" y="156">02 / DRIVE</text><text x="601" y="184">03 / VOID DIE</text></g>
+<g stroke="#293224" stroke-width="2" stroke-linejoin="round"><path d="M171 264V122l47-52 37-14h219l40 22v39l-16 12v135h-35V117H253l-24 20v127Z" fill="#c6cebb"/><path d="M181 254V130l40-48 36-13h211l30 16v23h-39l-23-12H251l-33 22-17 25v111Z" fill="url(#cross)"/><path d="M162 264h83v10h-83zm288 0h64v10h-64z" fill="#9ea894"/><path d="M315 94h102v56l-11 11h-81l-10-12Z" fill="#bac4ae"/><path d="M327 105h79v30h-79Z" fill="url(#cross)"/><path d="M336 143h60v9h-60Z" fill="#6d7963"/>
+<g class="stamp"><path d="M350 153h31v45h-31Z" fill="#cbd4bf"/><path d="M359 155h6v41h-6Z" fill="#85927a" stroke="none"/><path d="M311 193h108v15l-7 4h-94l-7-4Z" fill="#d6ee49"/></g>
+<path d="M70 260h614v23H70Z" fill="url(#cross)"/><rect x="58" y="233" width="638" height="39" rx="19.5" fill="#bec7b2"/><rect x="69" y="241" width="617" height="23" rx="11" fill="url(#teeth)"/><g fill="#68755f"><circle cx="80" cy="252" r="8"/><circle cx="673" cy="252" r="8"/></g><path d="M111 282v12h28v-12m466 0v12h27v-12" fill="#b5c2a8"/>
+<g class="slip"><use href="#form" x="88" y="227"/><use href="#form" x="212" y="227"/><use href="#form" x="336" y="227"/><use href="#form" x="460" y="227"/><use href="#form" x="584" y="227"/></g>
+<circle cx="221" cy="165" r="46" fill="#8c9982"/><circle cx="221" cy="165" r="33" fill="#e8ebdf"/><g stroke-width="7"><path d="M221 136v58m-25-43 50 28m-50 0 50-28"/></g><circle cx="221" cy="165" r="9" fill="#d6ee49"/><g><use href="#bolt" x="260" y="82"/><use href="#bolt" x="433" y="82"/><use href="#bolt" x="483" y="103"/><use href="#bolt" x="480" y="251"/></g></g><text x="365" y="204" fill="#293224" font-family="monospace" font-size="8" text-anchor="middle" class="stamp">TYPE 08-R</text></svg></div>
+<div class="key"><span>Active stock</span><span>RP–08 / transverse section</span></div></section>
+<aside><div class="station-title">Discharge register</div><div class="tickets" id="tickets"></div></aside></div>
+<footer class="bottom"><span>AVGRS / fictional works display</span><span>Plate 08–R</span></footer></main>
+<script>
+const slips=[['Already void','Tomorrow arrived early.'],['Due yesterday','The forecast has expired.'],['Indefinitely filed','The witness was hypothetical.'],['Return to future','The original is still in transit.'],['Prior approval','Consent predates the request.'],['Copy withdrawn','The duplicate came first.']];
+const $=id=>document.getElementById(id);
+let count=816, tick=0, feed=0;
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+let running=!motion.matches;
+function render(){
+  $('total').textContent=String(count).padStart(5,'0');
+  $('load').textContent=(82.4+feed*3.2+3*Math.sin(tick*.8)).toFixed(1);
+  $('offset').textContent=14+feed*3+tick%5;
+  $('yield').textContent=107+feed*4+tick%3;
+  $('tickets').replaceChildren(...Array.from({length:4},(_,i)=>{
+    const number=count-i;
+    const [state,remark]=slips[(number+feed)%slips.length];
+    const receipt=document.createElement('div');
+    receipt.className='receipt';
+    receipt.innerHTML='<div class="meta"><span class="tiny">FRM / '+String(number).padStart(5,'0')+'</span><span class="tiny">F'+(number%4)+'</span></div><strong>'+state+'</strong><p>'+remark+'</p>';
+    return receipt;
+  }));
+}
+function setRunning(value){running=value;document.body.classList.toggle('stopped',!running);$('hold').textContent=running?'Hold line':'Start line';$('status').textContent=running?'Line active':'Line held'}
+$('hold').addEventListener('click',()=>setRunning(!running));
+$('feed').addEventListener('change',event=>{feed=Number(event.target.value);render()});
+motion.addEventListener('change',event=>{if(event.matches)setRunning(false)});
+setInterval(()=>{if(running&&!document.hidden){count++;tick++;render()}},3000);
+setRunning(running);render();
+</script></body></html>

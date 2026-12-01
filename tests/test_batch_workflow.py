@@ -1,0 +1,429 @@
+"""Exercise the saved workflow with Antigravity primitives and a mocked GPU daemon."""
+
+import ast
+import asyncio
+from contextlib import chdir, closing, redirect_stdout
+import io
+import json
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+SOURCE = Path(__file__).resolve().parents[1] / "avgrs_workspace" / "tools"
+
+
+class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.tools = self.root / "tools"
+        shutil.copytree(SOURCE, self.tools, ignore=shutil.ignore_patterns("__pycache__"))
+        baseline = self.root / "workspace"
+        (baseline / "src").mkdir(parents=True)
+        (baseline / "tests").mkdir()
+        (baseline / "src" / "candidate.py").write_text("value = 0\n", encoding="utf-8")
+        (baseline / "src" / "interface.py").write_text("# fixed learner API\n", encoding="utf-8")
+        (baseline / "tests" / "smoke_test.py").write_text("# fixed smoke test\n", encoding="utf-8")
+        for command in (
+            ["init", "-q"],
+            ["add", "."],
+            ["-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-qm", "Baseline"],
+        ):
+            subprocess.run(["git", "-C", str(baseline), *command], check=True, capture_output=True)
+        self.db_path = self.root / "state" / "state.db"
+        self.heartbeat = self.root / "state" / "queue" / ".daemon_heartbeat"
+        self.heartbeat.parent.mkdir(parents=True)
+        self.heartbeat.touch()
+        self.logs = []
+        self.phases = []
+        self.agent_calls = []
+
+    def db(self, *arguments):
+        result = subprocess.run(
+            [sys.executable, str(self.tools / "db_cli.py"), *arguments],
+            cwd=self.root, text=True, capture_output=True, check=True,
+        )
+        return json.loads(result.stdout)
+
+    def rows(self, sql):
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            return conn.execute(sql).fetchall()
+
+    def artifact_dir(self, exp_id):
+        return self.root / "state" / "artifacts" / "experiments" / exp_id
+
+    async def run_workflow(self, fake_agent, **options):
+        async def parallel(items, operation):
+            return await asyncio.gather(*(operation(item) for item in items))
+
+        async def agent(prompt, *, type_name, role, model, schema):
+            self.agent_calls.append(type_name)
+            return await fake_agent(type_name, role, prompt)
+
+        runtime = {
+            "args": {"require_daemon": True, "poll_sec": 0.01, **options},
+            "phase": self.phases.append,
+            "log": self.logs.append,
+            "parallel": parallel,
+            "agent": agent,
+        }
+        script = self.tools / "batch_workflow.py"
+        compiled = compile(script.read_text(encoding="utf-8"), str(script), "exec",
+                           flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+        output = io.StringIO()
+        with chdir(self.root), redirect_stdout(output):
+            await eval(compiled, runtime)
+        return json.loads(output.getvalue())
+
+    def proposal(self, prompt, title):
+        slot = json.loads(re.search("^Assigned slot: (.+)$", prompt, re.MULTILINE)[1])
+        return {
+            "title": title,
+            "hypothesis": "A falsifiable continual learning hypothesis.",
+            "hypothesis_markdown": f"# {title}\n\nImplementation details.",
+            "parent_exp_id": slot["primary_exp_id"],
+            "secondary_parent_exp_id": slot["secondary_exp_id"],
+            "relation": slot["relation"],
+            "rationale": "Assigned research direction",
+            "lit_ids": [],
+            "mechanism_tags": [],
+        }
+
+    def finish_worker(self, prompt, status):
+        exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+        candidate_path = self.root / "worktrees" / exp_id / "src" / "candidate.py"
+        candidate_path.write_text("value = 42\n", encoding="utf-8")
+        self.db("set-status", "--exp-id", exp_id, "--status", status)
+        return exp_id
+
+    async def test_sibling_failures_and_duplicates_leave_verified_branch_running(self):
+        titles = {
+            2: "Bounded memory replay",
+            3: "bounded MEMORY replay",
+            4: "Gradient projection",
+            5: "Knowledge distillation",
+        }
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                self.assertEqual(self.rows("SELECT exp_id FROM experiments"), [])
+                slot = int(role.split()[1])
+                if slot == 1:
+                    raise RuntimeError("Simulated researcher failure")
+                await asyncio.sleep(0)
+                return self.proposal(prompt, titles[slot])
+            if agent_type == "avgrs-worker":
+                exp_id = role.split()[1]
+                status = "IMPL_FAILED" if exp_id == "exp_0002" else "IMPL_READY"
+                self.finish_worker(prompt, status)
+                return "Completed worker turn"
+            if agent_type == "avgrs-verifier":
+                return {"approved": role.endswith("exp_0001"), "reason": "Simulated verifier audit"}
+            return {"writeup_markdown": "# Findings\n\nSynthetic outcome", "literature": []}
+
+        async def fake_daemon():
+            ticket = self.heartbeat.parent / "pending" / "exp_0001.json"
+            while not ticket.is_file():
+                await asyncio.sleep(0.01)
+            job = json.loads(ticket.read_text(encoding="utf-8"))
+            self.assertIsNone(job["candidate_path"])
+            self.assertEqual(job["source_entry"], "src/candidate.py")
+            self.assertEqual(job["approval_mode"], "verifier")
+            approval = json.loads((self.artifact_dir("exp_0001") / "verification.json").read_text())
+            self.assertEqual(approval["commit_hash"], job["commit_hash"])
+            self.assertTrue(approval["approved"])
+            self.assertEqual(self.rows("SELECT status FROM experiments WHERE exp_id='exp_0001'"),
+                             [("QUEUED",)])
+            telemetry_path = self.artifact_dir("exp_0001") / "telemetry.json"
+            telemetry_path.write_text('{"status": "COMPLETED"}', encoding="utf-8")
+            self.db("finalize", "--exp-id", "exp_0001", "--status", "COMPLETED",
+                    "--tier-reached", "2", "--primary-score", "0.47")
+
+        workflow, _ = await asyncio.wait_for(
+            asyncio.gather(self.run_workflow(fake_agent, batch_size=5), fake_daemon()),
+            timeout=30,
+        )
+        self.assertEqual(workflow["experiments"], {
+            "exp_0001": "COMPLETED", "exp_0002": "IMPL_FAILED", "exp_0003": "FAILED",
+        })
+        self.assertEqual(workflow["deferred"], {})
+        self.assertEqual(self.agent_calls.count("avgrs-verifier"), 2)
+        self.assertTrue(any("Simulated researcher failure" in message for message in self.logs))
+        self.assertTrue(any("overlaps" in message for message in self.logs))
+        self.assertEqual(self.rows("SELECT tier_reached, primary_score FROM experiments "
+                                   "WHERE exp_id='exp_0001'"), [(2, 0.47)])
+        self.assertEqual(self.rows("SELECT category FROM literature"), [("KNOWN_DEAD_END",)])
+        for exp_id in workflow["experiments"]:
+            self.assertTrue((self.artifact_dir(exp_id) / "writeup.md").is_file())
+            self.assertFalse((self.root / "worktrees" / exp_id).exists())
+
+    async def test_synthetic_benchmarks_finish_without_research_synthesis(self):
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                return self.proposal(prompt, f"Mechanism {role.split()[1]}")
+            if agent_type == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Ready for benchmark"}
+            self.fail("Synthetic infrastructure runs must not generate research findings")
+
+        expected = {"exp_0001": "SYNTHETIC", "exp_0002": "FAILED"}
+
+        async def fake_daemon():
+            for exp_id, status in expected.items():
+                ticket = self.heartbeat.parent / "pending" / f"{exp_id}.json"
+                while not ticket.is_file():
+                    await asyncio.sleep(0.01)
+                telemetry_path = self.artifact_dir(exp_id) / "telemetry.json"
+                telemetry_path.write_text('{"benchmark_mode": "synthetic"}', encoding="utf-8")
+                self.db("finalize", "--exp-id", exp_id, "--status", status)
+
+        workflow, _ = await asyncio.wait_for(
+            asyncio.gather(self.run_workflow(fake_agent, batch_size=2), fake_daemon()),
+            timeout=30,
+        )
+        self.assertEqual(workflow, {"experiments": expected, "deferred": {}, "issues": {}})
+        self.assertEqual(self.rows("SELECT category FROM literature"), [])
+        for exp_id in expected:
+            self.assertFalse((self.artifact_dir(exp_id) / "writeup.md").exists())
+            self.assertFalse((self.root / "worktrees" / exp_id).exists())
+
+    async def test_combines_registration_and_timeout_preserve_the_live_worktree(self):
+        for tier in range(1, 5):
+            exp_id = self.db("propose", "--title", f"Baseline {tier}", "--hypothesis", "Test seed")["exp_id"]
+            self.db("finalize", "--exp-id", exp_id, "--status", "COMPLETED", "--tier-reached", "1",
+                    "--primary-score", str(tier / 10))
+            telemetry_path = self.artifact_dir(exp_id) / "telemetry.json"
+            telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+            telemetry_path.write_text(json.dumps({
+                "experiment_id": exp_id, "status": "COMPLETED", "benchmark_mode": "real",
+                "tier_reached": 1, "primary_score": tier / 10,
+                "tiers": {"tier1": {"data_source": "mnist", "primary_score": tier / 10,
+                                    "pass_threshold": 0.55, "epochs_per_task": 2}},
+            }), encoding="utf-8")
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                if "DIVERSITY_OR_PRIOR_ART" not in role:
+                    raise RuntimeError("Skip this seed")
+                return self.proposal(prompt, "Hybrid learner")
+            if agent_type == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                # A telemetry file alone must not trigger synthesis or cleanup.
+                path = self.artifact_dir(role.split()[1]) / "telemetry.json"
+                path.write_text("{}", encoding="utf-8")
+                return {"approved": True, "reason": "Ready for benchmark"}
+            self.fail("The pending experiment must not be synthesized")
+
+        result = await self.run_workflow(fake_agent, poll_timeout_sec=0.04)
+        self.assertEqual(result["experiments"], {"exp_0005": "QUEUED"})
+        self.assertIn("QUEUED", result["deferred"]["exp_0005"])
+        self.assertTrue((self.root / "worktrees" / "exp_0005").is_dir())
+        self.assertFalse((self.artifact_dir("exp_0005") / "writeup.md").exists())
+        self.assertEqual(self.rows("SELECT src_exp_id, relation FROM edges "
+                                   "WHERE dst_exp_id='exp_0005' ORDER BY src_exp_id"),
+                         [("exp_0001", "COMBINES"), ("exp_0002", "COMBINES")])
+        self.assertEqual(self.phases, [
+            "Preflight", "Select Seeds", "Research & Propose (Parallel)", "Implement (Workers)",
+            "Verify & Queue", "Await Host GPU Daemon", "Synthesize & Cleanup",
+        ])
+
+    async def test_codex_entry_point_runs_the_shared_batch_with_scoped_role_inputs(self):
+        from avgrs_workspace.tools import codex_workflow as codex
+
+        source = SOURCE.parent / ".agents" / "agents"
+        shutil.copytree(source, self.root / ".agents" / "agents")
+        test = self
+        threads = []
+
+        class FakeAppServer:
+            def __init__(self, *_):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            async def start_thread(self, instructions, model, *, researcher):
+                thread = str(len(threads) + 1)
+                threads.append(thread)
+                return thread
+
+            async def run_turn(self, thread, prompt, schema, effort):
+                fields = schema["properties"]
+                if "hypothesis_markdown" in fields:
+                    return test.proposal(prompt, "Bounded replay")
+                if "files" in fields:
+                    test.assertIn("# fixed learner API", prompt)
+                    return {"summary": "Use replay", "files": [{"path": "src/candidate.py", "content": "value = 1\n"}]}
+                if "approved" in fields:
+                    test.assertIn("+value = 1", prompt)
+                    return {"approved": False, "reason": "Mock verifier rejection"}
+                test.assertIn("Mock verifier rejection", prompt)
+                return {"writeup_markdown": "# Synthesis", "literature": []}
+
+            def release_thread(self, thread):
+                pass
+
+        async def stop_gate(agent, session_id, exp_id):
+            self.assertEqual(session_id, "codex:2")
+            self.assertEqual(self.rows("SELECT worker_session_id FROM experiments"), [("codex:2",)])
+            self.db("set-status", "--exp-id", exp_id, "--status", "IMPL_READY")
+            return {"status": "IMPL_READY"}
+
+        options = codex.parse_args([
+            "--workspace", str(self.root), "--batch-size", "1", "--goal", "Test replay", "--require-daemon",
+        ])
+        with patch.object(codex, "CodexAppServer", FakeAppServer), patch.object(codex.CodexAgentLoop, "stop_gate", stop_gate):
+            summary = await codex.run_codex(options)
+        self.assertEqual(threads, ["1", "2", "3", "4"])
+        self.assertEqual(summary["experiments"], {"exp_0001": "FAILED"})
+        self.assertFalse((self.root / "state" / "queue" / "pending" / "exp_0001.json").exists())
+        self.assertFalse((self.root / "worktrees" / "exp_0001").exists())
+        self.assertEqual((self.artifact_dir("exp_0001") / "writeup.md").read_text().strip(), "# Synthesis")
+
+    async def test_detached_antigravity_result_is_synthesized_once_by_codex(self):
+        from avgrs_workspace.tools import codex_workflow as codex
+        from hidden_benchmark import daemon
+
+        async def submit(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                return self.proposal(prompt, "Test the durable handoff")
+            if agent_type == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Ready to run"}
+            self.fail(f"Unexpected role in detached batch: {role}")
+
+        submitted = await self.run_workflow(submit, batch_size=1, mode="pipelined", detach_benchmark=True)
+        self.assertEqual(submitted["experiments"], {"exp_0001": "QUEUED"})
+        self.assertIn("exp_0001", submitted["deferred"])
+        pending = self.heartbeat.parent / "pending" / "exp_0001.json"
+        ticket = json.loads(pending.read_text(encoding="utf-8"))
+        self.assertEqual(self.rows("SELECT run_id FROM synthesis_jobs"), [(ticket["run_id"],)])
+
+        # The daemon validates provenance and writes SQLite exactly as in a real run.
+        with tempfile.TemporaryDirectory() as data_tmp:
+            real_run = subprocess.run
+
+            def mock_docker(command, *args, **kwargs):
+                if command[0] != "docker":
+                    return real_run(command, *args, **kwargs)
+                telemetry = {
+                    "experiment_id": "exp_0001", "commit_hash": ticket["commit_hash"], "status": "COMPLETED",
+                    "benchmark_mode": "real", "tier_reached": 1, "primary_score": 0.65,
+                    "tiers": {"tier1": {"data_source": "mnist", "pass_threshold": 0.55, "epochs_per_task": 2}},
+                }
+                (self.artifact_dir("exp_0001") / "telemetry.json").write_text(json.dumps(telemetry), encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(daemon.subprocess, "run", side_effect=mock_docker):
+                daemon.run_once(self.root, data_dir=Path(data_tmp))
+        self.assertFalse(pending.exists())
+        self.heartbeat.unlink()
+        self.assertFalse((self.artifact_dir("exp_0001") / "writeup.md").exists())
+        self.assertTrue((self.root / "worktrees" / "exp_0001").is_dir())
+
+        shutil.copytree(SOURCE.parent / ".agents" / "agents", self.root / ".agents" / "agents")
+        calls = []
+        test = self
+
+        class FakeAppServer:
+            def __init__(self, *_):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            async def start_thread(self, instructions, model, *, researcher):
+                test.assertFalse(researcher)
+                return "synthesis-thread"
+
+            async def run_turn(self, thread, prompt, schema, effort):
+                calls.append(prompt)
+                test.assertIn(ticket["run_id"], prompt)
+                return {"writeup_markdown": "# Recovered", "literature": [{
+                    "title": "Finding", "category": "RELATED_PRIOR_ART", "summary": "One finding",
+                }]}
+
+            def release_thread(self, thread):
+                pass
+
+        options = codex.parse_args(["--workspace", str(self.root), "--synthesis-only"])
+        with patch.object(codex, "CodexAppServer", FakeAppServer):
+            recovered = await codex.run_codex(options)
+            repeated = await codex.run_codex(options)
+        self.assertEqual(recovered, {"experiments": {"exp_0001": "COMPLETED"}, "deferred": {}, "issues": {}})
+        self.assertEqual(repeated, {"experiments": {}, "deferred": {}, "issues": {}})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.rows("SELECT title FROM literature"), [("Finding",)])
+        self.assertEqual(self.rows("SELECT count(*) FROM experiment_literature"), [(1,)])
+        archive = self.artifact_dir("exp_0001") / "runs" / ticket["run_id"]
+        self.assertEqual((archive / "writeup.md").read_text(encoding="utf-8"), "# Recovered\n")
+        self.assertEqual(json.loads((archive / "telemetry.json").read_text())["run_id"], ticket["run_id"])
+        self.assertFalse((self.root / "worktrees" / "exp_0001").exists())
+
+    async def test_watcher_picks_up_a_benchmark_that_finishes_after_startup(self):
+        from avgrs_workspace.tools.research_batch import ResearchBatch
+
+        self.db("init")
+        self.db("propose", "--title", "Watch for a late result", "--hypothesis", "Test the watcher")
+        exp_id = "exp_0001"
+        commit = "a" * 40
+        self.db("finalize", "--exp-id", exp_id, "--status", "QUEUED", "--commit-hash", commit)
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("""
+                INSERT INTO synthesis_jobs (run_id, exp_id, commit_hash, available_at, created_at)
+                VALUES ('watch-test', ?, ?, 0, 0)
+            """, (exp_id, commit))
+        calls = []
+
+        async def agent(prompt, **options):
+            calls.append(options["type_name"])
+            return {"writeup_markdown": "# Watched", "literature": []}
+
+        async def parallel(items, operation):
+            return await asyncio.gather(*(operation(item) for item in items))
+
+        batch = ResearchBatch(self.root, {
+            "args": {"watch_synthesis": True, "poll_sec": 0.01}, "phase": self.phases.append,
+            "log": self.logs.append, "parallel": parallel, "agent": agent,
+        })
+        watcher = asyncio.create_task(batch.run())
+        try:
+            await asyncio.sleep(0)
+            self.assertEqual(calls, [])
+            self.db("finalize", "--exp-id", exp_id, "--status", "COMPLETED")
+
+            async def wait_for_completion():
+                while self.rows("SELECT completed_at IS NOT NULL FROM synthesis_jobs") != [(1,)]:
+                    await asyncio.sleep(0.01)
+
+            await asyncio.wait_for(wait_for_completion(), timeout=15)
+        finally:
+            watcher.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await watcher
+        self.assertEqual(calls, ["avgrs-synthesizer"])
+        self.assertEqual((self.artifact_dir(exp_id) / "writeup.md").read_text(), "# Watched\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

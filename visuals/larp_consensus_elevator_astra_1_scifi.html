@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vertical Dispatch · Nacre Station · AVGRS</title>
+<style>
+:root{color-scheme:dark;--bg:#071320;--plate:#0b1a29;--line:#294354;--cyan:#6df7da;--ice:#d8f4f5;--dim:#a2bcc8;--amber:#f8b571;--red:#ff8196}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 51% 27%,#133043 0,#091725 47%,#050e18 100%);color:var(--ice);font:500 .81rem/1.38 "IBM Plex Mono",Consolas,monospace}
+main{max-width:1640px;margin:auto;padding:14px clamp(12px,2.5vw,42px) 18px}.top,.head,.tag,.panelhead,.stat,.actions,.band,.foot,.key{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.top,.foot{font-size:.62rem;letter-spacing:.12em;color:var(--dim)}.top{border-bottom:1px solid var(--line);padding-bottom:10px}.insignia{display:flex;align-items:center;gap:10px;color:var(--cyan)}.logo{width:23px;height:17px;display:inline-block;background:repeating-linear-gradient(117deg,transparent 0 3px,var(--cyan) 3px 6px);transform:skew(-16deg)}
+.head{align-items:end;padding:19px 0 18px}.kicker{font-size:.63rem;letter-spacing:.2em;color:var(--amber);margin:0 0 5px}.head h1{font:650 clamp(2.8rem,5.6vw,6.1rem)/.85 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.075em;margin:0}.tag{border:1px solid var(--line);padding:9px 12px;color:var(--cyan);font-size:.68rem}.tag i,.lamp{display:inline-block;width:7px;height:7px;background:var(--cyan);box-shadow:0 0 9px #6df7da77;transform:rotate(45deg)}
+.system{display:grid;grid-template-columns:minmax(145px,.66fr) minmax(0,2.35fr) minmax(230px,.97fr);gap:9px}
+.rail,.right{display:flex;flex-direction:column;gap:9px;min-width:0}.panel{position:relative;min-width:0;border:1px solid var(--line);background-color:#0a1826;background-image:linear-gradient(135deg,#25455728,transparent 36%);clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,8px 100%,0 calc(100% - 8px))}
+.panel:after{position:absolute;content:"";right:-1px;top:-1px;width:13px;height:1px;transform:rotate(45deg);transform-origin:0 0;background:var(--line)}
+.panelhead{padding:9px 11px;border-bottom:1px solid var(--line);gap:6px;min-height:35px}.panelhead h2{font:600 .66rem/1.18 "IBM Plex Mono",Consolas,monospace;letter-spacing:.07em;text-transform:uppercase;margin:0}.panelhead small,.micro{color:var(--dim);font-size:.55rem;letter-spacing:.06em}.panelhead small{white-space:nowrap}
+canvas{display:block;width:100%}.gauge{height:128px}.spectrum{height:90px}.rail .panel:last-child{flex:1}.rail dl{margin:5px 10px 10px}.stat{padding:6px 0;border-bottom:1px dotted var(--line);font-size:.64rem}.stat dt{color:var(--dim)}.stat dd{color:var(--cyan);margin:0}
+.map-panel{display:flex;flex-direction:column}.map-panel .panelhead{background:#0b1c2b}.map{height:clamp(350px,33vw,500px);flex:1;background:#071420}
+.key{justify-content:start;flex-wrap:wrap;gap:5px 14px;padding:8px 11px;border-top:1px solid var(--line);color:var(--dim);font-size:.55rem}.key span{display:inline-flex;align-items:center;gap:4px}.line{width:19px;border-top:2px solid var(--cyan)}.line.reflux{border-color:var(--amber)}.line.closed{border-top:1px dashed var(--red)}
+.car{display:flex;align-items:center;gap:13px;padding:12px}.floor{display:grid;place-items:center;width:59px;height:54px;flex:none;border:1px solid #49736c;color:var(--cyan);background:repeating-linear-gradient(0deg,transparent 0 3px,#6df7da0d 3px 4px);font:600 1.8rem/1 "IBM Plex Mono",Consolas,monospace}
+.car strong{display:block;font:600 1.25rem/1.07 "Segoe UI",sans-serif;letter-spacing:-.045em;margin-top:4px}.right .panel:nth-child(2){flex:1}
+.board{padding:3px 9px;margin:0;list-style:none}button{font:inherit;cursor:pointer;color:var(--ice);border:1px solid var(--line);background:#102537}button:hover{border-color:var(--cyan)}button:focus-visible{outline:2px solid white;outline-offset:2px}
+.board button{width:100%;display:grid;grid-template-columns:24px 1fr auto;gap:6px;align-items:center;border:0;border-bottom:1px solid var(--line);padding:10px 0;text-align:left;background:transparent}
+.board button[aria-pressed=true]{color:var(--cyan)}.board small{font-size:.48rem;color:var(--dim)}.board .station{font:600 .79rem/1.15 "Segoe UI",sans-serif}
+.actions{padding:8px;gap:6px}.actions button{flex:1;padding:9px 3px;font-size:.61rem}.actions .primary{background:var(--cyan);border-color:var(--cyan);color:#072622;font-weight:700}
+.lower{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:9px;margin-top:9px}.wave{height:80px}.log{list-style:none;margin:0;padding:5px 11px}.log li{display:grid;grid-template-columns:47px 1fr;align-items:baseline;gap:4px;border-bottom:1px dotted var(--line);padding:3px 0;font-size:.65rem}.log time{color:var(--amber);font-size:.57rem}
+.band{justify-content:start;padding:12px 0 9px;border-bottom:1px solid var(--line);font-size:.75rem}.band b{font-size:.58rem;color:var(--amber);white-space:nowrap}.foot{padding-top:8px;font-size:.54rem}
+@media(max-width:900px){.system{grid-template-columns:minmax(0,1.7fr) minmax(205px,1fr)}.rail{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.gauge,.spectrum{height:90px}.rail .panelhead small{display:none}.map{min-height:360px}}
+@media(max-width:590px){.system{display:flex;flex-direction:column}.map-panel{order:0}.right{order:1;display:grid;grid-template-columns:minmax(90px,.64fr) minmax(0,1.36fr);align-items:start}.rail{order:2}.map{height:342px;min-height:0;flex:none}.car{gap:6px;align-items:start;flex-direction:column;padding:8px}.car strong{font-size:.97rem}.floor{height:38px;width:42px;font-size:1.2rem}.right .panelhead small,.rail .panelhead small,.key .micro{display:none}.board button{padding:7px 0}.head{padding:18px 0 14px}.tag{font-size:.5rem;padding:6px;max-width:93px}.top,.foot{font-size:.5rem}.lower{grid-template-columns:1fr}.panelhead{padding:7px}.panelhead h2{font-size:.56rem}.stat{font-size:.5rem}.rail dl{margin-inline:6px}.band{align-items:baseline}.foot{align-items:start}}
+</style></head><body><main>
+<div class="top"><span class="insignia"><i class="logo" aria-hidden="true"></i> AVGRS / NACRE STATION</span><span>INSTITUTE OF VERTICAL PEER REVIEW</span></div>
+<header class="head"><div><p class="kicker">ORBITAL TRANSPORT AUTHORITY / CAR 404</p><h1>Vertical dispatch</h1></div><div class="tag"><i></i> AXIAL LINK ONLINE</div></header>
+<div class="system">
+<aside class="rail"><section class="panel"><div class="panelhead"><h2>Core synchrony</h2><small>θ / 09</small></div><canvas id="gauge" class="gauge" role="img" aria-label="Radial gauge of simulated agent synchrony"></canvas></section>
+<section class="panel"><div class="panelhead"><h2>Carrier comb</h2><small>Δ FREQ</small></div><canvas id="spectrum" class="spectrum" role="img" aria-label="Simulated relay harmonics by channel"></canvas></section>
+<section class="panel"><div class="panelhead"><h2>Transfer matrix</h2></div><dl><div class="stat"><dt>Prior shear</dt><dd id="shear"></dd></div><div class="stat"><dt>Draft mass</dt><dd id="mass"></dd></div><div class="stat"><dt>Relay gate</dt><dd id="gate"></dd></div><div class="stat"><dt>Vacuum</dt><dd>± 0.0</dd></div></dl></section></aside>
+<section class="panel map-panel"><div class="panelhead"><h2>Axonometric shaft projection</h2><small>NCR • SYS / 404</small></div><canvas id="map" class="map" role="img" aria-label="Five stacked orbital relay platforms, with the active transit line in cyan and the sealed consensus branch in coral"></canvas><div class="key"><span><i class="line"></i> Draft ascent</span><span><i class="line reflux"></i> Reflux loop</span><span><i class="line closed"></i> Sealed spur</span></div></section>
+<aside class="right"><section class="panel"><div class="panelhead"><h2>Cabin transponder</h2><i class="lamp" aria-hidden="true"></i></div><div class="car"><span class="floor" id="floor">00</span><div><span class="micro">DOCKED AT</span><strong id="at">Submission Lobby</strong></div></div></section>
+<section class="panel"><div class="panelhead"><h2>Request a stop</h2><small>MANUAL LINK</small></div><ul class="board" id="board"></ul><div class="actions"><button class="primary" id="next" type="button">Dispatch car ↗</button><button id="auto" type="button" aria-pressed="false">Auto dispatch</button></div></section></aside>
+</div><div class="lower"><section class="panel"><div class="panelhead"><h2>Inertial disagreement</h2><small>RELAY A / B · PHASE DIFFERENCE</small></div><canvas id="wave" class="wave" role="img" aria-label="Two fictional carrier phase histories"></canvas></section><section class="panel"><div class="panelhead"><h2>Dispatch tape</h2><small>LAST THREE EVENTS</small></div><ol id="log" class="log"></ol></section></div>
+<div class="band"><b>PLATFORM ADVISORY</b><span id="notice" role="status"></span></div><div class="foot"><span>AVGRS · FICTIONAL TRANSIT INSTRUMENT</span><span>TELEMETRY CLOCK / LOCAL SYNTHESIS</span></div>
+</main><script>
+const stations=[
+ ['00','Submission Lobby',3,'Board all drafts. Previously returned drafts must board twice.'],
+ ['13','More Baselines',1,'Change here for baselines requested after the trip began.'],
+ ['−2','Reviewer 2',4,'The reviewer requests a second journey with a different destination.'],
+ ['25','Revision of the Revision',0,'All revised revisions must disembark in reverse citation order.'],
+ ['07','Consensus',2,'Consensus is sealed pending consensus on the unsealing protocol.']
+];
+const el=id=>document.getElementById(id),colors={cyan:'#6df7da',blue:'#398caa',dim:'#708e9f',ice:'#daf3ed',warm:'#f8b571',red:'#ff8196'},reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let current=0,request=0,tick=0,serial=0,autoTimer=0;
+const tape=['Tether oscillator primed.','Pressure shell verified in principle.'];
+function surface(id){const a=el(id),w=a.clientWidth,h=a.clientHeight,r=Math.min(devicePixelRatio||1,2);if(!w||!h)return;const c=a.getContext('2d');if(a.width!==Math.round(w*r)||a.height!==Math.round(h*r)){a.width=Math.round(w*r);a.height=Math.round(h*r)}c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,w,h);return {c,w,h}}
+function path(c,p,col,lw=1,dash=[],fill=''){c.save();c.beginPath();p.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));if(fill){c.closePath();c.fillStyle=fill;c.fill()}c.lineWidth=lw;c.strokeStyle=col;c.setLineDash(dash);c.stroke();c.restore()}
+function ring(c,x,y,r,col,width=1,start=0,end=Math.PI*2){c.beginPath();c.arc(x,y,r,start,end);c.strokeStyle=col;c.lineWidth=width;c.stroke()}
+function text(c,t,x,y,color,size=9,align='left'){c.font='600 '+size+'px Consolas,monospace';c.fillStyle=color;c.textAlign=align;c.fillText(t,x,y)}
+function backgroundGrid(c,w,h,spacing=21){for(let x=0;x<w;x+=spacing)path(c,[[x,0],[x,h]],'#172c3b');for(let y=0;y<h;y+=spacing)path(c,[[0,y],[w,y]],'#172c3b')}
+function shaft(){const o=surface('map');if(!o)return;const {c,w,h}=o; backgroundGrid(c,w,h);const cx=w*.46,half=w*.235,depth=Math.min(h*.092,half*.31),stride=h*.145,top=h*.18;
+ const yOf=level=>top+level*stride;
+ for(let i=0;i<48;i++){const x=((i*83+31)%503)/503*w,y=((i*47+17)%367)/367*h;path(c,[[x-1.5,y],[x+1.5,y]],'#355465');path(c,[[x,y-1.5],[x,y+1.5]],'#355465')}
+ const railX=cx-half*1.13;path(c,[[railX,yOf(4)],[railX,yOf(0)],[cx-half*.6,yOf(0)-depth*.7]],colors.warm,1.7);path(c,[[railX-5,yOf(4)],[railX-5,top-12]],colors.warm,1,[2,5]);
+ for(const level of [0,1,2,3,4]){
+  const y=yOf(level),s=stations.find(st=>st[2]===level),active=stations[current]===s,sealed=level===2,col=active?colors.cyan:sealed?colors.red:colors.blue;
+  const a=[cx-half,y],b=[cx,y-depth],d=[cx+half,y],e=[cx,y+depth];
+  path(c,[a,b,d,e],col,active?2:1,[],active?'#14373e':'#102532');path(c,[a,e,[e[0],e[1]+7],[a[0],a[1]+7]],'#345161',1,[],'#0a1925');path(c,[e,d,[d[0],d[1]+7],[e[0],e[1]+7]],col,1,[],'#102930');
+  for(let k=1;k<=5;k++){const f=k/6;path(c,[[a[0]+half*f,y-depth*f],[e[0]+half*f,y+depth*(1-f)]],'#27515b',.8);path(c,[[a[0]+half*f,y+depth*f],[b[0]+half*f,y-depth*(1-f)]],'#27515b',.8)}
+  for(const scale of [.32,.48]){c.beginPath();c.ellipse(cx,y,half*scale,depth*scale,0,0,Math.PI*2);c.strokeStyle=col;c.lineWidth=1;c.stroke()}
+  path(c,[[cx,yOf(0)-10],[cx,y]],'#4b827c',1,[3,5]);path(c,[[cx,y],[cx+half*.48,y],[cx+half*.62,y-6],[w*.78,y-6]],col,1,sealed?[3,4]:[]);
+  const longLabel=({0:'REVISION²',1:'BASELINES',2:'CONSENSUS',3:'SUBMISSION',4:'REVIEWER 2'})[level];text(c,s[0]+' / '+longLabel,w*.785,y-4,col,w<470?7.6:10);
+  path(c,[[railX,y],[cx-half,y]],colors.warm,1);if(active){
+   ring(c,cx,y,9+Math.sin(tick*.25)*1.7,colors.cyan,1);
+   const bw=Math.max(12,half*.18),bh=Math.max(16,depth*.75),dockY=y-2;
+   path(c,[[cx-bw,dockY-3],[cx,dockY+bw*.24],[cx,dockY-bh+bw*.24],[cx-bw,dockY-bh-3]],colors.cyan,1,[],'#113b40');
+   path(c,[[cx,dockY+bw*.24],[cx+bw,dockY-3],[cx+bw,dockY-bh-3],[cx,dockY-bh+bw*.24]],colors.cyan,1,[],'#205259');
+   path(c,[[cx-bw,dockY-bh-3],[cx,dockY-bh-bw*.30],[cx+bw,dockY-bh-3],[cx,dockY-bh+bw*.24]],colors.cyan,1.2,[],'#32696a');
+   path(c,[[cx+bw*.25,dockY-bh*.56],[cx+bw*.78,dockY-bh*.56-bw*.13]],colors.cyan,2.2);
+   path(c,[[cx-bw,dockY-bh],[cx-bw*1.6,dockY-bh-10],[cx-bw*2.85,dockY-bh-10]],colors.cyan,.8);
+   text(c,'CAR 404',cx-bw*2.9,dockY-bh-8,colors.cyan,w<450?6:8,'right');
+  }
+ }
+ text(c,'NACRE / AXIAL SECTION',10,15,colors.dim,w<400?7:9);text(c,'+Y',railX-7,top-17,colors.warm,8,'right');text(c,'CAR VECTOR  '+stations[current][0],10,h-12,colors.cyan,w<400?7:9);text(c,request===4?'GATE REFUSED':'LOCAL RECONSTRUCTION',w-10,h-12,request===4?colors.red:colors.dim,w<400?7:9,'right');
+}
+function instrument(){let o=surface('gauge');if(o){const {c,w,h}=o,x=w/2,y=h*.57,r=Math.min(h*.38,w*.36),v=72+current*5;for(let n=0;n<=32;n++){const a=(.8+n/32*1.4)*Math.PI;path(c,[[x+Math.cos(a)*r,y+Math.sin(a)*r],[x+Math.cos(a)*(r+4),y+Math.sin(a)*(r+4)]],n<v*.32?colors.cyan:colors.dim,1.8)}ring(c,x,y,r-4,colors.blue,1,.8*Math.PI,2.2*Math.PI);ring(c,x,y,r-10,colors.cyan,2,.8*Math.PI,(.8+1.4*v/100)*Math.PI);text(c,v+'%',x,y+4,colors.ice,Math.max(13,r*.42),'center');text(c,'PHASE LOCK',x,y+Math.max(14,r*.43),colors.dim,7,'center')}
+ o=surface('spectrum');if(o){const {c,w,h}=o;for(let i=0;i<24;i++){const x=7+i*(w-14)/24,v=(.18+.65*Math.abs(Math.cos(i*.23+current)*Math.sin(i*.71+tick*.14)))*h;for(let step=0;step<v;step+=5){c.fillStyle=step>h*.55?colors.warm:step>h*.25?colors.cyan:colors.blue;c.fillRect(x,h-7-step,Math.max(1,(w-14)/24-2),3)}}}
+ o=surface('wave');if(o){const {c,w,h}=o;backgroundGrid(c,w,h,18);for(let ch=0;ch<2;ch++){const p=[];for(let x=0;x<=w;x+=2){const phase=x/w*32+tick*.18+current;const y=h*(.52+(ch?.10:-.06)+Math.sin(phase*(ch?.6:.54)+ch)*.11+Math.sin(phase*2.1)*Math.cos(phase*.23+ch)*.19);p.push([x,y])}path(c,p,ch?colors.warm:colors.cyan,1.5)}}
+}
+function draw(){shaft();instrument()}
+function dispatch(index){request=index;if(index!==4)current=index;const s=stations[current];el('floor').textContent=s[0];el('at').textContent=s[1];el('notice').textContent=stations[index][3];el('shear').textContent=(.19+current*.17).toFixed(2)+' σ';el('mass').textContent=(42+current*6)+' fol';el('gate').textContent=request===4?'SEALED':'A-'+(current+4);Array.from(el('board').querySelectorAll('button')).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===current)));tape.unshift(index===4?'Objection gate refused entry.':'Cabin latched to '+s[1]+'.');tape.splice(3);el('log').replaceChildren();tape.forEach((entry,i)=>{const li=document.createElement('li'),time=document.createElement('time');time.textContent='P'+String(serial+3-i).padStart(4,'0');li.append(time,document.createTextNode(entry));el('log').append(li)});serial++;draw()}
+stations.forEach((s,i)=>{const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.innerHTML='<span>'+s[0]+'</span><span class="station">'+s[1]+'</span><small>'+(i===4?'SEALED':'CALL')+'</small>';b.onclick=()=>dispatch(i);li.append(b);el('board').append(li)});
+const next=()=>dispatch((current+1)%4);el('next').onclick=next;el('auto').onclick=e=>{if(autoTimer){clearInterval(autoTimer);autoTimer=0}else{autoTimer=setInterval(next,4500)}e.currentTarget.textContent=autoTimer?'Pause dispatch':'Auto dispatch';e.currentTarget.setAttribute('aria-pressed',String(Boolean(autoTimer)))};
+new ResizeObserver(draw).observe(document.querySelector('.system'));setInterval(()=>{if(!reduced.matches&&!document.hidden){tick++;draw()}},240);dispatch(0);
+</script></body></html>

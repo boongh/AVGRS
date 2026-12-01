@@ -1,0 +1,206 @@
+"""Run the API-key launcher against a simulated provider and a simulated GPU result."""
+
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
+
+import httpx
+import pytest
+
+from avgrs_workspace.tools import api_workflow
+
+WORKSPACE = Path(__file__).resolve().parents[1] / "avgrs_workspace"
+CANDIDATE = "from src.interface import BaseLearner\n\n\nclass Candidate(BaseLearner):\n    value = {}\n"
+KEY_NAME = "AVGRS_TEST_PROVIDER_KEY"
+KEY = "fixture-secret-for-http-only"
+
+
+def model_choice(content, *, calls=None):
+    message = {"role": "assistant", "content": content}
+    if calls:
+        message["tool_calls"] = calls
+    return {"index": 0, "finish_reason": "tool_calls" if calls else "stop", "message": message}
+
+
+def provider_reply(payload, mode):
+    messages = payload["messages"]
+    transcript = "\n".join(message.get("content") or "" for message in messages)
+    assert KEY not in transcript
+    if payload.get("tools"):
+        query = "AVGRS_PROBE" if "AVGRS_PROBE" in transcript else "replay"
+        if any(message["role"] == "tool" for message in messages):
+            return model_choice("Search complete.")
+        return model_choice(None, calls=[{
+            "id": "lookup-1", "type": "function",
+            "function": {"name": "search_experiments", "arguments": json.dumps({"query": query})},
+        }])
+
+    fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    if "ok" in fields:
+        answer = {"ok": True}
+    elif "hypothesis_markdown" in fields:
+        slot = json.loads(re.search(r"^Assigned slot: (.+)$", transcript, re.MULTILINE)[1])
+        title = "Memory replay" if slot["slot_index"] == 1 else "Gradient projection"
+        answer = {
+            "title": title, "hypothesis": title, "hypothesis_markdown": "# " + title,
+            "rationale": "Test the assigned direction", "parent_exp_id": slot["primary_exp_id"],
+            "secondary_parent_exp_id": slot["secondary_exp_id"], "relation": slot["relation"],
+            "lit_ids": [], "mechanism_tags": [],
+        }
+    elif "files" in fields:
+        ids = set(re.findall(r"\[AVGRS_EXP_ID: (exp_\d+)\]", transcript))
+        assert len(ids) == 1, "worker conversations must be isolated"
+        first = ids == {"exp_0001"}
+        previous = any(message["role"] == "assistant" for message in messages)
+        # Make the first worker fail the AST gate once and repair on its second turn.
+        source = "broken =\n" if first and not previous else CANDIDATE.format(1 if first else 2)
+        answer = {"summary": "Candidate edit", "files": [{"path": "src/candidate.py", "content": source}]}
+    elif "approved" in fields:
+        assert "+    value = " in transcript
+        first = "exp_0001" in transcript
+        decision = True if first else (False if mode == "staged" else "true")
+        answer = {"approved": decision, "reason": "Fixture verifier decision"}
+    else:
+        assert "writeup_markdown" in fields
+        answer = {"writeup_markdown": "# Observations", "literature": []}
+    return model_choice(json.dumps(answer))
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    root = tmp_path / "avgrs"
+    shutil.copytree(WORKSPACE / "tools", root / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(WORKSPACE / ".agents" / "agents", root / ".agents" / "agents")
+    baseline = root / "workspace"
+    (baseline / "src").mkdir(parents=True)
+    (baseline / "tests").mkdir()
+    (baseline / "src/interface.py").write_text("class BaseLearner:\n    pass\n", encoding="utf-8")
+    (baseline / "src/candidate.py").write_text(CANDIDATE.format(0), encoding="utf-8")
+    # This test runs inside the actual Stop-gate pytest subprocess.
+    (baseline / "tests/smoke_test.py").write_text(
+        "import os\nfrom src.candidate import Candidate\n\n"
+        "def test_candidate():\n    assert Candidate.value in (1, 2)\n"
+        f"    assert {KEY_NAME!r} not in os.environ\n", encoding="utf-8",
+    )
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture", "-c",
+                 "user.email=test@local", "commit", "-qm", "baseline"]):
+        subprocess.run(["git", *args], cwd=baseline, capture_output=True, check=True)
+    queue = root / "state" / "queue"
+    queue.mkdir(parents=True)
+    (queue / ".daemon_heartbeat").touch()
+    return root
+
+
+@pytest.mark.parametrize("mode", ["staged", "pipelined"])
+def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, monkeypatch, capsys):
+    requests = []
+    errors = []
+
+    def handle(request):
+        try:
+            assert request.url == "http://127.0.0.1/v1/chat/completions"
+            assert request.headers["Authorization"] == f"Bearer {KEY}"
+            payload = json.loads(request.content)
+            requests.append(payload)
+            reply = provider_reply(payload, mode)
+            return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
+                                             "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
+        except (AssertionError, AttributeError, KeyError, TypeError, ValueError) as exc:
+            errors.append(repr(exc))
+            raise
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(transport=httpx.MockTransport(handle), **kwargs))
+    monkeypatch.setenv(KEY_NAME, KEY)
+    monkeypatch.setenv("AVGRS_WORKSPACE", str(workspace))
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    state = workspace / "state"
+    pending = state / "queue" / "pending"
+    first_ticket = pending / "exp_0001.json"
+    artifacts = state / "artifacts" / "experiments"
+    batch_finished = Event()
+
+    def simulate_result():
+        while not first_ticket.exists():
+            if batch_finished.wait(.05):
+                return
+        (artifacts / "exp_0001/telemetry.json").write_text('{"status":"COMPLETED"}', encoding="utf-8")
+        subprocess.run([sys.executable, str(workspace / "tools/db_cli.py"), "finalize", "--exp-id",
+                        "exp_0001", "--status", "COMPLETED"], cwd=workspace, capture_output=True,
+                       env={k: v for k, v in os.environ.items() if k != KEY_NAME}, check=True, timeout=30)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        daemon = pool.submit(simulate_result)
+        try:
+            status = api_workflow.main([
+                "--workspace", str(workspace), "--goal", "Exercise both branches", "--model", "mock/learner",
+                "--mode", mode, "--base-url", "http://127.0.0.1/v1", "--api-key-env", KEY_NAME,
+                "--batch-size", "2", "--require-daemon", "--poll-sec", ".05", "--poll-timeout-sec", "20",
+            ])
+        finally:
+            batch_finished.set()
+        daemon.result()
+
+    out, err = capsys.readouterr()
+    assert not errors, errors
+    assert KEY not in out + err
+    assert status == 0, err
+    summary = json.loads(out)
+    assert summary["experiments"] == {"exp_0001": "COMPLETED", "exp_0002": "FAILED"}, err
+    assert set(summary["issues"]) == {"exp_0002"} and not summary["deferred"]
+    assert summary["usage"]["prompt_tokens"] == len(requests) * 10
+    assert summary["usage"]["completion_tokens"] == len(requests) * 5
+    ticket = json.loads(first_ticket.read_text())
+    approved = json.loads((artifacts / "exp_0001/verification.json").read_text())
+    assert approved["approved"] is True and ticket["commit_hash"] == approved["commit_hash"]
+    assert not (pending / "exp_0002.json").exists()
+    assert json.loads((artifacts / "exp_0002/verification.json").read_text())["approved"] is False
+    for exp_id in summary["experiments"]:
+        assert (artifacts / exp_id / "writeup.md").read_text().strip() == "# Observations"
+        assert not (workspace / "worktrees" / exp_id).exists()
+    assert any("SyntaxError" in str(request["messages"]) and "broken =" in str(request["messages"])
+               for request in requests)
+    assert any(message["role"] == "tool" and "replay" in message["content"]
+               for request in requests for message in request["messages"])
+    snapshot, = (state / "runs").glob("*.json")
+    dashboard = json.loads(snapshot.read_text())
+    assert dashboard["harness"] == "api" and dashboard["mode"] == mode and dashboard["state"] == "finished"
+
+
+def test_model_defaults_and_custom_endpoint_credentials(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_MODEL", "fixture/default")
+    options = api_workflow.parse_args(["--check-models", "--flash-model", "fixture/worker"])
+    assert (options.api_key_env, options.pro_model, options.flash_model) == (
+        "OPENROUTER_API_KEY", "fixture/default", "fixture/worker",
+    )
+    with pytest.raises(SystemExit):
+        api_workflow.parse_args(["--check-models", "--base-url", "https://example.com/v1", "--model", "fixture/model"])
+
+
+def test_provider_preflight_failure_prevents_experiments(workspace, monkeypatch, capsys):
+    client_type = httpx.AsyncClient
+    requests = []
+
+    def deny(request):
+        requests.append(request.url.path)
+        return httpx.Response(401, text=f"Rejected {KEY}")
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(transport=httpx.MockTransport(deny), **kwargs))
+    status = api_workflow.main(["--workspace", str(workspace), "--goal", "Fail preflight", "--model", "fixture/model"])
+    out, err = capsys.readouterr()
+    assert status == 1 and requests == ["/api/v1/chat/completions"]
+    assert not out and "HTTP 401" in err and KEY not in err
+    db = sqlite3.connect(workspace / "state/state.db")
+    try:
+        assert db.execute("SELECT COUNT(*) FROM experiments").fetchone() == (0,)
+    finally:
+        db.close()

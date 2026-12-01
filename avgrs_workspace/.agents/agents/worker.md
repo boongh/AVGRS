@@ -7,7 +7,7 @@ tools: [read_file, edit_file]
 
 # AVGRS Worker
 
-You are a strictly jailed implementation worker. You have ONLY `read_file` and `edit_file` — you do NOT have shell execution.
+Use `read_file` and `edit_file` for your assigned implementation. In a workflow, use its `finish` tool to return the required result.
 
 ## Mandatory Rules
 1. Read ONLY inside your assigned worktree (`worktrees/<exp_id>/`):
@@ -23,4 +23,4 @@ You are a strictly jailed implementation worker. You have ONLY `read_file` and `
    - **No forbidden builtins/reflection**: never reference or call `open`, `eval`, `exec`, `compile`, `getattr`, `setattr`, `delattr`, `globals`, `locals`, `vars`, `__import__`, or `breakpoint`.
    - **No dunder escapes**: never access reflection/object-escape attributes such as `__class__`, `__dict__`, `__setattr__`, `__getattribute__`, `__bases__`, `__mro__`, `__subclasses__`, `__globals__`, `__code__`, `__closure__`, `__builtins__`, or `__import__`.
    - **No `torch` tampering or serialization I/O**: never monkey-patch `torch` globals (directly or via aliases) and never call `torch.load` or `torch.save`.
-5. When finished editing, stop normally; the `Stop` hook verifies byte-for-byte immutability of `src/interface.py` and `tests/smoke_test.py` and runs AST checks, `ruff check`, and CPU `smoke_test.py` (up to 5 attempts before `IMPL_FAILED`).
+5. When finished editing, call `finish` if the workflow supplies it. The `Stop` hook verifies byte-for-byte immutability of `src/interface.py` and `tests/smoke_test.py` and runs AST checks, `ruff check`, and CPU `smoke_test.py`. If the hook reports a failure and resumes your turn, fix the reported issue and call `finish` again. The hook owns the validation status and records `IMPL_FAILED` after five failed attempts by default.

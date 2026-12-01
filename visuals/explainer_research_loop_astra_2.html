@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AVGRS · What happens next?</title>
+<style>
+  :root{--black:#232221;--sheet:#fff7e9;--bg:#2f2d2b;--line:#59544e;--coral:#ff957f;--mint:#bde7b6;--mono:"IBM Plex Mono",Consolas,monospace}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--sheet);font:16px/1.55 "DM Sans","Segoe UI",sans-serif}
+  .wrap{width:min(1240px,92%);margin:auto}.top,.heading,.case-head,.actions,.foot{display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .top{padding:20px 0;border-bottom:1px solid var(--line)}.brand{font-size:1.15rem;font-weight:900;letter-spacing:-.03em}
+  .small,.case-head,.tear,.choices legend,.state,.foot,.stage small{font:600 .73rem/1.45 var(--mono);letter-spacing:.04em}.small,.case-head,.choices legend,.state{text-transform:uppercase}
+  h1,h2,h3,p{margin:0}.heading{padding:clamp(25px,5vw,62px) 0;align-items:end}.heading h1{font-family:"Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;font-size:clamp(3.5rem,6.6vw,6.6rem);line-height:.95;letter-spacing:-.07em;max-width:11ch}
+  .heading h1 span{color:var(--coral)}.heading p{font-size:1.16rem;line-height:1.45;max-width:38ch;margin:0}
+  .desk{display:grid;grid-template-columns:minmax(210px,.7fr) minmax(0,1.85fr);border:1px solid var(--line)}
+  .selector{background:#242322;padding:clamp(16px,2.6vw,32px)}.selector h2{font-size:1.05rem;margin-bottom:1rem}.case-picker{display:flex;flex-direction:column}
+  button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #f48618;outline-offset:3px}
+  .case-button{font-size:.94rem;text-align:left;display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:baseline;background:transparent;color:var(--sheet);border:0;border-top:1px solid var(--line);padding:14px 4px}
+  .case-button:last-child{border-bottom:1px solid var(--line)}.case-button span:first-child{font:600 .76rem var(--mono);color:#c3bcb3}.case-button b{font:700 .75rem var(--mono);color:var(--mint)}
+  .case-button[aria-pressed="true"]{color:var(--coral)}.case-button:hover{background:#343230}.selection-count{font:500 .76rem var(--mono);color:#d3cbc3;margin-top:1rem}
+  .sheet{min-width:0;background:var(--sheet);color:var(--black);padding:clamp(20px,3.4vw,48px)}.case-head{color:#594f46;font-size:.74rem;border-bottom:2px solid var(--black);padding-bottom:10px}
+  .sheet h2{font:500 clamp(2.2rem,4.1vw,4rem)/1.02 "DM Serif Text",Georgia,serif;letter-spacing:-.045em;margin:1.05rem 0 .7rem}
+  #scenario{max-width:65ch}.trace{margin:1.1rem 0 1.45rem;border-left:5px solid #ab493b;padding:.65rem .9rem;background:#f4e7d4}
+  .trace code{font:500 .89rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}.choices{margin:0;border:0;padding:0}.choices legend{margin-bottom:.65rem;color:#5c5046}
+  .choice{display:grid;grid-template-columns:24px 1fr auto;align-items:baseline;gap:6px;border:1px solid #a99c8b;background:transparent;color:var(--black);text-align:left;width:100%;padding:10px 12px;margin-bottom:6px}
+  .choice:hover{background:#f2e6d7}.choice .letter{font:600 .78rem var(--mono)}.choice[aria-pressed="true"]{border:2px solid var(--black);padding:9px 11px}
+  .choice[data-result="match"]{background:var(--mint)}.choice[data-result="miss"]{background:#ffd6cb}.answer-mark{font:700 .71rem var(--mono)}
+  .result{border-top:1px dashed #9e9283;margin-top:1rem;padding-top:.9rem;min-height:4.3rem}.result h3{font-size:1rem;margin-bottom:.15rem}.result p{font-size:.95rem;color:#544b43}
+  .actions{margin-top:1rem;flex-wrap:wrap}.primary{border:0;background:var(--black);color:#fff8ed;padding:10px 18px;font-weight:700}.primary:hover{background:#51453c}
+  .actions .state{font-size:.7rem;color:#62584e}.reference{margin:2.4rem 0 2rem}.reference h2{font-size:1.45rem;letter-spacing:-.04em;margin-bottom:1rem}
+  .chain{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px;padding:0;list-style:none}.stage{border-top:2px solid #716a62;padding-top:.6rem;min-width:0}.stage small{display:block;color:var(--coral);margin-bottom:.2rem}
+  .stage b{font-size:.91rem}.stage p{font-size:.83rem;line-height:1.45;color:#d5cdc4;margin-top:.25rem}.foot{flex-wrap:wrap;border-top:1px solid var(--line);padding:1rem 0 2rem;color:#d3cbc3}.foot a{color:var(--sheet);text-underline-offset:3px}
+  @media(max-width:930px){.chain{grid-template-columns:repeat(4,minmax(0,1fr))}.heading{gap:5%}.heading p{max-width:31ch}}
+  @media(max-width:700px){.desk{grid-template-columns:1fr}.selector{padding:14px 18px}.selector h2{margin-bottom:.5rem}.case-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}.case-button{padding:8px 2px;grid-template-columns:17px 1fr auto;gap:5px;font-size:.86rem}.case-button:last-child{border-bottom:0}.selection-count{margin-top:.55rem}.heading{display:block}.heading p{margin-top:1rem;max-width:42ch}.chain{grid-template-columns:repeat(2,minmax(0,1fr))}.case-head{flex-wrap:wrap;gap:3px}.answer-mark{font-size:.61rem}}
+  @media(max-width:370px){.top .small{font-size:.62rem}.choice{grid-template-columns:15px 1fr}.answer-mark{grid-column:2}}
+</style>
+</head>
+<body><div class="wrap">
+<header class="top"><span class="brand">AVGRS</span><span class="small">Research loop / decision exercise</span></header>
+<main>
+  <section class="heading"><h1>What happens <span>next?</span></h1><p>Read a trace from an example experiment. Decide which part of the research loop should take over and see the reasoning.</p></section>
+  <div class="desk">
+    <aside class="selector"><h2>Example cases</h2><div class="case-picker" role="group" aria-label="Select a case"></div><p class="selection-count" id="count">0 of 5 solved</p></aside>
+    <section class="sheet" aria-labelledby="question">
+      <div class="case-head"><span id="number">Case 01 / 05</span><span id="location">Worker → Stop hook</span></div>
+      <h2 id="question" tabindex="-1">The smoke test failed.</h2><p id="scenario">The candidate implements the learner interface, but the CPU smoke test fails on its first attempt. The experiment still has attempts available.</p>
+      <div class="trace"><code id="trace">check = cpu_smoke_test
+outcome = fail   |   failed attempts = 1 of 5</code></div>
+      <fieldset class="choices"><legend>Choose the next handoff</legend><div id="answers"></div></fieldset>
+      <div class="result" aria-live="polite" aria-atomic="true"><h3 id="feedback-title">Where should this trace go?</h3><p id="explanation">Choose a route to inspect the decision.</p></div>
+      <div class="actions"><span class="state" id="saved">Example trace</span><button class="primary" type="button" id="advance">Next case →</button></div>
+    </section>
+  </div>
+  <section class="reference"><h2>The loop, in order</h2><ol class="chain">
+    <li class="stage"><small>01</small><b>Orchestrator</b><p>Assembles recent findings and a brief.</p></li>
+    <li class="stage"><small>02</small><b>Researcher</b><p>Proposes a testable change and records its parent.</p></li>
+    <li class="stage"><small>03</small><b>Worker</b><p>Implements the candidate in its worktree.</p></li>
+    <li class="stage"><small>04</small><b>Stop hook</b><p>Checks the implementation and limits retries.</p></li>
+    <li class="stage"><small>05</small><b>Verifier</b><p>Exports the candidate and submits the job.</p></li>
+    <li class="stage"><small>06</small><b>GPU daemon</b><p>Runs the hidden benchmark and returns telemetry.</p></li>
+    <li class="stage"><small>07</small><b>Synthesizer</b><p>Records the outcome for the next research brief.</p></li>
+  </ol></section>
+</main>
+<footer class="foot"><span>AVGRS · Decision exercise</span><a href="./explainer_research_loop_astra_1.html">Open the route map →</a></footer></div>
+<script>
+  const cases=[
+    {label:'First failed check',at:'Worker → Stop hook',title:'The smoke test failed.',scenario:'The candidate implements the learner interface, but the CPU smoke test fails on its first attempt. The experiment still has attempts available.',trace:'check = cpu_smoke_test\noutcome = fail   |   failed attempts = 1 of 5',answers:['Queue the GPU benchmark.','Return diagnostics to the worker.','Finalize the experiment.'],correct:1,why:'The stop hook returns the diagnostics to the worker. A repaired candidate must pass the same checks before a verifier can submit it.',miss:['The GPU submission requires a candidate that has passed the local checks.',null,'The worker still has repair attempts available.']},
+    {label:'Attempt limit',at:'Stop hook → Circuit breaker',title:'The last attempt failed.',scenario:'The same candidate has now used its fifth failed attempt. The configured limit for this example is five.',trace:'failed attempts = 5 of 5\nlast check = cpu_smoke_test',answers:['Run one extra smoke-test attempt.','Score this as zero accuracy.','Record IMPL_FAILED and send the log to synthesis.'],correct:2,why:'The circuit breaker stops the repair cycle and preserves error.log. The synthesizer can record why implementation failed even though the candidate never produced a benchmark score.',miss:['The configured attempt limit has been reached.','Accuracy requires an evaluation. This candidate never reached the GPU.']},
+    {label:'Stale heartbeat',at:'Verifier → Queue',title:'Nobody is answering.',scenario:'The worker passed its checks. At submission time the verifier finds a daemon heartbeat older than the configured freshness limit.',trace:'candidate = IMPL_READY\nheartbeat age = 180 s   |   limit = 120 s',answers:['Hold submission until the daemon is healthy.','Ask the worker to rewrite the candidate.','Mark the benchmark complete.'],correct:0,why:'The verifier checks that the daemon is available before it queues a job. Restore the daemon heartbeat and retry submission with the validated candidate.',miss:[null,'The stale heartbeat concerns the evaluator. The implementation passed its checks.','A successful local check has produced no GPU measurements.']},
+    {label:'Runtime abort',at:'GPU daemon → Synthesizer',title:'The run ran out of room.',scenario:'The daemon starts the evaluation, but the candidate crosses the configured GPU memory cap before the run finishes.',trace:'runtime guard = VRAM cap\nstatus = ABORTED   |   reason = memory limit',answers:['Promote the candidate to the next tier.','Preserve the abort reason for synthesis.','Treat the partial run as a completed benchmark.'],correct:1,why:'The runtime guard stops the evaluation. The abort reason describes a resource constraint and can guide a smaller candidate in a later experiment.',miss:['The current evaluation has already hit a runtime guardrail.',null,'A partial run does not provide a completed evaluation.']},
+    {label:'Completed run',at:'Synthesizer → Memory',title:'A result is on disk.',scenario:'The daemon finished the requested evaluation and wrote the telemetry artifact. A later researcher will need to locate this result and its parent.',trace:'artifact = telemetry.json\nfields include avg_accuracy, bwt, peak_vram_mb',answers:['Discard the proposal once its metrics arrive.','Send telemetry back to the smoke test.','Finalize the experiment and connect the finding to its lineage.'],correct:2,why:'Synthesis ties measurements to the proposal, its parent, and the recorded outcome in SQLite. Full-text search and lineage queries make the evidence available to the next round.',miss:['The proposal explains what the experiment tested and how it relates to its parent.','The smoke test checked implementation before the GPU run.']}
+  ];
+  const picks=new Array(cases.length).fill(null);
+  const letters=['A','B','C'];
+  const el=id=>document.getElementById(id);
+  let index=0;
+  const caseButtons=cases.map((entry,i)=>{
+    const button=document.createElement('button');
+    button.type='button';button.className='case-button';
+    const number=document.createElement('span'),name=document.createElement('span'),mark=document.createElement('b');
+    number.textContent=String(i+1).padStart(2,'0');name.textContent=entry.label;button.append(number,name,mark);
+    button.addEventListener('click',()=>show(i));document.querySelector('.case-picker').append(button);
+    return button;
+  });
+  function updateSelection(){
+    caseButtons.forEach((button,i)=>{
+      const solved=picks[i]===cases[i].correct;
+      button.setAttribute('aria-pressed',String(i===index));
+      button.lastElementChild.textContent=solved?'✓':'';
+      button.setAttribute('aria-label',cases[i].label+(solved?', solved':''));
+    });
+    el('count').textContent=picks.filter((choice,i)=>choice===cases[i].correct).length+' of '+cases.length+' solved';
+  }
+  function feedback(){
+    const entry=cases[index],pick=picks[index],match=pick===entry.correct;
+    [...el('answers').children].forEach((button,i)=>{
+      const selected=i===pick;
+      button.setAttribute('aria-pressed',String(selected));
+      button.dataset.result=selected?(match?'match':'miss'):'';
+      button.lastElementChild.textContent=selected?(match?'Correct':'Retry'):'';
+    });
+    el('feedback-title').textContent=pick===null?'Where should this trace go?':match?'Correct handoff.':'Try another route.';
+    el('explanation').textContent=pick===null?'Choose a route to inspect the decision.':match?entry.why:entry.miss[pick];
+    updateSelection();
+  }
+  function show(newIndex){
+    index=newIndex;
+    const entry=cases[index];
+    el('number').textContent='Case '+String(index+1).padStart(2,'0')+' / 05';
+    el('location').textContent=entry.at;el('question').textContent=entry.title;el('scenario').textContent=entry.scenario;el('trace').textContent=entry.trace;
+    el('advance').textContent=index===cases.length-1?'First case ↺':'Next case →';
+    el('answers').replaceChildren();
+    entry.answers.forEach((answer,i)=>{
+      const button=document.createElement('button'),letter=document.createElement('span'),label=document.createElement('span'),mark=document.createElement('span');
+      button.type='button';button.className='choice';letter.className='letter';letter.textContent=letters[i];label.textContent=answer;mark.className='answer-mark';
+      button.append(letter,label,mark);button.addEventListener('click',()=>{picks[index]=i;feedback();});el('answers').append(button);
+    });
+    feedback();
+  }
+  el('advance').addEventListener('click',()=>{show((index+1)%cases.length);el('question').focus({preventScroll:true});});
+  show(0);
+</script></body></html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cabin Pressure · AVGRS</title>
+<style>
+:root{color-scheme:dark;--bg:#15121a;--plate:#221d28;--line:#4b4152;--fg:#f6efe5;--mute:#c1afc7;--acid:#dcf881;--violet:#bf9ce2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:"Instrument Sans","Segoe UI",sans-serif}
+main{max-width:1420px;margin:auto;padding:24px clamp(14px,4vw,66px) 28px}.mono,.top,.unit,.caption,dt,.read-head,button,.foot,.scale,.wave-status{font:500 .71rem/1.4 "IBM Plex Mono",Consolas,monospace;letter-spacing:.06em}
+.top,.brand,.serial,.headline,.meter-label,.read-head,.controls,.foot{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.top{border-bottom:1px solid var(--line);padding-bottom:15px}.brand{font-size:.82rem;font-weight:700}.brand i{display:inline-block;width:25px;height:25px;border:2px solid var(--acid);border-radius:50%;position:relative;transform:rotate(-32deg)}.brand i:after{content:"";position:absolute;width:2px;height:23px;background:var(--acid);left:10px;top:-1px}
+.serial{color:var(--mute);font-size:.65rem}
+.headline{align-items:end;padding:34px 0 25px}.unit{color:var(--acid);margin:0 0 9px;text-transform:uppercase}
+h1{font:500 clamp(3rem,7vw,7rem)/.9 "Instrument Serif",Georgia,serif;letter-spacing:-.076em;margin:0}
+.sub{font-size:.94rem;line-height:1.4;color:var(--mute);max-width:270px;margin:0 0 1px}
+.rack{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);gap:11px}
+.panel{position:relative;border:1px solid var(--line);border-radius:12px;background:var(--plate);overflow:hidden}
+.meter{display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 70%,#383044 0,#221d28 72%)}
+.meter-label{padding:18px 20px;border-bottom:1px solid var(--line)}
+h2{margin:0;font:600 .82rem/1.2 "IBM Plex Mono",Consolas,monospace;letter-spacing:.04em}
+.screws{display:flex;gap:7px}.screw{border:1px solid #776a7d;border-radius:50%;width:11px;height:11px;position:relative}.screw:before{content:"";position:absolute;width:7px;height:1px;top:4px;left:1px;background:#776a7d;transform:rotate(-44deg)}
+.dial{width:100%;height:clamp(235px,26vw,355px);display:block}
+.meter-read{display:flex;justify-content:center;align-items:baseline;gap:10px;margin:-10px 0 15px}
+.meter-read output{font:400 clamp(2.8rem,5vw,4.8rem)/1 "IBM Plex Mono",Consolas,monospace;letter-spacing:-.08em;color:var(--acid);font-variant-numeric:tabular-nums}
+.meter-read span{color:var(--acid);font-family:Georgia,serif;font-style:italic}
+.meter-footer{margin-top:auto;border-top:1px solid var(--line);padding:12px 18px;color:var(--mute);display:flex;justify-content:space-between;gap:10px}
+.right{display:grid;gap:11px;grid-template-rows:auto 1fr}.chart{background:#c8b5d4;color:#251e2a}.read-head{padding:15px 18px;border-bottom:1px solid #776b7d}.read-head small{font-size:.62rem}.wave{width:100%;height:110px;display:block}
+.wave-status{border-top:1px solid #87788d;padding:7px 18px;display:flex;justify-content:space-between;gap:10px;font-size:.61rem}
+dl{margin:0;padding:3px 18px 8px}.mline{display:flex;align-items:center;justify-content:space-between;padding:10px 0;gap:10px;border-bottom:1px solid var(--line)}.mline:last-child{border:0}.mline dt{color:var(--mute);letter-spacing:.035em}.mline dd{font-size:1rem;font-weight:600;margin:0;text-align:right}
+.controls{margin-top:11px;justify-content:start;flex-wrap:wrap;padding:13px 18px}
+.controls button{border:1px solid #766780;color:var(--fg);background:#322b39;border-radius:5px;padding:11px 19px;font-weight:bold;cursor:pointer}
+.controls button.prime{background:var(--acid);color:#24251a;border-color:var(--acid)}.controls button:hover{filter:brightness(1.12)}
+button:focus-visible{outline:2px solid white;outline-offset:3px}.controls .caption{color:var(--mute);margin-left:auto}
+.status{margin-top:18px;display:flex;align-items:baseline;gap:12px;color:var(--fg)}.status b{font-size:.64rem;color:var(--violet)}.status p{margin:0;font-size:.91rem}
+.foot{margin-top:20px;border-top:1px solid var(--line);padding-top:10px;color:var(--mute);font-size:.62rem}
+@media(max-width:740px){.rack{grid-template-columns:1fr 0.85fr}.right .read-head{flex-direction:column;align-items:start;gap:4px}.controls .caption{display:none}.meter-label{padding:13px}.meter-footer{flex-wrap:wrap}.headline{gap:25px}}
+@media(max-width:580px){main{padding-top:16px}.serial span:first-child{display:none}.headline{display:block;padding:25px 0 19px}.sub{margin-top:11px;max-width:36ch}.rack{grid-template-columns:1fr}.right .read-head{flex-direction:row;align-items:center}.dial{height:240px}.controls{padding:11px;gap:8px}.controls button{flex:1;padding:9px;font-size:.65rem}.status{align-items:start}.foot{align-items:start}.meter-read{margin-bottom:12px}.controls button:last-of-type{flex-basis:100%}}
+</style></head>
+<body><main>
+<div class="top"><div class="brand"><i aria-hidden="true"></i> AVGRS / INSTRUMENTS</div><div class="serial"><span>VERTICAL PEER REVIEW</span><span>MODEL CP–404</span></div></div>
+<header class="headline"><div><p class="unit">Consensus elevator · Cabin 404</p><h1>Cabin pressure</h1></div><p class="sub">A sealed-chamber instrument for measuring agreement under prolonged review.</p></header>
+<div class="rack">
+<section class="panel meter"><div class="meter-label"><h2>Agreement manometer</h2><span class="screws" aria-hidden="true"><i class="screw"></i><i class="screw"></i></span></div>
+<canvas class="dial" id="dial" role="img" aria-label="Analog agreement gauge. Its value is displayed below.">Agreement pressure gauge</canvas><div class="meter-read"><output id="value">64.0</output><span>nods / m³</span></div>
+<div class="meter-footer mono"><span>MEDIUM / COLLEGIAL AIR</span><span>TRIM / ±1 NOD</span></div></section>
+<div class="right"><section class="panel chart"><div class="read-head"><h2>Objection trace</h2><small>RECORDER 02</small></div><canvas class="wave" id="trace" role="img" aria-label="Fictional strip-chart history of the last 60 objection samples.">Objection trace</canvas><div class="wave-status"><span>60 SAMPLES</span><span>← EARLIER</span></div></section>
+<section class="panel"><div class="meter-label"><h2>Interlock register</h2><span class="mono">CAB B</span></div><dl><div class="mline"><dt>Release authority</dt><dd>Reviewer 2</dd></div><div class="mline"><dt>Unanswered nods</dt><dd id="nods">14</dd></div><div class="mline"><dt>Consensus doors</dt><dd>Sealed</dd></div></dl></section></div>
+</div>
+<div class="panel controls"><button type="button" class="prime" id="load">Convene panel ↑</button><button type="button" id="vent">Vent opinion ↓</button><button type="button" id="hold" aria-pressed="false">Hold reading</button><span class="caption">MANUAL OVERRIDE</span></div>
+<div class="status"><b class="mono">MEMO</b><p role="status" id="memo">The committee has agreed to remain available for agreement.</p></div>
+<footer class="foot"><span>AVGRS · THEATRICAL INSTRUMENT</span><span>CALIBRATED IN PRINCIPLE</span></footer>
+</main><script>
+const dial=document.querySelector('#dial'),trace=document.querySelector('#trace');
+let target=64,reading=64,held=matchMedia('(prefers-reduced-motion: reduce)').matches,phase=0;
+const history=Array.from({length:60},(_,i)=>45+13*Math.sin(i*.42)+4*Math.cos(i*.84)+(i%15===8?20:0));
+function surface(canvas){
+  const w=canvas.clientWidth,h=canvas.clientHeight,r=Math.min(window.devicePixelRatio||1,2);
+  if(!w||!h)return null;
+  if(canvas.width!==Math.round(w*r)||canvas.height!==Math.round(h*r)){canvas.width=Math.round(w*r);canvas.height=Math.round(h*r)}
+  const c=canvas.getContext('2d');c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,w,h);return {c,w,h};
+}
+function gauge(){
+  const size=surface(dial);if(!size)return;
+  const {c,w,h}=size,cx=w/2,cy=h*.87,r=Math.min(w*.39,h*.70),begin=Math.PI*1.03,end=Math.PI*1.97;
+  function arc(radius,a,b,color,width){c.beginPath();c.strokeStyle=color;c.lineWidth=width;c.arc(cx,cy,radius,a,b);c.stroke()}
+  const angle=v=>begin+(end-begin)*v/100;
+  arc(r*1.01,begin,end,'#655b6d',1);arc(r*.98,begin,angle(70),'#b09abf',5);arc(r*.98,angle(71),end,'#dcf881',5);
+  for(let i=0;i<=100;i+=2){
+    const a=angle(i),major=i%10===0,x=Math.cos(a),y=Math.sin(a),inner=r*(major?.79:.87);
+    c.beginPath();c.moveTo(cx+x*r*.93,cy+y*r*.93);c.lineTo(cx+x*inner,cy+y*inner);c.lineWidth=major?2:1;c.strokeStyle=major?'#ece4e7':'#96899f';c.stroke();
+    if(major&&i%20===0){
+      c.fillStyle='#f0e9ee';c.font='600 '+Math.max(10,r*.078)+'px Consolas,monospace';c.textAlign='center';c.textBaseline='middle';c.fillText(String(i),cx+x*r*.67,cy+y*r*.67);
+    }
+  }
+  c.font='italic '+Math.max(12,r*.096)+'px Georgia,serif';c.textAlign='center';c.fillStyle='#bda8c9';c.fillText('Agreement',cx,cy-r*.36);
+  const a=angle(reading),dx=Math.cos(a),dy=Math.sin(a);
+  c.beginPath();c.moveTo(cx-dy*5,cy+dx*5);c.lineTo(cx+dx*r*.9,cy+dy*r*.9);c.lineTo(cx+dy*5,cy-dx*5);c.closePath();c.fillStyle='#dcf881';c.fill();
+  arc(10,0,Math.PI*2,'#796b84',2);c.beginPath();c.arc(cx,cy,7,0,Math.PI*2);c.fillStyle='#dcf881';c.fill();
+}
+function recorder(){
+  const size=surface(trace);if(!size)return;const {c,w,h}=size;
+  c.lineWidth=1;c.strokeStyle='#b19eb8';c.beginPath();for(let x=0;x<w;x+=15){c.moveTo(x,0);c.lineTo(x,h)}for(let y=0;y<h;y+=15){c.moveTo(0,y);c.lineTo(w,y)}c.stroke();
+  c.beginPath();history.forEach((v,i)=>{const x=w*i/(history.length-1),y=h*(.89-v*.0076);if(i)c.lineTo(x,y);else c.moveTo(x,y)});c.lineWidth=2.4;c.lineJoin='round';c.strokeStyle='#39303e';c.stroke();
+}
+function render(){gauge();recorder();document.querySelector('#value').value=reading.toFixed(1);document.querySelector('#nods').textContent=String(Math.round((93-reading)*.48));const hold=document.querySelector('#hold');hold.textContent=held?'Resume reading':'Hold reading';hold.setAttribute('aria-pressed',String(held))}
+function sample(){phase++;reading=Math.max(2,Math.min(98,target+.55*Math.sin(phase*.29)+.3*Math.sin(phase*1.7)));history.push(Math.max(4,Math.min(96,100-reading+12*Math.sin(phase*.76)+(phase%13===0?20:0))));history.shift();render()}
+function adjust(delta){
+  target=Math.max(8,Math.min(92,target+delta));reading=target;
+  document.querySelector('#memo').textContent=delta>0?'An additional panelist has nodded. The doors require a second opinion.':'Excess certainty vented to the Office of Reviewer 2.';
+  history.push(100-reading);history.shift();render();
+}
+document.querySelector('#load').onclick=()=>adjust(9);document.querySelector('#vent').onclick=()=>adjust(-11);
+document.querySelector('#hold').onclick=()=>{held=!held;render()};
+new ResizeObserver(render).observe(dial);new ResizeObserver(recorder).observe(trace);
+setInterval(()=>{if(!held&&!document.hidden)sample()},800);render();
+</script></body></html>

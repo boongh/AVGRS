@@ -11,14 +11,17 @@ from __future__ import annotations
 import inspect
 import json
 import math
+import shutil
 import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -39,6 +42,21 @@ def _ensure_hb_sys_path() -> None:
         sys.path.insert(0, root_str)
     if hb_str not in sys.path:
         sys.path.insert(0, hb_str)
+
+
+def test_runner_imports_relative_helpers_from_the_selected_source(tmp_path: Path) -> None:
+    from hidden_benchmark import runner
+
+    with patch.dict(sys.modules):
+        for version in ("first", "second"):
+            src = tmp_path / version
+            src.mkdir()
+            (src / "interface.py").write_text("class BaseLearner: pass\n")
+            (src / "helper.py").write_text(f"VALUE = {version!r}\n")
+            candidate = src / "candidate.py"
+            candidate.write_text("from src.interface import BaseLearner\nfrom .helper import VALUE\n"
+                                 "class CandidateLearner(BaseLearner):\n    value = VALUE\n")
+            assert runner._load_candidate_class(candidate).value == version
 
 
 def _import_hb_module(rel_module: str) -> Any:
@@ -477,14 +495,15 @@ def test_tiers_offline_synthetic_with_baseline_candidate(
 
 
 def test_runner_cpu_synthetic_telemetry_schema(tmp_path: Path) -> None:
-    runner_path = HIDDEN_BENCHMARK / "runner.py"
-    assert runner_path.is_file(), f"Missing {runner_path}"
+    # Mimic the GPU image's /bench mount, whose name differs from the package.
+    bench_mount = tmp_path / "bench"
+    shutil.copytree(HIDDEN_BENCHMARK, bench_mount, ignore=shutil.ignore_patterns("__pycache__"))
+    runner_path = bench_mount / "runner.py"
 
     cand_copy = tmp_path / "candidate.py"
-    cand_copy.write_text(
-        (AVGRS_WORKSPACE / "workspace" / "src" / "candidate.py").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
+    source_dir = AVGRS_WORKSPACE / "workspace" / "src"
+    shutil.copyfile(source_dir / "candidate.py", cand_copy)
+    shutil.copyfile(source_dir / "interface.py", tmp_path / "interface.py")
     telemetry_out = tmp_path / "telemetry.json"
 
     proc = subprocess.run(
@@ -505,7 +524,7 @@ def test_runner_cpu_synthetic_telemetry_schema(tmp_path: Path) -> None:
             "--max-tier",
             "1",
         ],
-        cwd=str(PROJECT_ROOT),
+        cwd=str(tmp_path),
         capture_output=True,
         text=True,
         timeout=60,
@@ -544,13 +563,25 @@ def test_runner_cpu_synthetic_telemetry_schema(tmp_path: Path) -> None:
 
 def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
     isolated_avgrs_workspace: IsolatedWorkspace,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ws = isolated_avgrs_workspace
+    dataset_dir = (tmp_path / "local datasets").resolve()
+    dataset_dir.mkdir()
     db_prefix = ["--workspace", str(ws.root), "--db", str(ws.db_path)]
     init_proc = ws.run_tool("db_cli.py", [*db_prefix, "init"])
     assert init_proc.returncode == 0, init_proc.stderr
+    daemon_mod = _import_hb_module("daemon")
+    daemon_mod.write_heartbeat(ws.root)
 
+    source = ws.workspace / "src"
+    helper = source / "helpers" / "weights.py"
+    helper.parent.mkdir()
+    helper.write_bytes(b"WEIGHT = 42\n")
+    subprocess.run(["git", "-C", str(ws.workspace), "add", "src"], check=True)
+    subprocess.run(["git", "-C", str(ws.workspace), "commit", "-m", "Track helper"], check=True)
+    expected_candidate = subprocess.check_output(["git", "-C", str(ws.workspace), "show", "HEAD:src/candidate.py"])
     for exp_id in ("exp_d1", "exp_d2"):
         p_prop = ws.run_tool(
             "db_cli.py",
@@ -568,34 +599,46 @@ def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
         assert p_prop.returncode == 0, p_prop.stderr
         p_stat = ws.run_tool(
             "db_cli.py",
-            [*db_prefix, "set-status", "--exp-id", exp_id, "--status", "QUEUED"],
+            [*db_prefix, "set-status", "--exp-id", exp_id, "--status", "IMPL_READY"],
         )
         assert p_stat.returncode == 0, p_stat.stderr
+        submitted = ws.run_tool("submit_benchmark.py", ["--exp-id", exp_id, "--max-tier", "3", "--force"])
+        assert submitted.returncode == 0, submitted.stderr
         job_path = ws.state / "queue" / "pending" / f"{exp_id}.json"
-        job_path.write_text(
-            json.dumps(
-                {
-                    "exp_id": exp_id,
-                    "commit_hash": f"commit_{exp_id}",
-                    "candidate_path": str(ws.workspace / "src" / "candidate.py"),
-                    "hparams": {"lr": 0.01},
-                    "submitted_at": "2026-12-01T00:00:00Z",
-                    "max_tier": 3,
-                }
-            ),
-            encoding="utf-8",
-        )
+        ticket = json.loads(job_path.read_text(encoding="utf-8"))
+        assert ticket["source_entry"] == "src/candidate.py"
+        assert ticket["approval_mode"] == "manual"
+    helper.unlink()
+    (source / "candidate.py").write_text("# Edited after submission", encoding="utf-8")
 
-    daemon_mod = _import_hb_module("daemon")
+    live_heartbeat = threading.Event()
+    write_heartbeat = daemon_mod.write_heartbeat
+
+    def _record_heartbeat(*args: Any, **kwargs: Any) -> Path:
+        path = write_heartbeat(*args, **kwargs)
+        if threading.current_thread() != threading.main_thread():
+            live_heartbeat.set()
+        return path
+
+    monkeypatch.setattr(daemon_mod, "write_heartbeat", _record_heartbeat)
+    monkeypatch.setattr(daemon_mod, "_heartbeat_interval", lambda _cfg: 0.01)
 
     captured_cmds: list[list[str]] = []
+    mounted_sources: list[Path] = []
     orig_subprocess_run = subprocess.run
 
     def _fake_docker_run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         cmd_list = [str(c) for c in cmd] if isinstance(cmd, (list, tuple)) else [str(cmd)]
         if not cmd_list or "docker" not in Path(cmd_list[0]).name.lower():
             return orig_subprocess_run(cmd, *args, **kwargs)
+        assert live_heartbeat.wait(3), "Daemon heartbeat must refresh during a benchmark"
+        live_heartbeat.clear()
         captured_cmds.append(cmd_list)
+        mount = next(arg for arg in cmd_list if arg.endswith(":/candidate:ro"))
+        snapshot = Path(mount.removesuffix(":/candidate:ro"))
+        mounted_sources.append(snapshot)
+        assert (snapshot / "candidate.py").read_bytes() == expected_candidate
+        assert (snapshot / "helpers" / "weights.py").read_bytes() == b"WEIGHT = 42\n"
         cmd_str = " ".join(cmd_list)
         exp_id = "exp_d1" if "exp_d1" in cmd_str else "exp_d2"
         art_dir = ws.state / "artifacts" / "experiments" / exp_id
@@ -605,14 +648,18 @@ def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
         if exp_id == "exp_d1":
             payload = {
                 "experiment_id": "exp_d1",
-                "commit_hash": "commit_exp_d1",
+                "commit_hash": cmd_list[cmd_list.index("--commit-hash") + 1],
+                "benchmark_mode": "real",
                 "status": "COMPLETED",
                 "abort_reason": None,
                 "tier_reached": 3,
                 "wall_clock_sec": 11.5,
                 "peak_vram_mb": 410.0,
                 "tiers": {
-                    "tier1": {
+                    f"tier{tier_id}": {
+                        "data_source": source,
+                        "pass_threshold": threshold,
+                        "epochs_per_task": tier_id + 1,
                         "avg_accuracy": 0.96,
                         "bwt": -0.01,
                         "forgetting": 0.01,
@@ -620,19 +667,26 @@ def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
                         "duration_sec": 2.5,
                         "passed": True,
                     }
+                    for tier_id, (source, threshold) in enumerate(
+                        (("mnist", 0.55), ("cifar10", 0.45), ("cifar100", 0.35)), start=1,
+                    )
                 },
             }
         else:
             payload = {
                 "experiment_id": "exp_d2",
-                "commit_hash": "commit_exp_d2",
+                "commit_hash": cmd_list[cmd_list.index("--commit-hash") + 1],
+                "benchmark_mode": "real",
                 "status": "ABORTED",
                 "abort_reason": "VRAM cap 80% exceeded",
-                "tier_reached": 2,
+                "tier_reached": 1,
                 "wall_clock_sec": 4.2,
                 "peak_vram_mb": 7200.0,
                 "tiers": {
                     "tier1": {
+                        "data_source": "mnist",
+                        "pass_threshold": 0.55,
+                        "epochs_per_task": 2,
                         "avg_accuracy": 0.91,
                         "bwt": -0.02,
                         "forgetting": 0.02,
@@ -647,27 +701,8 @@ def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
 
     monkeypatch.setattr(subprocess, "run", _fake_docker_run)
 
-    run_once_fn = next(
-        (
-            getattr(daemon_mod, fn)
-            for fn in ("run_once", "process_queue", "poll_once", "run_daemon")
-            if callable(getattr(daemon_mod, fn, None))
-        ),
-        None,
-    )
-    assert run_once_fn is not None, f"daemon.py missing queue processing entrypoint: {dir(daemon_mod)}"
-
-    sig = inspect.signature(run_once_fn)
-    call_kw: dict[str, Any] = {}
-    if "workspace_dir" in sig.parameters:
-        call_kw["workspace_dir"] = ws.root
-    elif "workspace" in sig.parameters:
-        call_kw["workspace"] = ws.root
-    if "once" in sig.parameters:
-        call_kw["once"] = True
-    if "max_jobs" in sig.parameters:
-        call_kw["max_jobs"] = 2
-    run_once_fn(**call_kw)
+    daemon_mod.run_once(ws.root, max_jobs=2, data_dir=dataset_dir)
+    assert not any(path.exists() for path in mounted_sources)
 
     # Verify Docker command isolation flags
     assert len(captured_cmds) == 2, f"Expected 2 sequential docker runs, got {len(captured_cmds)}"
@@ -685,6 +720,10 @@ def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
             f"Missing --network=none in {joined}"
         )
         assert "--read-only" in cmd, f"Missing --read-only in {joined}"
+        mount = cmd[cmd.index("--mount") + 1]
+        assert mount == f"type=bind,source={dataset_dir},target=/data,readonly"
+        assert cmd[cmd.index("--data-dir") + 1] == "/data"
+        assert "--synthetic" not in cmd
 
         mount_specs: list[str] = []
         for idx, tok in enumerate(cmd):
@@ -727,7 +766,7 @@ def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
     assert r1["status"] == "COMPLETED"
     assert r1["tier_reached"] == 3
     assert r1["primary_score"] == pytest.approx(0.95)
-    assert r1["telemetry_path"]
+    assert r1["telemetry_path"] == "state/artifacts/experiments/exp_d1/telemetry.json"
 
     assert r2["status"] == "ABORTED"
-    assert r2["tier_reached"] == 2
+    assert r2["tier_reached"] == 1

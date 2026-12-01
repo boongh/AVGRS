@@ -1,0 +1,221 @@
+"""Tests for tier-normalized selection and disjoint research assignments."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import subprocess
+import sys
+import unittest
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from avgrs_workspace.tools import db_cli, selector
+
+
+class SelectorTests(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(TemporaryDirectory())
+        self.workspace = Path(tmp)
+        self.db_path = self.workspace / "state" / "state.db"
+        self.db_path.parent.mkdir()
+        self.conn = self.enterContext(closing(sqlite3.connect(self.db_path)))
+        self.conn.executescript(db_cli.SCHEMA_SQL)
+        self.exp_count = 0
+        self.lit_count = 0
+
+    def experiment(self, title, *, tier=1, score=0.5, status="COMPLETED", parent=None, verified=True):
+        self.exp_count += 1
+        exp_id = f"exp_{self.exp_count:04d}"
+        with self.conn:
+            self.conn.execute(
+                """INSERT INTO experiments
+                   (exp_id, title, hypothesis, status, tier_reached, primary_score, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)""",
+                (exp_id, title, title, status, tier, score),
+            )
+            if parent is not None:
+                self.conn.execute(
+                    """INSERT INTO edges (src_exp_id, dst_exp_id, relation, created_at)
+                       VALUES (?, ?, 'EXTENDS', CURRENT_TIMESTAMP)""",
+                    (parent, exp_id),
+                )
+        if status == "COMPLETED" and verified:
+            sources = {1: "mnist", 2: "cifar10", 3: "cifar100"}
+            telemetry = {
+                "experiment_id": exp_id, "status": status, "benchmark_mode": "real", "tier_reached": tier,
+                "primary_score": score,
+                "tiers": {f"tier{i}": {"data_source": sources[i], "primary_score": score,
+                                       "pass_threshold": 0.5, "epochs_per_task": 1} for i in range(1, tier + 1)},
+            }
+            path = self.telemetry_path(exp_id)
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(telemetry), encoding="utf-8")
+        return exp_id
+
+    def telemetry_path(self, exp_id):
+        return self.workspace / "state" / "artifacts" / "experiments" / exp_id / "telemetry.json"
+
+    def literature(self, title, category):
+        self.lit_count += 1
+        lit_id = f"lit_{self.lit_count:04d}"
+        with self.conn:
+            self.conn.execute(
+                """INSERT INTO literature (lit_id, title, category, summary, created_at)
+                   VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)""",
+                (lit_id, title, category, title),
+            )
+        return lit_id
+
+    def link(self, exp_id, lit_id):
+        with self.conn:
+            self.conn.execute("INSERT INTO experiment_literature VALUES (?, ?)", (exp_id, lit_id))
+
+    def select(self, batch_size=3, **kwargs):
+        return selector.select_batch_seeds(batch_size, workspace_root=self.workspace, **kwargs)
+
+    def test_cold_start_assigns_distinct_root_directives(self):
+        slots = self.select(15)
+        self.assertEqual(len(slots), 15)
+        self.assertEqual(len({slot["directive"] for slot in slots}), 15)
+        self.assertTrue(all(slot["primary_exp_id"] is None for slot in slots))
+
+    def test_higher_tier_wins_exploitation_with_lower_raw_score(self):
+        self.experiment("Higher raw score", tier=1, score=0.8)
+        tier_two = self.experiment("Higher tier", tier=2, score=0.4)
+        slot, = self.select(1)
+        self.assertEqual(slot["strategy"], "EXPLOIT")
+        self.assertEqual(slot["primary_exp_id"], tier_two)
+
+    def test_unknown_scores_do_not_seed_any_strategy(self):
+        legacy = self.experiment("Legacy", tier=3, score=1, verified=False)
+        for reason in ("invalid-json", "synthetic", "wrong-data", "wrong-score", "wrong-id", "aborted"):
+            exp = self.experiment(reason, tier=3, score=1)
+            path = self.telemetry_path(exp)
+            data = json.loads(path.read_text())
+            if reason == "invalid-json":
+                path.write_text("{")
+                continue
+            if reason == "synthetic":
+                data["benchmark_mode"] = "synthetic"
+            elif reason == "wrong-data":
+                data["tiers"]["tier1"]["data_source"] = "synthetic"
+            elif reason == "wrong-score":
+                data["tiers"]["tier3"]["primary_score"] = 0.3
+            elif reason == "wrong-id":
+                data["experiment_id"] = legacy
+            else:
+                data["status"] = "ABORTED"
+            path.write_text(json.dumps(data))
+        self.assertTrue(all(slot["strategy"] == "COLD_START" for slot in self.select()))
+        good = self.experiment("Real", tier=1, score=0.1)
+        slots = self.select(10)
+        self.assertEqual([slot["primary_exp_id"] for slot in slots], [good])
+
+    def test_explicit_relative_and_absolute_telemetry_locations(self):
+        for index, relative in enumerate((True, False)):
+            exp = self.experiment(f"Relocated {index}", score=index / 10)
+            path = self.workspace / f"relocated-{index}.json"
+            self.telemetry_path(exp).rename(path)
+            reference = path.relative_to(self.workspace) if relative else path
+            with self.conn:
+                self.conn.execute("UPDATE experiments SET telemetry_path=? WHERE exp_id=?", (str(reference), exp))
+            self.assertEqual(self.select(1)[0]["primary_exp_id"], exp)
+
+    def test_stale_revision_and_rounding_of_the_score(self):
+        exp = self.experiment("Reevaluated", score=0.123457)
+        path = self.telemetry_path(exp)
+        telemetry = json.loads(path.read_text())
+        with self.conn:
+            self.conn.execute("UPDATE experiments SET commit_hash=?, primary_score=? WHERE exp_id=?",
+                              ("abc", 0.1234567, exp))
+        telemetry["commit_hash"] = "previous"
+        path.write_text(json.dumps(telemetry))
+        self.assertEqual(self.select(1)[0]["strategy"], "COLD_START")
+        telemetry["commit_hash"] = "abc"
+        path.write_text(json.dumps(telemetry))
+        self.assertEqual(self.select(1)[0]["primary_exp_id"], exp)
+
+    def test_active_children_shift_ucb_toward_frontier(self):
+        self.experiment("Best", tier=3, score=0.9)
+        explored = self.experiment("Slightly stronger", tier=2, score=0.6)
+        leaf = self.experiment("Slightly weaker", tier=2, score=0.5)
+        self.assertEqual(self.select(2)[1]["primary_exp_id"], explored)
+        self.experiment("First child", status="IN_PROGRESS", parent=explored)
+        self.experiment("Second child", status="QUEUED", parent=explored)
+        self.assertEqual(self.select(2)[1]["primary_exp_id"], leaf)
+        self.assertEqual(self.select(2, ucb_c=0)[1]["primary_exp_id"], explored)
+
+    def test_dead_end_is_only_available_as_a_pivot(self):
+        dead_end = self.experiment("Linked dead end", tier=3)
+        valid = self.experiment("Unlinked experiment", tier=2)
+        self.link(dead_end, self.literature("Dead end", "KNOWN_DEAD_END"))
+        first, second = self.select(2)
+        self.assertEqual(first["primary_exp_id"], valid)
+        self.assertEqual(first["relation"], "EXTENDS")
+        self.assertEqual(second["primary_exp_id"], dead_end)
+        self.assertEqual(second["relation"], "PIVOTS_FROM")
+
+    def test_cli_emits_json_and_prioritizes_unlinked_literature(self):
+        for title in ("Consolidation", "Replay", "Prototypes", "Distillation"):
+            self.experiment(title)
+        linked = self.literature("Linked prior art", "RELATED_PRIOR_ART")
+        unlinked = self.literature("Unlinked prior art", "RELATED_PRIOR_ART")
+        first = self.select(1)[0]["primary_exp_id"]
+        self.link(first, linked)
+        before = self.db_path.read_bytes()
+        proc = subprocess.run(
+            [sys.executable, selector.__file__, "--workspace", str(self.workspace), "--batch-size", "3"],
+            check=True, capture_output=True, text=True,
+        )
+        slots = json.loads(proc.stdout)
+        self.assertEqual(slots, self.select())
+        self.assertEqual(slots[2]["target_lit_id"], unlinked)
+        self.assertEqual(len({slot["primary_exp_id"] for slot in slots}), 3)
+        self.assertEqual(self.db_path.read_bytes(), before)
+
+    def test_combines_reserves_two_unused_seeds_from_different_lineages(self):
+        first = self.experiment("Strongest", tier=3, score=0.9)
+        sibling_parent = self.experiment("Historical root", status="FAILED")
+        left = self.experiment("First branch", tier=2, score=0.8, parent=sibling_parent)
+        sibling = self.experiment("Second branch", tier=2, score=0.7, parent=sibling_parent)
+        self.experiment("Frontier", tier=3, score=0.8)
+        right = self.experiment("Independent lineage", tier=2, score=0.6)
+        slots = self.select(4)
+        combined = slots[2]
+        self.assertEqual(slots[0]["primary_exp_id"], first)
+        self.assertEqual(combined["relation"], "COMBINES")
+        self.assertEqual((combined["primary_exp_id"], combined["secondary_exp_id"]), (left, right))
+        self.assertEqual(slots[3]["primary_exp_id"], sibling)
+        seeds = [
+            slot[key] for slot in slots for key in ("primary_exp_id", "secondary_exp_id") if slot[key]
+        ]
+        self.assertEqual(len(seeds), len(set(seeds)))
+
+    def test_can_recover_an_aborted_branch_and_read_telemetry(self):
+        parent = self.experiment("Strong lineage", tier=3, score=0.9)
+        self.experiment("Other lineage")
+        aborted = self.experiment("Memory pressure", status="ABORTED", parent=parent)
+        path = self.telemetry_path(aborted)
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            "experiment_id": aborted, "benchmark_mode": "real", "status": "ABORTED",
+            "abort_reason": "BENCHMARK_OOM",
+            "tiers": {"tier1": {"avg_accuracy": 0.4, "forgetting": 0.3, "plasticity_drop_task": 0}},
+        }), encoding="utf-8")
+        second_phase = self.select()[2]
+        self.assertEqual(second_phase["primary_exp_id"], aborted)
+        self.assertEqual(second_phase["relation"], "PIVOTS_FROM")
+        self.assertEqual(second_phase["hints"], [
+            "tier 1 average accuracy: 40.0%",
+            "forgetting-mitigation (replay/regularization)", "plasticity/capacity bottleneck",
+        ])
+        telemetry = json.loads(path.read_text())
+        telemetry["benchmark_mode"] = "synthetic"
+        path.write_text(json.dumps(telemetry))
+        self.assertNotIn(aborted, [slot["primary_exp_id"] for slot in self.select()])
+
+
+if __name__ == "__main__":
+    unittest.main()

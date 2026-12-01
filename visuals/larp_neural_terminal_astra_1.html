@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1412">
+<title>Phase chamber · AVGRS neural terminal</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1412;--ink:#ecf3dc;--mute:#9baea3;--edge:#33433a;--lime:#c5fa73;--teal:#60d7b2;--mono:"IBM Plex Mono",Consolas,monospace;--sans:"Instrument Sans","Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 var(--sans)}main{max-width:1450px;margin:auto;padding:0 clamp(16px,4vw,70px) 22px}.mast,.row,.tools,.legend,.foot{display:flex;align-items:center;justify-content:space-between;gap:12px}.mast{height:68px;border-bottom:1px solid var(--edge)}.brand{font-weight:750;letter-spacing:.03em}.brand b{color:var(--lime);font:700 23px var(--mono);margin-right:10px}.tag,small,button,.scale,.foot,.label,.plot-caption{font:11px/1.5 var(--mono);letter-spacing:.065em;text-transform:uppercase}.tag,small,.foot,.scale,.label,.plot-caption{color:var(--mute)}h1{font-size:clamp(46px,7vw,104px);letter-spacing:-.075em;font-weight:510;line-height:.97;margin:0}.intro{padding:clamp(22px,4vw,58px) 0 clamp(20px,3vw,44px);align-items:end}.intro p{margin:8px 0 0;color:var(--mute)}.signal{width:.55rem;height:.55rem;border-radius:50%;background:var(--lime);display:inline-block;margin-right:7px}.layout{border:1px solid var(--edge);display:grid;grid-template-columns:minmax(0,2.15fr) minmax(210px,.85fr)}.chamber{min-width:0;background:#0b1815;border-right:1px solid var(--edge)}.panel-head,.plot-caption,.aside-head{padding:13px 17px;border-bottom:1px solid var(--edge)}.panel-head strong,.aside-head{font-weight:600}.panel-head small{text-align:right}.picture{position:relative;height:clamp(280px,29vw,420px);background:radial-gradient(ellipse at 50% 49%,#17372a 0%,#0b1815 68%)}canvas{width:100%;height:100%;display:block}.corner{position:absolute;width:15px;height:15px;opacity:.7;color:var(--teal);pointer-events:none}.tl{top:16px;left:16px;border-top:1px solid;border-left:1px solid}.br{bottom:16px;right:16px;border-bottom:1px solid;border-right:1px solid}.plot-caption{border-bottom:0;border-top:1px solid var(--edge);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.readout{padding:16px 18px;border-top:1px solid var(--edge)}.readout:first-of-type{border-top:0}.big{font-size:clamp(32px,4vw,62px);font-weight:500;letter-spacing:-.07em;line-height:1.15;font-variant-numeric:tabular-nums}.big em{font:12px var(--mono);color:var(--mute);letter-spacing:0;margin-left:7px}.range{height:6px;background:repeating-linear-gradient(to right,var(--edge) 0 4px,transparent 4px 6px);margin:7px 0 2px}.range span{display:block;width:75%;height:100%;background:repeating-linear-gradient(to right,var(--lime) 0 4px,transparent 4px 6px)}.subread{display:flex;align-items:baseline;justify-content:space-between;margin:7px 0 0;gap:7px}.subread b{font:15px var(--mono);color:var(--teal)}.tools{margin-top:17px;flex-wrap:wrap}.keys{display:flex;gap:4px;flex-wrap:wrap}button{cursor:pointer;border:1px solid var(--edge);color:var(--ink);background:transparent;padding:8px 12px;min-height:38px}button[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:#102013}button:hover{border-color:var(--teal)}button:focus-visible{outline:3px solid white;outline-offset:2px}.plots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:25px;border-block:1px solid var(--edge)}.strip{padding:15px 16px;min-width:0;border-right:1px solid var(--edge)}.strip:first-child{padding-left:0}.strip:last-child{border:0}.strip svg{width:100%;height:49px;display:block;margin-top:7px}.strip b{font-size:14px;font-weight:550}.foot{padding:16px 0;flex-wrap:wrap}@media(max-width:730px){.layout{grid-template-columns:1fr}.chamber{border-right:0}.aside{border-top:1px solid var(--edge);display:grid;grid-template-columns:1fr 1fr}.aside-head{display:none}.readout{padding:12px;border:0}.readout+.readout{border-left:1px solid var(--edge)}.readout:last-child{grid-column:1/-1;border-top:1px solid var(--edge);border-left:0}.intro .tag{display:none}.strip{padding:12px 7px}.strip .row{align-items:start;gap:2px;flex-direction:column}.mast{height:56px}.brand{font-size:14px}.tag,small,.foot,.label,.plot-caption{font-size:10px}}@media(max-width:380px){.mast .tag{max-width:80px;text-align:right}.tools{gap:8px}.tools button{padding:7px}.plot-caption{letter-spacing:0}}
+</style>
+</head>
+<body><main>
+<header class="mast"><div class="brand"><b aria-hidden="true">∿</b> AVGRS / Neural instruments</div><span class="tag">Bench 04 · synthetic feed</span></header>
+<div class="row intro"><div><h1>Phase chamber</h1><p>Continual learning · shell interference monitor</p></div><span class="tag"><i class="signal"></i><span id="state">Sweep active</span></span></div>
+<div class="layout">
+<section class="chamber" aria-label="Shell projection"><div class="panel-head row"><strong>Fisher field projection</strong><small id="projection">01 / Equatorial</small></div>
+<div class="picture"><canvas id="chamber" role="img" aria-label="An artificial green wireframe torus suspended in a coordinate grid"></canvas><i class="corner tl"></i><i class="corner br"></i></div>
+<div class="plot-caption"><span>↗ Oblique shell section</span><span>Carrier · EXP_0412</span></div></section>
+<aside class="aside"><div class="aside-head">Instrument readout</div>
+<section class="readout"><div class="label">Retention envelope</div><div class="big"><span id="retention">74.82</span><em>%</em></div><div class="range"><span id="fill"></span></div></section>
+<section class="readout"><div class="label">Fisher coupling</div><div class="big"><span id="coupling">0.861</span><em>κ</em></div></section>
+<section class="readout"><div class="subread"><span class="label">Replay bias</span><b id="bias">+0.18</b></div><div class="subread"><span class="label">Phase mode</span><b id="mode">EWC</b></div></section></aside>
+</div>
+<div class="tools"><div class="keys" role="group" aria-label="Projection"><button data-mode="0" aria-pressed="true">Equatorial</button><button data-mode="1" aria-pressed="false">Polar</button><button data-mode="2" aria-pressed="false">Shear</button></div><button id="hold" aria-pressed="false">Hold sweep</button></div>
+<div class="plots"><section class="strip"><div class="row"><b>Plasticity</b><small>Channel A</small></div><svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true"><path stroke="#34443c" d="M0 36H240"/><path id="wave0" fill="none" stroke="#c5fa73" stroke-width="1.7"/></svg></section>
+<section class="strip"><div class="row"><b>Replay drift</b><small>Channel B</small></div><svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true"><path stroke="#34443c" d="M0 36H240"/><path id="wave1" fill="none" stroke="#60d7b2" stroke-width="1.7"/></svg></section>
+<section class="strip"><div class="row"><b>Shell tension</b><small>Channel C</small></div><svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true"><path stroke="#34443c" d="M0 36H240"/><path id="wave2" fill="none" stroke="#d6d9b3" stroke-width="1.7"/></svg></section></div>
+<footer class="foot"><span>AVGRS / Neural terminal studies</span><span>Instrument simulation · NT–A</span></footer>
+</main>
+<script>
+const canvas=document.querySelector('#chamber'),ctx=canvas.getContext('2d');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const presets=[
+  {name:'Equatorial',tilt:.56,rot:-.25,mode:'EWC',bias:'+0.18',retention:74.82,coupling:.861},
+  {name:'Polar',tilt:1.22,rot:.4,mode:'Replay',bias:'−0.06',retention:71.06,coupling:.743},
+  {name:'Shear',tilt:.34,rot:-.58,mode:'LoRA',bias:'+0.31',retention:78.45,coupling:.906}
+];
+let view=0,phase=0,held=reduced.matches,frame=0,last=0;
+function paint(){
+  const {width:w,height:h}=canvas.getBoundingClientRect();
+  if(!w || !h)return;
+  const d=Math.min(devicePixelRatio||1,2);
+  if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
+  ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
+  const cx=w/2,cy=h*.51,size=Math.min(w*.3,h*.43),preset=presets[view];
+  ctx.lineWidth=.7;ctx.strokeStyle='#26483b';ctx.beginPath();
+  const step=Math.max(24,Math.round(size/4));
+  for(let x=cx%step;x<w;x+=step){ctx.moveTo(x,0);ctx.lineTo(x,h)}
+  for(let y=cy%step;y<h;y+=step){ctx.moveTo(0,y);ctx.lineTo(w,y)}
+  ctx.stroke();
+  const tilt=preset.tilt+Math.sin(phase*.37)*.075,rot=preset.rot+Math.sin(phase*.25)*.06;
+  const ct=Math.cos(tilt),st=Math.sin(tilt),cr=Math.cos(rot),sr=Math.sin(rot);
+  function point(a,b){
+    const tube=.32*(1+.15*Math.sin(3*a+phase)),r=1+tube*Math.cos(b),x=r*Math.cos(a),y=r*Math.sin(a)*st+tube*Math.sin(b)*ct;
+    return [cx+(x*cr-y*sr)*size,cy+(x*sr+y*cr)*size];
+  }
+  function ring(n,coordinate,color){
+    ctx.strokeStyle=color;ctx.beginPath();
+    for(let i=0;i<=n;i++){const [x,y]=coordinate(i/n*2*Math.PI);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();
+  }
+  for(let i=0;i<80;i++){const a=i/80*2*Math.PI;ring(28,b=>point(a,b),Math.sin(a)>.05?'#66af7e':'#396f54')}
+  for(let i=0;i<16;i++){const b=i/16*2*Math.PI;ring(100,a=>point(a,b),i===3?'#dcffac':'#7fc28f')}
+  const target=point(phase*.4+.6,1.2);ctx.fillStyle='#efffbd';ctx.beginPath();ctx.arc(...target,3,0,2*Math.PI);ctx.fill();
+  ctx.strokeStyle='#aac99b';ctx.beginPath();ctx.arc(...target,7,0,2*Math.PI);ctx.stroke();
+}
+function traces(){
+  for(let i=0;i<3;i++){
+    const path=[];
+    for(let x=0;x<=240;x+=2){const v=x/240, a=Math.sin(v*(18+i*5)+view+phase*.7),b=Math.sin(v*73+phase+i),y=24+12*a*(.58+.4*Math.sin(v*10+i))+3.1*b;path.push((x?'L':'M')+x+' '+y.toFixed(1))}
+    document.querySelector('#wave'+i).setAttribute('d',path.join(' '));
+  }
+}
+function tick(now){
+  if(!last)last=now;
+  if(now-last>=50){phase+=Math.min(now-last,100)/1000;last=now;paint();traces()}
+  frame=requestAnimationFrame(tick);
+}
+function playback(){
+  cancelAnimationFrame(frame);last=0;
+  document.querySelector('#hold').setAttribute('aria-pressed',String(held));
+  document.querySelector('#hold').textContent=held?'Resume sweep':'Hold sweep';
+  document.querySelector('#state').textContent=held?'Sweep held':'Sweep active';
+  if(!held&&!document.hidden)frame=requestAnimationFrame(tick);
+}
+function select(index){
+  view=index;const p=presets[index];
+  document.querySelectorAll('[data-mode]').forEach((button,i)=>button.setAttribute('aria-pressed',String(index===i)));
+  for(const [id,value] of Object.entries({projection:'0'+(index+1)+' / '+p.name,bias:p.bias,mode:p.mode,retention:p.retention.toFixed(2),coupling:p.coupling.toFixed(3)}))document.getElementById(id).textContent=value;
+  document.querySelector('#fill').style.width=p.retention+'%';paint();traces();
+}
+document.querySelectorAll('[data-mode]').forEach((button,i)=>button.addEventListener('click',()=>select(i)));
+document.querySelector('#hold').addEventListener('click',()=>{held=!held;playback()});
+document.addEventListener('visibilitychange',playback);reduced.addEventListener('change',e=>{held=e.matches;playback()});
+new ResizeObserver(paint).observe(canvas);select(0);playback();
+</script></body></html>

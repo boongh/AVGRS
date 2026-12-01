@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AVGRS · A result, with receipts</title>
+<style>
+  :root{--ink:#392839;--plum:#57304f;--purple:#773963;--faded:#6d5c69;--line:#cfc2c9;--white:#fffcf7;--lav:#ebe2ef;--green:#dce9c8;--mono:"Courier Prime",Consolas,monospace}
+  *{box-sizing:border-box}body{margin:0;background:var(--white);color:var(--ink);font:16px/1.6 "Source Sans 3","Segoe UI",sans-serif}main,header,footer{width:min(1190px,91%);margin:auto}
+  h1,h2,h3,p,figure{margin:0}.mast,.folio,.doc-head,.table-label,.data-toggle,.entry summary,.footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .mast{border-top:8px solid var(--plum);padding:13px 0;border-bottom:1px solid var(--plum)}.mast strong{font-size:1.1rem;letter-spacing:-.035em}
+  .meta,.entry summary span:first-child,.figure-kicker,.legend,.formula,.step-tag,code,.footer{font-family:var(--mono)}
+  .meta,.figure-kicker,.step-tag{font-size:.72rem;font-weight:bold;letter-spacing:.065em;text-transform:uppercase}
+  .mast .meta{color:var(--faded)}.folio{align-items:end;gap:5%;margin:clamp(28px,4.5vw,65px) 0 2.5rem}
+  h1,.outcome h2,.notes h2,.doc-head h2,.callout h3{font-family:"Instrument Serif",Georgia,serif;font-weight:normal;letter-spacing:-.06em;line-height:1}
+  h1{font-size:clamp(3.4rem,7.25vw,7.3rem);max-width:15ch}h1 em{color:var(--purple)}.folio>p{font-size:1.16rem;max-width:36ch;line-height:1.5}
+  .study{display:grid;grid-template-columns:.86fr 1.55fr;align-items:stretch;border-top:2px solid var(--plum);border-bottom:2px solid var(--plum)}
+  .question{padding:clamp(18px,2.8vw,40px) clamp(18px,2.8vw,40px) clamp(18px,2.8vw,40px) 0}.question h2{font:normal clamp(1.9rem,3vw,3rem)/1.08 "Instrument Serif",Georgia,serif;letter-spacing:-.045em;margin:.6rem 0 1rem}.question p{font-size:.97rem;color:var(--faded)}
+  .ancestry{display:grid;grid-template-columns:9px 1fr;column-gap:12px;margin:1.5rem 0 0;list-style:none;padding:0}.ancestry li{grid-column:1/-1;display:grid;grid-template-columns:9px 1fr;gap:12px;position:relative;align-items:baseline;padding:0 0 .75rem}
+  .ancestry li:before{content:"";align-self:start;margin-top:.42rem;background:var(--plum);width:9px;height:9px;border-radius:50%}.ancestry li:first-child:after{content:"";position:absolute;left:4px;top:15px;bottom:-10px;border-left:1px solid var(--plum)}
+  .ancestry b{display:block;font-size:.95rem}.ancestry small{font:500 .76rem var(--mono);color:var(--faded)}
+  .figure{background:var(--lav);padding:clamp(18px,2.8vw,40px);border-left:1px solid var(--plum);min-width:0}.figure-kicker{color:var(--purple)}
+  .figure h2{font-size:clamp(1.4rem,2.3vw,2.2rem);letter-spacing:-.045em;line-height:1.16;margin:.35rem 0 1rem}
+  .data-toggle{justify-content:start;gap:0;flex-wrap:wrap;margin-bottom:1.5rem}.data-toggle button{background:transparent;color:var(--plum);border:1px solid var(--plum);padding:7px 12px;cursor:pointer;font:600 .88rem "Source Sans 3","Segoe UI",sans-serif}.data-toggle button+button{margin-left:-1px}
+  .data-toggle button[aria-pressed="true"]{background:var(--plum);color:#fff}.data-toggle button:hover{box-shadow:inset 0 0 0 2px var(--plum)}
+  a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #a85a04;outline-offset:3px}
+  .bars{display:grid;gap:12px}.bar-row{display:grid;grid-template-columns:minmax(87px,115px) 1fr 43px;gap:10px;align-items:center}.bar-row .measure{font-size:.85rem;line-height:1.2}
+  .track{height:24px;background:repeating-linear-gradient(to right,transparent 0,transparent calc(25% - 1px),#ab9aad calc(25% - 1px),#ab9aad 25%);border-left:1px solid #aa99ab;border-bottom:1px solid #aa99ab}
+  .bar{display:block;height:100%;width:var(--width);background:var(--plum);transition:width .28s}.bar-row:nth-child(2) .bar{background:repeating-linear-gradient(135deg,#9a7391 0 4px,#6c4b65 4px 7px)}.bar-row:nth-child(3) .bar{background:#5d773e}
+  .bar-row strong{font:700 .95rem var(--mono);text-align:right}.scale{display:flex;justify-content:space-between;margin:.3rem 53px .8rem 125px;font:500 .72rem var(--mono);color:var(--faded)}
+  .legend{border-top:1px solid #b9a9bb;padding-top:.75rem;font-size:.77rem;color:#594956}
+  .reading{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;margin:1.3rem 0 3rem;border:1px solid var(--line);background:#f7f1ed}.metric{padding:1rem 1.2rem}.metric+.metric{border-left:1px solid var(--line)}
+  .metric b{font:normal clamp(2.1rem,4vw,4rem)/1.05 "Instrument Serif",Georgia,serif;letter-spacing:-.06em;display:block;margin:.3rem 0}.formula{font-size:.78rem;color:var(--faded)}.metric:last-child{background:var(--green)}.metric p{font-size:.91rem;margin-top:.5rem}
+  .doc-head{border-top:2px solid var(--plum);align-items:baseline;padding-top:1.05rem;margin-bottom:1.4rem}.doc-head h2{font-size:clamp(2rem,4vw,3.7rem)}
+  .ledger{display:grid;grid-template-columns:1.6fr .85fr;gap:7%;margin-bottom:3rem;align-items:start}
+  .entry{border-top:1px solid var(--line)}.entry:last-child{border-bottom:1px solid var(--line)}.entry summary{cursor:pointer;padding:.8rem 0;list-style:none}.entry summary::-webkit-details-marker{display:none}
+  .entry summary span:first-child{font-size:.71rem;min-width:2ch;color:var(--purple)}.entry summary strong{margin-right:auto;font-size:1.02rem}.entry summary:after{content:"+";font:500 1.35rem var(--mono)}.entry[open] summary:after{content:"−"}
+  .entry p{margin:0 0 .9rem 2rem;color:var(--faded);font-size:.95rem}.entry code{font-size:.86em;color:var(--plum);overflow-wrap:anywhere}
+  .callout{border:1px solid var(--plum);padding:1.35rem;background:#f6f0f4}.callout h3{font-size:2rem;line-height:1.1;margin:.5rem 0}.callout p{font-size:.95rem}.callout .step-tag{color:var(--purple)}
+  .footer{border-top:1px solid var(--line);font-size:.78rem;flex-wrap:wrap;padding:1rem 0 2rem}.footer a{color:var(--purple);text-underline-offset:3px}
+  @media(max-width:780px){.folio{display:block}.folio>p{margin-top:1.15rem;max-width:53ch}.study{grid-template-columns:1fr}.question{padding:20px 0}.ancestry{margin-top:1rem}.figure{border:0;border-top:1px solid var(--plum)}.ledger{gap:4%}}
+  @media(max-width:600px){.reading{grid-template-columns:1fr 1fr}.metric:last-child{grid-column:1/-1;border:0;border-top:1px solid var(--line)}.ledger{grid-template-columns:1fr;gap:1.4rem}.bar-row{grid-template-columns:85px 1fr 40px;gap:8px}.scale{margin-left:93px;margin-right:48px}.mast .meta{font-size:.62rem}.doc-head{align-items:start;flex-direction:column;gap:5px}.bar-row .measure{font-size:.78rem}}
+  @media(prefers-reduced-motion:reduce){.bar{transition:none}}
+</style>
+</head>
+<body>
+<header class="mast"><strong>AVGRS</strong><span class="meta">Research notebook / worked example</span></header>
+<main>
+  <section class="folio"><h1>A result, <em>with receipts.</em></h1><p>Read a two-task experiment the way a synthesizer would. Compare the measurements, then follow the artifacts that give those numbers meaning.</p></section>
+  <section class="study" aria-label="Worked example">
+    <div class="question"><span class="step-tag">The hypothesis</span><h2>Will replay help a learner remember its first task?</h2><p>Our fictional baseline learns Task A, then Task B. The proposed child also revisits some Task A examples while training on B. Both use the same example tasks and measurement schedule.</p>
+      <ol class="ancestry"><li><div><b>Parent · Sequential training</b><small>Baseline learner</small></div></li><li><div><b>Child · Training with replay</b><small>EXTENDS the parent</small></div></li></ol>
+    </div>
+    <figure class="figure"><figcaption><span class="figure-kicker">Figure 1 / Illustrative measurements</span><h2>Accuracy at two checkpoints</h2></figcaption>
+      <div class="data-toggle" role="group" aria-label="Choose a learner"><button type="button" aria-pressed="false" data-run="parent">Parent · Baseline</button><button type="button" aria-pressed="true" data-run="child">Child · Replay</button></div>
+      <div class="bars">
+        <div class="bar-row"><span class="measure">A after learning A</span><div class="track" aria-hidden="true"><i class="bar" style="--width:90%"></i></div><strong>90%</strong></div>
+        <div class="bar-row"><span class="measure">A after learning B</span><div class="track" aria-hidden="true"><i class="bar" style="--width:84%"></i></div><strong>84%</strong></div>
+        <div class="bar-row"><span class="measure">B after learning B</span><div class="track" aria-hidden="true"><i class="bar" style="--width:80%"></i></div><strong>80%</strong></div>
+      </div>
+      <div class="scale" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div><p class="legend">Each bar gives the fraction of correct predictions on the named task. The numbers were created for this lesson.</p>
+    </figure>
+  </section>
+  <section class="reading" aria-label="Interpretation of selected learner" aria-live="polite" aria-atomic="true">
+    <div class="metric"><div class="step-tag">Final average accuracy</div><b id="accuracy">82%</b><span class="formula" id="average-formula">(84 + 80) ÷ 2</span></div>
+    <div class="metric"><div class="step-tag">Backward transfer</div><b id="transfer">−6 pp</b><span class="formula" id="bwt-formula">84 − 90 percentage points</span></div>
+    <div class="metric"><div class="step-tag" id="note-title">Child · Reading the result</div><p id="note">Task A lost 6 points after learning B. The baseline lost 20. In this example, replay retained more of A while scoring lower on B.</p></div>
+  </section>
+  <div class="doc-head"><h2>The evidence trail</h2><span class="meta">Open an artifact to trace it</span></div>
+  <div class="ledger">
+    <section aria-label="Artifact records">
+      <details class="entry" open><summary><span>01</span><strong>Research brief &amp; proposal</strong></summary><p>The orchestrator collects nearby experiment history. The researcher checks prior literature, identifies a parent, writes the expected change in <code>HYPOTHESIS.md</code>, and registers the relationship. A different experiment can later trace why replay was tried.</p></details>
+      <details class="entry"><summary><span>02</span><strong>Candidate &amp; local checks</strong></summary><p>The worker implements <code>src/candidate.py</code> in an isolated worktree. The stop hook checks code structure, lint, and the CPU smoke test. A failure returns diagnostics. Repeated failure at the attempt limit yields <code>IMPL_FAILED</code> and <code>error.log</code>.</p></details>
+      <details class="entry"><summary><span>03</span><strong>Snapshot &amp; queue record</strong></summary><p>Once local checks pass, the verifier exports <code>candidate.diff</code> and checks the daemon heartbeat. The queued job identifies the candidate that will run and the requested benchmark tiers.</p></details>
+      <details class="entry"><summary><span>04</span><strong>Measured outcome</strong></summary><p>The GPU daemon evaluates the queued candidate on hidden tasks and writes <code>telemetry.json</code>. A completed run can provide accuracy, backward transfer, and peak memory. An aborted run carries a reason that the synthesizer must preserve.</p></details>
+      <details class="entry"><summary><span>05</span><strong>Searchable experiment record</strong></summary><p>The synthesizer records the status, findings, and lineage in SQLite. Its full-text index lets future researchers find related results, while lineage links connect each result to the proposal it tested.</p></details>
+    </section>
+    <aside class="callout"><span class="step-tag">Synthesis note</span><h3>What would you test next?</h3><p>The replay example gives up 4 points on B to retain 14 more on A. A follow-up could vary the amount of replay, keep the task order fixed, and repeat across seeds to see how stable the trade-off is.</p></aside>
+  </div>
+</main>
+<footer class="footer"><span>AVGRS · Worked example</span><a href="./explainer_research_loop_astra_1.html">Trace the full loop →</a></footer>
+<script>
+  const runs={
+    parent:{label:'Parent',scores:[90,70,84],note:'Task A lost 20 points after learning B. Its final Task B accuracy was 84%. This baseline gives the researcher a reference for evaluating replay.'},
+    child:{label:'Child',scores:[90,84,80],note:'Task A lost 6 points after learning B. The baseline lost 20. In this example, replay retained more of A while scoring lower on B.'}
+  };
+  const buttons=[...document.querySelectorAll('[data-run]')];
+  const rows=[...document.querySelectorAll('.bar-row')];
+  function selectRun(key){
+    const run=runs[key];
+    const [initialA,finalA,finalB]=run.scores;
+    rows.forEach((row,i)=>{
+      row.querySelector('.bar').style.setProperty('--width',run.scores[i]+'%');
+      row.querySelector('strong').textContent=run.scores[i]+'%';
+    });
+    document.getElementById('accuracy').textContent=((finalA+finalB)/2)+'%';
+    document.getElementById('transfer').textContent=String(finalA-initialA).replace('-','−')+' pp';
+    document.getElementById('average-formula').textContent='('+finalA+' + '+finalB+') ÷ 2';
+    document.getElementById('bwt-formula').textContent=finalA+' − '+initialA+' percentage points';
+    document.getElementById('note-title').textContent=run.label+' · Reading the result';document.getElementById('note').textContent=run.note;
+    buttons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.run===key)));
+  }
+  buttons.forEach(button=>button.addEventListener('click',()=>selectRun(button.dataset.run)));
+</script>
+</body></html>

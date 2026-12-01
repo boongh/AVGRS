@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Follow an AVGRS continual-learning experiment from hypothesis to benchmark and back into the next research batch.">
+  <title>How AVGRS runs a research experiment</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      background: #0a1018;
+      color: #eef4fb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 58rem; margin: auto; padding: clamp(2rem, 6vw, 5rem) 1.5rem 3rem; }
+    .site-nav { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: clamp(2rem, 6vw, 4rem); }
+    a { color: #72dfef; text-underline-offset: .18em; }
+    .site-nav a:first-child { color: inherit; font-weight: 700; text-decoration: none; }
+    h1 { max-width: 18ch; margin: 0 0 1.3rem; font-size: clamp(2.5rem, 6vw, 4.25rem); line-height: 1.02; letter-spacing: -.055em; }
+    h2 { margin: 0 0 .8rem; font-size: clamp(1.35rem, 3vw, 1.75rem); line-height: 1.2; letter-spacing: -.025em; }
+    .article-intro, .article-body { max-width: 68ch; }
+    p { margin: .85rem 0 0; font-size: 1.05rem; line-height: 1.68; color: #c5d4e3; }
+    .lede { font-size: clamp(1.15rem, 2.5vw, 1.32rem); color: #e0eaf4; }
+    .animation-link { margin-top: 1.35rem; }
+    .article-body section { margin-top: 2.45rem; }
+    code { color: #e4f1fb; font-size: .92em; overflow-wrap: anywhere; }
+    .tiers { margin: .9rem 0 0; padding-left: 1.4rem; line-height: 1.58; color: #c5d4e3; }
+    .tiers li + li { margin-top: .35rem; }
+    .gallery { margin-top: 3.4rem; padding-top: 2rem; border-top: 1px solid #40576d; }
+    .gallery section { margin-top: 1.65rem; }
+    .gallery h3 { margin: 0 0 .8rem; font-size: .86rem; letter-spacing: .08em; text-transform: uppercase; color: #a7bdd2; }
+    .gallery ul { margin: 0; padding: 0; list-style: none; }
+    .gallery li { border-top: 1px solid #28394a; }
+    .gallery li:last-child { border-bottom: 1px solid #28394a; }
+    .gallery li a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .85rem; padding: 1rem .25rem; text-decoration: none; color: inherit; }
+    .title { font-size: 1.14rem; font-weight: 650; }
+    .detail { color: #b2c1d1; font-size: .94rem; line-height: 1.45; grid-column: 1; }
+    .arrow { color: #72dfef; font-weight: 650; grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+    .gallery li a:hover { background: #12202e; }
+    a:focus-visible { outline: 2px solid #72dfef; outline-offset: 3px; border-radius: 3px; }
+    .parody .arrow { color: #f4ae87; }
+    .with-download { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .6rem; }
+    .gallery li .video { display: block; padding: .42rem .58rem; border: 1px solid #40576d; border-radius: .25rem; font-size: .82rem; color: #c5d7ea; }
+    .gallery .earlier li a { padding-block: .65rem; }
+    .earlier .title { font-size: 1rem; font-weight: 550; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav class="site-nav" aria-label="Page navigation">
+      <a href="#article">AVGRS</a>
+      <a href="#visuals">Visuals gallery</a>
+    </nav>
+
+    <article id="article" aria-labelledby="article-title">
+      <header class="article-intro">
+        <h1 id="article-title">How AVGRS runs a research experiment</h1>
+        <p class="lede">A model learns to recognize handwritten 0s and 1s. Then it trains on 2s and 3s. Can it still recognize the first two digits? This is a <strong>continual learning</strong> problem, and the drop in performance on earlier tasks is called <strong>forgetting</strong>.</p>
+        <p>AVGRS, the Autonomous Verifier-Gated Research Swarm, automates experiments on problems like this. An AI <strong>agent</strong> is a language model given a specific job and access to the files or tools it needs. Here, four agent roles propose an idea, implement it, review the code and interpret the outcome. A Python workflow coordinates their work, and a separate benchmark measures the learner they build.</p>
+        <p class="animation-link"><a href="animated_avgrs_handoffs.html">Watch one experiment move through the loop</a></p>
+      </header>
+
+      <div class="article-body">
+        <section aria-labelledby="choose">
+          <h2 id="choose">Start with a goal and choose what to try</h2>
+          <p>A person supplies a goal through Antigravity or Codex. Both start the same Python workflow for one batch of experiments. At startup it checks for the Git repository that holds the reference learner, creates the SQLite experiment database if needed, and checks for a recent signal from the GPU service. That signal helps catch an unavailable service before candidates are submitted.</p>
+          <p>With an empty history, the workflow assigns different families of ideas to the researchers. One might add a penalty for changing weights that mattered to earlier tasks. Another might save a few past examples and review them during later training, a technique called <strong>experience replay</strong>. With completed runs in the database, the selector uses benchmark scores and tiers to find promising follow-ups, makes room for less-tested branches, and can draw on related research or combine ideas from earlier runs.</p>
+        </section>
+
+        <section aria-labelledby="propose">
+          <h2 id="propose">Turn an idea into a testable hypothesis</h2>
+          <p>Researcher agents work in parallel. Each receives an assignment and can look up related experiments and prior research. A replay proposal might ask whether keeping up to 16 examples per class reduces forgetting relative to the reference learner under the same training schedule. Choosing a comparison and a storage budget makes it possible to interpret the result.</p>
+          <p>The workflow checks that each proposal follows its assignment and references known records. It compares titles and technique tags to screen for overlap within the batch. It gives each accepted proposal an experiment ID and records its hypothesis and links to earlier experiments.</p>
+        </section>
+
+        <section aria-labelledby="implement">
+          <h2 id="implement">Build the candidate and run a quick test</h2>
+          <p>A Worker agent implements each hypothesis in a <strong>Git worktree</strong>, a separate working copy where its edits stay apart from the other workers’ edits. Every worktree starts from the reference code. If a proposal extends a parent experiment, the hypothesis tells the worker which parts of that earlier method to recreate. The learner must use the project’s fixed methods for starting a task, training, making predictions and ending a task so every candidate fits the same evaluation setup.</p>
+          <p>When a worker tries to finish, the <strong>Stop check</strong> examines the source for disallowed code patterns, runs Ruff to catch common code problems and runs a small CPU test. That test checks that the learner can train briefly on sample inputs and return predictions in the expected form. These checks catch basic mistakes before spending GPU time.</p>
+          <p>Antigravity triggers the check when the worker signals that it is done. The Codex adapter applies the edits returned by the worker and calls the same check directly. Both give the worker feedback it can use to fix failures. Five failed checks end the implementation attempt by default.</p>
+        </section>
+
+        <section aria-labelledby="review">
+          <h2 id="review">Check that the code tests the idea</h2>
+          <p>The workflow saves a <strong>diff</strong>, the record of what changed from the reference code. The Verifier agent compares it with the written hypothesis. For replay, that means checking whether the code actually uses saved examples during training and enforces the proposed storage budget. A learner can pass the small CPU test while leaving its replay buffer unused, so this review answers a different question. In the batch workflow, approval sends the candidate to the GPU queue, and rejection closes the candidate with a reason.</p>
+        </section>
+
+        <section aria-labelledby="benchmark">
+          <h2 id="benchmark">Measure what the learner retains</h2>
+          <p>The queue holds job files. A background program called the <strong>benchmark daemon</strong> picks up one job at a time and runs each learner in a temporary Docker container with GPU access and no network. In real-data mode, the host provides the datasets as read-only files, outside the agent workspace. Keeping evaluation separate lets the same benchmark code set the tasks, thresholds and resource limits for every candidate.</p>
+          <ol class="tiers">
+            <li><strong>Split MNIST</strong> starts with handwritten digits.</li>
+            <li><strong>Split CIFAR-10</strong> moves on to color images from 10 classes.</li>
+            <li><strong>Split CIFAR-100</strong> expands to 100 classes and asks the learner to predict the class without a hint about which task the image came from.</li>
+          </ol>
+          <p>After training on each task, the benchmark tests the learner on that task and all earlier tasks in the tier. That reveals when performance on earlier tasks slips. The run advances only if its average accuracy meets the tier’s threshold. The primary score combines final average accuracy with a penalty for forgetting, and the benchmark records runtime and GPU memory use.</p>
+          <p>A run that falls below the threshold finishes at that tier with a score. A run can also stop early, for example if it exceeds its time or memory limit. There is a separate synthetic mode that uses generated data to check that the queue and benchmark runner work. Those diagnostic results never contribute research scores or seed future experiments.</p>
+        </section>
+
+        <section aria-labelledby="remember">
+          <h2 id="remember">Record the outcome and use it in the next batch</h2>
+          <p>The daemon saves measurements in <code>telemetry.json</code> and updates the experiment record. A Synthesizer agent reads the available hypothesis, diff, measurements and errors for each finished research candidate. Its write-up can explain why unchanged forgetting after a valid replay test is evidence about the method, while a broken implementation leaves the idea untested.</p>
+          <p>AVGRS keeps the write-up and other experiment files, links reusable findings in SQLite and removes the temporary worktrees for finished candidates. A failed submission or a timeout while waiting for results can leave a candidate deferred, with its worktree available for follow-up.</p>
+          <p>Researchers and workers can run in parallel within their respective phases. Once the implementation phase ends, the workflow reviews and queues ready candidates one at a time, then waits for benchmark outcomes before synthesis. The daemon can stay running between batches. The next time someone starts a batch, the selector reads the updated history and may choose to refine the replay buffer or spend a slot on a different idea.</p>
+        </section>
+      </div>
+    </article>
+
+    <section id="visuals" class="gallery" aria-labelledby="visuals-title">
+      <h2 id="visuals-title">AVGRS visuals</h2>
+      <section aria-labelledby="explainer">
+        <h3 id="explainer">Explainer</h3>
+        <ul>
+          <li class="with-download">
+            <a href="animated_avgrs_handoffs.html"><span class="title">AVGRS Research Loop</span><span class="detail">Follow a candidate through agent handoffs, fixed checks and the GPU queue.</span><span class="arrow" aria-hidden="true">↗</span></a>
+            <a class="video" href="avgrs-research-loop.mp4" download aria-label="Download AVGRS Research Loop as MP4">MP4</a>
+          </li>
+        </ul>
+      </section>
+      <section class="parody" aria-labelledby="parody">
+        <h3 id="parody">LARP animations</h3>
+        <ul>
+          <li class="with-download">
+            <a href="larp_regret_press.html"><span class="title">The Regret Press</span><span class="detail">An office stamps paperwork for experiments that haven't happened.</span><span class="arrow" aria-hidden="true">↗</span></a>
+            <a class="video" href="regret-press.mp4" download aria-label="Download The Regret Press as MP4">MP4</a>
+          </li>
+          <li class="with-download">
+            <a href="larp_consensus_elevator.html"><span class="title">Elevator to Consensus</span><span class="detail">A peer-review elevator keeps opening onto another round of edits.</span><span class="arrow" aria-hidden="true">↗</span></a>
+            <a class="video" href="elevator-to-consensus.mp4" download aria-label="Download Elevator to Consensus as MP4">MP4</a>
+          </li>
+        </ul>
+      </section>
+      <section class="earlier" aria-labelledby="earlier">
+        <h3 id="earlier">Earlier visuals</h3>
+        <ul>
+          <li><a href="explainer_research_loop.html"><span class="title">Research Loop</span><span class="arrow" aria-hidden="true">↗</span></a></li>
+          <li><a href="explainer_isolation_architecture.html"><span class="title">Isolation Architecture</span><span class="arrow" aria-hidden="true">↗</span></a></li>
+          <li><a href="larp_neural_terminal.html"><span class="title">Neural Terminal</span><span class="arrow" aria-hidden="true">↗</span></a></li>
+          <li><a href="larp_radar_pipeline.html"><span class="title">Radar Pipeline</span><span class="arrow" aria-hidden="true">↗</span></a></li>
+        </ul>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

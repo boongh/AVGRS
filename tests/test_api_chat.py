@@ -1,0 +1,232 @@
+"""Chat Completions wire contract and failure handling, entirely offline."""
+
+import asyncio
+import json
+import unittest
+from contextlib import asynccontextmanager
+from unittest.mock import Mock, patch
+
+import httpx
+
+from avgrs_workspace.tools.api_chat import ApiChat, ApiError
+
+VERDICT = {
+    "type": "object",
+    "properties": {"approved": {"type": "boolean"}},
+    "required": ["approved"],
+    "additionalProperties": False,
+}
+OPENROUTER = "https://openrouter.ai/api/v1"
+KEY = "sentinel-test-key"
+
+
+def completion(content=None, *, finish="stop", **message_fields):
+    return {
+        "model": "served-model",
+        "choices": [{
+            "finish_reason": finish,
+            "message": {"role": "assistant", "content": content, **message_fields},
+        }],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+    }
+
+
+@asynccontextmanager
+async def chat(handler, *, base_url=OPENROUTER, search=None, **options):
+    client_type = httpx.AsyncClient
+
+    def make_client(**kwargs):
+        return client_type(transport=httpx.MockTransport(handler), **kwargs)
+
+    with patch.object(httpx, "AsyncClient", side_effect=make_client):
+        async with ApiChat(base_url, KEY, search or Mock(), **options) as session:
+            yield session
+
+
+async def review(session):
+    thread = await session.start_thread("Verify.", "test-model")
+    try:
+        return await session.run_turn(thread, "Review this experiment.", VERDICT, None)
+    finally:
+        session.release_thread(thread)
+
+
+class ApiChatTests(unittest.IsolatedAsyncioTestCase):
+    async def test_request_routing_and_usage(self):
+        for endpoint in (OPENROUTER, "https://models.example.org/v1"):
+            with self.subTest(endpoint=endpoint):
+                requests = []
+
+                def handler(request, captured=requests):
+                    captured.append(request)
+                    return httpx.Response(200, json=completion('{"approved":false}'))
+
+                async with chat(handler, base_url=endpoint, zdr=endpoint == OPENROUTER) as session:
+                    self.assertEqual(await review(session), {"approved": False})
+                    self.assertEqual(session.usage["prompt_tokens"], 5)
+                    self.assertEqual(session.usage["completion_tokens"], 2)
+                (req,) = requests
+                self.assertEqual(str(req.url), endpoint + "/chat/completions")
+                self.assertEqual(req.headers["Authorization"], f"Bearer {KEY}")
+                body = json.loads(req.content)
+                self.assertEqual(body["model"], "test-model")
+                self.assertEqual(body["response_format"]["json_schema"]["schema"], VERDICT)
+                self.assertNotIn("tools", body)
+                if endpoint == OPENROUTER:
+                    self.assertIs(body["provider"]["require_parameters"], True)
+                    self.assertIs(body["provider"]["zdr"], True)
+                else:
+                    self.assertNotIn("provider", body)
+
+    async def test_rejects_truncated_malformed_and_unauthorized_tool_responses(self):
+        unauthorized = completion(None, finish="tool_calls", tool_calls=[{
+            "id": "query-1", "type": "function",
+            "function": {"name": "search_experiments", "arguments": '{"query":"replay"}'},
+        }])
+        for response in ({"choices": []}, completion("oops"), completion('{"approved":true}', finish="length"),
+                         completion('{"approved":false,"approved":true}'), completion('{"approved":NaN}'),
+                         unauthorized, completion('{"approved":true}', refusal="declined")):
+            with self.subTest(response=response):
+                search = Mock()
+                handler = Mock(return_value=httpx.Response(200, json=response))
+                async with chat(handler, search=search) as session:
+                    with self.assertRaises(ApiError):
+                        await review(session)
+                search.assert_not_called()
+
+    async def test_research_tool_results_are_paired_with_their_call_ids(self):
+        requests = []
+        calls = [
+            {"id": "id-" + term, "type": "function",
+             "function": {"name": "search_experiments", "arguments": json.dumps({"query": term})}}
+            for term in ("baseline", "replay")
+        ]
+
+        def handler(req):
+            body = json.loads(req.content)
+            requests.append(body)
+            if len(requests) == 1:
+                reply = completion(None, finish="tool_calls", tool_calls=calls)
+            elif body.get("tools"):
+                reply = completion("Search complete.")
+            else:
+                reply = completion('{"approved":true}')
+            return httpx.Response(200, json=reply)
+
+        async with chat(handler, search=lambda term: term + " result") as session:
+            thread = await session.start_thread("Research.", "test-model", researcher=True)
+            result = await session.run_turn(thread, "Review.", VERDICT, None)
+            session.release_thread(thread)
+        self.assertEqual(result, {"approved": True})
+        messages = requests[1]["messages"]
+        replies = {msg["tool_call_id"]: msg["content"] for msg in messages if msg["role"] == "tool"}
+        self.assertEqual(set(replies), {"id-baseline", "id-replay"})
+        self.assertIn("baseline result", replies["id-baseline"])
+        self.assertIn("replay result", replies["id-replay"])
+        self.assertIn("response_format", requests[-1])
+
+    async def test_capability_probe_stops_if_provider_rejects_tool_results(self):
+        requests = []
+        search = Mock()
+
+        def handler(request):
+            body = json.loads(request.content)
+            requests.append(body)
+            if len(requests) == 1:
+                reply = completion(None, finish="tool_calls", tool_calls=[{
+                    "id": "probe-call", "type": "function", "function": {
+                        "name": "search_experiments", "arguments": '{"query":"AVGRS_PROBE"}',
+                    },
+                }])
+                return httpx.Response(200, json=reply)
+            return httpx.Response(400)
+
+        async with chat(handler, search=search) as session:
+            with self.assertRaisesRegex(ApiError, "HTTP 400"):
+                await session.check_capabilities("research-model", "worker-model")
+
+        first, follow_up = requests
+        tool_result = follow_up["messages"][-1]
+        self.assertEqual(tool_result["role"], "tool")
+        self.assertEqual(tool_result["tool_call_id"], "probe-call")
+        self.assertEqual(json.loads(tool_result["content"])["query"], "AVGRS_PROBE")
+        self.assertEqual(first["tools"], follow_up["tools"])
+        search.assert_not_called()
+
+    async def test_rate_limit_retry_replays_only_the_request(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request.content)
+            if len(requests) == 1:
+                return httpx.Response(429, headers={"Retry-After": "0"})
+            return httpx.Response(200, json=completion('{"approved":true}'))
+
+        async with chat(handler) as session:
+            self.assertEqual(await review(session), {"approved": True})
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0], requests[1])
+
+    async def test_exhausted_retries_and_ambiguous_timeout(self):
+        busy = Mock(side_effect=lambda req: httpx.Response(503, headers={"Retry-After": "0"}))
+        async with chat(busy) as session:
+            with self.assertRaisesRegex(ApiError, "503"):
+                await review(session)
+        self.assertEqual(busy.call_count, 3)
+
+        timed_out = Mock(side_effect=httpx.ReadTimeout("unknown whether inference completed"))
+        async with chat(timed_out) as session:
+            with self.assertRaises(ApiError):
+                await review(session)
+        timed_out.assert_called_once()
+
+    async def test_duplicate_call_ids_do_not_dispatch_partial_search(self):
+        call = {"type": "function", "id": "same",
+                "function": {"name": "search_experiments", "arguments": '{"query":"replay"}'}}
+        reply = completion(None, finish="tool_calls", tool_calls=[call, call])
+        search = Mock()
+        async with chat(lambda req: httpx.Response(200, json=reply), search=search) as session:
+            thread = await session.start_thread("Research.", "test-model", researcher=True)
+            with self.assertRaises(ApiError):
+                await session.run_turn(thread, "Review.", VERDICT)
+            session.release_thread(thread)
+        search.assert_not_called()
+
+    async def test_auth_errors_and_redirects_stop_at_configured_origin(self):
+        for status in (401, 302):
+            with self.subTest(status=status):
+                origins = []
+
+                def handler(request, captured=origins, code=status):
+                    captured.append(request.url.host)
+                    return httpx.Response(code, headers={"Location": "https://another.example/v1"},
+                                          json={"error": {"message": f"upstream echoed key {KEY}"}})
+
+                async with chat(handler) as session:
+                    with self.assertRaises(ApiError) as failure:
+                        await review(session)
+                self.assertEqual(origins, ["openrouter.ai"])
+                self.assertNotIn(KEY, str(failure.exception))
+
+    async def test_cancelled_request_is_not_retried(self):
+        started = asyncio.Event()
+        requests = []
+
+        async def wait_for_reply(request):
+            requests.append(request)
+            started.set()
+            await asyncio.Future()
+
+        async with chat(wait_for_reply) as session:
+            task = asyncio.create_task(review(session))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=2)
+            finally:
+                task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(len(requests), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

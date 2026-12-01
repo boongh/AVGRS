@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
     torch torchvision \
     && pip install --no-cache-dir \
-    pytest ruff pyyaml numpy
+    pytest ruff pyyaml numpy 'httpx>=0.27,<1'
 
 RUN useradd -m -u 1000 -s /bin/bash avgrs
 WORKDIR /avgrs_workspace

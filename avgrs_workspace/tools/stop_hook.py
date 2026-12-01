@@ -21,23 +21,8 @@ from tools._common import (
     resolve_workspace_root,
     utc_now_iso,
 )
-from tools.db_cli import (
-    get_experiment,
-    get_experiment_by_session,
-    increment_attempt,
-    set_status,
-)
-
-NON_WORKER_ROLES = {
-    "orchestrator",
-    "avgrs-orchestrator",
-    "researcher",
-    "avgrs-researcher",
-    "verifier",
-    "avgrs-verifier",
-    "synthesizer",
-    "avgrs-synthesizer",
-}
+from tools._hook_context import is_native_payload, resolve_worker
+from tools.db_cli import increment_attempt, set_status
 
 FORBIDDEN_IMPORT_ROOTS = {
     "os",
@@ -595,12 +580,7 @@ def evaluate_stop(
     workspace_root: str | Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Evaluate Stop hook gates and 5-attempt loop breaker."""
-    payload_role = str(
-        payload.get("role") or payload.get("agent_name") or payload.get("agent") or ""
-    ).strip().lower()
-    if payload_role in NON_WORKER_ROLES:
-        return 0, {"decision": "allow", "role": payload_role, "reason": "Non-worker AVGRS role bypass"}
-
+    native = is_native_payload(payload)
     ws_root = resolve_workspace_root(workspace_root)
     cfg = load_config(ws_root)
     db_path = resolve_path(cfg, "db_path")
@@ -609,42 +589,21 @@ def evaluate_stop(
     exp_artifacts_dir = resolve_path(cfg, "experiments_artifacts_dir")
     max_attempts = int(cfg.get("max_worker_attempts", 5))
 
-    env_role = str(os.environ.get("AVGRS_AGENT_ROLE") or "").strip().lower()
-    session_id = str(payload.get("session_id") or os.environ.get("AVGRS_SESSION_ID") or "").strip()
-
-    session_rec: dict[str, Any] | None = None
-    if session_id and db_path.is_file():
-        session_rec = get_experiment_by_session(session_id, db_path=db_path)
-
-    if not payload_role and env_role in NON_WORKER_ROLES and session_rec is None:
-        return 0, {"decision": "allow", "role": env_role, "reason": "Non-worker AVGRS role bypass"}
-
-    if not db_path.is_file():
-        return 2, {"decision": "block", "reason": f"State database not found: {db_path}"}
-
-    explicit_exp_id = str(payload.get("exp_id") or os.environ.get("AVGRS_EXP_ID") or "").strip()
-    bound_exp_id = str(session_rec["exp_id"]) if session_rec is not None else ""
-
-    if session_id and explicit_exp_id:
-        if not bound_exp_id:
-            return 2, {
-                "decision": "block",
-                "reason": f"Unbound session_id {session_id!r} cannot validate exp_id {explicit_exp_id!r}",
-            }
-        if bound_exp_id != explicit_exp_id:
-            return 2, {
-                "decision": "block",
-                "reason": f"Session exp_id mismatch: {explicit_exp_id!r} != {bound_exp_id!r}",
-            }
-
-    exp_id = bound_exp_id or explicit_exp_id
-    if not exp_id:
-        return 2, {"decision": "block", "reason": "Cannot resolve exp_id from payload or session_id"}
-
     try:
-        get_experiment(exp_id, db_path=db_path)
-    except KeyError:
-        return 2, {"decision": "block", "reason": f"Experiment not found in state.db: {exp_id}"}
+        exp = resolve_worker(payload, db_path)
+    except ValueError as exc:
+        return 2, {"decision": "block", "reason": str(exc)}
+    if exp is None:
+        return 0, {"decision": "allow", "reason": "Non-worker conversation"}
+
+    exp_id = str(exp["exp_id"])
+    if exp["status"] != "IN_PROGRESS":
+        return 0, {"decision": "allow", "exp_id": exp_id, "status": exp["status"]}
+    if native and (
+        payload.get("fullyIdle") is False
+        or payload.get("terminationReason") in {"ERROR", "USER_CANCELED"}
+    ):
+        return 0, {"decision": "allow", "reason": "Worker has not completed an implementation turn"}
 
     real_worktrees_dir = os.path.realpath(str(worktrees_dir))
     expected_wt_real = os.path.realpath(str(worktrees_dir / exp_id))
@@ -728,8 +687,13 @@ def evaluate_stop(
             "reason": f"Worker reached {attempts}/{max_attempts} failures; marked IMPL_FAILED",
         }
 
+    if native:
+        gate_detail = (
+            f"AVGRS {gate_name} failed on attempt {attempts}/{max_attempts}. "
+            f"Fix the issue in the assigned worktree and call finish again.\n{gate_detail}"
+        )
     return 2, {
-        "decision": "block",
+        "decision": "continue" if native else "block",
         "exp_id": exp_id,
         "attempts": attempts,
         "max_attempts": max_attempts,
@@ -739,6 +703,7 @@ def evaluate_stop(
 
 
 def main() -> int:
+    native = False
     try:
         raw = sys.stdin.read().strip()
         if not raw:
@@ -754,12 +719,13 @@ def main() -> int:
                 return 2
             payload = parsed
 
+        native = is_native_payload(payload)
         code, response = evaluate_stop(payload)
         print(json.dumps(response))
-        return code
+        return 0 if native else code
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"decision": "block", "reason": f"Internal stop_hook error: {exc}"}))
-        return 2
+        return 0 if native else 2
 
 
 if __name__ == "__main__":

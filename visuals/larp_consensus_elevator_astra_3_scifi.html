@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Fortune Lift · Sybil Engine · AVGRS</title>
+<style>
+:root{color-scheme:dark;--bg:#100b19;--panel:#1a1424;--line:#514052;--pink:#f3abd7;--purple:#ac81e9;--gold:#edc98e;--fg:#f4e9eb;--dim:#baa9bb}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 54% 30%,#33203c 0,#170e21 45%,#0c0a14 91%);color:var(--fg);font:500 .78rem/1.43 "IBM Plex Mono",Consolas,monospace}
+main{max-width:1530px;margin:auto;padding:15px clamp(12px,2.5vw,44px) 20px}.strip,.brand,.mast,.pane-head,.wallet-head,.readout,.buttons,.foot,.axis,.deck{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.strip{border-bottom:1px solid var(--line);font-size:.64rem;letter-spacing:.13em;padding-bottom:10px;color:var(--dim)}.brand{justify-content:start;color:var(--gold)}.brand i{display:block;width:22px;height:22px;transform:rotate(45deg);border:3px double var(--gold);background:radial-gradient(circle,var(--gold) 0 2px,transparent 3px)}
+.mast{align-items:end;padding:21px 0 20px}.eyebrow,.tiny,.pane-head small,.foot,.axis,.deck label,.ticket-code,.stock,.kiosk label{font:600 .6rem/1.4 "IBM Plex Mono",Consolas,monospace;letter-spacing:.09em;text-transform:uppercase}
+.eyebrow{color:var(--pink);margin:0 0 6px}h1{margin:0;font:400 clamp(3rem,6.3vw,6.6rem)/.86 "Instrument Serif",Georgia,serif;letter-spacing:-.075em}h1 i{color:var(--pink);font-weight:400}
+.mast>p{font:italic 1.04rem/1.3 Georgia,serif;max-width:30ch;text-align:right;margin:0;color:var(--dim)}
+.grid{display:grid;grid-template-columns:minmax(175px,.88fr) minmax(0,2fr) minmax(175px,.89fr);gap:9px}.rail{display:flex;flex-direction:column;gap:9px;min-width:0}.pane{position:relative;min-width:0;background:#1a1424;border:1px solid var(--line);clip-path:polygon(0 8px,8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%)}
+.pane:before{position:absolute;content:"";top:3px;left:-2px;width:12px;height:1px;background:var(--line);transform:rotate(-45deg)}
+.pane-head{padding:8px 11px;border-bottom:1px solid var(--line);min-height:33px}.pane-head h2,.wallet-head h2{font:600 .67rem/1.2 "IBM Plex Mono",Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;margin:0}.pane-head small,.tiny{color:var(--dim);font-size:.54rem}
+.kiosk{padding:13px 11px}.kiosk label{display:block;color:var(--gold);margin-bottom:7px}select,button{font:inherit;color:var(--fg);background:#241a2d;border:1px solid #756076}select{width:100%;border-radius:1px;padding:9px 4px;font-size:.69rem}
+button{cursor:pointer;padding:8px}button:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:2px}button:hover{border-color:var(--pink)}
+.buttons{justify-content:start;margin-top:9px;flex-wrap:wrap}.buttons button{font-size:.66rem}.buttons #ride{width:100%;display:flex;align-items:center;justify-content:center;gap:7px;color:#332029;background:var(--gold);border-color:#efce9d;font-weight:700}.coin{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;border:3px double currentColor;font:700 .64rem Georgia,serif}
+#narration{border-left:2px solid var(--purple);padding-left:9px;margin:13px 0 0;font:italic 1rem/1.35 Georgia,serif;color:#e6d9e6}
+canvas{display:block;width:100%}.coil{height:100px}.right .pane:last-child,.left .pane:last-child{flex:1}
+.chamber{display:flex;flex-direction:column}.portal{position:relative;flex:1;isolation:isolate;min-height:330px;background:#140e1e}.oracle{height:100%;width:100%;position:absolute;inset:0}
+.cab{position:absolute;z-index:1;display:grid;place-items:center;inset:0;pointer-events:none;visibility:hidden}.open .cab{visibility:visible}
+.ticket{width:min(53%,235px);padding:13px 12px 10px;text-align:center;background:var(--stock,#efdec3);color:var(--dye,#522e42);border:3px double currentColor;box-shadow:0 12px 32px #060512;transform:rotate(-3deg);line-height:1.2}
+.open .ticket{animation:issue .38s ease-out both}@keyframes issue{from{opacity:0;transform:translateY(10px) rotate(-6deg)}to{opacity:1;transform:rotate(-3deg)}}
+.ticket-code,.deck{display:flex;justify-content:space-between;gap:5px}.ticket-code,.stock{font-size:.5rem}.seal{display:flex;align-items:center;justify-content:center;gap:7px;padding:5px 0;margin:5px 0 7px;border-block:1px solid currentColor}.seal b{font:400 1.8rem/1 Georgia,serif}.seal span{font:italic .74rem Georgia,serif}
+.ticket h2{font:500 clamp(1.15rem,1.65vw,1.9rem)/1.02 Georgia,serif;letter-spacing:-.04em;margin:0 0 7px}.ticket p{font:italic .86rem/1.22 Georgia,serif;margin:0}.stock{display:block;margin-top:9px;padding-top:5px;border-top:1px dashed currentColor}
+.deck{padding:9px 11px;border-top:1px solid var(--line);color:var(--gold)}.deck strong{font-size:.77rem}.deck label{color:var(--dim)}.census{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px 10px 10px}.census i{height:4px;background:#423346}.census .lit{background:var(--pink);box-shadow:0 0 5px #d773b67a}
+.wallet-head{padding:12px 11px 4px;gap:5px}.wallet-head span{font-size:.54rem;color:var(--pink)}#stubs{display:flex;flex-direction:column;gap:5px;padding:0 10px 11px}#stubs:empty{padding:0}
+.stub{background:var(--stock);color:var(--dye);border:1px dashed var(--dye);font-size:.6rem;text-align:left;padding:5px 7px}.stub[aria-pressed=true]{border-style:solid;font-weight:700}.print{display:block;margin:5px 10px 12px;border:1px solid var(--line);font-size:.6rem;padding:5px 8px}[hidden]{display:none!important}
+.locus{height:102px}.readouts{padding:0 11px}.readout{padding:6px 0;border-top:1px dotted var(--line);font-size:.61rem}.readout span{color:var(--dim)}.readout strong{font-weight:500;color:var(--gold)}
+.bottom{display:grid;grid-template-columns:1.27fr 1fr;gap:9px;margin-top:9px}.trace{height:73px}.plate{display:flex;align-items:center;gap:14px;padding:11px}.plate b{font:400 1.9rem/1 Georgia,serif;color:var(--gold)}.plate p{margin:0;font:italic 1rem/1.25 Georgia,serif}.foot{color:var(--dim);border-top:1px solid var(--line);padding-top:9px;margin-top:12px;font-size:.54rem}
+@media(max-width:900px){.grid{grid-template-columns:minmax(170px,.85fr) minmax(0,1.7fr)}.right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.5fr}.readouts{display:flex;gap:12px;flex-wrap:wrap}.readout{gap:4px}.locus{height:70px}}
+@media(max-width:600px){.grid{display:flex;flex-direction:column}.chamber{order:0}.left{order:1;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,.8fr)}.right{order:2;grid-template-columns:1fr 1.1fr}.portal{min-height:320px}.ticket{width:min(62%,215px)}.mast{padding:16px 0}.mast>p{font-size:.78rem;max-width:16ch}.strip,.foot{font-size:.48rem}.pane-head{padding:6px 8px}.pane-head h2{font-size:.58rem}.pane-head small{display:none}#narration{font-size:.85rem}.bottom{grid-template-columns:1fr}.coil{height:125px}.readouts{display:block}.readout{font-size:.54rem}.plate p{font-size:.89rem}.deck label{font-size:.52rem}}
+@media(prefers-reduced-motion:reduce){.open .ticket{animation:none}}
+@media print{*{color-scheme:light}.strip,.mast,.rail,.pane-head,.deck,.bottom,.foot,.oracle{display:none!important}
+body,main,.grid,.chamber,.portal,.cab{position:static;display:block!important;padding:0;margin:0;background:#fff;border:0;clip-path:none;min-height:0;box-shadow:none}.chamber:before{display:none}.cab{visibility:visible}.ticket{margin:1cm auto;width:8cm;max-width:100%;border:3px double #171717;color:#171717;background:#fff;transform:none;animation:none;box-shadow:none}.ticket h2{font-size:22pt}.ticket p{font-size:13pt}}
+</style></head><body><main>
+<div class="strip"><span class="brand"><i aria-hidden="true"></i> AVGRS / SYBIL ENGINE</span><span>ORACULAR FARE BUREAU · SERIES IV</span></div>
+<header class="mast"><div><p class="eyebrow">Institute of Vertical Peer Review / Cabin 404</p><h1>The fortune <i>lift</i></h1></div><p>A token folds a future into paper. Each floor keeps a different future.</p></header>
+<div class="grid"><aside class="rail left"><section class="pane"><div class="pane-head"><h2>Fare coupler</h2><small>IN / 01</small></div><div class="kiosk"><label for="destination">Destination seal</label><select id="destination"></select><div class="buttons"><button type="button" id="ride"><span class="coin" aria-hidden="true">1</span> Insert token &amp; ride</button></div><p id="narration" role="status">The porter folds your token through its own reflection. Choose the floor that owes you an answer.</p></div></section>
+<section class="pane"><div class="pane-head"><h2>Probability loom</h2><small>ψ / WARP</small></div><canvas id="coil" class="coil" role="img" aria-label="Four speculative filaments passing through the loom"></canvas></section></aside>
+<section class="pane chamber"><div class="pane-head"><h2>Oracular transit aperture</h2><small>PRISMATIC ESCROW / 404</small></div><div class="portal" id="portal"><canvas id="oracle" class="oracle" role="img" aria-label="Oracular aperture with four floor seals and a luminous geometric crystal"></canvas><div id="cab" class="cab" aria-hidden="true"><article id="ticket" class="ticket" aria-label="Fortune ticket"><div class="ticket-code"><span>AVGRS · SYBIL ENGINE</span><span id="serial"></span></div><div class="seal"><b id="symbol"></b><span id="seal"></span></div><h2 id="ticketName"></h2><p id="fortune"></p><span class="stock" id="stock"></span></article></div></div><div class="deck"><div><label>Phase floor</label> <strong id="floor">00</strong></div><strong id="plate">Submission Lobby</strong></div></section>
+<aside class="rail right"><section class="pane"><div class="pane-head"><h2>Fortune archive</h2><small>WALLET / IV</small></div><div class="wallet-head"><h2>Ticket wallet</h2><span id="count">0 of 4 collected</span></div><div class="census" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div id="stubs" aria-label="Collected tickets"></div><button id="print" class="print" type="button" hidden>Print this ticket</button></section><section class="pane"><div class="pane-head"><h2>Divination locus</h2><small>χ–PLANE</small></div><canvas id="locus" class="locus" role="img" aria-label="Synthetic bifurcation diagram of the selected floor"></canvas><div class="readouts"><div class="readout"><span>Aura bias</span><strong id="bias"></strong></div><div class="readout"><span>Prior residue</span><strong id="res"></strong></div></div></section></aside>
+</div><div class="bottom"><section class="pane"><div class="pane-head"><h2>Prophecy interferogram</h2><small>PROJECTED / RETURNING TOKEN</small></div><canvas id="trace" class="trace" role="img" aria-label="Two interfering oscillations of a fictional token"></canvas></section><section class="pane"><div class="pane-head"><h2>Die under impression</h2><small>ENGRAVER'S REGISTER</small></div><div class="plate"><b id="glyph" aria-hidden="true">≡</b><p id="motto">Thirteen seats · Companion fare</p></div></section></div><div class="foot"><span>AVGRS · SYNTHETIC FORTUNE APPARATUS</span><span>SYBIL / PENNY-OPERATED FUTURES</span></div></main><script>
+
+const floors=[
+  {code:'13',name:'More Baselines',title:'The extra chair',symbol:'≡',seal:'Thirteen seats',fortune:'You will meet a baseline whose baseline remembers you.',arrival:'Thirteen chairs are already taken. Each baseline has brought a baseline of its own. You stand.',stock:'Companion fare · comparisons travel free',dye:'#224b42',paper:'#dbe0ae'},
+  {code:'−2',name:'Office of Reviewer 2',title:'The pencilled amendment',symbol:'✎',seal:'Second opinion',fortune:'A stranger will improve your paper by suggesting a different paper.',arrival:'A pencil enters before its owner. At the reviewer’s suggestion the lift briefly considers becoming a staircase.',stock:'Amended fare · pencil marks accepted',dye:'#68413b',paper:'#f0d0a7'},
+  {code:'25',name:'Revision of the Revision',title:'The other colour',symbol:'Ⅱ',seal:'Duplicate issue',fortune:'Your future self has already returned this ticket with minor edits.',arrival:'Two copies of you board. One has incorporated the feedback on the feedback. Neither will let the other press the button.',stock:'Duplicate fare · retain both originals',dye:'#474063',paper:'#ded2ea'},
+  {code:'07',name:'Consensus (Closed)',title:'The silent seventh',symbol:'◇',seal:'Sealed edition',fortune:'Agreement is waiting behind this door. Its opening hours are under review.',arrival:'Seven is very quiet. The minutes are being revised. A ticket slides out under the door.',stock:'Visitor fare · admission indefinitely deferred',dye:'#683747',paper:'#efd0ca'}
+];
+const byId=id=>document.getElementById(id);
+const destination=byId('destination'),portal=byId('portal'),wallet=byId('stubs'),collected=new Map();
+let travel=0;
+for(const [index,f] of floors.entries()){destination.add(new Option(f.code+'  /  '+f.name,String(index)))}
+function display(index){
+  const floor=floors[index],ticket=byId('ticket');
+  byId('floor').textContent=floor.code;byId('plate').textContent=floor.name;
+  byId('serial').textContent='FL '+floor.code;byId('symbol').textContent=floor.symbol;byId('seal').textContent=floor.seal;byId('ticketName').textContent=floor.title;byId('fortune').textContent=floor.fortune;byId('stock').textContent=floor.stock;
+  ticket.style.setProperty('--stock',floor.paper);ticket.style.setProperty('--dye',floor.dye);
+  portal.classList.add('open');byId('cab').setAttribute('aria-hidden','false');byId('print').hidden=false;
+  for(const [key,stub] of collected)stub.setAttribute('aria-pressed',String(key===index)); redraw();
+}
+function collect(index){
+  const floor=floors[index];
+  if(!collected.has(index)){
+    const stub=document.createElement('button');stub.type='button';stub.className='stub';stub.textContent=floor.code+' / '+floor.seal;
+    stub.style.setProperty('--stock',floor.paper);stub.style.setProperty('--dye',floor.dye);
+    stub.addEventListener('click',()=>{clearTimeout(travel);destination.value=String(index);display(index);byId('narration').textContent=floor.fortune});
+    wallet.append(stub);collected.set(index,stub);byId('count').textContent=collected.size+' of '+floors.length+' collected';
+  }
+  display(index);byId('narration').textContent=floor.arrival;
+}
+byId('ride').addEventListener('click',()=>{
+  const index=Number(destination.value);clearTimeout(travel);
+  portal.classList.remove('open');byId('cab').setAttribute('aria-hidden','true');byId('print').hidden=true;
+  byId('plate').textContent='Token accepted';byId('narration').textContent='The fate coupler phase-locks to '+floors[index].name+'.';
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){collect(index)}else{travel=setTimeout(()=>collect(index),740)}
+});
+byId('print').addEventListener('click',()=>window.print());
+
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let phase=0;
+function field(id){const canvas=byId(id),w=canvas.clientWidth,h=canvas.clientHeight,r=Math.min(devicePixelRatio||1,2);if(!w||!h)return;const c=canvas.getContext('2d');if(canvas.width!==Math.round(w*r)||canvas.height!==Math.round(h*r)){canvas.width=Math.round(w*r);canvas.height=Math.round(h*r)}c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,w,h);return {c,w,h}}
+function line(c,p,col,width=1,fill=''){c.beginPath();p.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));if(fill){c.closePath();c.fillStyle=fill;c.fill()}c.strokeStyle=col;c.lineWidth=width;c.stroke()}
+function arc(c,x,y,r,a,b,col,width=1){c.beginPath();c.arc(x,y,Math.max(1,r),a,b);c.strokeStyle=col;c.lineWidth=width;c.stroke()}
+function mark(c,t,x,y,col,size=8,align='left'){c.font='600 '+size+'px Consolas,monospace';c.textAlign=align;c.fillStyle=col;c.fillText(t,x,y)}
+const tau=Math.PI*2,gold='#edc98e',pink='#f3abd7',violet='#ac81e9',muted='#907990';
+function oracle(index){
+ const o=field('oracle');if(!o)return;const {c,w,h}=o,cx=w*.50,cy=h*.51,r=Math.min(w*.355,h*.39);
+ const grad=c.createRadialGradient(cx,cy,1,cx,cy,r*1.55);grad.addColorStop(0,'#542951');grad.addColorStop(.55,'#26172f');grad.addColorStop(1,'#110e1c');c.fillStyle=grad;c.fillRect(0,0,w,h);
+ for(let i=0;i<100;i++){const sx=(i*73%179)/179*w,sy=(i*53%151)/151*h;const alpha=(i%6+2)/10;c.globalAlpha=alpha;c.fillStyle=i%3===0?pink:violet;c.fillRect(sx,sy,i%11===0?2:1,i%11===0?2:1)}c.globalAlpha=1;
+ const point=(radius,angle)=>[cx+Math.cos(angle)*radius,cy+Math.sin(angle)*radius];
+ for(let i=0;i<12;i++){const a=i*tau/12;line(c,[point(r*1.13,a),point(r*.85,a)],'#4c354c');line(c,[point(r*.78,a),point(r*.78,a+tau/3)],'#4e354c')}
+ for(const ratio of [.65,.83,.9,.96,1.05])arc(c,cx,cy,r*ratio,0,tau,ratio===.9?'#b99971':'#70536e',ratio===.83?2:1);
+ for(let i=0;i<96;i++){const a=i*tau/96;line(c,[point(r*(i%8===0?.89:.935),a),point(r*.96,a)],i%8===0?gold:'#866384',i%8===0?1.5:1)}
+ for(let i=0;i<4;i++){const a=i*tau/4-Math.PI/2+.15;arc(c,cx,cy,r*1.01,a+.03,a+.64,i===index?gold:violet,i===index?3:1.4);const [gx,gy]=point(r*1.05,a+.38);arc(c,gx,gy,3,0,tau,i===index?gold:violet,1.3)}
+ // Project the token crystal with its visible edges and translucent facets.
+ const tilt=phase*.025+index*.45,top=[cx,cy-r*.55],base=[cx,cy+r*.54],belt=Array.from({length:7},(_,i)=>{const a=i*tau/7+tilt;return [cx+Math.cos(a)*r*.43,cy+Math.sin(a)*r*.14]});
+ const faces=belt.map((p,i)=>[p,belt[(i+1)%7]]).sort((a,b)=>(a[0][1]+a[1][1])-(b[0][1]+b[1][1]));
+ faces.forEach(([a,b],i)=>{line(c,[top,a,b,top],i%2?pink:violet,1,i%2?'#533063b0':'#663852b3');line(c,[base,a,b,base],i%2?gold:violet,1,i%2?'#49304eaf':'#6d4250af')});
+ const corners=[[10,19,1],[w-10,19,-1],[10,h-13,1],[w-10,h-13,-1]];corners.forEach(([x,y,d],i)=>{const v=i<2?1:-1;line(c,[[x+18*d,y],[x,y],[x,y+17*v]],'#755d73');});
+ if(w>450){
+  const labels=[['A','BASELINE WELL'],['B','REVIEWER BIAS'],['C','REVISION ECHO'],['D','SILENT GATE']];
+  labels.forEach(([letter,name],i)=>{
+   const side=i%2?1:-1,row=i<2?-1:1,col=i===index?gold:muted;
+   const sy=cy+row*r*.67,sx=cx+side*r*.86,tx=side>0?w-16:16,dir=side>0?'right':'left';
+   line(c,[[sx,sy],[sx+side*11,sy-row*11],[tx,sy-row*11]],i===index?'#896e55':'#4e394e',1);
+   mark(c,letter+' / '+name,tx,sy-row*11-4,col,7,dir);
+  });
+  for(const side of [-1,1]){const anchor=side<0?17:w-17;for(let i=0;i<10;i++){const y=cy-18+i*4;line(c,[[anchor,y],[anchor-side*(i%3===0?9:5),y]],i===index*2?gold:'#60495f')}}
+ }
+ mark(c,'AXIS / SYB',18,36,muted,8);mark(c,'ECLIPTIC  '+String(17+index*23)+'°',w-18,36,muted,8,'right');
+ mark(c,'DIE  '+floors[index].code,18,h-22,gold,9);mark(c,'ESCROW FIELD',w-18,h-22,pink,8,'right');
+}
+function registers(index){
+ let o=field('coil');if(o){const {c,w,h}=o;for(let k=0;k<4;k++){const points=[];for(let i=0;i<=96;i++){const x=w*i/96,v=i/96;points.push([x,h*(.5+(.07+.25*Math.sin(v*Math.PI))*Math.sin(v*(11+index)+phase*.08+k*Math.PI/2))])}line(c,points,[gold,pink,violet,'#876481'][k],1.2)}for(let i=1;i<=12;i++){const x=w*i/13;line(c,[[x,h*.15],[x,h*.85]],'#73506c49')}}
+ o=field('locus');if(o){const {c,w,h}=o;line(c,[[w*.09,h*.87],[w*.93,h*.87]],muted);line(c,[[w*.09,h*.13],[w*.09,h*.87]],muted);for(let i=0;i<140;i++){const f=i/139,k=2.55+f*1.45;let x=.42+index*.02;for(let j=0;j<49;j++){x=k*x*(1-x);if(j>26){c.fillStyle=j%5?pink:gold;c.fillRect(w*(.10+.82*f),h*(.86-.72*x),1,1)}}}mark(c,'χ',w*.91,h*.98,muted,8)}
+ o=field('trace');if(o){const {c,w,h}=o;for(let x=0;x<w;x+=18)line(c,[[x,0],[x,h]],'#312339');for(let y=0;y<h;y+=15)line(c,[[0,y],[w,y]],'#312339');for(let k=0;k<2;k++){const points=[];for(let x=0;x<=w;x+=2){const a=x/w*52+phase*.1+k*.6;points.push([x,h*(.52+Math.sin(a*(.82+index*.06))*Math.cos(a*.09+k*.7)*(.30-k*.04))])}line(c,points,k?gold:violet,1.5)}}
+}
+function redraw(){const index=Number(destination.value);oracle(index);registers(index);byId('bias').textContent=(.27+index*.16).toFixed(2)+' Λ';byId('res').textContent=(8+index*11)+' grains';byId('glyph').textContent=floors[index].symbol;byId('motto').textContent=floors[index].seal+' · '+floors[index].stock.split(' · ')[0];Array.from(document.querySelectorAll('.census i')).forEach((led,i)=>led.classList.toggle('lit',collected.has(i)))}
+destination.addEventListener('change',redraw);new ResizeObserver(redraw).observe(document.querySelector('.grid'));setInterval(()=>{if(!reduced.matches&&!document.hidden){phase++;oracle(Number(destination.value));registers(Number(destination.value))}},260);redraw();
+</script></body></html>

@@ -1,2 +1,135 @@
 # AVGRS
-Autonomous agent swarm with gated verifier for research, base on Antigravity
+
+AVGRS (Autonomous Verifier-Gated Research Swarm) runs continual-learning experiments through Antigravity, Codex, or the OpenRouter API. Each batch proposes independent hypotheses, implements them in isolated Git worktrees, and sends verified candidates to a host GPU daemon for tiered evaluation. Results feed the next batch through a SQLite experiment graph.
+
+## Quick start
+
+1. Open **`avgrs_workspace/`** and start its dev container. The container bootstraps the inner Git repository. To initialize it manually, run `bash tools/init_workspace.sh` from `avgrs_workspace/`.
+2. On the **host**, prepare a local torchvision dataset root outside `avgrs_workspace/`. Include `MNIST/raw/`, `cifar-10-batches-py/`, and `cifar-100-python/` for all three tiers. Stage the data before launching the offline runner. From the host checkout root, build the benchmark image and start the daemon with Git, Python 3.12, PyYAML, and NVIDIA-enabled Docker.
+
+   ```sh
+   docker build -f hidden_benchmark/Dockerfile.gpu -t avgrs-gpu-bench:latest hidden_benchmark
+   python3 -m hidden_benchmark.daemon --workspace avgrs_workspace --data-dir /path/to/datasets
+   ```
+
+3. Use `/run-research-batch` in Antigravity or one of the standalone launchers below. Run `python3 tools/report.py` from the agent workspace to generate an HTML report.
+
+## Benchmark and report behavior
+
+The daemon mounts the dataset root read-only at `/data`. Each tier loads local data only and fails if its dataset is missing or unreadable. `telemetry.json` records the benchmark mode and each evaluated tier's data source, accuracy threshold, and epochs per task. Runs saved before provenance was recorded need a real-data rerun to establish their dataset source.
+
+The verifier reviews a diff generated from a specific commit. The workflow saves its decision in the experiment's `verification.json`. Submission pins the commit in the inner Git repository, and the host stages its committed `src/` tree for the GPU. Editing a candidate or helper after submission cannot change the queued run. For a manual benchmark, `submit_benchmark.py --force` explicitly records an operator override and still requires committed source.
+
+When upgrading, let the old daemon drain pending jobs and restart it before submitting new ones. The updated daemon rejects legacy live-path tickets with a resubmission diagnostic. Already completed results with matching real-data telemetry remain eligible for ranking.
+
+The HTML report shows a separate leaderboard for each tier. An experiment that evaluates on both MNIST and CIFAR-10 can appear in both, with its score on each dataset. The report and research selector use the same eligibility check against the experiment's telemetry. Completed manual runs can qualify when their real-data measurements pass this check. Historical results with missing or inconsistent provenance remain visible as unranked history. The selector retains its tier-aware choice of research parents.
+
+For a queue and container smoke test, start the daemon with `--synthetic` in place of `--data-dir`. Explicit synthetic runs keep diagnostics in `telemetry.json`. Successful or guardrail-aborted smoke runs appear as `SYNTHETIC` and contribute no research scores or seed candidates.
+
+## Run with an OpenRouter API key
+
+In a Bash terminal inside the agent container, set your key and choose a model ID from the [OpenRouter model directory](https://openrouter.ai/models). Rebuild an existing dev container or install the HTTP client there with `python3 -m pip install 'httpx>=0.27,<1'`.
+
+```bash
+read -rs -p 'OpenRouter API key: ' OPENROUTER_API_KEY && echo
+export OPENROUTER_API_KEY
+read -rp 'OpenRouter model ID (provider/model): ' OPENROUTER_MODEL
+export OPENROUTER_MODEL
+python3 tools/api_workflow.py --goal "Test bounded replay" --batch-size 1 --require-daemon
+```
+
+The launcher sends role instructions, scoped source and experiment snapshots to the selected endpoint. Before registering experiments, each batch makes billable requests to check a simulated search-tool round trip and strict JSON Schema output for both model tiers. To run just those checks, use `python3 tools/api_workflow.py --check-models`. In a batch, the research model can search local experiments and literature. Each worker receives its own test feedback, and only an approved commit can enter the benchmark queue.
+
+| Option | Use |
+| --- | --- |
+| `--model` or `OPENROUTER_MODEL` | Choose a model for all four roles. Override either tier with `--pro-model` (research and verification) or `--flash-model` (implementation and synthesis). |
+| `--mode pipelined --max-parallel 3` | Let each registered experiment advance as soon as it is ready, with up to three agent roles active. |
+| `--zdr` | Send OpenRouter's `provider.zdr` preference on every request, including probes. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
+| `--base-url` and `--api-key-env NAME` | Use another compatible Chat Completions endpoint. Specify its base URL, model ID and the name of its credential environment variable. The launcher appends `/chat/completions`. |
+
+The API launcher writes progress to stderr and a JSON summary to stdout, including request attempts, reported token counts, and returned model IDs. API keys are excluded from workspace-helper and smoke-test environments.
+
+## Run with Codex
+
+Install a current Codex CLI in the agent container and run `codex login` with your ChatGPT account. This local entry point uses managed OAuth through the [Codex App Server](https://developers.openai.com/codex/app-server#auth-endpoints). Codex owns token storage and refresh. Set `--codex-bin` if the executable is outside your PATH.
+
+```sh
+python3 tools/codex_workflow.py --check-auth
+python3 tools/codex_workflow.py --goal "Test bounded replay for class-incremental learning" --require-daemon
+```
+
+All three entry points share `research_batch.py` and the same database, seed selector, verifier gate, queue, synthesis, and cleanup. Codex uses a fresh thread per role and runs parallel roles up to `--max-parallel` (default 3). It uses the configured model with high effort for research and verification and low effort for implementation and synthesis. Override the models with `--pro-model` and `--flash-model`.
+
+| Role | Codex behavior |
+| --- | --- |
+| Researcher | Receives the assigned seed and prior-art snapshots. Can search SQLite through a read-only tool and use cached web search. Returns a structured proposal. |
+| Worker | Receives only its worktree snapshots. Returns Python file replacements for AVGRS to validate and apply under `src/`. A failed Stop check sends feedback to the same thread up to the configured attempt limit. |
+| Verifier | Receives the full hypothesis and diff and returns structured approval. AVGRS submits only approved experiments. |
+| Synthesizer | Receives terminal artifacts and returns a writeup and literature findings. AVGRS persists them and cleans up the worktree. |
+
+All three routes report deferred worktree IDs on submission failure or polling timeout. Codex writes phase logs to stderr and the batch summary as JSON to stdout. See `--help` for the batch and timeout options.
+
+## Scheduling modes
+
+Both modes select and register a single batch together. Choose `staged` (the default) to run shared phases or `pipelined` to let each experiment advance through implementation, verification, benchmark submission, and synthesis as soon as it is ready. The host daemon runs one benchmark at a time in either mode. Each pipeline stops after its assigned experiment, and `--batch-size` caps the experiments in the batch.
+
+- **Antigravity:** Use `/run-research-batch` and request pipelined mode. The workflow passes `"mode": "pipelined"` in `run_workflow`'s `Args`.
+- **Codex:** Run `python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined` from `avgrs_workspace/`. Waiting for a GPU result leaves `--max-parallel` capacity available for other roles.
+
+The benchmark polling timeout starts after all submissions in staged mode and after each experiment's submission in pipelined mode. If a benchmark is still pending at the deadline, the workflow reports it as deferred and retains the worktree.
+
+## Resume synthesis after the batch exits
+
+Every verifier-approved benchmark submission records a synthesis job in SQLite. It becomes ready when the GPU daemon records the benchmark's terminal status. The same job can be consumed by the original batch or by a later workflow. A consumer that stops mid-job releases its claim on shutdown or loses it when the lease expires.
+
+From `avgrs_workspace/`, use Codex to submit a batch and return after queueing, then start a separate consumer.
+
+```sh
+python3 tools/codex_workflow.py --goal "Test bounded replay" --detach-benchmark
+python3 tools/codex_workflow.py --watch-synthesis
+```
+
+Use `--synthesis-only` to process currently ready jobs and exit. The OpenRouter launcher accepts the same flags. In Antigravity, pass `"detach_benchmark": true` in the normal `run_workflow` arguments to submit and return. Invoke the same script with `"Args": {"synthesis_only": true}` to process ready results. Synthesis-only runs can start with the GPU daemon offline.
+
+Writeups and their telemetry are archived per run under `state/artifacts/experiments/<id>/runs/<run_id>/`. The latest writeup remains at `writeup.md` in the experiment directory. A transient synthesis or cleanup failure leaves the job open for retry, and a failed cleanup can reuse the saved synthesis. Resubmission of the same experiment waits for its open synthesis job to finish so the benchmark artifacts stay available. Synthetic benchmark jobs only need cleanup. Older verifier-approved results with matching telemetry and no writeup can be recovered in synthesis-only mode.
+
+## Live research dashboard
+
+From the checkout root on the research host, start the dashboard in its own terminal.
+
+```sh
+python3 avgrs_workspace/tools/dashboard.py
+```
+
+On that machine, open [http://127.0.0.1:8765](http://127.0.0.1:8765). For a remote research host, run this on your own machine and open the same URL while the SSH session stays connected.
+
+```sh
+ssh -N -L 8765:127.0.0.1:8765 user@research-host
+```
+
+The dashboard uses only Python's standard library. It reads the shared SQLite database, queue, and daemon heartbeat. New batches publish branch stages under `state/runs/`. The page refreshes every three seconds while visible. Use `--workspace /path/to/avgrs_workspace` to follow a different workspace, or `--port 8766` if port 8765 is busy. Point the SSH forward at the port you select on the host.
+
+## Where to look
+
+| Path | Role |
+| --- | --- |
+| `avgrs_workspace/tools/research_batch.py` | Shared batch state machine. |
+| `avgrs_workspace/tools/batch_workflow.py` | Antigravity `run_workflow` entry point. |
+| `avgrs_workspace/tools/codex_workflow.py` | Codex App Server entry point. |
+| `avgrs_workspace/tools/api_workflow.py` | OpenRouter and compatible Chat Completions entry point. |
+| `avgrs_workspace/tools/synthesis_queue.py` | Claims finished benchmark work and publishes synthesis and cleanup. |
+| `avgrs_workspace/tools/selector.py` | Picks disjoint seeds using benchmark tier, score, and exploration history. |
+| `avgrs_workspace/.agents/` | Agent instructions, slash workflows, and worker tool and Stop hooks. |
+| `avgrs_workspace/workspace/` | Baseline learner and fixed interface. Workers edit sibling `worktrees/<exp_id>/`. |
+| `avgrs_workspace/state/` | SQLite lineage and literature, benchmark queue, and per-experiment artifacts. |
+| `hidden_benchmark/` | Host-side daemon and GPU benchmark. The agent container only mounts `avgrs_workspace/`. |
+
+The batch engine validates and registers proposals sequentially. A worker must pass the Stop hook and receive verifier approval before the workflow queues its candidate. The workflow waits for terminal SQLite status before synthesis and cleanup.
+
+Run `python3 -m pytest tests/` from the checkout root for the repository tests. The full suite also uses CPU PyTorch, torchvision, PyYAML, Ruff, and browser-test dependencies.
+
+## TODO: follow-up fixes
+
+- Align literature search and ingestion across Antigravity, Codex, and OpenRouter, including source references and provenance.
+- Add exclusive GPU benchmark claims so multiple daemons cannot process the same ticket concurrently.
+- Improve GPU daemon crash recovery and reconciliation across benchmark tickets, Git references, telemetry, and SQLite. Until then, run only one GPU daemon per workspace.

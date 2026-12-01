@@ -23,10 +23,23 @@ for _p in (str(_PROJECT_ROOT), str(_BENCH_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from hidden_benchmark.guardrails import GuardrailMonitor, GuardrailViolation
-from hidden_benchmark.metrics import compute_cl_metrics
-from hidden_benchmark.tiers import (
+# The GPU image bind-mounts this package as /bench, without its package name.
+if _BENCH_ROOT.name != "hidden_benchmark":
+    _package_spec = importlib.util.spec_from_file_location(
+        "hidden_benchmark", _BENCH_ROOT / "__init__.py",
+        submodule_search_locations=[str(_BENCH_ROOT)],
+    )
+    if _package_spec is None or _package_spec.loader is None:
+        raise ImportError(f"Unable to load the benchmark package from {_BENCH_ROOT}")
+    _package = importlib.util.module_from_spec(_package_spec)
+    sys.modules["hidden_benchmark"] = _package
+    _package_spec.loader.exec_module(_package)
+
+from hidden_benchmark.guardrails import GuardrailMonitor, GuardrailViolation  # noqa: E402
+from hidden_benchmark.metrics import compute_cl_metrics  # noqa: E402
+from hidden_benchmark.tiers import (  # noqa: E402
     TierBenchmark,
+    resolve_data_dir,
     tier1_split_mnist,
     tier2_split_cifar10,
     tier3_hard_cl,
@@ -45,16 +58,22 @@ def _load_interface_module(candidate_path: Path) -> types.ModuleType:
         candidate_path.parent / "interface.py",
         _PROJECT_ROOT / "avgrs_workspace" / "workspace" / "src" / "interface.py",
     ]
+    if candidate_path.is_relative_to(Path("/candidate")):
+        candidates.insert(0, Path("/candidate/interface.py"))
     iface_file = next((p for p in candidates if p.is_file()), None)
     if iface_file is None:
         raise FileNotFoundError(
             f"Could not locate interface.py alongside {candidate_path} or in avgrs_workspace."
         )
 
-    if "src" not in sys.modules:
-        pkg = types.ModuleType("src")
-        pkg.__path__ = [str(iface_file.parent)]
-        sys.modules["src"] = pkg
+    # A CPU caller may run more than one candidate in this interpreter. Resolve
+    # all intra-src imports from this candidate's source tree on every load.
+    for name in list(sys.modules):
+        if name.startswith("src."):
+            del sys.modules[name]
+    pkg = types.ModuleType("src")
+    pkg.__path__ = [str(iface_file.parent if candidate_path.is_relative_to(iface_file.parent) else candidate_path.parent)]
+    sys.modules["src"] = pkg
 
     spec = importlib.util.spec_from_file_location("src.interface", str(iface_file))
     if spec is None or spec.loader is None:
@@ -70,10 +89,14 @@ def _load_candidate_class(candidate_path: Path) -> type[Any]:
     iface_mod = _load_interface_module(candidate_path)
     base_cls = iface_mod.BaseLearner
 
-    spec = importlib.util.spec_from_file_location("avgrs_candidate_mod", str(candidate_path))
+    source_root = sys.modules["src"].__path__[0]
+    module_path = candidate_path.relative_to(source_root).with_suffix("")
+    module_name = ".".join(("src", *module_path.parts))
+    spec = importlib.util.spec_from_file_location(module_name, str(candidate_path))
     if spec is None or spec.loader is None:
         raise ImportError(f"Unable to load candidate module from {candidate_path}")
     cand_mod = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = cand_mod
     spec.loader.exec_module(cand_mod)
 
     subclasses = [
@@ -160,6 +183,9 @@ def _evaluate_tier(
 
     return {
         "name": tier.name,
+        "data_source": tier.data_source,
+        "pass_threshold": tier.pass_threshold,
+        "epochs_per_task": tier.epochs_per_task,
         "passed": passed,
         "passed_threshold": passed,
         "avg_accuracy": round(float(cl_metrics["avg_accuracy"]), 6),
@@ -210,16 +236,21 @@ def run_benchmark(
     last_primary_score: float | None = None
 
     try:
+        data_dir = resolve_data_dir(data_dir, synthetic=synthetic)
         learner_cls = _load_candidate_class(candidate_path)
         clamped_max_tier = max(1, min(3, int(max_tier)))
         for tier_id in range(1, clamped_max_tier + 1):
             loader = TIER_LOADERS[tier_id]
-            tier_obj = loader(
-                device=chosen_device,
-                synthetic=synthetic,
-                offline=True,
-                data_dir=data_dir,
-            )
+            try:
+                tier_obj = loader(
+                    device=chosen_device,
+                    synthetic=synthetic,
+                    data_dir=data_dir,
+                )
+            except torch.cuda.OutOfMemoryError:
+                raise
+            except Exception as exc:
+                raise RuntimeError(f"Unable to load tier {tier_id} data: {exc}") from exc
             tier_res = _evaluate_tier(
                 learner_cls=learner_cls,
                 tier=tier_obj,
@@ -228,7 +259,8 @@ def run_benchmark(
             )
             tiers_out[f"tier{tier_id}"] = tier_res
             tier_reached = tier_id
-            last_primary_score = float(tier_res["primary_score"])
+            if not synthetic:
+                last_primary_score = float(tier_res["primary_score"])
             if not tier_res["passed"]:
                 break
     except torch.cuda.OutOfMemoryError as exc:
@@ -255,6 +287,7 @@ def run_benchmark(
     telemetry = {
         "experiment_id": exp_id,
         "commit_hash": commit_hash,
+        "benchmark_mode": "synthetic" if synthetic else "real",
         "status": status,
         "abort_reason": abort_reason,
         "tier_reached": tier_reached,
@@ -279,11 +312,16 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", default="/out/telemetry.json")
     parser.add_argument("--hparams", default="{}")
     parser.add_argument("--device", default=None)
-    parser.add_argument("--synthetic", action="store_true")
+    data_source = parser.add_mutually_exclusive_group(required=True)
+    data_source.add_argument(
+        "--data-dir", type=Path, help="Local torchvision dataset root for real evaluation"
+    )
+    data_source.add_argument(
+        "--synthetic", action="store_true", help="Run a synthetic pipeline check"
+    )
     parser.add_argument("--max-tier", type=int, default=3)
     parser.add_argument("--vram-cap", type=float, default=0.80)
     parser.add_argument("--min-steps-per-sec", type=float, default=1.0)
-    parser.add_argument("--data-dir", default=None)
     return parser
 
 
@@ -305,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         max_tier=args.max_tier,
         vram_cap_fraction=args.vram_cap,
         min_steps_per_sec=args.min_steps_per_sec,
-        data_dir=Path(args.data_dir) if args.data_dir else None,
+        data_dir=args.data_dir,
     )
     print(json.dumps(tel, indent=2))
     return 0 if tel["status"] in {"COMPLETED", "ABORTED"} else 1

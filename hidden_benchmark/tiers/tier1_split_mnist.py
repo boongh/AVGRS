@@ -12,6 +12,7 @@ from hidden_benchmark.tiers import (
     TierBenchmark,
     build_synthetic_split_tasks,
     make_task_spec,
+    resolve_data_dir,
 )
 
 
@@ -43,12 +44,13 @@ def _load_local_split_mnist(data_dir: Path, batch_size: int) -> list[TaskData]:
 
 def load_tier(
     device: str = "cpu",
-    synthetic: bool = True,
+    synthetic: bool = False,
     offline: bool = True,
     batch_size: int = 32,
     data_dir: str | Path | None = None,
 ) -> TierBenchmark:
-    """Build Tier 1 Split-MNIST continual-learning benchmark."""
+    """Build Split-MNIST or its explicit synthetic equivalent, always offline."""
+    root = resolve_data_dir(data_dir, synthetic=synthetic)
     spec = make_task_spec(
         input_shape=(1, 28, 28),
         num_classes=10,
@@ -56,15 +58,7 @@ def load_tier(
         device=device,
     )
 
-    tasks: list[TaskData] | None = None
-    if not synthetic and data_dir is not None:
-        try:
-            tasks = _load_local_split_mnist(Path(data_dir), batch_size=batch_size)
-        except (RuntimeError, FileNotFoundError, OSError):
-            if not offline:
-                raise
-
-    if tasks is None:
+    if root is None:
         tasks = build_synthetic_split_tasks(
             input_shape=(1, 28, 28),
             num_classes=10,
@@ -75,6 +69,8 @@ def load_tier(
             seed=1001,
             noise_std=0.35,
         )
+    else:
+        tasks = _load_local_split_mnist(root, batch_size=batch_size)
 
     return TierBenchmark(
         name="tier_1_split_mnist",
@@ -85,4 +81,5 @@ def load_tier(
         epochs_per_task=2 if not synthetic else 1,
         task_agnostic_eval=False,
         timeout_sec=120.0,
+        data_source="synthetic" if synthetic else "mnist",
     )

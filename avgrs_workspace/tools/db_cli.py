@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso
+from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
 
 VALID_RELATIONS = ("EXTENDS", "PIVOTS_FROM", "CONTRADICTS", "COMBINES")
 VALID_LIT_CATEGORIES = ("KNOWN_BASELINE", "KNOWN_DEAD_END", "RELATED_PRIOR_ART")
@@ -26,6 +27,7 @@ VALID_STATUSES = (
     "QUEUED",
     "RUNNING",
     "COMPLETED",
+    "SYNTHETIC",
     "ABORTED",
     "FAILED",
 )
@@ -78,6 +80,23 @@ CREATE TABLE IF NOT EXISTS experiment_literature (
     lit_id TEXT NOT NULL REFERENCES literature(lit_id) ON DELETE CASCADE,
     PRIMARY KEY(exp_id, lit_id)
 );
+
+CREATE TABLE IF NOT EXISTS synthesis_jobs (
+    run_id TEXT PRIMARY KEY,
+    exp_id TEXT NOT NULL REFERENCES experiments(exp_id) ON DELETE CASCADE,
+    commit_hash TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    available_at REAL NOT NULL,
+    claim_token TEXT,
+    lease_until REAL,
+    writeup_markdown TEXT,
+    completed_at REAL,
+    last_error TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_synthesis_active
+    ON synthesis_jobs(exp_id) WHERE completed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_synthesis_experiment ON synthesis_jobs(exp_id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS experiments_fts USING fts5(
     exp_id UNINDEXED,
@@ -163,7 +182,7 @@ def init_db(
 ) -> dict[str, Any]:
     """Idempotently initialize tables, FTS5 virtual tables, and triggers."""
     target = _resolve_db_path(db_path=db_path, workspace_root=workspace_root)
-    with get_connection(db_path=target) as conn:
+    with closing(get_connection(db_path=target)) as conn, conn:
         conn.executescript(SCHEMA_SQL)
         conn.commit()
     return {"ok": True, "db_path": str(target)}
@@ -195,13 +214,24 @@ def propose_experiment(
     lit_ids: list[str] | None = None,
     db_path: str | Path | None = None,
     workspace_root: str | Path | None = None,
+    *,
+    secondary_parent: str | None = None,
+    unique_title: bool = False,
 ) -> dict[str, Any]:
-    """Insert a PROPOSED experiment with optional parent edge and literature links."""
+    """Insert a proposal, its lineage edges, and literature links atomically."""
     if relation not in VALID_RELATIONS:
         raise ValueError(f"Invalid relation {relation!r}; expected one of {VALID_RELATIONS}")
+    if secondary_parent and (relation != "COMBINES" or not parent or parent == secondary_parent):
+        raise ValueError("A secondary parent requires COMBINES and a distinct primary parent")
     init_db(db_path=db_path, workspace_root=workspace_root)
     now = utc_now_iso()
     with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if unique_title:
+            normalized = " ".join(title.casefold().split())
+            existing_titles = conn.execute("SELECT title FROM experiments")
+            if any(" ".join(row[0].casefold().split()) == normalized for row in existing_titles):
+                raise ValueError(f"Experiment title already exists: {title}")
         chosen_id = exp_id or _next_id(conn, "experiments", "exp_id", "exp_")
         conn.execute(
             """
@@ -211,13 +241,13 @@ def propose_experiment(
             """,
             (chosen_id, title, hypothesis, hypothesis_path, now, now),
         )
-        if parent:
+        for parent_id in filter(None, (parent, secondary_parent)):
             conn.execute(
                 """
                 INSERT INTO edges (src_exp_id, dst_exp_id, relation, rationale, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
-                (parent, chosen_id, relation, rationale, now),
+                (parent_id, chosen_id, relation, rationale, now),
             )
         for lit_id in lit_ids or []:
             clean_lit = lit_id.strip()
@@ -242,23 +272,28 @@ def add_literature(
     workspace_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Insert a literature or known dead-end record."""
-    if category not in VALID_LIT_CATEGORIES:
-        raise ValueError(f"Invalid category {category!r}; expected one of {VALID_LIT_CATEGORIES}")
     init_db(db_path=db_path, workspace_root=workspace_root)
-    now = utc_now_iso()
     with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
-        chosen_id = lit_id or _next_id(conn, "literature", "lit_id", "lit_")
-        conn.execute(
-            """
-            INSERT INTO literature (
-                lit_id, title, category, summary, source_ref, artifact_path, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (chosen_id, title, category, summary, source_ref, artifact_path, now),
+        conn.execute("BEGIN IMMEDIATE")
+        chosen_id = insert_literature(
+            conn, title, category, summary, lit_id=lit_id, source_ref=source_ref, artifact_path=artifact_path,
         )
         conn.commit()
         row = conn.execute("SELECT * FROM literature WHERE lit_id = ?", (chosen_id,)).fetchone()
     return dict(row)
+
+
+def insert_literature(conn, title, category, summary, *, lit_id=None, source_ref=None, artifact_path=None):
+    """Insert within the caller's write transaction and return the assigned ID."""
+    if category not in VALID_LIT_CATEGORIES:
+        raise ValueError(f"Invalid category {category!r}; expected one of {VALID_LIT_CATEGORIES}")
+    chosen_id = lit_id or _next_id(conn, "literature", "lit_id", "lit_")
+    conn.execute(
+        """INSERT INTO literature (lit_id, title, category, summary, source_ref, artifact_path, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (chosen_id, title, category, summary, source_ref, artifact_path, utc_now_iso()),
+    )
+    return chosen_id
 
 
 def link_literature(
@@ -322,6 +357,8 @@ def finalize_experiment(
     error_log_path: str | None = None,
     db_path: str | Path | None = None,
     workspace_root: str | Path | None = None,
+    *,
+    hypothesis_path: str | None = None,
 ) -> dict[str, Any]:
     """Finalize benchmark outcome and telemetry fields on an experiment."""
     if status not in VALID_STATUSES:
@@ -337,6 +374,7 @@ def finalize_experiment(
         "diff_path": diff_path,
         "telemetry_path": telemetry_path,
         "error_log_path": error_log_path,
+        "hypothesis_path": hypothesis_path,
     }
     for key, val in optional_fields.items():
         if val is not None:
@@ -497,7 +535,7 @@ def get_experiment(
     workspace_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Get a single experiment along with its direct edges and linked literature."""
-    with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
         exp_row = conn.execute("SELECT * FROM experiments WHERE exp_id = ?", (exp_id,)).fetchone()
         if exp_row is None:
             raise KeyError(f"Experiment not found: {exp_id}")
@@ -527,7 +565,7 @@ def get_experiment_by_session(
     workspace_root: str | Path | None = None,
 ) -> dict[str, Any] | None:
     """Lookup experiment bound to a worker session ID."""
-    with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
         row = conn.execute(
             "SELECT * FROM experiments WHERE worker_session_id = ?",
             (session_id,),
@@ -590,6 +628,8 @@ def set_status(
     telemetry_path: str | None = None,
     db_path: str | Path | None = None,
     workspace_root: str | Path | None = None,
+    *,
+    hypothesis_path: str | None = None,
 ) -> dict[str, Any]:
     """Update experiment status and optional artifact paths."""
     return finalize_experiment(
@@ -599,6 +639,7 @@ def set_status(
         diff_path=diff_path,
         commit_hash=commit_hash,
         telemetry_path=telemetry_path,
+        hypothesis_path=hypothesis_path,
         db_path=db_path,
         workspace_root=workspace_root,
     )
@@ -670,6 +711,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_prop.add_argument("--exp-id")
     p_prop.add_argument("--hypothesis-path")
     p_prop.add_argument("--parent")
+    p_prop.add_argument("--secondary-parent")
+    p_prop.add_argument("--unique-title", action="store_true")
     p_prop.add_argument("--relation", default="EXTENDS", choices=VALID_RELATIONS)
     p_prop.add_argument("--rationale")
     p_prop.add_argument("--lit-ids", action="append", default=[])
@@ -756,6 +799,8 @@ def main(argv: list[str] | None = None) -> int:
                 exp_id=args.exp_id,
                 hypothesis_path=args.hypothesis_path,
                 parent=args.parent,
+                secondary_parent=args.secondary_parent,
+                unique_title=args.unique_title,
                 relation=args.relation,
                 rationale=args.rationale,
                 lit_ids=lit_ids,

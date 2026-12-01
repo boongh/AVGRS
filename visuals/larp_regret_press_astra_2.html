@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The Regret Exchange · AVGRS</title>
+<style>
+:root{color-scheme:dark;--wine:#2b101d;--well:#381723;--line:#714554;--gold:#efc489;--rose:#f5c3c3;--ivory:#fff0dc;--dust:#d2acb1;--serif:"Baskervville",Georgia,serif;--mono:"Courier Prime",Consolas,monospace;font:16px/1.45 "Work Sans",Arial,sans-serif;background:var(--wine);color:var(--ivory)}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 12%,#532133 0,transparent 48%)}main{max-width:1360px;margin:auto;padding:0 clamp(18px,5vw,82px) 28px}.top,.top-left,.eyeline,.quote-meta,.plot-head,.key,.folio,.ticket-head,.note-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}.top{padding:20px 0;border-bottom:1px solid var(--line)}.top-left{justify-content:flex-start;gap:10px;font-weight:700}.sig{border:1px solid var(--gold);color:var(--gold);display:grid;place-items:center;width:27px;height:27px;border-radius:50%;font:italic bold 1rem var(--serif)}.micro,.eyeline,.key,.folio,.ticket-head,.quote-meta,.controls button,.quote-diff,.note-foot,.market{font:400 .69rem/1.45 var(--mono);text-transform:uppercase;letter-spacing:.09em}.micro,.eyeline,.key,.folio,.quote-meta,.market{color:var(--dust)}.market::before{content:"";display:inline-block;width:7px;height:7px;background:var(--gold);margin-right:8px;border-radius:50%}.heading{margin:clamp(26px,4vw,58px) 0 23px}.eyeline{justify-content:flex-start;color:var(--gold);margin-bottom:10px}h1,h2,p{margin:0}h1{font:normal clamp(3.3rem,7vw,7.1rem)/.97 var(--serif);letter-spacing:-.065em}h1 em{color:var(--rose);font-weight:normal}.board{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.15fr);gap:clamp(18px,3vw,48px);align-items:start}.issue{margin-top:3px;color:#542437;position:relative;background-color:#eccdc0;background-image:repeating-linear-gradient(29deg,transparent 0 5px,#95557120 5px 6px,transparent 6px 8px);border:5px solid #edcdbe;outline:1px solid #cfa294;outline-offset:2px;isolation:isolate}.issue::before,.issue::after{content:"";position:absolute;inset:4px;border:1px solid #986873;pointer-events:none}.issue::after{inset:8px}.issue-inner{padding:clamp(16px,2vw,30px)}.ticket-head,.note-foot{font-weight:bold;font-size:.58rem;color:#70374a}.ticket-head span:last-child,.note-foot span:last-child{text-align:right}.note-title{text-align:center;font:italic clamp(1.55rem,2.65vw,3.1rem)/1.1 var(--serif);margin:10px 0 0}.note-art{width:100%;display:block;margin:-4px 0 -2px}.note-foot{border-top:3px double #986873;padding-top:7px}.ticker-line{margin-top:19px;display:grid;grid-template-columns:repeat(2,1fr);border-block:1px solid var(--line)}.ticker-line div{padding:12px 0}.ticker-line div+div{border-left:1px solid var(--line);padding-left:18px}.ticker-line strong{display:block;font:normal clamp(1.3rem,2.3vw,2.25rem)/1.15 var(--serif);margin-top:4px;color:var(--gold)}.quote-meta{border-bottom:1px solid var(--line);padding:0 0 8px}.quote-meta span:last-child{color:var(--gold)}.quote{font:normal clamp(3rem,5.7vw,6rem)/1 var(--serif);letter-spacing:-.07em}.quote small{font:italic .32em var(--serif);letter-spacing:0;color:var(--dust)}.quote-wrap{display:flex;align-items:baseline;gap:12px;margin:10px 0 20px}.quote-diff{color:var(--gold);font-size:.66rem;letter-spacing:.015em}.plot-head h2,.register h2{font:normal 1.35rem/1.2 var(--serif)}.controls{display:flex;gap:3px}.controls button{background:transparent;color:var(--dust);border:1px solid var(--line);font-size:.63rem;letter-spacing:.015em;padding:6px 8px;cursor:pointer}.controls button[aria-pressed=true]{background:var(--gold);color:var(--wine);border-color:var(--gold)}button:focus-visible{outline:3px solid #fff0dc;outline-offset:3px}#chart{width:100%;height:auto;display:block;margin-top:8px}.key{font-size:.6rem}.register{margin-top:32px}.register h2{margin-bottom:10px}.rows{width:100%;border-collapse:collapse;text-align:left}.rows th,.rows td{border-top:1px solid var(--line);padding:9px 8px;font-size:.78rem}.rows th{font:400 .61rem/1.4 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dust)}.rows td:first-child,.rows th:first-child{padding-left:0}.rows td:nth-child(3),.rows td:last-child,.rows th:nth-child(3),.rows th:last-child{text-align:right}.rows td:last-child{font-family:var(--mono);color:var(--gold)}.folio{border-top:3px double var(--line);padding-top:9px;margin-top:16px;font-size:.6rem}
+@media(max-width:800px){.board{grid-template-columns:1fr 1fr;gap:18px}.quote-diff{font-size:.59rem}.plot-head{flex-wrap:wrap}.note-title{margin-top:16px}}@media(max-width:650px){.board{grid-template-columns:1fr}.quote-wrap{margin-bottom:12px}.note-art{max-height:162px}.heading{margin-top:26px}.register{margin-top:22px}.top{gap:8px}.top-left{font-size:.9rem}.market{font-size:.54rem}.quote-meta{margin-top:4px}.rows th,.rows td{padding:8px 3px}.rows td{font-size:.69rem}.controls button{min-height:32px}}@media(prefers-reduced-motion:no-preference){.controls button{transition:background-color .18s}}
+</style></head>
+<body><main><header class="top"><div class="top-left"><span class="sig" aria-hidden="true">R</span> AVGRS Exchange</div><span class="market">Forward desk open</span></header>
+<div class="heading"><div class="eyeline">Office of speculative liabilities</div><h1>The Regret <em>Exchange</em></h1></div>
+<div class="board"><section aria-label="Current specimen and liabilities"><div class="issue"><div class="issue-inner"><div class="ticket-head"><span>AF / Series F3</span><span>Bureau of unrun experiments</span></div><div class="note-title">Bearer of Future Regret</div>
+<svg id="note" class="note-art" viewBox="0 0 480 164" role="img" aria-label="An engraved security note for one unit of unearned regret, with three interlocking guilloché rosettes."><g id="engraving" fill="none" stroke="#8d5367"></g><ellipse cx="240" cy="79" rx="31" ry="42" fill="#ebcbbd" stroke="#965e70"/><ellipse cx="240" cy="79" rx="27" ry="38" fill="none" stroke="#965e70" stroke-dasharray="1 3"/><text x="237" y="102" text-anchor="middle" fill="#602d42" font-family="Georgia,serif" font-size="72" font-style="italic">1</text><g fill="#713a4d" font-family="Georgia,serif" font-size="17" text-anchor="middle"><text x="66" y="85">RP</text><text x="414" y="85">08</text></g><text x="240" y="157" text-anchor="middle" fill="#70374a" font-family="monospace" font-size="9" letter-spacing="2">REDEEMABLE YESTERDAY</text></svg>
+<div class="note-foot"><span>Printed under seal / Type 08-R</span><span>Nº 000 816</span></div></div></div>
+<div class="ticker-line"><div><span class="micro">Shortfall reserve</span><strong>⅞ of an omen</strong></div><div><span class="micro">Delivery</span><strong>Last Thursday</strong></div></div></section>
+<section aria-label="Fictional market quote"><div class="quote-meta"><span>Forward regret / RGT</span><span>Indicative fixing</span></div>
+<div class="quote-wrap"><div class="quote"><span id="quote">108.62</span> <small>R₋₁</small></div><span id="delta" class="quote-diff">↗ 4.12 at close</span></div>
+<div class="plot-head"><h2>Impression curve</h2><div class="controls" role="group" aria-label="Chart window"><button data-index="0" aria-pressed="true">1 shift</button><button data-index="1" aria-pressed="false">1 week</button><button data-index="2" aria-pressed="false">1 era</button></div></div>
+<svg id="chart" viewBox="0 0 550 142" role="img" aria-label="Illustrative impression curve over one shift"><defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#da917a" stop-opacity=".44"/><stop offset="1" stop-color="#da917a" stop-opacity="0"/></linearGradient></defs><g stroke="#784651" stroke-width=".7" stroke-dasharray="2 4"><path d="M2 14h544M2 48h544M2 82h544M2 116h544"/></g><path id="area" fill="url(#shade)"/><path id="trace" fill="none" stroke="#efc489" stroke-width="2.5"/><circle id="spot" r="4" fill="#f5c3c3" stroke="#441c2c" stroke-width="2"/></svg>
+<div class="key"><span id="start">Yesterday / opening</span><span id="end">Yesterday / close</span></div></section></div>
+<section class="register"><h2>Settlements</h2><table class="rows"><thead><tr><th scope="col">Instrument</th><th scope="col">Counterparty</th><th scope="col">Maturity</th><th scope="col">Position</th></tr></thead><tbody><tr><td>Already Void Note</td><td>Omen intake</td><td>Pre-issue</td><td>+038</td></tr><tr><td>Expired Forecast</td><td>Date inverter</td><td>Last shift</td><td>−012</td></tr><tr><td>Hypothetical Witness</td><td>Void archive</td><td>Indefinite</td><td>+001</td></tr></tbody></table></section>
+<footer class="folio"><span>AVGRS / Regret Press</span><span>Fictional exchange circular</span></footer></main>
+<script>
+const ns='http://www.w3.org/2000/svg',engraving=document.getElementById('engraving');
+function rosette(cx,cy,rx,ry,lobes,depth,lines){
+  for(let line=0;line<lines;line++){
+    const path=document.createElementNS(ns,'path');
+    const points=[];
+    for(let i=0;i<=900;i++){
+      const t=i*Math.PI*2/900;
+      const radius=1+depth*Math.cos(lobes*t+line*.37);
+      const scale=1-line*.023;
+      points.push((i?'L':'M')+(cx+Math.cos(t)*rx*radius*scale).toFixed(2)+' '+(cy+Math.sin(t)*ry*radius*scale).toFixed(2));
+    }
+    path.setAttribute('d',points.join('')+'Z');path.setAttribute('stroke-width','.55');engraving.append(path);
+  }
+}
+rosette(240,79,137,58,44,.16,14);rosette(66,79,50,39,24,.17,12);rosette(414,79,50,39,24,.17,12);
+const windows=[
+  {base:[81,78,82,66,71,65,43,50,33,36,24,25],quote:'108.62',delta:'↗ 4.12 at close',start:'Yesterday / opening',end:'Yesterday / close',name:'one shift'},
+  {base:[30,39,21,43,51,46,66,57,54,81,71,75],quote:'96.03',delta:'↘ 8.47 at close',start:'Week −2 / opening',end:'Week −1 / close',name:'one week'},
+  {base:[78,61,72,25,47,75,96,60,59,83,61,38],quote:'102.17',delta:'↗ 2.09 at close',start:'First impression',end:'Last known era',name:'one era'}
+];
+function showWindow(index){
+  const record=windows[index],points=[];
+  for(let i=0;i<=99;i++){
+    const position=i/9,segment=Math.min(10,Math.floor(position)),f=position-segment;
+    const trend=record.base[segment]*(1-f)+record.base[segment+1]*f;
+    const y=trend+Math.sin(i*1.7+index)*4+Math.cos(i*.69)*3;
+    points.push([(3+i*5.48).toFixed(2),y.toFixed(2)]);
+  }
+  const path=points.map((p,i)=>(i?'L':'M')+p.join(' ')).join('');
+  document.getElementById('area').setAttribute('d',path+'V139H3Z');document.getElementById('trace').setAttribute('d',path);
+  const last=points.at(-1),spot=document.getElementById('spot');spot.setAttribute('cx',last[0]);spot.setAttribute('cy',last[1]);
+  for(const key of ['quote','delta','start','end'])document.getElementById(key).textContent=record[key];
+  document.getElementById('chart').setAttribute('aria-label','Illustrative impression curve over '+record.name+', '+record.delta);
+  document.querySelectorAll('.controls button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+}
+document.querySelectorAll('.controls button').forEach(b=>b.addEventListener('click',()=>showWindow(Number(b.dataset.index))));showWindow(0);
+</script></body></html>

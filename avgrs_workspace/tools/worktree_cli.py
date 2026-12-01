@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +18,8 @@ _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root
-from tools.db_cli import bind_session, get_experiment, set_status
+from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
+from tools.db_cli import bind_session, get_connection, get_experiment, set_status  # noqa: E402
 
 EXP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
@@ -116,7 +119,15 @@ def create_worktree(
     if db_path.is_file() and exp_record is not None:
         if session_id:
             bind_session(exp_id=exp_id, session_id=session_id, db_path=db_path)
-        set_status(exp_id=exp_id, status="IN_PROGRESS", db_path=db_path)
+        hypothesis_path = artifact_hyp_path.resolve()
+        if hypothesis_path.is_relative_to(ws_root):
+            hypothesis_path = hypothesis_path.relative_to(ws_root)
+        set_status(
+            exp_id=exp_id,
+            status="IN_PROGRESS",
+            hypothesis_path=exp_record["hypothesis_path"] or hypothesis_path.as_posix(),
+            db_path=db_path,
+        )
 
     return {
         "exp_id": exp_id,
@@ -144,6 +155,12 @@ def export_diff(
 
     if not wt_path.is_dir():
         raise FileNotFoundError(f"Worktree not found: {wt_path}")
+    editable = ("PROPOSED", "IN_PROGRESS", "IMPL_READY")
+    if db_path.is_file():
+        with closing(get_connection(db_path=db_path)) as conn:
+            row = conn.execute("SELECT status FROM experiments WHERE exp_id=?", (exp_id,)).fetchone()
+        if row and row["status"] not in editable:
+            raise ValueError(f"Experiment {exp_id} is {row['status']}; its exported revision is frozen")
 
     base_commit = _run_git(
         workspace_dir,
@@ -175,9 +192,14 @@ def export_diff(
                 ],
             )
 
-    diff_proc = _run_git(wt_path, ["diff", diff_base, "--", "src/"])
-    diff_text = diff_proc.stdout
     commit_hash = _run_git(wt_path, ["rev-parse", "HEAD"]).stdout.strip()
+    revisions = [diff_base, commit_hash] if commit else [diff_base]
+    diff_proc = subprocess.run(
+        ["git", "-C", str(wt_path), "--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv",
+         *revisions, "--", "src/"],
+        capture_output=True, check=True,
+    )
+    diff_bytes = diff_proc.stdout
 
     target_out = (
         Path(out_path)
@@ -185,27 +207,38 @@ def export_diff(
         else resolve_path(cfg, "experiments_artifacts_dir") / exp_id / "candidate.diff"
     )
     target_out.parent.mkdir(parents=True, exist_ok=True)
-    target_out.write_text(diff_text, encoding="utf-8")
-
-    if db_path.is_file():
-        try:
-            rec = get_experiment(exp_id, db_path=db_path)
-            set_status(
-                exp_id=exp_id,
-                status=rec["experiment"]["status"],
-                diff_path=str(target_out.resolve()),
-                commit_hash=commit_hash,
-                db_path=db_path,
+    with ExitStack() as stack:
+        if db_path.is_file():
+            conn = stack.enter_context(closing(get_connection(db_path=db_path)))
+            stack.enter_context(conn)
+            # Serialize publication with queue submission, preserving the lifecycle state.
+            updated = conn.execute(
+                """UPDATE experiments SET diff_path=?, commit_hash=?, updated_at=?
+                   WHERE exp_id=? AND status IN (?, ?, ?)""",
+                (str(target_out.resolve()), commit_hash, utc_now_iso(), exp_id, *editable),
             )
-        except KeyError:
-            pass
+            if not updated.rowcount and conn.execute(
+                "SELECT 1 FROM experiments WHERE exp_id=?", (exp_id,)
+            ).fetchone():
+                raise ValueError(f"Experiment {exp_id} advanced during export; its exported revision is frozen")
+        staging = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=target_out.parent)))
+        temp_diff = staging / "export.diff"
+        review_path = None
+        if commit:
+            # Keep the exact review input even if another export refreshes candidate.diff.
+            review_path = target_out.with_name(f"candidate-{hashlib.sha256(diff_bytes).hexdigest()}.diff")
+            temp_diff.write_bytes(diff_bytes)
+            temp_diff.replace(review_path)
+        temp_diff.write_bytes(diff_bytes)
+        temp_diff.replace(target_out)
 
     return {
         "exp_id": exp_id,
         "diff_path": str(target_out.resolve()),
+        "review_diff_path": str(review_path.resolve()) if review_path else None,
         "commit_hash": commit_hash,
-        "bytes": len(diff_text.encode("utf-8")),
-        "has_changes": bool(diff_text.strip()),
+        "bytes": len(diff_bytes),
+        "has_changes": bool(diff_bytes.strip()),
     }
 
 

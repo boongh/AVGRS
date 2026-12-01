@@ -1,17 +1,29 @@
 ---
-description: Run one or more closed-loop continual-learning research iterations from hypothesis to benchmark synthesis.
+description: Run a verifier-gated continual-learning research batch through Antigravity Dynamic Workflows.
 ---
 
-# Run Research Batch Workflow
+# Run Research Batch
 
-Execute the 7-stage AVGRS v0.4 verifier-gated research loop:
+Invoke Antigravity `run_workflow` with the following fields. Resolve both paths to absolute paths in the Antigravity workspace.
 
-1. **Orchestrator**: Inspect `state/state.db` (`python3 tools/db_cli.py list`, `python3 tools/db_cli.py search --query "<keywords>"`) and check daemon heartbeat (`state/queue/.daemon_heartbeat`).
-2. **Researcher**: Query prior lineage (`python3 tools/db_cli.py search --query "<keywords>"`, `python3 tools/db_cli.py context --exp-id <exp_id> --hops 2`), avoid `KNOWN_DEAD_END` entries, run `python3 tools/db_cli.py propose --title "..." --hypothesis "..."` to allocate `<exp_id>`, and write `state/artifacts/experiments/<exp_id>/HYPOTHESIS.md`.
-3. **Worktree Setup**: Create isolated sibling worktree and bind the worker session via `python3 tools/worktree_cli.py create --exp-id <exp_id> --hypothesis-file state/artifacts/experiments/<exp_id>/HYPOTHESIS.md --session-id <sid>` (copies `HYPOTHESIS.md`, binds `<sid>` in `state.db`, and marks the experiment `IN_PROGRESS`).
-4. **Worker (`avgrs-worker`)**: Implement `BaseLearner` in `worktrees/<exp_id>/src/candidate.py` using ONLY `[read_file, edit_file]`.
-   - Every tool call is validated by `PreToolUse` (`tools/pre_tool_guard.py`).
-   - Every turn exit is gated by `Stop` (`tools/stop_hook.py`: byte-for-byte `src/interface.py` and `tests/smoke_test.py` immutability, AST scan, `ruff check`, CPU `smoke_test.py`, 5-attempt loop breaker).
-5. **Verifier**: Export diff (`python3 tools/worktree_cli.py export-diff --exp-id <exp_id> --commit`), audit `candidate.diff`, and queue via `python3 tools/submit_benchmark.py --exp-id <exp_id>`.
-6. **Host GPU Daemon**: External host daemon executes tiered continual-learning evaluation in a disposable `--network=none --read-only` GPU container and writes `telemetry.json`.
-7. **Synthesizer**: Record final scores/edges/literature via `python3 tools/db_cli.py finalize` / `add-lit` and clean up via `python3 tools/worktree_cli.py cleanup --exp-id <exp_id>`.
+```json
+{
+  "ScriptPath": "/avgrs_workspace/tools/batch_workflow.py",
+  "Cwd": "/avgrs_workspace",
+  "Description": "Run one AVGRS research batch",
+  "Args": {
+    "goal": "The user's continual-learning research goal",
+    "batch_size": 3,
+    "mode": "staged",
+    "require_daemon": true
+  }
+}
+```
+
+Forward the user's goal and any requested options. Set `mode` to `pipelined` when the user asks for independent experiment pipelines. Both modes select and register one batch together. `staged` is the default and advances in group phases. In `pipelined` mode, each registered experiment advances as soon as its own preceding stage finishes.
+
+`batch_size` defaults to 3 and is an upper bound when fewer disjoint seeds are available. `ucb_c` overrides the selector's exploration weight. `poll_sec` and `poll_timeout_sec` default to 5 and 3600 seconds. The polling timeout applies once to the batch's queued group in staged mode and separately after each submission in pipelined mode. Set `report` to true to generate the HTML status report after the batch.
+
+`require_daemon` makes preflight stop when the heartbeat is stale or missing. If omitted, preflight logs a warning and submission checks heartbeat again. Read the final JSON for experiment statuses, deferred submissions or benchmarks, and any branch issues.
+
+When the user asks to return after benchmark submission, pass `"detach_benchmark": true` in the normal arguments. To process pending synthesis from earlier runs, invoke the same script and workspace with `"Args": {"synthesis_only": true}`. This processes currently ready jobs and exits. It can run while the GPU daemon is offline.

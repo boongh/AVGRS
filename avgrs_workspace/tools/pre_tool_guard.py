@@ -13,18 +13,7 @@ if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
 from tools._common import load_config, resolve_path, resolve_workspace_root
-from tools.db_cli import get_experiment_by_session
-
-NON_WORKER_ROLES = {
-    "orchestrator",
-    "avgrs-orchestrator",
-    "researcher",
-    "avgrs-researcher",
-    "verifier",
-    "avgrs-verifier",
-    "synthesizer",
-    "avgrs-synthesizer",
-}
+from tools._hook_context import is_native_payload, resolve_worker
 
 READ_TOOLS = {"read_file", "view_file", "read"}
 WRITE_TOOLS = {
@@ -74,46 +63,34 @@ def evaluate_pre_tool(
     workspace_root: str | Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Evaluate a PreToolUse hook payload; returns (exit_code, response_dict)."""
-    payload_role = str(
-        payload.get("role") or payload.get("agent_name") or payload.get("agent") or ""
-    ).strip().lower()
-    if payload_role in NON_WORKER_ROLES:
-        return 0, {"decision": "allow", "role": payload_role, "reason": "Non-worker AVGRS role"}
-
-    env_role = str(os.environ.get("AVGRS_AGENT_ROLE") or "").strip().lower()
-    session_id = str(payload.get("session_id") or os.environ.get("AVGRS_SESSION_ID") or "").strip()
-
     ws_root = resolve_workspace_root(workspace_root)
     cfg = load_config(ws_root)
     db_path = resolve_path(cfg, "db_path")
     worktrees_dir = resolve_path(cfg, "worktrees_dir")
 
-    exp: dict[str, Any] | None = None
-    if session_id and db_path.is_file():
-        exp = get_experiment_by_session(session_id, db_path=db_path)
-
-    if not payload_role and env_role in NON_WORKER_ROLES and exp is None:
-        return 0, {"decision": "allow", "role": env_role, "reason": "Non-worker AVGRS role"}
-
-    if not session_id:
-        return 2, {"decision": "deny", "reason": "Missing worker session_id"}
-
-    if not db_path.is_file():
-        return 2, {"decision": "deny", "reason": f"State database not found: {db_path}"}
-
+    try:
+        exp = resolve_worker(payload, db_path)
+    except ValueError as exc:
+        return 2, {"decision": "deny", "reason": str(exc)}
     if exp is None:
-        return 2, {"decision": "deny", "reason": f"Unbound session_id: {session_id}"}
+        return 0, {"decision": "allow", "reason": "Non-worker conversation"}
 
     bound_exp_id = str(exp["exp_id"])
-    explicit_exp = str(payload.get("exp_id") or os.environ.get("AVGRS_EXP_ID") or "").strip()
-    if explicit_exp and explicit_exp != bound_exp_id:
-        return 2, {
-            "decision": "deny",
-            "reason": f"Session exp_id mismatch: {explicit_exp!r} != {bound_exp_id!r}",
-        }
-
-    tool_name = str(payload.get("tool_name") or payload.get("tool") or "").strip()
+    tool_call = payload.get("toolCall")
+    if isinstance(tool_call, dict):
+        tool_name = str(tool_call.get("name") or "").strip()
+        tool_input = tool_call.get("args")
+    else:
+        tool_name = str(payload.get("tool_name") or payload.get("tool") or "").strip()
+        tool_input = (
+            payload.get("tool_input") or payload.get("input")
+            or payload.get("parameters") or payload.get("args")
+        )
     tool_lower = tool_name.lower()
+    if tool_lower == "finish":
+        return 0, {"decision": "allow", "exp_id": bound_exp_id, "reason": "Workflow result"}
+    if exp["status"] != "IN_PROGRESS":
+        return 2, {"decision": "deny", "reason": f"Worker experiment is {exp['status']}"}
     if tool_lower in READ_TOOLS:
         mode = "read"
     elif tool_lower in WRITE_TOOLS:
@@ -121,13 +98,6 @@ def evaluate_pre_tool(
     else:
         return 2, {"decision": "deny", "reason": f"Tool {tool_name!r} is forbidden for worker"}
 
-    tool_input = (
-        payload.get("tool_input")
-        or payload.get("input")
-        or payload.get("parameters")
-        or payload.get("args")
-        or {}
-    )
     raw_paths = _extract_paths(tool_input)
     if not raw_paths:
         return 2, {"decision": "deny", "reason": "No target path specified in tool_input"}
@@ -161,7 +131,7 @@ def evaluate_pre_tool(
                 "reason": f"Worktree path {label} escapes worktree root: {resolved}",
             }
 
-    cwd_base = str(payload.get("cwd") or wt_root)
+    cwd_base = str(payload.get("cwd") or (ws_root if is_native_payload(payload) else wt_root))
 
     resolved_targets: list[str] = []
     for raw_p in raw_paths:
@@ -195,6 +165,7 @@ def evaluate_pre_tool(
 
 
 def main() -> int:
+    native = False
     try:
         raw = sys.stdin.read().strip()
         if not raw:
@@ -209,12 +180,13 @@ def main() -> int:
             print(json.dumps({"decision": "deny", "reason": "Hook payload must be a JSON object"}))
             return 2
 
+        native = is_native_payload(payload)
         code, response = evaluate_pre_tool(payload)
         print(json.dumps(response))
-        return code
+        return 0 if native else code
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"decision": "deny", "reason": f"Internal pre_tool_guard error: {exc}"}))
-        return 2
+        return 0 if native else 2
 
 
 if __name__ == "__main__":

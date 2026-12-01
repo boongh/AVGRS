@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pass It On · AVGRS Handoff Exercise</title>
+<style>
+:root{--ground:#23213e;--ink:#29243e;--cream:#fff9e8;--mint:#c0f7c6;--lav:#b9afed;--faint:#d6d0e8;--pink:#ffb9be;--mono:"Space Mono",Consolas,monospace;--body:"Bricolage Grotesque","Segoe UI",Arial,sans-serif;background:var(--ground);color:var(--cream);font-family:var(--body);color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}main{max-width:1470px;padding:0 clamp(18px,5vw,78px) 32px;margin:auto}header{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:65px;border-bottom:1px solid #827b99}.brand{display:flex;align-items:center;gap:10px;font-weight:700}.token{width:25px;height:25px;transform:rotate(45deg);border:6px double var(--mint);background:#6d907c}.tag,.small,.route-cap,.round,.choice kbd,.score{font:600 .72rem/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase}.tag{color:var(--lav)}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(325px,.92fr);align-items:center;gap:clamp(24px,5vw,92px);padding:clamp(32px,6vh,75px) 0}.left{min-width:0}.small,.route-cap{color:var(--lav)}h1{font:800 clamp(4.4rem,8.7vw,9rem)/.87 var(--body);letter-spacing:-.085em;margin:16px 0 20px}h1 em{font-family:"DM Serif Text",Georgia,serif;font-weight:400;color:var(--mint)}.intro{max-width:40ch;font-size:clamp(1rem,1.5vw,1.25rem);line-height:1.5;color:#eee8fa;margin:0 0 25px}
+.switchboard{background:#302d4c;border:1px solid #635c78;border-radius:16px;overflow:hidden}.route-top{display:flex;align-items:center;justify-content:space-between;padding:13px 17px;border-bottom:1px solid #635c78}.route-cap{font-size:.66rem}.drawing{display:block;width:100%;height:auto}.rails{fill:none;stroke:#8b819f;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.lane.active{stroke:var(--mint);stroke-width:6}.lane.missed{stroke:var(--pink);stroke-dasharray:6 4}.port{fill:#302d4c;stroke:#9a8eac;stroke-width:2}.port.active{fill:var(--mint);stroke:var(--mint)}.port.missed{fill:var(--pink);stroke:var(--pink)}.port-label{font:600 14px var(--mono);fill:var(--lav);text-anchor:middle}.selection .port-label{fill:var(--ink)}.card{color-scheme:light;background:var(--cream);color:var(--ink);padding:clamp(24px,3vw,45px);border-radius:22px;box-shadow:7px 7px 0 #504968;min-width:0}.round{margin:0 0 15px;color:#685d75}.round strong{color:#3e3061}.pills{display:flex;gap:5px;margin:0 0 25px}.pills i{height:5px;flex:1;border-radius:3px;background:#dad5c9}.pills .now{background:#8971c4}.pills .done{background:#417b58}.clue{margin:0 0 9px;color:#574c62;font-size:.98rem;line-height:1.4}.card h2{margin:0;font-size:clamp(1.65rem,3vw,3rem);line-height:1.06;font-weight:720;letter-spacing:-.055em}
+.choices{display:grid;gap:9px;margin:20px 0 0}button{font:inherit;cursor:pointer}button:focus-visible,summary:focus-visible{outline:3px solid #c16626;outline-offset:3px}.choice{border:1.5px solid #9d94a5;background:transparent;color:var(--ink);border-radius:10px;padding:10px 13px;display:flex;align-items:center;text-align:left;gap:12px;font-weight:650;min-height:46px}.choice:hover:enabled{background:#eee8fa;border-color:#776796}.choice kbd{display:grid;place-items:center;min-width:25px;height:24px;border:1px solid #ada3b1;border-radius:5px;font-size:.65rem}.choice.correct{background:#d2ebce;border-color:#426d4a}.choice.wrong{background:#ffe3df;border-color:#a15a56}.choice:disabled{cursor:default}.feedback{margin:16px 0 0;font-size:.94rem;line-height:1.45;color:#4d4555}.feedback:empty{display:none}.feedback b{display:block;color:var(--ink)}.next{background:var(--ink);border:0;color:white;margin-top:15px;padding:10px 17px;border-radius:40px;font-weight:700}.score{color:#47774e}.finish p{line-height:1.55}.finish[hidden],.round-area[hidden],.next[hidden]{display:none}.review{border-top:1px solid #827b99;padding:15px 0}.review summary{font-weight:650;color:var(--lav);width:fit-content;cursor:pointer}.review ol{columns:2;column-gap:40px;margin:16px 0;padding-left:20px}.review li{break-inside:avoid;font-size:.93rem;color:#e4dfef;line-height:1.5;padding:2px 0 9px 3px}.review li b{display:block;color:var(--cream)}
+@media(min-width:1400px){.layout{min-height:670px}}
+@media(max-width:770px){.layout{grid-template-columns:1fr;gap:20px;padding:24px 0}.left{display:grid;grid-template-columns:1.1fr 1fr;gap:8px 16px;align-items:center}.left .small,.left h1,.left .intro{grid-column:1}.left h1{font-size:clamp(3.6rem,9vw,5.8rem);margin:3px 0 5px}.left .intro{font-size:.98rem;margin:0}.switchboard{grid-row:1/4;grid-column:2}.route-top{padding:8px}.route-cap{font-size:.55rem}.card{padding:22px}.pills{margin-bottom:18px}.review ol{columns:1}}
+@media(max-width:490px){header{min-height:52px}.brand{font-size:.85rem}.tag{font-size:.6rem}.layout{gap:13px;padding:17px 0}.left{display:block}.left h1{margin:5px 0 7px}.left .intro{margin-bottom:12px;max-width:none}.switchboard{display:none}.card{border-radius:15px;box-shadow:4px 4px #504968}.choices{margin-top:14px}.round{margin-bottom:8px}.pills{margin-bottom:15px}}
+@media(prefers-reduced-motion:no-preference){.choice,.lane,.port{transition:background .18s,stroke .25s,fill .25s}.card.pass{animation:pass .24s ease-out}@keyframes pass{from{transform:translateY(4px)}}}
+</style></head><body><main>
+<header><div class="brand"><span class="token" aria-hidden="true"></span> AVGRS Learning Lab</div><span class="tag">Handoff practice</span></header>
+<div class="layout"><section class="left"><span class="small">The research relay</span><h1>Pass it <em>on.</em></h1>
+<p class="intro">Each step leaves something for the next person or program. Read the clue and choose who gets the handoff.</p>
+<div class="switchboard" aria-hidden="true"><div class="route-top"><span class="route-cap">Packet routing</span><span class="route-cap" id="signal">Awaiting choice</span></div>
+<svg class="drawing" viewBox="0 0 500 158"><defs><pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".8" fill="#6a627c"/></pattern></defs>
+<rect width="500" height="158" fill="url(#dots)"/><g class="rails"><path d="M70 80H273"/>
+<path class="lane" d="M273 80H291Q300 80 310 65L329 40Q337 29 350 29H432"/>
+<path class="lane" d="M273 80H432"/><path class="lane" d="M273 80H291Q300 80 310 95L329 121Q337 131 350 131H432"/></g>
+<path d="m21 73 26-15 26 15v25l-26 15-26-15z" fill="#c1b3ef" stroke="#17142e" stroke-width="2.6"/><path d="m21 73 26 15 26-15M47 88v25" fill="none" stroke="#42345c" stroke-width="2.6"/>
+<g stroke="#302d4c" stroke-width="5" fill="#c0f7c6"><circle cx="273" cy="80" r="8"/></g>
+<g class="destination"><circle class="port" cx="449" cy="29" r="15"/><text class="port-label" x="449" y="34">A</text></g>
+<g class="destination"><circle class="port" cx="449" cy="80" r="15"/><text class="port-label" x="449" y="85">B</text></g>
+<g class="destination"><circle class="port" cx="449" cy="131" r="15"/><text class="port-label" x="449" y="136">C</text></g>
+</svg></div></section>
+<section class="card" id="card" aria-label="Handoff exercise"><div id="roundArea" class="round-area">
+<p class="round"><strong>Handoff <span id="round"></span></strong> / 08</p><div id="pills" class="pills" aria-hidden="true"></div>
+<p class="clue" id="clue"></p><h2 id="question" tabindex="-1"></h2><div class="choices" id="choices"></div>
+<p class="feedback" id="feedback" role="status"></p><button id="next" class="next" type="button" hidden>Next handoff →</button></div>
+<div class="finish" id="finish" hidden><p class="score">Circuit complete</p><h2 id="summary" tabindex="-1"></h2><p>You followed a seed through implementation, checks, review, benchmarking and back into experiment history.</p><button id="restart" class="next" type="button">Practice again ↻</button></div>
+</section></div><details class="review"><summary>Read the answer key</summary><ol id="key"></ol></details>
+</main><script>
+const rounds = [
+  {clue:'Python has selected a seed from SQLite.', q:'Who turns that seed into a hypothesis?', choices:['Worker','Researcher','Verifier'], correct:1, why:'The Researcher uses the seed and prior findings to propose a testable change.', hint:'Look for the role that proposes an experiment.'},
+  {clue:'Python has registered a new hypothesis and prepared a Git worktree.', q:'Who implements the change?', choices:['Worker','Synthesizer','Host daemon'], correct:0, why:'The Worker edits the candidate inside its assigned worktree.', hint:'The implementation role receives the isolated checkout.'},
+  {clue:'The Worker has implemented the candidate.', q:'What checks it before model review?', choices:['Selector','Verifier','Stop gate'], correct:2, why:'The shared Stop gate runs AST checks, Ruff and a CPU smoke test. Both harnesses use the same checks.', hint:'This step is a set of programmed checks.'},
+  {clue:'The code passed its checks. A committed diff is ready.', q:'Who compares the diff with the hypothesis?', choices:['Verifier','Researcher','Host daemon'], correct:0, why:'The Verifier reviews whether the committed changes implement the registered proposal.', hint:'This handoff asks for a review of intent and implementation.'},
+  {clue:'The candidate received approval. Python has submitted a JSON ticket.', q:'Who runs the benchmark?', choices:['Synthesizer','Stop gate','Host daemon'], correct:2, why:'The host daemon consumes the ticket and runs the candidate in Docker, using synthetic data by default.', hint:'The benchmark runs outside the agent workspace.'},
+  {clue:'The host returned benchmark telemetry or an error record.', q:'Who interprets the outcome?', choices:['Worker','Synthesizer','Selector'], correct:1, why:'The Synthesizer studies the measured outcome or failure and writes findings for experiment history.', hint:'Look for the role that turns observations into findings.'},
+  {clue:'The Synthesizer has written its findings.', q:'Where does Python persist the record?', choices:['SQLite','The benchmark ticket','The temporary worktree'], correct:0, why:'SQLite holds the evidence and experiment lineage for later batches. Completed worktrees can be cleaned up.', hint:'Choose the store that survives worktree cleanup.'},
+  {clue:'A new batch starts with history from earlier runs.', q:'Who uses that history to choose seeds?', choices:['GPU daemon','Verifier','Python selector'], correct:2, why:'The selector consults stored history and chooses starting points for the next experiments.', hint:'The loop begins again at seed selection.'}
+];
+const get = id => document.getElementById(id);
+const letters = ['A','B','C'];
+let index = 0, firstTry = 0, attempts = 0, solved = false;
+function route(selection, right) {
+  document.querySelectorAll('.destination').forEach((dest,i) => {
+    const state = i === selection ? (right ? 'active' : 'missed') : '';
+    dest.setAttribute('class', 'destination' + (state ? ' selection' : ''));
+    dest.querySelector('circle').setAttribute('class','port '+state);
+    document.querySelectorAll('.lane')[i].setAttribute('class','lane '+state);
+  });
+  get('signal').textContent = selection < 0 ? 'Awaiting choice' : (right ? 'Delivered / ' : 'Retry / ') + letters[selection];
+}
+function choose(i,button) {
+  if (solved) return;
+  attempts++;
+  const data = rounds[index];
+  solved = i === data.correct;
+  route(i,solved);
+  const heading = document.createElement('b');
+  heading.textContent = solved ? 'Delivered.' : 'Try another recipient.';
+  get('feedback').replaceChildren(heading,solved ? data.why : data.hint);
+  button.classList.add(solved ? 'correct' : 'wrong');
+  if (solved) {
+    if (attempts === 1) firstTry++;
+    get('choices').querySelectorAll('button').forEach(el => el.disabled = true);
+    get('next').hidden = false;
+    get('next').focus({preventScroll:true});
+  } else {
+    button.disabled = true;
+    get('choices').querySelector('button:enabled').focus({preventScroll:true});
+  }
+}
+function draw(focus) {
+  solved = false;
+  attempts = 0;
+  const data = rounds[index];
+  get('round').textContent = String(index+1).padStart(2,'0');
+  get('clue').textContent = data.clue;
+  get('question').textContent = data.q;
+  get('feedback').replaceChildren();
+  get('choices').replaceChildren(...data.choices.map((name,i) => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'choice';
+    const letter = document.createElement('kbd');
+    letter.setAttribute('aria-hidden','true'); letter.textContent = letters[i];
+    button.append(letter,name);
+    button.onclick = () => choose(i,button);
+    return button;
+  }));
+  get('pills').replaceChildren(...rounds.map((_,i) => {
+    const bar = document.createElement('i'); bar.className = i < index ? 'done' : i === index ? 'now' : ''; return bar;
+  }));
+  get('next').hidden = true;
+  get('next').textContent = index === rounds.length-1 ? 'Finish circuit →' : 'Next handoff →';
+  route(-1,false);
+  if (focus) get('question').focus({preventScroll:true});
+}
+get('next').onclick = () => {
+  if (index < rounds.length-1) { index++; draw(true); return; }
+  get('roundArea').hidden = true; get('finish').hidden = false;
+  get('summary').textContent = firstTry + ' of 8 on the first try.';
+  get('summary').focus({preventScroll:true});
+};
+get('restart').onclick = () => {
+  firstTry = index = 0; get('finish').hidden = true; get('roundArea').hidden = false; draw(true);
+};
+for (const data of rounds) {
+  const item = document.createElement('li'), name = document.createElement('b');
+  name.textContent = data.choices[data.correct]; item.append(name,data.why); get('key').append(item);
+}
+draw(false);
+</script></body></html>

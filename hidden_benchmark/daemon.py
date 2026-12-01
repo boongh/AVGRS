@@ -3,19 +3,51 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import os
+import re
 import sqlite3
 import subprocess
+import tempfile
+import threading
 import time
+from contextlib import closing
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
 BENCH_DIR = Path(__file__).resolve().parent
 DEFAULT_WORKSPACE_DIR = BENCH_DIR.parent / "avgrs_workspace"
+CONTAINER_DATA_DIR = "/data"
+REAL_DATA_SOURCES = {"tier1": "mnist", "tier2": "cifar10", "tier3": "cifar100"}
+
+
+class BenchmarkModeError(ValueError):
+    """Invalid host benchmark mode or dataset directory."""
+
+
+def _resolve_data_dir(
+    workspace_dir: Path, data_dir: str | Path | None, synthetic: bool,
+) -> Path | None:
+    if synthetic:
+        if data_dir is not None:
+            raise BenchmarkModeError("Choose either --data-dir or --synthetic.")
+        return None
+    if data_dir is None or not str(data_dir).strip():
+        raise BenchmarkModeError("Real benchmarks require --data-dir; use --synthetic for an infrastructure check.")
+    try:
+        path = Path(data_dir).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise BenchmarkModeError(f"Cannot resolve dataset directory: {data_dir}") from exc
+    if not path.is_dir():
+        raise BenchmarkModeError(f"Dataset path must be a directory: {path}")
+    if path.is_relative_to(workspace_dir) or workspace_dir.is_relative_to(path):
+        raise BenchmarkModeError("Dataset directory must be separate from the shared agent workspace.")
+    return path
 
 
 def _utc_now_iso() -> str:
@@ -53,6 +85,16 @@ def write_heartbeat(workspace_dir: Path, cfg: dict[str, Any] | None = None) -> P
     return hb_path
 
 
+def _heartbeat_interval(cfg: dict[str, Any]) -> float:
+    return max(0.01, min(10.0, float(cfg.get("heartbeat_ttl_sec", 120)) / 3))
+
+
+def _pulse_heartbeat(workspace_dir: Path, cfg: dict[str, Any], stop: threading.Event) -> None:
+    interval = _heartbeat_interval(cfg)
+    while not stop.wait(interval):
+        write_heartbeat(workspace_dir, cfg)
+
+
 def _extract_primary_score(telemetry: dict[str, Any]) -> float | None:
     top_score = telemetry.get("primary_score")
     if isinstance(top_score, (int, float)):
@@ -72,6 +114,40 @@ def _extract_primary_score(telemetry: dict[str, Any]) -> float | None:
     return None
 
 
+def _validate_provenance(telemetry: dict[str, Any], benchmark_mode: str) -> None:
+    if telemetry.get("benchmark_mode") != benchmark_mode:
+        raise ValueError(f"Benchmark telemetry did not report the requested mode: {benchmark_mode}")
+    status = telemetry.get("status")
+    if status not in ("COMPLETED", "BENCHMARKED", "ABORTED", "FAILED"):
+        raise ValueError("Benchmark telemetry did not report a valid runner status")
+    tiers = telemetry.get("tiers")
+    if not isinstance(tiers, dict):
+        raise ValueError("Benchmark telemetry must report a tiers object")
+    tier_reached = telemetry.get("tier_reached")
+    if (
+        type(tier_reached) is not int
+        or not 0 <= tier_reached <= len(REAL_DATA_SOURCES)
+        or set(tiers) != {f"tier{tier_id}" for tier_id in range(1, tier_reached + 1)}
+    ):
+        raise ValueError("Benchmark telemetry tier_reached does not match the evaluated tiers")
+    if status in ("COMPLETED", "BENCHMARKED") and not tiers:
+        raise ValueError("Completed benchmark telemetry must report at least one scored tier")
+    for tier_name, tier in tiers.items():
+        if not isinstance(tier, dict):
+            raise ValueError(f"Invalid benchmark telemetry tier: {tier_name}")
+        data_source = "synthetic" if benchmark_mode == "synthetic" else REAL_DATA_SOURCES[tier_name]
+        threshold = tier.get("pass_threshold")
+        epochs = tier.get("epochs_per_task")
+        if (
+            tier.get("data_source") != data_source
+            or type(threshold) not in (int, float)
+            or not 0 <= threshold <= 1
+            or type(epochs) is not int
+            or epochs < 1
+        ):
+            raise ValueError(f"Benchmark telemetry has invalid data provenance or thresholds for {tier_name}")
+
+
 def _update_state_db(
     db_path: Path,
     *,
@@ -81,11 +157,11 @@ def _update_state_db(
     primary_score: float | None = None,
     wall_clock_sec: float | None = None,
     peak_vram_mb: float | None = None,
-    commit_hash: str | None = None,
     telemetry_path: str | None = None,
-) -> None:
+    claim_commit: str | None = None,
+) -> bool:
     if not db_path.is_file():
-        return
+        return True
     updates: dict[str, Any] = {
         "status": status,
         "updated_at": _utc_now_iso(),
@@ -95,19 +171,24 @@ def _update_state_db(
         "primary_score": primary_score,
         "wall_clock_sec": wall_clock_sec,
         "peak_vram_mb": peak_vram_mb,
-        "commit_hash": commit_hash,
         "telemetry_path": telemetry_path,
     }
     for col, val in optional.items():
         if val is not None:
             updates[col] = val
+    if telemetry_path is not None:
+        updates["primary_score"] = primary_score
 
     assignments = ", ".join(f"{col} = ?" for col in updates)
     params = [*updates.values(), exp_id]
-    with sqlite3.connect(str(db_path), timeout=10.0) as conn:
+    with closing(sqlite3.connect(str(db_path), timeout=10.0)) as conn, conn:
         conn.execute("PRAGMA busy_timeout=5000;")
-        conn.execute(f"UPDATE experiments SET {assignments} WHERE exp_id = ?", params)
-        conn.commit()
+        where = "exp_id = ?"
+        if claim_commit is not None:
+            where += " AND status IN ('QUEUED', 'RUNNING') AND commit_hash = ?"
+            params.append(claim_commit)
+        updated = conn.execute(f"UPDATE experiments SET {assignments} WHERE {where}", params)
+        return updated.rowcount == 1
 
 
 def build_docker_command(
@@ -119,6 +200,8 @@ def build_docker_command(
     hparams: dict[str, Any],
     max_tier: int,
     cfg: dict[str, Any],
+    data_dir: Path | None,
+    source_root: Path | None = None,
 ) -> list[str]:
     """Construct an air-gapped disposable GPU container invocation."""
     runtime = str(cfg.get("container_runtime", "docker"))
@@ -128,8 +211,18 @@ def build_docker_command(
 
     bench_host = str(BENCH_DIR.resolve())
     cand_resolved = candidate_path.resolve()
-    cand_dir_host = str(cand_resolved.parent)
+    cand_dir = source_root.resolve() if source_root is not None else cand_resolved.parent
+    container_candidate = cand_resolved.relative_to(cand_dir).as_posix()
     out_dir_host = str(artifact_dir.resolve())
+    dataset_mount: list[str] = []
+    dataset_args = ["--synthetic"]
+    if data_dir is not None:
+        mount = io.StringIO()
+        csv.writer(mount).writerow(
+            ("type=bind", f"source={data_dir}", f"target={CONTAINER_DATA_DIR}", "readonly"),
+        )
+        dataset_mount = ["--mount", mount.getvalue().removesuffix("\r\n")]
+        dataset_args = ["--data-dir", CONTAINER_DATA_DIR]
 
     return [
         runtime,
@@ -144,16 +237,18 @@ def build_docker_command(
         "-v",
         f"{bench_host}:/bench:ro",
         "-v",
-        f"{cand_dir_host}:/candidate:ro",
+        f"{cand_dir}:/candidate:ro",
         "-v",
         f"{out_dir_host}:/out:rw",
+        *dataset_mount,
         gpu_image,
+        *dataset_args,
         "--exp-id",
         exp_id,
         "--commit-hash",
         commit_hash,
         "--candidate",
-        f"/candidate/{cand_resolved.name}",
+        f"/candidate/{container_candidate}",
         "--output",
         "/out/telemetry.json",
         "--hparams",
@@ -177,19 +272,78 @@ def _compute_total_timeout(cfg: dict[str, Any], max_tier: int) -> float:
     return max(60.0, total + 30.0)
 
 
+def _stage_source(job: dict[str, Any], repo: Path, snapshot: Path, artifact_dir: Path) -> Path:
+    """Materialize regular files from the pinned Git tree without checkout filters."""
+    if job.get("source_version") != 2:
+        raise ValueError("Legacy benchmark ticket has no pinned source contract. Review and resubmit the experiment.")
+    commit = job.get("commit_hash")
+    if not isinstance(commit, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit):
+        raise ValueError("Benchmark ticket requires a full Git commit ID")
+    entry = PurePosixPath(str(job.get("source_entry", "")))
+    if (entry.parts[:1] != ("src",) or entry.suffix != ".py" or ".." in entry.parts
+            or entry.as_posix() != job.get("source_entry")):
+        raise ValueError("Benchmark entry must be a committed Python file under src/")
+    if job.get("approval_mode") == "verifier":
+        verdict = json.loads((artifact_dir / "verification.json").read_text(encoding="utf-8"))
+        if (not isinstance(verdict, dict) or verdict.get("approved") is not True
+                or any(verdict.get(k) != job.get(k) for k in ("exp_id", "commit_hash", "source_entry"))):
+            raise ValueError("Verifier approval does not match the queued experiment, commit and entry")
+    elif job.get("approval_mode") != "manual":
+        raise ValueError("Benchmark ticket lacks an approval mode")
+
+    def git(*args: str) -> bytes:
+        # Address the inner object database explicitly across the dev-container/host boundary.
+        cmd = ["git", "--no-replace-objects", "-c", "core.longpaths=true", "-c", f"safe.directory={repo.as_posix()}",
+               f"--git-dir={repo / '.git'}", *args]
+        result = subprocess.run(cmd, capture_output=True, check=False)
+        if result.returncode:
+            raise ValueError(f"Cannot read pinned Git source: {result.stderr.decode(errors='replace').strip()}")
+        return result.stdout
+
+    pinned = git("rev-parse", "--verify", f"refs/avgrs/benchmarks/{commit}^{{commit}}").decode().strip()
+    if pinned != commit:
+        raise ValueError("Benchmark source ref does not identify the queued commit")
+    entries = git("ls-tree", "-rz", commit, "--", "src/")
+    candidate = None
+    for record in entries.split(b"\0"):
+        if not record:
+            continue
+        metadata, name = record.split(b"\t", 1)
+        mode, kind, oid = metadata.split()
+        path = PurePosixPath(name.decode("utf-8"))
+        if mode not in (b"100644", b"100755") or kind != b"blob":
+            raise ValueError(f"Unsupported source tree entry at {path}: expected a regular file")
+        rel = path.relative_to("src")
+        dest = snapshot.joinpath(*rel.parts)
+        if (not dest.resolve().is_relative_to(snapshot) or ".." in rel.parts
+                or (os.name == "nt" and any("\\" in part or ":" in part or part.endswith((".", " "))
+                                            or Path(part).is_reserved() for part in rel.parts))):
+            raise ValueError(f"Invalid source tree path: {path}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("xb") as stream:
+            stream.write(git("cat-file", "blob", oid.decode("ascii")))
+        if mode == b"100755":
+            dest.chmod(0o755)
+        if path == entry:
+            candidate = dest
+    if candidate is None:
+        raise ValueError(f"{entry} is missing from the pinned Git commit")
+    return candidate
+
+
 def process_ticket(
     ticket_path: Path,
     workspace_dir: Path,
     cfg: dict[str, Any],
+    *,
+    data_dir: Path | None,
 ) -> dict[str, Any]:
     """Execute one queued benchmark job sequentially inside a disposable GPU container."""
     job = json.loads(ticket_path.read_text(encoding="utf-8"))
     exp_id = str(job["exp_id"])
+    if exp_id != ticket_path.stem:
+        raise ValueError(f"Ticket does not match its experiment ID: {ticket_path.name}")
     commit_hash = str(job.get("commit_hash", "unknown"))
-    candidate_raw = Path(str(job["candidate_path"]))
-    candidate_path = (
-        candidate_raw if candidate_raw.is_absolute() else (workspace_dir / candidate_raw)
-    )
     hparams = job.get("hparams") if isinstance(job.get("hparams"), dict) else {}
     max_tier = int(job.get("max_tier", cfg.get("default_max_tier", 3)))
 
@@ -199,78 +353,106 @@ def process_ticket(
     )
     done_dir = _resolve_ws_path(workspace_dir, cfg, "queue_done_dir", "state/queue/done")
     done_dir.mkdir(parents=True, exist_ok=True)
+    done_path = done_dir / ticket_path.name
+
+    claim_error = None
+    if not _update_state_db(db_path, exp_id=exp_id, status="RUNNING", claim_commit=commit_hash):
+        with closing(sqlite3.connect(db_path)) as conn:
+            row = conn.execute("SELECT status FROM experiments WHERE exp_id = ?", (exp_id,)).fetchone()
+        if row is None or row[0] not in ("QUEUED", "RUNNING"):
+            os.replace(ticket_path, done_path)
+            return {"experiment_id": exp_id, "status": "SKIPPED", "reason": "Experiment is no longer queued"}
+        claim_error = "Queued commit does not match the registered experiment; review and resubmit"
 
     artifact_dir = exp_art_root / exp_id
     artifact_dir.mkdir(parents=True, exist_ok=True)
     telemetry_path = artifact_dir / "telemetry.json"
+    telemetry_path.unlink(missing_ok=True)
 
-    _update_state_db(db_path, exp_id=exp_id, status="RUNNING", commit_hash=commit_hash)
-
-    cmd = build_docker_command(
-        exp_id=exp_id,
-        commit_hash=commit_hash,
-        candidate_path=candidate_path,
-        artifact_dir=artifact_dir,
-        hparams=hparams,
-        max_tier=max_tier,
-        cfg=cfg,
-    )
     total_timeout = _compute_total_timeout(cfg, max_tier)
-
     t0 = time.monotonic()
-    timed_out = False
-    proc: subprocess.CompletedProcess[str] | None = None
+    status = "FAILED"
+    abort_reason = ""
+    benchmark_mode = "synthetic" if data_dir is None else "real"
+    telemetry: dict[str, Any] | None = None
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=total_timeout,
-            check=False,
-        )
+        if claim_error:
+            raise ValueError(claim_error)
+        if job.get("source_version") == 2 and not db_path.is_file():
+            raise ValueError("Queued source has no registered experiment database")
+        stop = threading.Event()
+        pulse = threading.Thread(target=_pulse_heartbeat, args=(workspace_dir, cfg, stop), daemon=True)
+        write_heartbeat(workspace_dir, cfg)
+        pulse.start()
+        try:
+            repo = _resolve_ws_path(workspace_dir, cfg, "workspace_dir", "workspace")
+            with tempfile.TemporaryDirectory(prefix="avgrs-benchmark-") as tmp:
+                snapshot = Path(tmp).resolve()
+                candidate = _stage_source(job, repo, snapshot, artifact_dir)
+                cmd = build_docker_command(
+                    exp_id=exp_id, commit_hash=commit_hash, candidate_path=candidate, source_root=snapshot,
+                    artifact_dir=artifact_dir, hparams=hparams, max_tier=max_tier, cfg=cfg, data_dir=data_dir,
+                )
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=total_timeout, check=False)
+        finally:
+            stop.set()
+            pulse.join()
+        if telemetry_path.is_file():
+            telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+            if not isinstance(telemetry, dict):
+                raise ValueError("telemetry.json must contain a JSON object")
+            if telemetry.get("experiment_id") != exp_id or telemetry.get("commit_hash") != commit_hash:
+                raise ValueError("Benchmark telemetry identity does not match the queued experiment and commit")
+            _validate_provenance(telemetry, benchmark_mode)
+        else:
+            abort_reason = f"Container exited rc={proc.returncode}: {(proc.stderr or 'No telemetry.json produced')[:300]}"
     except subprocess.TimeoutExpired:
-        timed_out = True
+        status = "ABORTED"
+        abort_reason = f"BENCHMARK_TIMEOUT: container exceeded {total_timeout:.1f}s"
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        telemetry = None
+        abort_reason = str(exc)
 
-    if timed_out and not telemetry_path.is_file():
-        fallback = {
-            "experiment_id": exp_id,
-            "commit_hash": commit_hash,
-            "status": "ABORTED",
-            "abort_reason": f"BENCHMARK_TIMEOUT: container exceeded {total_timeout:.1f}s",
-            "tier_reached": 0,
-            "primary_score": None,
-            "wall_clock_sec": round(time.monotonic() - t0, 4),
-            "peak_vram_mb": 0.0,
-            "tiers": {},
-        }
-        telemetry_path.write_text(json.dumps(fallback, indent=2), encoding="utf-8")
-
-    if telemetry_path.is_file():
-        telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
-    else:
-        err_msg = (proc.stderr if proc is not None else "") or "No telemetry.json produced"
+    if telemetry is None:
         telemetry = {
             "experiment_id": exp_id,
             "commit_hash": commit_hash,
-            "status": "FAILED",
-            "abort_reason": f"Container exited rc={proc.returncode if proc else -1}: {err_msg[:300]}",
+            "benchmark_mode": benchmark_mode,
+            "status": status,
+            "abort_reason": abort_reason,
             "tier_reached": 0,
             "primary_score": None,
             "wall_clock_sec": round(time.monotonic() - t0, 4),
             "peak_vram_mb": 0.0,
             "tiers": {},
         }
-        telemetry_path.write_text(json.dumps(telemetry, indent=2), encoding="utf-8")
+    telemetry["approval_mode"] = job.get("approval_mode")
+    if "run_id" in job:
+        telemetry["run_id"] = job["run_id"]
+    temp_telemetry = telemetry_path.with_name(f".telemetry.tmp.{os.getpid()}")
+    try:
+        temp_telemetry.write_text(json.dumps(telemetry, indent=2), encoding="utf-8")
+        os.replace(temp_telemetry, telemetry_path)
+    finally:
+        temp_telemetry.unlink(missing_ok=True)
 
-    status = str(telemetry.get("status", "FAILED"))
-    if status not in {"COMPLETED", "ABORTED", "FAILED"}:
-        status = "COMPLETED" if status == "BENCHMARKED" else "FAILED"
+    status = str(telemetry["status"])
+    if status == "BENCHMARKED":
+        status = "COMPLETED"
 
-    primary_score = _extract_primary_score(telemetry)
-    tier_reached = int(telemetry.get("tier_reached", 0))
+    if benchmark_mode == "synthetic":
+        status = "FAILED" if status == "FAILED" else "SYNTHETIC"
+        primary_score = None
+        tier_reached = 0
+    else:
+        primary_score = None if status == "FAILED" else _extract_primary_score(telemetry)
+        tier_reached = int(telemetry["tier_reached"])
     wall_clock = telemetry.get("wall_clock_sec")
     peak_vram = telemetry.get("peak_vram_mb")
 
+    telemetry_ref = telemetry_path.resolve()
+    if telemetry_ref.is_relative_to(workspace_dir):
+        telemetry_ref = telemetry_ref.relative_to(workspace_dir)
     _update_state_db(
         db_path,
         exp_id=exp_id,
@@ -279,11 +461,9 @@ def process_ticket(
         primary_score=primary_score,
         wall_clock_sec=float(wall_clock) if isinstance(wall_clock, (int, float)) else None,
         peak_vram_mb=float(peak_vram) if isinstance(peak_vram, (int, float)) else None,
-        commit_hash=commit_hash,
-        telemetry_path=str(telemetry_path.resolve()),
+        telemetry_path=telemetry_ref.as_posix(),
     )
 
-    done_path = done_dir / ticket_path.name
     os.replace(ticket_path, done_path)
     write_heartbeat(workspace_dir, cfg)
     return telemetry
@@ -292,9 +472,13 @@ def process_ticket(
 def run_once(
     workspace_dir: str | Path | None = None,
     max_jobs: int | None = None,
+    *,
+    data_dir: str | Path | None = None,
+    synthetic: bool = False,
 ) -> list[dict[str, Any]]:
     """Refresh heartbeat and sequentially drain up to max_jobs pending tickets."""
     ws = Path(workspace_dir).resolve() if workspace_dir is not None else DEFAULT_WORKSPACE_DIR
+    resolved_data_dir = _resolve_data_dir(ws, data_dir, synthetic)
     cfg = _load_workspace_config(ws)
     write_heartbeat(ws, cfg)
 
@@ -306,7 +490,7 @@ def run_once(
 
     results: list[dict[str, Any]] = []
     for ticket_path in tickets:
-        results.append(process_ticket(ticket_path, ws, cfg))
+        results.append(process_ticket(ticket_path, ws, cfg, data_dir=resolved_data_dir))
     return results
 
 
@@ -315,14 +499,17 @@ def run_daemon(
     poll_interval_sec: float = 2.0,
     once: bool = False,
     max_jobs: int | None = None,
+    *,
+    data_dir: str | Path | None = None,
+    synthetic: bool = False,
 ) -> list[dict[str, Any]]:
     """Run the host GPU benchmark daemon loop (or single pass when once=True)."""
     if once:
-        return run_once(workspace_dir=workspace_dir, max_jobs=max_jobs)
+        return run_once(workspace_dir, max_jobs, data_dir=data_dir, synthetic=synthetic)
 
     processed: list[dict[str, Any]] = []
     while True:
-        batch = run_once(workspace_dir=workspace_dir, max_jobs=max_jobs)
+        batch = run_once(workspace_dir, max_jobs, data_dir=data_dir, synthetic=synthetic)
         processed.extend(batch)
         if max_jobs is not None and len(processed) >= max_jobs:
             break
@@ -340,18 +527,26 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--once", action="store_true", help="Process pending queue once and exit")
     parser.add_argument("--poll-interval", type=float, default=2.0)
     parser.add_argument("--max-jobs", type=int, default=None)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--data-dir", help="Host-only directory containing local torchvision datasets")
+    mode.add_argument("--synthetic", action="store_true", help="Run infrastructure checks with generated samples")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
-    results = run_daemon(
-        workspace_dir=args.workspace,
-        poll_interval_sec=args.poll_interval,
-        once=bool(args.once),
-        max_jobs=args.max_jobs,
-    )
+    try:
+        results = run_daemon(
+            workspace_dir=args.workspace,
+            poll_interval_sec=args.poll_interval,
+            once=args.once,
+            max_jobs=args.max_jobs,
+            data_dir=args.data_dir,
+            synthetic=args.synthetic,
+        )
+    except BenchmarkModeError as exc:
+        parser.error(str(exc))
     print(json.dumps({"processed": len(results), "results": results}, indent=2))
     return 0
 

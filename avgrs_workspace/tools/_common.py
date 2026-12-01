@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -14,6 +15,10 @@ try:
     import yaml  # type: ignore[import-untyped]
 except ImportError:
     yaml = None
+
+
+class AgentError(RuntimeError):
+    """A role failed or returned an invalid response."""
 
 
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -174,3 +179,8 @@ def resolve_python_tool(tool_name: str, workspace_root: Path) -> list[str]:
         return [which_hit]
 
     return [sys.executable, "-m", tool_name]
+
+
+if __name__ == "__main__":
+    # Dynamic workflow scripts can use subprocesses but cannot import local modules.
+    print(json.dumps(load_config(Path.cwd()), default=str))

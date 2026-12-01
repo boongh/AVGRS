@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elevator to Consensus</title>
+<style>
+  :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#070c13;color:#eaf2f8}
+  *{box-sizing:border-box} body{margin:0;min-height:100svh;display:grid;place-items:center;padding:16px}
+  main{width:min(100%,960px)} canvas{display:block;width:100%;height:auto;border:1px solid #314352;border-radius:8px}
+  .controls{display:flex;gap:12px;align-items:center;padding:11px 0 0}
+  button{color:inherit;border:1px solid #405666;background:#182936;border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:2px solid #80ddf2;outline-offset:3px}
+  input{flex:1;min-width:20px;accent-color:#80ddf2} output{min-width:46px;text-align:right;font-variant-numeric:tabular-nums;font-size:.9rem}
+  @media (max-width:500px){body{padding:5px} .controls{gap:8px}}
+</style>
+</head>
+<body>
+<main>
+  <canvas width="960" height="700" role="img" aria-label="A fictional elevator carries drafts between absurd peer-review floors and keeps reopening onto another round of edits.">A fictional elevator carries drafts between absurd peer-review floors and keeps reopening onto another round of edits.</canvas>
+  <div class="controls">
+    <button id="play" type="button">Pause</button>
+    <input id="seek" type="range" min="0" step="0.05" value="0" aria-label="Playback position">
+    <output id="position" aria-label="Seconds elapsed">0.0s</output>
+  </div>
+</main>
+<script>
+
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const W = canvas.width, H = canvas.height;
+const TAU = Math.PI * 2;
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const mix = (a, b, p) => a + (b - a) * p;
+const ease = x => { const p = clamp(x); return p * p * (3 - 2 * p); };
+const phase = (x, period) => ((x % period) + period) % period / period;
+function box(x, y, w, h, fill, border, radius = 0) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, radius);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 1; ctx.stroke(); }
+}
+function line(points, color, width = 1, dash = []) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+  ctx.lineJoin = 'round'; ctx.beginPath();
+  points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.stroke(); ctx.restore();
+}
+function label(value, x, y, size, color, weight = 400, font = 'system-ui', align = 'left') {
+  ctx.fillStyle = color; ctx.font = weight + ' ' + size + 'px ' + font;
+  ctx.textBaseline = 'alphabetic'; ctx.textAlign = align; ctx.fillText(value, x, y);
+}
+function mono(value, x, y, size, color, align = 'left') {
+  label(value, x, y, size, color, 600, 'Consolas, monospace', align);
+}
+function dot(x, y, r, fill) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill();
+}
+function polygon(points, fill, stroke) {
+  ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+}
+function background(top, bottom, glow, gx = W / 2, gy = H / 2) {
+  const base = ctx.createLinearGradient(0, 0, W, H);
+  base.addColorStop(0, top); base.addColorStop(1, bottom);
+  ctx.fillStyle = base; ctx.fillRect(0, 0, W, H);
+  if (glow) {
+    const g = ctx.createRadialGradient(gx, gy, 10, gx, gy, W * .62);
+    g.addColorStop(0, glow); g.addColorStop(1, 'transparent');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+}
+function grid(step, color, x = 0, y = 0, w = W, h = H) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  for (let gx = x; gx <= x + w; gx += step) line([[gx, y], [gx, y + h]], color);
+  for (let gy = y; gy <= y + h; gy += step) line([[x, gy], [x + w, gy]], color);
+  ctx.restore();
+}
+function pointOnPath(points, fraction) {
+  const lengths = points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]));
+  let distance = clamp(fraction) * lengths.reduce((sum, length) => sum + length, 0);
+  for (let i = 0; i < lengths.length; i++) {
+    if (distance <= lengths[i] || i === lengths.length - 1) {
+      const p = lengths[i] ? distance / lengths[i] : 0;
+      const [x, y] = points[i], [endX, endY] = points[i + 1];
+      return [mix(x, endX, p), mix(y, endY, p)];
+    }
+    distance -= lengths[i];
+  }
+}
+
+
+const duration = 12;
+const c = {
+  white: '#f0f4ee', muted: '#acbec2', dim: '#779297', mint: '#baffca',
+  lilac: '#c6b9ff', pink: '#ff9ed6', amber: '#e9c87f'
+};
+const floors = [
+  ['25', 'Revision of the Revision'],
+  ['13', 'More Baselines'],
+  ['07', 'Consensus (Closed)'],
+  ['00', 'Submission Lobby'],
+  ['−2', 'Office of Reviewer 2']
+];
+const stops = [3, 1, 4, 0, 3];
+const arrivals = [
+  'More baselines have boarded.',
+  'Reviewer 2 requests a different paper.',
+  'Please revise both previous revisions.',
+  'Please exit through the submission portal.'
+];
+const buttons = ['SEND BACK', 'SEND BACK AGAIN', 'SEND SIDEWAYS'];
+const floorMid = index => 211 + index * 82;
+
+function panel(x, y, w, h, heading) {
+  box(x, y, w, h, '#101c24', '#3f5960', 5);
+  mono(heading, x + 13, y + 23, 12, c.mint);
+  line([[x+12,y+33],[x+w-12,y+33]], '#344e56');
+}
+
+function floorDiagram(t, pos, doors, destination, cycle) {
+  const gy = floorMid(pos);
+  polygon([[296,169],[556,169],[604,149],[344,149]], '#2c4147', '#638584');
+  polygon([[556,169],[604,149],[604,588],[556,614]], '#121e29', '#46686e');
+  line([[566,176],[594,164],[594,581],[566,596],[566,176]], '#263e46');
+  box(296, 169, 260, 445, '#0d1922', '#567275');
+  grid(17, '#a3e5d612', 297, 170, 258, 442);
+
+  floors.forEach(([number, name], index) => {
+    const y = floorMid(index);
+    const near = Math.abs(pos - index) < .045;
+    const requested = index === destination;
+    const online = near || requested;
+    const ping = requested && !near && phase(t, .6) < .52;
+    box(308, y - 30, 238, 67, near ? '#20383b' : '#131f28', near ? '#538980' : '#304750', 2);
+    line([[306,y+37],[553,y+37],[597,y+16]], near ? c.mint : '#497171', near ? 2 : 1);
+    line([[566,y-25],[593,y-38]], '#456266');
+    for (let bolt = 0; bolt < 3; bolt++) {
+      dot(314 + bolt * 9, y + 29, 1.35, near ? '#9de2bb' : '#47646a');
+    }
+    mono(number, 323, y + 16, 30, near ? c.mint : '#65858a');
+    dot(532, y - 15, 3, near ? c.mint : ping ? c.amber : '#4c656b');
+
+    const route = [[556,y],[610,y],[625,y-13],[897,y-13]];
+    line(route, online ? '#638b80' : '#36545b', 1, online ? [] : [2,4]);
+    if (requested) {
+      const [packetX, packetY] = pointOnPath(route, 1 - phase(t, .75));
+      box(packetX - 3, packetY - 1.5, 6, 3, near ? c.mint : c.amber, null, 1);
+    }
+    const routeState = near ? 'DOCKED' : requested ? 'CALLED' : index === 2 ? 'SEALED' : '';
+    label(name, 629, y + 11, 14, online ? c.white : c.muted, 600);
+    if (routeState) mono(routeState, 897, y + 11, 10, near ? c.mint : requested ? c.amber : c.pink, 'right');
+  });
+
+  line([[530,174],[530,607]], '#425c64', 2);
+  const counterweight = floorMid(4 - pos);
+  box(521, counterweight - 19, 18, 38, '#2b3743', '#829cac', 2);
+  for (let rib = 0; rib < 5; rib++) {
+    line([[524,counterweight-12+rib*6],[536,counterweight-12+rib*6]], '#526975');
+  }
+  line([[382,160],[382,607]], '#698589', 2);
+  line([[506,160],[506,607]], '#698589', 2);
+  for (let mark = 0; mark < 28; mark++) {
+    const y = 175 + mark * 15;
+    const lit = Math.abs(y - gy) < 24;
+    line([[377,y],[389,y]], lit ? c.mint : '#586f75');
+    line([[502,y],[512,y]], lit ? c.mint : '#586f75');
+  }
+  line([[447,164],[447,gy-41]], '#536d73', 2);
+  const cy = gy - 38;
+  const beacon = phase(t, .75) < .52 ? c.pink : '#783765';
+  if (doors > .05) {
+    const spill = 12 + 35 * doors;
+    polygon([[408,cy+58],[481,cy+58],[481+spill,cy+78],[408-spill,cy+78]], '#adffbc24');
+    line([[408-spill,cy+78],[481+spill,cy+78]], '#acffb84a');
+  }
+  ctx.save();
+  ctx.shadowColor = '#81ffc8';
+  ctx.shadowBlur = 14 + doors * 10;
+  box(391, cy, 106, 73, '#0c272c', c.mint, 2);
+  ctx.restore();
+  polygon([[497,cy],[515,cy-10],[515,cy+62],[497,cy+73]], '#294c4a', '#82c0aa');
+  polygon([[391,cy],[410,cy-10],[515,cy-10],[497,cy]], '#4b7c6c', '#a2dfc3');
+  box(402, cy + 8, 84, 55, '#111822', '#76a89d', 1);
+  box(411, cy + 15, 66, 39, '#344557', null, 2);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(406, cy + 11, 76, 48);
+  ctx.clip();
+  for (let document = 0; document < 3; document++) {
+    const x = 416 + document * 20 - Math.max(0, 16 * doors - 5) * (document - 1);
+    const y = cy + 29 + Math.sin(cycle * TAU + document) * 1.4;
+    box(x, y, 12, 17, document % 2 ? '#725c9e' : '#9a537e', document % 2 ? c.lilac : c.pink, 1);
+    line([[x+3,y+5],[x+9,y+5]], '#e9cff3');
+    line([[x+3,y+9],[x+8,y+9]], '#d5accf');
+  }
+  ctx.restore();
+  const doorWidth = 42 * (1 - doors * .82);
+  box(402, cy + 9, doorWidth, 53, '#345a55', '#8eb6a6');
+  box(486 - doorWidth, cy + 9, doorWidth, 53, '#2b514f', '#8eb6a6');
+  line([[408,cy+58],[480,cy+58]], '#b9dec6', 2);
+  dot(445, cy - 5, 3.2, beacon);
+}
+
+function draw(t) {
+  t = phase(t, duration) * duration;
+  const leg = Math.floor(t / 3);
+  const cycle = phase(t, 3);
+  const departure = stops[leg], destination = stops[leg + 1];
+  const pos = mix(departure, destination, ease((cycle - .14) / .50));
+  const doors = ease((cycle - .66) / .10) * ease((1 - cycle) / .11);
+  const nearest = Math.round(pos);
+  background('#182937', '#090e19', '#204240', 520, 420);
+  grid(28, '#91dfd016');
+  box(27, 23, 906, 653, null, '#557678', 6);
+  for (const [x, y] of [[27,23],[912,23],[27,675],[912,675]]) line([[x,y],[x+21,y]], c.mint, 2);
+  mono('INSTITUTE OF VERTICAL PEER REVIEW', 51, 57, 14, c.mint);
+  label('Elevator to Consensus', 48, 111, 57, c.white, 730);
+  mono('SERVICE STATUS   /   AWAITING MINOR REVISIONS', 52, 143, 13, c.dim);
+  box(782, 50, 116, 41, '#111e27', '#3a545d', 4);
+  dot(797, 70, 3, phase(t, .75) < .52 ? c.pink : '#97678c');
+  mono('CAR 404', 812, 74, 14, c.lilac);
+
+  panel(50, 171, 217, 163, 'CALL STACK');
+  buttons.forEach((name, index) => {
+    const selected = (leg + Math.floor(cycle * 3)) % 3 === index;
+    const y = 218 + index * 32;
+    box(64, y, 189, 25, selected ? '#2b4348' : '#15232c', selected ? '#88c1aa' : '#2b454e', 3);
+    dot(75, y + 12, 3, selected ? c.pink : '#476471');
+    mono(name, 86, y + 16, 11, selected ? c.white : c.muted);
+    if (selected) line([[232,y+10],[241,y+10],[238,y+14]], c.mint, 1.4);
+  });
+  panel(50, 351, 217, 120, 'POSITION');
+  mono(floors[nearest][0], 67, 447, 46, c.mint);
+  const direction = destination < departure ? 'UP' : 'DOWN';
+  mono(doors > .3 ? 'HELD' : direction, 246, 423, 14, c.lilac, 'right');
+  mono('TO ' + floors[destination][0], 246, 445, 12, c.dim, 'right');
+
+  panel(50, 488, 217, 126, 'RETURNED DRAFTS');
+  for (let draft = 0; draft < 24; draft++) {
+    const x = 69 + (draft % 8) * 22, y = 536 + Math.floor(draft / 8) * 22;
+    const active = phase(t + draft * .125, 1.5) < .30;
+    polygon([[x,y],[x+11,y],[x+15,y+4],[x+15,y+16],[x,y+16]],
+      active ? '#664674' : '#243940', active ? '#c18fbe' : '#48616a');
+    if (active) line([[x+4,y+10],[x+11,y+10]], c.pink);
+  }
+
+  floorDiagram(t, pos, doors, destination, cycle);
+  box(625, 575, 274, 39, '#131f29', '#405e65', 3);
+  mono(doors > .3 ? 'OPEN TO CRITICISM' : 'CLOSED TO FEEDBACK', 640, 600, 13, c.lilac);
+  const display = doors > .3 ? arrivals[leg] : 'Please stand clear of the closing arguments.';
+  box(50, 632, 849, 27, '#101e29', '#34535a', 4);
+  mono('ANNOUNCEMENT', 65, 651, 12, c.mint);
+  label(display, 194, 651, 16, c.white, 550);
+}
+
+const play=document.getElementById('play');
+const seek=document.getElementById('seek');
+const position=document.getElementById('position');
+seek.max=duration-.05;
+let running=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+let elapsed=0, previous=performance.now(), rendering=false;
+function paint(t) {
+  draw(t);
+  seek.value=t;
+  position.value=t.toFixed(1)+'s';
+}
+function controlLabel() { play.textContent=running?'Pause':'Play'; }
+function frame(now) {
+  if (running && !rendering) {
+    elapsed=(elapsed+Math.min(.1,(now-previous)/1000))%duration;
+    paint(elapsed);
+  }
+  previous=now;
+  requestAnimationFrame(frame);
+}
+play.addEventListener('click',()=>{
+  running=rendering || !running;
+  rendering=false;
+  controlLabel();
+});
+seek.addEventListener('input',()=>{
+  elapsed=Number(seek.value);
+  rendering=false;
+  paint(elapsed);
+});
+window.frameData=(time)=>{
+  rendering=true; draw(time);
+  return canvas.toDataURL('image/jpeg',.94).split(',',2)[1];
+};
+controlLabel();
+paint(0);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

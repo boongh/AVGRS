@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AVGRS research loop</title>
+<style>
+  :root {color-scheme:dark;font-family:system-ui,sans-serif;background:#070c13;color:#eaf2f8}
+  * {box-sizing:border-box}
+  body {margin:0;min-height:100svh;display:grid;justify-items:center;align-content:start;padding:20px 16px}
+  main {width:min(100%,960px)}
+  canvas {display:block;width:100%;height:auto;border:1px solid #314352;border-radius:8px}
+  .controls {display:flex;gap:12px;align-items:center;margin-top:12px}
+  button {min-width:70px;min-height:44px;color:inherit;border:1px solid #405666;background:#182936;border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer}
+  :is(button,input,summary):focus-visible {outline:2px solid #80ddf2;outline-offset:3px}
+  input {flex:1;min-width:20px;accent-color:#80ddf2}
+  output {min-width:58px;text-align:right;font-variant-numeric:tabular-nums;font-size:.9rem}
+  details {margin-top:12px;padding:10px 0;color:#b9cede;line-height:1.55}
+  summary {cursor:pointer;color:#d7e8f2;width:fit-content}
+  ol {padding-left:1.3rem}
+  li {margin-bottom:.6rem}
+  @media (max-width:500px) {body {padding:8px} .controls {gap:8px}}
+</style>
+</head>
+<body>
+<main>
+  <canvas width="960" height="700" role="img" aria-label="Animated diagram of an AVGRS experiment from seed selection to benchmark and synthesis. A text summary follows the controls.">An AVGRS experiment moves from seed selection to hypothesis, implementation, validation, model review, benchmarking and synthesis.</canvas>
+  <div class="controls">
+    <button id="play" type="button">Play</button>
+    <input id="seek" type="range" min="0" step="0.05" value="0" aria-label="Playback position">
+    <output id="position" aria-label="Seconds elapsed" aria-live="off">0.0s</output>
+  </div>
+  <details>
+    <summary>Read the handoffs</summary>
+    <ol id="transcript"></ol>
+  </details>
+</main>
+<script>
+
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const W = canvas.width, H = canvas.height;
+const TAU = Math.PI * 2;
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const mix = (a, b, p) => a + (b - a) * p;
+const ease = x => { const p = clamp(x); return p * p * (3 - 2 * p); };
+const phase = (x, period) => ((x % period) + period) % period / period;
+function box(x, y, w, h, fill, border, radius = 0) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, radius);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 1; ctx.stroke(); }
+}
+function line(points, color, width = 1, dash = []) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+  ctx.lineJoin = 'round'; ctx.beginPath();
+  points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.stroke(); ctx.restore();
+}
+function label(value, x, y, size, color, weight = 400, font = 'system-ui', align = 'left') {
+  ctx.fillStyle = color; ctx.font = weight + ' ' + size + 'px ' + font;
+  ctx.textBaseline = 'alphabetic'; ctx.textAlign = align; ctx.fillText(value, x, y);
+}
+function mono(value, x, y, size, color, align = 'left') {
+  label(value, x, y, size, color, 600, 'Consolas, monospace', align);
+}
+function dot(x, y, r, fill) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill();
+}
+function background(top, bottom, glow, gx = W / 2, gy = H / 2) {
+  const base = ctx.createLinearGradient(0, 0, W, H);
+  base.addColorStop(0, top); base.addColorStop(1, bottom);
+  ctx.fillStyle = base; ctx.fillRect(0, 0, W, H);
+  if (glow) {
+    const g = ctx.createRadialGradient(gx, gy, 10, gx, gy, W * .62);
+    g.addColorStop(0, glow); g.addColorStop(1, 'transparent');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+}
+function grid(step, color, x = 0, y = 0, w = W, h = H) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  for (let gx = x; gx <= x + w; gx += step) line([[gx, y], [gx, y + h]], color);
+  for (let gy = y; gy <= y + h; gy += step) line([[x, gy], [x + w, gy]], color);
+  ctx.restore();
+}
+function pointOnPath(points, fraction) {
+  const lengths = points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]));
+  let distance = clamp(fraction) * lengths.reduce((sum, length) => sum + length, 0);
+  for (let i = 0; i < lengths.length; i++) {
+    if (distance <= lengths[i] || i === lengths.length - 1) {
+      const p = lengths[i] ? distance / lengths[i] : 0;
+      const [x, y] = points[i], [endX, endY] = points[i + 1];
+      return [mix(x, endX, p), mix(y, endY, p)];
+    }
+    distance -= lengths[i];
+  }
+}
+function arrow(points, color, width = 1.5, dash = []) {
+  line(points, color, width, dash);
+  const [x, y] = points.at(-1), [a, b] = points.at(-2);
+  const direction = Math.atan2(y - b, x - a);
+  const wing = offset => [x - 8 * Math.cos(direction + offset), y - 8 * Math.sin(direction + offset)];
+  line([wing(.5), [x, y], wing(-.5)], color, width);
+}
+
+
+const duration = 24;
+const tone = { ink:'#eaf2f8', sub:'#a3b5c5', dim:'#667f93', edge:'#334c61', cyan:'#77def6',
+  teal:'#78eed0', gold:'#f4c886', agent:'#10232f', script:'#15202f', host:'#2a211a' };
+const chapters = [
+  { head:'Select seeds from experiment history', body:'Python reads SQLite. Researchers propose hypotheses in parallel.', targets:[0,1] },
+  { head:'Implement each hypothesis in isolation', body:'Python registers the proposal and gives its Worker a Git worktree.', targets:[1,2] },
+  { head:'Run the same Stop gate in both harnesses', body:'Antigravity runs a hook. Codex calls the same check script directly.', targets:[2,3] },
+  { head:'Review the hypothesis against the diff', body:'When the checks pass, a Verifier reviews the committed diff.', targets:[3,4] },
+  { head:'Send approved candidates to the host', body:'The daemon runs the ticket in Docker, using synthetic data by default.', targets:[4,5] },
+  { head:'Synthesize the outcome', body:'A Synthesizer reviews telemetry and errors, then returns findings.', targets:[5,6] },
+  { head:'Carry the evidence into a later batch', body:'Python saves findings to SQLite and removes completed worktrees.', targets:[6,7,0] }
+];
+const nodes = [
+  [63, 210,108,94,'Selector','SQLite seeds','script'],
+  [200,210,145,94,'Researcher','Hypothesis','agent'],
+  [374,210,134,94,'Worker','Git worktree','agent'],
+  [537,210,174,94,'Stop gate','AST / Ruff / CPU','script'],
+  [740,210,153,94,'Verifier','Review the diff','agent'],
+  [740,395,153,94,'GPU daemon','Docker runner','host'],
+  [484,395,190,94,'Synthesizer','Findings','agent'],
+  [228,395,190,94,'SQLite','Lineage + scores','script']
+];
+const edges = [
+  [[171,257],[200,257]],[[345,257],[374,257]],[[508,257],[537,257]],[[711,257],[740,257]],
+  [[817,304],[817,395]],[[740,442],[674,442]],[[484,442],[418,442]],[[228,442],[116,442],[116,304]]
+];
+const payloads = [
+  [185,326,'SEED + CONTEXT'], [359,326,'HYPOTHESIS'], [522,326,'CANDIDATE CODE'], [725,326,'COMMITTED DIFF'],
+  [745,348,'JSON TICKET'], [706,421,'TELEMETRY'], [450,421,'FINDINGS'], [167,427,'LATER BATCH']
+];
+function badge(x,y,w,name,color) {
+  box(x,y,w,29,'#111f2b','#2a4659',6);
+  mono(name,x+w/2,y+19,12,color,'center');
+}
+function draw(t) {
+  t = phase(t,duration)*duration;
+  const stage = t / duration * chapters.length;
+  const index = Math.floor(stage), local = stage - index;
+  const current = chapters[index];
+  const activeEdge = index === 6 && local >= .6 ? 7 : index;
+  const hostHandoff = [4,5].includes(activeEdge);
+  const color = hostHandoff ? tone.gold : tone.cyan;
+  background('#0b141d','#090f17','#143344',530,300);
+  grid(32,'#a3c1d00a');
+  label('AVGRS research loop',48,65,54,tone.ink,720);
+  label('Follow one candidate through a research batch.',50,101,22,tone.sub,450);
+  badge(50,122,134,'ANTIGRAVITY',tone.teal);
+  badge(194,122,82,'CODEX',tone.teal);
+  arrow([[285,136],[320,136]],tone.edge);
+  badge(331,122,178,'SHARED PYTHON ENGINE',tone.cyan);
+  dot(676,136,4,tone.teal); mono('AGENT',687,140,12,tone.sub);
+  dot(756,136,4,tone.cyan); mono('SCRIPT',767,140,12,tone.sub);
+  dot(846,136,4,tone.gold); mono('HOST',857,140,12,tone.sub);
+  box(49,174,863,161,'#101b26aa','#294552',9);
+  mono('AGENT WORKSPACE',64,193,13,tone.dim);
+  box(49,367,643,146,'#101b26aa','#294552',9);
+  mono('AGENT WORKSPACE',64,386,13,tone.dim);
+  box(718,367,194,146,'#281e1755','#65503c',9);
+  mono('HOST BENCHMARK',739,386,12,'#b19677');
+  line([[705,354],[910,354]],'#74889a',1,[5,6]);
+  line([[705,354],[705,513]],'#74889a',1,[5,6]);
+  edges.forEach((edge,i) => arrow(edge,i===activeEdge?color:tone.edge,i===activeEdge?2.1:1.15,i===7?[4,4]:[]));
+  const travel = index === 6 ? (activeEdge === 6 ? local / .6 : (local - .6) / .4) : local;
+  const [packetX,packetY] = pointOnPath(edges[activeEdge],ease(travel * 1.32));
+  ctx.save();
+  ctx.shadowBlur=14;
+  ctx.shadowColor=color;
+  dot(packetX,packetY,4.5,color);
+  ctx.restore();
+  nodes.forEach(([x,y,w,h,title,sub,kind],i) => {
+    const on = current.targets.includes(i);
+    const accent = kind==='agent' ? tone.teal : kind==='host' ? tone.gold : tone.cyan;
+    box(x,y,w,h,tone[kind],on?accent:'#304658',8);
+    box(x+12,y+13,18,3,on?accent:'#526c7c',null,1);
+    const titleSize = kind==='host' ? 22 : w<120 ? 20 : 24;
+    label(title,x+12,y+51,titleSize,on?tone.ink:'#c4d2df',690);
+    label(sub,x+12,y+73,15,on?tone.sub:'#92a8bb',470);
+  });
+  const [x,y,payload] = payloads[activeEdge];
+  mono(payload,x,y,[5,6].includes(activeEdge)?10:12,color,'center');
+  box(49,534,863,119,'#0e1b27','#30495a',8);
+  box(49,534,4,119,color,null,2);
+  mono(`HANDOFF ${index+1} / ${chapters.length}`,73,560,13,color);
+  label(current.head,73,601,31,tone.ink,690);
+  label(current.body,73,632,20,tone.sub,470);
+  const segment=(863-6*(chapters.length-1))/chapters.length;
+  chapters.forEach((_,i) => {
+    const x=49+i*(segment+6);
+    box(x,674,segment,4,'#334b5d',null,2);
+    if (i<=index) box(x,674,segment*(i===index?clamp(local):1),4,[4,5].includes(i)?tone.gold:tone.cyan,null,2);
+  });
+}
+
+const play=document.getElementById('play');
+const seek=document.getElementById('seek');
+const position=document.getElementById('position');
+const transcript=document.getElementById('transcript');
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+seek.max=duration-.05;
+for (const {head,body} of chapters) {
+  const item=document.createElement('li');
+  const heading=document.createElement('strong');
+  heading.textContent=head;
+  item.append(heading,'. ',body);
+  transcript.append(item);
+}
+let elapsed=0, previous=null, frameId=null;
+function paint(t) {
+  draw(t);
+  seek.value=t;
+  position.value=t.toFixed(1)+'s';
+}
+function frame(now) {
+  if (previous !== null) elapsed=(elapsed+Math.min(.1,(now-previous)/1000))%duration;
+  previous=now;
+  paint(elapsed);
+  frameId=requestAnimationFrame(frame);
+}
+function setPlaying(playing) {
+  if (playing && frameId === null) {
+    previous=null;
+    frameId=requestAnimationFrame(frame);
+  } else if (!playing && frameId !== null) {
+    cancelAnimationFrame(frameId);
+    frameId=null;
+  }
+  play.textContent=playing?'Pause':'Play';
+}
+play.addEventListener('click',()=>setPlaying(frameId===null));
+seek.addEventListener('input',()=>{elapsed=Number(seek.value);paint(elapsed);});
+motion.addEventListener('change',event=>{if(event.matches)setPlaying(false);});
+window.frameData=(time)=>{
+  setPlaying(false);
+  draw(time);
+  return canvas.toDataURL('image/jpeg',.94).split(',',2)[1];
+};
+paint(0);
+setPlaying(!motion.matches);
+</script>
+</body>
+</html>

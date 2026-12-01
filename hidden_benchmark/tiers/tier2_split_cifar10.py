@@ -12,6 +12,7 @@ from hidden_benchmark.tiers import (
     TierBenchmark,
     build_synthetic_split_tasks,
     make_task_spec,
+    resolve_data_dir,
 )
 
 
@@ -48,12 +49,13 @@ def _load_local_split_cifar10(data_dir: Path, batch_size: int) -> list[TaskData]
 
 def load_tier(
     device: str = "cpu",
-    synthetic: bool = True,
+    synthetic: bool = False,
     offline: bool = True,
     batch_size: int = 32,
     data_dir: str | Path | None = None,
 ) -> TierBenchmark:
-    """Build Tier 2 Split-CIFAR-10 continual-learning benchmark."""
+    """Build Split-CIFAR-10 or its explicit synthetic equivalent, always offline."""
+    root = resolve_data_dir(data_dir, synthetic=synthetic)
     spec = make_task_spec(
         input_shape=(3, 32, 32),
         num_classes=10,
@@ -61,15 +63,7 @@ def load_tier(
         device=device,
     )
 
-    tasks: list[TaskData] | None = None
-    if not synthetic and data_dir is not None:
-        try:
-            tasks = _load_local_split_cifar10(Path(data_dir), batch_size=batch_size)
-        except (RuntimeError, FileNotFoundError, OSError):
-            if not offline:
-                raise
-
-    if tasks is None:
+    if root is None:
         tasks = build_synthetic_split_tasks(
             input_shape=(3, 32, 32),
             num_classes=10,
@@ -80,6 +74,8 @@ def load_tier(
             seed=2002,
             noise_std=0.45,
         )
+    else:
+        tasks = _load_local_split_cifar10(root, batch_size=batch_size)
 
     return TierBenchmark(
         name="tier_2_split_cifar10",
@@ -90,4 +86,5 @@ def load_tier(
         epochs_per_task=3 if not synthetic else 1,
         task_agnostic_eval=False,
         timeout_sec=300.0,
+        data_source="synthetic" if synthetic else "cifar10",
     )

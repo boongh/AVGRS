@@ -535,12 +535,16 @@ def test_submit_benchmark_heartbeat_checks(tmp_path: Path, monkeypatch: pytest.M
         hparams={"lr": 0.01},
         max_tier=2,
         workspace_root=ws,
+        force=True,
     )
     assert res_ok["ok"] is True
     job_path = Path(res_ok["job_path"])
     assert job_path.is_file()
     job_data = json.loads(job_path.read_text(encoding="utf-8"))
     assert job_data["exp_id"] == "exp_q1"
+    assert job_data["source_version"] == 2
+    assert job_data["source_entry"] == "src/candidate.py"
+    assert job_data["candidate_path"] is None
     assert job_data["hparams"] == {"lr": 0.01}
     assert job_data["max_tier"] == 2
     assert db_cli.get_experiment("exp_q1", workspace_root=ws)["experiment"]["status"] == "QUEUED"

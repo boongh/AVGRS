@@ -12,6 +12,7 @@ from hidden_benchmark.tiers import (
     TierBenchmark,
     build_synthetic_split_tasks,
     make_task_spec,
+    resolve_data_dir,
 )
 
 
@@ -53,24 +54,14 @@ def _load_local_split_cifar100(data_dir: Path, batch_size: int) -> list[TaskData
 
 def load_tier(
     device: str = "cpu",
-    synthetic: bool = True,
+    synthetic: bool = False,
     offline: bool = True,
     batch_size: int = 32,
     data_dir: str | Path | None = None,
 ) -> TierBenchmark:
-    """Build Tier 3 hard class-incremental continual-learning benchmark."""
-    tasks: list[TaskData] | None = None
-    num_classes = 20
-    num_tasks = 5
-
-    if not synthetic and data_dir is not None:
-        try:
-            tasks = _load_local_split_cifar100(Path(data_dir), batch_size=batch_size)
-            num_classes = 100
-            num_tasks = 10
-        except (RuntimeError, FileNotFoundError, OSError):
-            if not offline:
-                raise
+    """Build Split-CIFAR-100 or its explicit synthetic equivalent, always offline."""
+    root = resolve_data_dir(data_dir, synthetic=synthetic)
+    num_classes, num_tasks = (20, 5) if synthetic else (100, 10)
 
     spec = make_task_spec(
         input_shape=(3, 32, 32),
@@ -79,7 +70,7 @@ def load_tier(
         device=device,
     )
 
-    if tasks is None:
+    if root is None:
         tasks = build_synthetic_split_tasks(
             input_shape=(3, 32, 32),
             num_classes=num_classes,
@@ -90,6 +81,8 @@ def load_tier(
             seed=3003,
             noise_std=0.55,
         )
+    else:
+        tasks = _load_local_split_cifar100(root, batch_size=batch_size)
 
     return TierBenchmark(
         name="tier_3_hard_cl",
@@ -100,4 +93,5 @@ def load_tier(
         epochs_per_task=4 if not synthetic else 1,
         task_agnostic_eval=True,
         timeout_sec=600.0,
+        data_source="synthetic" if synthetic else "cifar100",
     )

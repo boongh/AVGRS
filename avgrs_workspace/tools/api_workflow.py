@@ -1,0 +1,109 @@
+"""Run an AVGRS batch directly against OpenRouter or a compatible Chat Completions endpoint."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import math
+import os
+import re
+import sys
+from pathlib import Path
+
+TOOL_ROOT = str(Path(__file__).resolve().parents[1])
+if TOOL_ROOT not in sys.path:
+    sys.path.insert(0, TOOL_ROOT)
+
+from tools._common import load_config  # noqa: E402
+from tools.agent_loop import AgentLoop  # noqa: E402
+from tools.api_chat import OPENROUTER_BASE_URL, ApiChat, endpoint_url  # noqa: E402
+from tools.workflow_cli import (  # noqa: E402
+    add_batch_arguments,
+    create_role_batch,
+    log,
+    validate_batch_arguments,
+)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_batch_arguments(parser)
+    parser.add_argument("--base-url", default=OPENROUTER_BASE_URL, help="API base URL (default: OpenRouter)")
+    parser.add_argument("--api-key-env", metavar="NAME", help="Environment variable holding the key (OpenRouter default: OPENROUTER_API_KEY)")
+    parser.add_argument("--model", help="Default model for both tiers (OpenRouter default: OPENROUTER_MODEL)")
+    parser.add_argument("--zdr", action="store_true", help="Request OpenRouter zero-data-retention routing")
+    parser.add_argument("--check-models", action="store_true", help="Only run the billable model capability checks")
+    parser.add_argument("--max-tokens", type=int, default=8192, help="Maximum output tokens per model request")
+    parser.add_argument("--request-timeout-sec", type=float, default=120, help="Timeout per HTTP request")
+    options = parser.parse_args(argv)
+    validate_batch_arguments(parser, options)
+    if not (options.check_models or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
+        parser.error("--goal is required for a batch")
+    try:
+        options.base_url = endpoint_url(options.base_url)
+    except ValueError as exc:
+        parser.error(str(exc))
+    is_openrouter = options.base_url == OPENROUTER_BASE_URL
+    if options.api_key_env is None:
+        if not is_openrouter:
+            parser.error("Specify --api-key-env NAME when using a custom endpoint")
+        options.api_key_env = "OPENROUTER_API_KEY"
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", options.api_key_env):
+        parser.error("--api-key-env takes an environment variable name")
+    default_model = options.model or (os.environ.get("OPENROUTER_MODEL") if is_openrouter else None)
+    options.pro_model = (options.pro_model or default_model or "").strip()
+    options.flash_model = (options.flash_model or default_model or "").strip()
+    if not options.pro_model or not options.flash_model:
+        parser.error("Set --model, or supply both --pro-model and --flash-model")
+    if options.max_tokens <= 0 or not math.isfinite(options.request_timeout_sec) or options.request_timeout_sec <= 0:
+        parser.error("--max-tokens and --request-timeout-sec must be finite and positive")
+    return options
+
+
+async def run_api(options):
+    key = os.environ.get(options.api_key_env)
+    if not key:
+        raise ValueError(f"Missing API key in environment variable {options.api_key_env}")
+    # Workspace helpers and the Stop gate launch child processes that run candidate code.
+    # Keep the client credential, including aliases for the same value, out of their environment.
+    secret_names = {options.api_key_env.upper(), "OPENROUTER_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"}
+    child_env = {name: value for name, value in os.environ.items()
+                 if name.upper() not in secret_names and value != key}
+
+    def search(query):
+        result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
+        return json.dumps(result)
+
+    async with ApiChat(options.base_url, key, search, zdr=options.zdr, max_tokens=options.max_tokens,
+                       timeout=options.request_timeout_sec) as client:
+        async def check_models():
+            log("Checking model capabilities with billable API requests")
+            return await client.check_capabilities(options.pro_model, options.flash_model)
+
+        if options.check_models:
+            result = await check_models()
+        else:
+            root = options.workspace.resolve()
+            agent = AgentLoop(root, client, load_config(root), options, harness="api", child_env=child_env)
+            batch = create_role_batch(root, options, agent, harness="api",
+                                      check_runtime=check_models, child_env=child_env)
+            result = await batch.run()
+        return {**result, "usage": client.usage}
+
+
+def main(argv=None):
+    options = parse_args(argv)
+    try:
+        result = asyncio.run(run_api(options))
+    except KeyboardInterrupt:
+        return 130
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(f"AVGRS: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

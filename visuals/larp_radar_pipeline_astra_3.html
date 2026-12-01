@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#eee9dc"><title>Lost Band Radio — AVGRS shortwave receiver</title>
+<style>
+:root{--paper:#eee9dc;--ink:#292820;--brick:#8c3328;--rule:#a8a293;--mono:"IBM Plex Mono",Consolas,monospace;--sans:"Barlow",Arial,sans-serif;--serif:"Baskervville",Georgia,serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 var(--sans)}main{width:min(1190px,100%);margin:auto;padding:0 clamp(15px,4vw,58px) 24px}header,footer,.brand,.controls,.mast,.cap-head{display:flex;align-items:center;justify-content:space-between}.brand{gap:8px;letter-spacing:-.04em;font-size:19px;font-weight:750}.sig{width:29px;height:23px;background:repeating-linear-gradient(90deg,var(--brick) 0 3px,transparent 3px 5px);clip-path:polygon(0 30%,18% 45%,40% 0,60% 60%,80% 25%,100% 42%,100% 66%,80% 53%,60% 98%,40% 28%,18% 74%,0 59%)}header{border-bottom:1px solid var(--ink);padding:15px 0;gap:12px}.mono,.mode,.bodylabel,.range-note,.speaker b,.cap-head,footer,.controls button,.scale-hz,.channels{font:11px/1.5 var(--mono);letter-spacing:.07em;text-transform:uppercase}.mast{gap:20px;padding:24px 0 20px;align-items:flex-end}.mast h1{font:600 clamp(48px,7.6vw,102px)/.87 var(--sans);letter-spacing:-.091em;margin:0;color:var(--brick)}.mast p{margin:5px 0 0;max-width:32ch;font:italic clamp(15px,1.5vw,21px)/1.23 var(--serif)}
+.receiver{position:relative;background:repeating-linear-gradient(1deg,#5e3f32 0 3px,#78503b 4px,#674536 5px,#5d4032 7px);border:1px solid #453326;border-radius:12px;padding:13px;box-shadow:0 12px 18px -12px #473926}.face{border:1px solid #453b2c;border-radius:5px;box-shadow:0 2px 3px #443223;background:linear-gradient(150deg,#d7c9a7,#bea780);padding:clamp(12px,2.4vw,32px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:clamp(14px,3vw,42px);position:relative}.screw{position:absolute;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 1px 2px #f3ebc6,0 1px 2px #605747;background:linear-gradient(135deg,#a09375 40%,#625944 43% 54%,#c3ac8c 57%)}.s1{top:5px;left:5px}.s2{top:5px;right:5px}.s3{bottom:5px;left:5px}.s4{bottom:5px;right:5px}
+.speaker{display:grid;grid-template-rows:1fr auto;padding:clamp(7px,1vw,16px);background:#302d27;box-shadow:inset 0 0 0 2px #9b8a6e,0 0 0 1px #5d584a;border-radius:3px;min-height:223px;position:relative;overflow:hidden}.mesh{position:absolute;inset:3px;background:radial-gradient(ellipse at 45% 49%,#2b2923aa 0 49%,#161816dd 50% 54%,transparent 55%),linear-gradient(90deg,#4c4536,#746450 48%,#514c3d)}.mesh:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 1.4px 2px at 2.2px 2px,#171812 62%,#605941 82%,transparent 100%) 0 0 / 5px 5px,radial-gradient(ellipse 1.2px 2px at 2px 1.7px,#24241d 64%,transparent 100%) 2.5px 2.5px / 5px 5px}.speaker b{z-index:1;grid-row:2;justify-self:start;padding:3px 8px;background:#cabc96;color:#3a362c;border:1px solid #514e3d;box-shadow:0 1px 2px #1e2019;letter-spacing:.13em;font-weight:700;font-size:9px}
+.tuning{min-width:0;display:grid;align-content:center;gap:8px}.bodylabel{display:flex;align-items:baseline;justify-content:space-between;gap:7px;color:#44382a}.bodylabel strong{font:700 clamp(17px,2.8vw,31px)/1 var(--sans);letter-spacing:-.055em}.bodylabel em{font:italic 14px var(--serif);letter-spacing:0;text-transform:none}.glass{background:linear-gradient(150deg,#2e362e,#19261e 63%,#34392b);color:#ede4c1;border:4px solid #5a513e;border-top-color:#4f493b;border-bottom-color:#dfcda6;border-radius:4px;box-shadow:inset 0 3px 8px #101711;position:relative;min-width:0}.guts{margin:12px 18px 14px;position:relative;isolation:isolate}.scale-hz{color:#d8cfa6;display:flex;justify-content:space-between;font-size:9px}.numbers{display:flex;justify-content:space-between;color:#eadfb7;font:clamp(10px,1.3vw,17px)/1 var(--mono);margin:10px -5px 5px}.marks{height:17px;border-bottom:1px solid #c7bd91;background:repeating-linear-gradient(90deg,#c0b58f 0 1px,transparent 1px 1%) left bottom/100% 45% no-repeat,repeating-linear-gradient(90deg,#ccbfa0 0 1px,transparent 1px 5%) left bottom/100% 75% no-repeat}.band{height:26px;border-bottom:1px solid #736e53;position:relative}.marker{position:absolute;top:2px;transform:translateX(-50%);color:#f0c477;font:9px/1 var(--mono);display:grid;place-items:center;gap:3px}.marker:before{content:"";width:0;height:0;border-inline:3px solid transparent;border-bottom:5px solid #f0c477}.pointer{position:absolute;top:9px;bottom:-5px;left:var(--tuned);width:2px;transform:translateX(-1px);background:#ff7850;box-shadow:0 0 5px #fc785c80;pointer-events:none;z-index:1}.pointer:after{content:"";position:absolute;bottom:-2px;left:-3px;width:8px;height:4px;background:#ff9168}input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;z-index:2;cursor:ew-resize;direction:ltr;appearance:none;-webkit-appearance:none;background:transparent}input[type=range]::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:1px;height:60px}input[type=range]::-moz-range-thumb{width:1px;height:60px;border:0}.glass:focus-within{outline:3px solid var(--brick);outline-offset:3px}
+.controls{flex-wrap:wrap;gap:5px 12px}.range-note{font-size:9px;letter-spacing:.03em}.controls button{font-size:10px;background:#e8dfc5;color:#3c3327;cursor:pointer;border:1px solid #80745a;box-shadow:inset 0 -2px #aa9c7c;border-radius:3px;padding:6px 9px}.controls button[aria-pressed=true]{background:#534b37;color:#fff2ce;box-shadow:inset 0 1px 2px #302c20}button:focus-visible{outline:2px solid var(--brick);outline-offset:2px}.channels{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:9px;letter-spacing:.01em;color:#504533}.transcript{margin-top:24px;border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);padding:10px 0 17px}.cap-head{gap:10px;color:var(--brick);font-weight:bold}.cap-head span:last-child{text-align:right}.transcript h2{font:normal clamp(23px,3vw,38px)/1.1 var(--serif);letter-spacing:-.035em;margin:12px 0 4px}.transcript p{font:normal clamp(16px,1.75vw,23px)/1.32 var(--serif);max-width:68ch;margin:0}footer{font-size:9px;padding-top:10px;gap:8px;flex-wrap:wrap}
+@media(max-width:700px){.face{grid-template-columns:minmax(80px,.55fr) minmax(0,1.45fr);gap:10px}.speaker{min-height:175px}.mast{padding-block:21px 17px}.mast p{font-size:15px}.guts{margin-inline:10px}}
+@media(max-width:510px){header{padding:10px 0}.mono{font-size:8px}.mast{display:block}.mast p{margin-top:10px;max-width:none}.face{grid-template-columns:1fr;padding:15px;gap:13px}.receiver{padding:8px}.speaker{min-height:49px;order:2}.mesh{background:linear-gradient(90deg,#554c36,#39382a,#554c36)}.speaker b{font-size:7px}.tuning{gap:7px}.transcript{margin-top:17px}.cap-head{font-size:9px}.numbers{font-size:13px}.bodylabel strong{font-size:23px}.bodylabel em{font-size:12px}}
+</style></head>
+<body><main>
+<header><div class="brand"><span aria-hidden="true" class="sig"></span>Lost Band Radio</div><span class="mono">AVGRS / pirate relay</span></header>
+<div class="mast"><h1>Between gates.</h1><p>Four pirate stations on the abandoned research band.</p></div>
+<section class="receiver" aria-label="Fictional shortwave receiver"><div class="face"><i class="screw s1"></i><i class="screw s2"></i><i class="screw s3"></i><i class="screw s4"></i>
+<div class="speaker" aria-hidden="true"><div class="mesh"></div><b>AVGRS / monaural</b></div>
+<div class="tuning"><div class="bodylabel"><strong>Relay 412</strong><em>All-wave portable</em></div>
+<div class="glass"><div class="guts" style="--tuned:14%"><div class="scale-hz"><span>Shortwave</span><span>MHz</span></div>
+<div class="numbers" aria-hidden="true"><span>5.0</span><span>5.2</span><span>5.4</span><span>5.6</span><span>5.8</span><span>6.0</span></div><div class="marks"></div>
+<div class="band" aria-hidden="true"><span class="marker" style="left:14%">A</span><span class="marker" style="left:39%">B</span><span class="marker" style="left:64%">C</span><span class="marker" style="left:88%">D</span></div><i class="pointer"></i>
+<input type="range" id="dial" min="500" max="600" step="1" value="514" aria-label="Shortwave tuning" aria-describedby="guide"></div></div>
+<div class="controls"><span class="range-note" id="guide">Drag the dial or use ← → to tune.</span><button type="button" id="sound" aria-pressed="false">Enable sound</button></div>
+<div class="channels" aria-label="Station frequency guide"><span>A / 5.14</span><span>B / 5.39</span><span>C / 5.64</span><span>D / 5.88 MHz</span></div>
+</div></div></section>
+<section class="transcript" aria-labelledby="station"><div class="cap-head"><span>Received transmission</span><span id="carrier">5.14 MHz · A</span></div><div id="caption" aria-live="polite" aria-atomic="true"><h2 id="station">Replay Ferry</h2><p id="copy">“Last crossing for old examples. One ticket each, please. If you have already made this trip, that is precisely why you are here.”</p></div></section>
+<footer><span>AVGRS offshore broadcast cooperative</span><span>Fictional signals · synthesized audio</span></footer></main>
+<script>
+const stations=[
+  {at:514,code:'A',label:'Replay Ferry',caption:'“Last crossing for old examples. One ticket each, please. If you have already made this trip, that is precisely why you are here.”',tones:[196,246.94,293.66,246.94],wave:'sine',pace:440},
+  {at:539,code:'B',label:'The Fisher Numbers',caption:'“Four. Twelve. Four. Twelve. For those listening alone, a gradient kept in a locked drawer still has weight.”',tones:[220,329.63,220,392,293.66],wave:'triangle',pace:310},
+  {at:564,code:'C',label:'Queue After Dark',caption:'“This one goes out to every candidate still waiting for the daemon. Your request is folded inside the next record sleeve.”',tones:[174.61,207.65,261.63,311.13,261.63,207.65],wave:'sine',pace:540},
+  {at:588,code:'D',label:'Verifier Lightship',caption:'“We saw your return at the third gate. The logbook is dry. The lantern will stay lit until the last seed comes home.”',tones:[392,392,261.63,293.66,261.63],wave:'triangle',pace:670}
+];
+const dial=document.querySelector('#dial'),button=document.querySelector('#sound');
+let received=null,signal=0,context=null,master=null,noiseGain=null,noise=null,nextBeat=0,beatTimer=null,beat=0,enabled=false;
+function update(){
+ const value=Number(dial.value),nearest=stations.reduce((a,b)=>Math.abs(a.at-value)<Math.abs(b.at-value)?a:b);
+ const distance=Math.abs(nearest.at-value),station=distance<=3?nearest:null,freq=(value/100).toFixed(2);
+ signal=station?1-distance*.23:0;
+ dial.parentElement.style.setProperty('--tuned',(value-500)+'%');
+ dial.setAttribute('aria-valuetext',freq+' MHz, '+(station?station.label:'between stations'));
+ document.querySelector('#carrier').textContent=freq+' MHz · '+(station?station.code:'static');
+ if(received!==station || !document.body.dataset.tuned){
+   document.querySelector('#station').textContent=station?station.label:'Between stations';
+   document.querySelector('#copy').textContent=station?station.caption:'Dry carrier hiss. Somewhere beyond it, a station is winding up its aerial.';
+   received=station;beat=0;nextBeat=0;document.body.dataset.tuned='yes';
+ }
+ if(enabled && noiseGain)noiseGain.gain.setTargetAtTime(.064-.053*signal,context.currentTime,.04);
+}
+function tick(){
+ if(!received||!enabled||document.hidden||context.currentTime<nextBeat)return;
+ const now=context.currentTime,osc=context.createOscillator(),env=context.createGain(),station=received;
+ osc.type=station.wave;osc.frequency.value=station.tones[beat%station.tones.length];
+ env.gain.setValueAtTime(.0001,now);env.gain.exponentialRampToValueAtTime(.085*signal,now+.035);
+ env.gain.exponentialRampToValueAtTime(.0001,now+.29);osc.connect(env);env.connect(master);
+ osc.start(now);osc.stop(now+.32);osc.onended=()=>{osc.disconnect();env.disconnect();};
+ beat++;nextBeat=now+station.pace/1000;
+}
+async function toggle(){
+ button.disabled=true;
+ try{
+   if(enabled){enabled=false;clearInterval(beatTimer);beatTimer=null;await context.suspend();}
+   else{
+     if(!context){
+       const AudioEngine=window.AudioContext||window.webkitAudioContext;
+       if(!AudioEngine){button.textContent='Audio unavailable';button.dataset.unavailable='yes';return;}
+       context=new AudioEngine();master=context.createGain();master.gain.value=.58;master.connect(context.destination);
+       noiseGain=context.createGain();noiseGain.gain.value=.03;noiseGain.connect(master);
+       const buffer=context.createBuffer(1,context.sampleRate*2,context.sampleRate),samples=buffer.getChannelData(0);
+       for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+       noise=context.createBufferSource();noise.buffer=buffer;noise.loop=true;
+       const filter=context.createBiquadFilter();filter.type='bandpass';filter.frequency.value=1600;filter.Q.value=.65;
+       noise.connect(filter);filter.connect(noiseGain);noise.start();
+     }
+     await context.resume();enabled=true;nextBeat=0;beat=0;update();tick();beatTimer=setInterval(tick,80);
+   }
+   button.textContent=enabled?'Mute sound':'Enable sound';button.setAttribute('aria-pressed',String(enabled));
+ }catch{enabled=false;clearInterval(beatTimer);button.textContent='Audio unavailable';button.dataset.unavailable='yes';}
+ finally{button.disabled=button.dataset.unavailable==='yes';}
+}
+dial.addEventListener('input',update);button.addEventListener('click',toggle);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&enabled&&!button.disabled)toggle();});
+update();
+</script></body></html>

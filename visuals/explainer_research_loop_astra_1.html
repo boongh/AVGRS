@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AVGRS · The research loop map</title>
+<style>
+  :root{--paper:#f4f1e7;--ink:#122f35;--muted:#4c6463;--green:#12635c;--red:#ac4525;--rule:#b5c2b8;--sand:#e5e9dd;--mono:"IBM Plex Mono",Consolas,monospace}
+  *{box-sizing:border-box} body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.55 "Inter","Segoe UI",sans-serif}
+  main,header,footer{width:min(1280px,92%);margin:auto} header,footer,.reading-order{display:flex;align-items:center;justify-content:space-between;gap:18px}
+  header{padding:23px 0 17px;border-bottom:3px solid var(--ink)} .brand{font-weight:900;letter-spacing:-.04em;font-size:1.28rem}
+  .mono,.eyebrow,.legend,.station-list,.plate-id,.diagram-label,footer{font-family:var(--mono)} .eyebrow,.plate-id,.diagram-label{font-size:.74rem;letter-spacing:.09em;text-transform:uppercase;font-weight:bold}
+  .hero{display:grid;grid-template-columns:1.5fr 1fr;gap:6%;align-items:end;margin:3.8rem 0 2.4rem}
+  h1,h2,h3,p{margin:0} h1,h2,h3{line-height:1.04;letter-spacing:-.055em} h1{font-size:clamp(3.7rem,8vw,8.5rem);font-weight:800}
+  h1 span{color:var(--green)} .hero p{font-size:clamp(1rem,1.6vw,1.3rem);line-height:1.45;max-width:38ch}
+  .body-grid{display:grid;grid-template-columns:minmax(0,1.56fr) minmax(275px,1fr);border:2px solid var(--ink)}
+  .map-card{background-color:var(--sand);background-image:radial-gradient(#9eaFA1 0.7px,transparent 0.8px);background-size:9px 9px;min-width:0;display:flex;flex-direction:column}
+  .map-heading{display:flex;justify-content:space-between;gap:.5rem;align-items:baseline;padding:1.25rem 1.4rem 0}
+  .map-heading h2{font-size:1.3rem}.map-heading .plate-id{color:var(--muted)}
+  figure{margin:0;flex:1;display:grid;align-content:center}.map{display:block;width:100%;height:auto}.route,.repair,.memory{fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .route{stroke:var(--green);stroke-width:10}.repair{stroke:var(--red);stroke-width:4;stroke-dasharray:7 6}.memory{stroke:#456b82;stroke-width:4;stroke-dasharray:2 6}
+  .map text{font-family:"Inter","Segoe UI",sans-serif;fill:var(--ink);font-weight:700;font-size:18px}.map .annot{font:600 13px var(--mono);fill:var(--muted)}
+  .station{cursor:pointer}.station circle{stroke:var(--ink);stroke-width:3;fill:var(--paper)}.station text.number{font:700 15px var(--mono);text-anchor:middle;dominant-baseline:central}
+  .station[aria-pressed="true"] circle{fill:var(--ink);stroke-width:7}.station[aria-pressed="true"] .number{fill:white}.station:focus-visible circle{stroke:#ca5724;stroke-width:7}
+  .legend{display:flex;flex-wrap:wrap;gap:7px 15px;border-top:1px solid var(--rule);padding:.75rem 1.3rem;font-size:.72rem;align-items:center;background:var(--sand)}
+  .key{display:inline-block;width:23px;vertical-align:middle;margin-right:5px;border-top:4px solid var(--green)}.key.retry{border-top:3px dashed var(--red)}.key.db{border-top:3px dotted #456b82}
+  aside{min-width:0;display:flex;flex-direction:column;border-left:2px solid var(--ink);background:#fffdf4}
+  .ticket{padding:clamp(17px,2.7vw,36px);flex:1}.ticket .eyebrow{color:var(--green)}.ticket h2{font-size:clamp(2rem,3.2vw,3.5rem);margin:.6rem 0 .8rem}
+  .ticket dl{margin:1.5rem 0 0}.ticket dt{border-top:1px solid var(--rule);font:700 .71rem var(--mono);letter-spacing:.08em;text-transform:uppercase;padding-top:.65rem;color:var(--muted)}
+  .ticket dd{margin:.18rem 0 .75rem;overflow-wrap:anywhere}.ticket dd:last-child{margin-bottom:0}
+  .reading-order{border-top:1px solid var(--rule);padding:10px 18px}.reading-order span{font:700 .81rem var(--mono)}
+  button{background:var(--ink);color:white;border:1px solid var(--ink);padding:9px 13px;font:600 .85rem "Inter","Segoe UI",sans-serif;cursor:pointer}button:hover{background:var(--green)}:focus-visible{outline:3px solid #bf4f15;outline-offset:3px}
+  .station-list{margin:0;padding:1rem 0;display:flex;flex-wrap:wrap;gap:6px;list-style:none}.station-list button{color:var(--ink);background:transparent;padding:.3rem .55rem;font-size:.78rem}.station-list button[aria-pressed="true"]{background:var(--ink);color:#fff}
+  .branches{display:grid;grid-template-columns:1fr 1fr;gap:3%;margin:1.1rem 0 2.7rem}.branches article{border-top:3px solid var(--ink);padding:.8rem 0}.branches h3{font-size:1.25rem;letter-spacing:-.02em;margin-bottom:.4rem}
+  footer{font-size:.8rem;border-top:1px solid var(--rule);padding:1rem 0 2rem;flex-wrap:wrap}a{color:var(--green);text-underline-offset:3px}
+  @media(max-width:780px){.hero{grid-template-columns:1fr;margin:2.2rem 0 1.5rem;gap:1rem}.hero p{max-width:50ch}.body-grid{grid-template-columns:1fr}aside{border-left:none;border-top:2px solid var(--ink)}}
+  @media(max-width:500px){.branches{grid-template-columns:1fr;gap:.6rem}.map-heading{padding:.8rem .8rem 0}.map-heading .plate-id{display:none}.legend{padding:.55rem .7rem}.map text{font-size:20px}header .eyebrow{font-size:.64rem}}
+</style>
+</head>
+<body>
+<header><span class="brand">AVGRS</span><span class="eyebrow">Research methods / route atlas</span></header>
+<main>
+  <section class="hero"><h1>The research<br><span>loop map.</span></h1><p>Follow one continual-learning experiment from a question to a recorded result. Select a stop to see who takes over and what they need.</p></section>
+  <div class="body-grid">
+    <div class="map-card">
+      <div class="map-heading"><h2>Experiment route</h2><span class="plate-id">Read clockwise from 01</span></div>
+      <figure>
+        <svg class="map" viewBox="0 0 690 370" aria-labelledby="map-title map-desc">
+          <title id="map-title">The seven stops of the research loop</title><desc id="map-desc">Orchestrator, researcher, worker, stop hook, verifier, GPU daemon, and synthesizer. The hook can return the worker to repair. The synthesizer records evidence for the orchestrator.</desc>
+          <path class="route" d="M95 100 H488 Q510 100 525 115 L598 188 Q612 202 598 216 L561 253 Q548 266 525 266 H95"/>
+          <path class="memory" d="M95 247 V119"/>
+          <path class="repair" d="M577 187 L542 151 Q530 140 510 140 H415 Q400 140 400 124 V117"/>
+          <path d="M394 122 L400 112 L406 122Z" fill="#ac4525"/><path d="M89 127 L95 116 L101 127Z" fill="#456b82"/>
+          <path d="M184 94 L195 100 L184 106Z M350 94 L361 100 L350 106Z" fill="#fffdf4"/><path d="M474 260 L463 266 L474 272Z M206 260 L195 266 L206 272Z" fill="#fffdf4"/>
+          <text class="annot" x="120" y="187">indexed</text><text class="annot" x="120" y="205">memory</text><text class="annot" x="420" y="165">repair</text>
+          <g class="station" data-index="0" tabindex="0" role="button" aria-label="Stop 1, Orchestrator" aria-pressed="true"><circle cx="95" cy="100" r="15"/><text class="number" x="95" y="100">1</text><text x="45" y="69">Orchestrator</text></g>
+          <g class="station" data-index="1" tabindex="0" role="button" aria-label="Stop 2, Researcher" aria-pressed="false"><circle cx="251" cy="100" r="15"/><text class="number" x="251" y="100">2</text><text x="201" y="69">Researcher</text></g>
+          <g class="station" data-index="2" tabindex="0" role="button" aria-label="Stop 3, Worker" aria-pressed="false"><circle cx="400" cy="100" r="15"/><text class="number" x="400" y="100">3</text><text x="372" y="69">Worker</text></g>
+          <g class="station" data-index="3" tabindex="0" role="button" aria-label="Stop 4, Stop hook" aria-pressed="false"><circle cx="604" cy="201" r="15"/><text class="number" x="604" y="201">4</text><text x="580" y="166">Stop hook</text></g>
+          <g class="station" data-index="4" tabindex="0" role="button" aria-label="Stop 5, Verifier" aria-pressed="false"><circle cx="525" cy="266" r="15"/><text class="number" x="525" y="266">5</text><text x="492" y="305">Verifier</text></g>
+          <g class="station" data-index="5" tabindex="0" role="button" aria-label="Stop 6, GPU daemon" aria-pressed="false"><circle cx="315" cy="266" r="15"/><text class="number" x="315" y="266">6</text><text x="256" y="305">GPU daemon</text></g>
+          <g class="station" data-index="6" tabindex="0" role="button" aria-label="Stop 7, Synthesizer" aria-pressed="false"><circle cx="95" cy="266" r="15"/><text class="number" x="95" y="266">7</text><text x="43" y="305">Synthesizer</text></g>
+        </svg>
+      </figure>
+      <div class="legend"><span><i class="key"></i>Handoff</span><span><i class="key retry"></i>Repair</span><span><i class="key db"></i>Next round</span></div>
+    </div>
+    <aside aria-label="Selected stop">
+      <div class="ticket" aria-live="polite" aria-atomic="true"><div class="eyebrow" id="stop">Stop 01 / 07</div><h2 id="role">Orchestrator</h2><p id="action">The orchestrator assembles the brief. It reads recent experiments and follows nearby lineage links to give the next proposal a starting point.</p>
+        <dl><dt>Receives</dt><dd id="input">Prior scores, experiment relationships, and recorded failures.</dd><dt>Hands over</dt><dd id="output">A bounded research brief. Once the proposal exists, it provisions a separate working copy for the worker.</dd></dl>
+      </div>
+      <div class="reading-order"><button id="previous" type="button">← Previous</button><span id="counter">01 / 07</span><button id="next" type="button">Next →</button></div>
+    </aside>
+  </div>
+  <ul class="station-list" aria-label="Jump to a stop"></ul>
+  <section class="branches" aria-label="Two routes back"><article><h3>When code comes back</h3><p>A failed local check returns diagnostics to the worker. At the attempt limit, the circuit breaker sends the failure log to synthesis and skips the GPU run.</p></article><article><h3>When evidence comes back</h3><p>The synthesizer files an outcome in SQLite. Full-text search can recover it by topic, and lineage links let the next researcher trace which idea it extended or challenged.</p></article></section>
+</main>
+<footer><span>AVGRS · Research loop atlas</span><a href="./explainer_research_loop_astra_2.html">Explore the decision exercise →</a></footer>
+<script>
+  const stops = [
+    ['Orchestrator', document.querySelector('#action').textContent, document.querySelector('#input').textContent, document.querySelector('#output').textContent],
+    ['Researcher','The researcher searches prior experiments and literature, then writes a testable change and names its relationship to earlier work.','The brief, relevant baselines, and documented dead ends.','A proposal in SQLite and HYPOTHESIS.md with the method and settings.'],
+    ['Worker','The worker implements the proposed learner in an experiment-specific Git worktree, a separate working copy of the code.','The hypothesis, the fixed learner interface, and the smoke test.','Candidate source code for local checks.'],
+    ['Stop hook','The hook checks the candidate structure, restricted operations, lint, and a small CPU test before the worker finishes.','The worker’s candidate and its current attempt count.','A passing candidate advances. A failed check returns diagnostics or trips the attempt limit.'],
+    ['Verifier','The verifier exports the candidate changes and checks the evaluator’s heartbeat before submitting the job.','A candidate that passed local checks and a recent daemon heartbeat.','A candidate diff and a job in the file queue. A stale heartbeat holds up submission.'],
+    ['GPU daemon','The host process takes a queued job and runs the candidate against hidden tasks in a disposable GPU container.','A queued job that identifies the candidate and requested tiers.','Telemetry from the evaluation, or an abort reason when a runtime guardrail trips.'],
+    ['Synthesizer','The synthesizer interprets the outcome in the context of its proposal. The next round can retrieve the result, including an implementation failure.','Benchmark telemetry or an implementation failure log.','A finalized experiment record, lineage links, and reusable findings in SQLite.']
+  ];
+  const nodes = [...document.querySelectorAll('.station')];
+  const list = document.querySelector('.station-list');
+  const links = stops.map(([name],i)=>{
+    const item=document.createElement('li'), button=document.createElement('button');
+    button.type='button';button.textContent=(i+1)+' '+name;
+    button.addEventListener('click',()=>selectStop(i));item.append(button);list.append(item);return button;
+  });
+  let current=0;
+  function selectStop(index){
+    current=(index+stops.length)%stops.length;
+    ['role','action','input','output'].forEach((id,k)=>document.getElementById(id).textContent=stops[current][k]);
+    const progress=String(current+1).padStart(2,'0')+' / 07';
+    document.getElementById('stop').textContent='Stop '+progress;document.getElementById('counter').textContent=progress;
+    nodes.forEach((node,i)=>{node.setAttribute('aria-pressed',String(i===current));links[i].setAttribute('aria-pressed',String(i===current));});
+  }
+  nodes.forEach((node,i)=>{
+    node.addEventListener('click',()=>selectStop(i));
+    node.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();selectStop(i);}});
+  });
+  document.getElementById('previous').addEventListener('click',()=>selectStop(current-1));
+  document.getElementById('next').addEventListener('click',()=>selectStop(current+1));
+  selectStop(0);
+</script>
+</body></html>

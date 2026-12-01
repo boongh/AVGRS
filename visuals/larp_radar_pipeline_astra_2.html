@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f3e8"><title>Gate Weather Service — AVGRS synoptic desk</title>
+<style>
+:root{--paper:#f6f3e8;--ink:#202c38;--blue:#233fa4;--rule:#9daba8;--mono:"IBM Plex Mono",Consolas,monospace;--serif:"DM Serif Text",Georgia,serif;--sans:"Instrument Sans",Arial,sans-serif}
+*{box-sizing:border-box}body{background:var(--paper);margin:0;color:var(--ink);font:15px/1.5 var(--sans)}main{max-width:1280px;margin:auto;padding:20px clamp(14px,4.5vw,65px) 30px}.flag,.over,.edition,.legend,.hours button,.footnote,th,.meta,.notation{font:11px/1.45 var(--mono);text-transform:uppercase;letter-spacing:.07em}.flag{display:flex;justify-content:space-between;align-items:center;border-block:1px solid var(--ink);padding:8px 0;gap:10px}.flag span:first-child{font-weight:700;color:var(--blue)}.mast{text-align:center;border-bottom:3px double var(--ink);padding:10px 0 14px}.mast h1{margin:0;color:var(--blue);font:500 clamp(40px,7vw,93px)/1.07 var(--serif);letter-spacing:-.065em}.edition{display:flex;justify-content:center;gap:10px;align-items:center;color:var(--ink)}.edition:before,.edition:after{content:"";width:28px;height:1px;background:var(--rule)}
+.lead{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(218px,1fr);gap:clamp(20px,3vw,42px);padding-top:22px}.map-block,.forecast{min-width:0}.over{color:var(--blue);font-weight:700}.map-title{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:12px}.map-title h2{font:normal clamp(27px,3.7vw,45px)/1.1 var(--serif);letter-spacing:-.055em;margin:3px 0 0}.hours{padding:3px;border:1px solid var(--rule);display:flex;width:fit-content}.hours button{min-height:30px;border:none;background:transparent;color:var(--ink);padding:4px 10px;cursor:pointer}.hours button[aria-pressed=true]{background:var(--blue);color:var(--paper)}button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.map-frame{border:1px solid var(--ink);background:#dce7dd;position:relative}.chart{width:100%;height:auto;aspect-ratio:760 / 415;display:block}.legend{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-bottom:1px solid var(--rule);font-size:9px;letter-spacing:.045em}.ramp{display:inline-flex;align-items:center;gap:6px}.ramp i{display:inline-block;width:65px;height:8px;background:linear-gradient(90deg,#b0d1d4 0% 20%,#d2ddcb 20% 40%,#e7e3bc 40% 60%,#e9c194 60% 80%,#ce8176 80%)}.forecast{border-left:1px solid var(--rule);padding-left:clamp(16px,2.2vw,33px);display:flex;flex-direction:column;align-items:flex-start;justify-content:center}.forecast .stamp{display:grid;place-items:center;background:var(--blue);width:54px;height:54px;border-radius:50%;margin:12px 0;color:var(--paper);font:36px/1 var(--serif)}.forecast h2{font:italic 500 clamp(30px,3.7vw,50px)/1.02 var(--serif);letter-spacing:-.045em;margin:2px 0 8px}.forecast p{font:16px/1.5 var(--serif);margin:0 0 12px;max-width:36ch}.notation{font-size:10px;border-top:1px solid var(--rule);padding-top:9px;width:100%}.notation b{color:var(--blue)}
+.observations{margin:23px 0 0;display:grid;grid-template-columns:minmax(175px,.8fr) 2.2fr;gap:20px;border-top:2px solid var(--ink);padding-top:12px}.observations h2{font:normal 30px/1 var(--serif);letter-spacing:-.04em;margin:4px 0 9px}.meta{font-size:10px}.table-wrap{min-width:0}table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;font-size:9px;letter-spacing:.04em;color:var(--blue)}td,th{border-bottom:1px solid #c1c7bc;padding:5px 8px 5px 0}td:first-child{font-weight:650}td:last-child,th:last-child{text-align:right;padding-right:0}.footnote{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:15px;font-size:9px;flex-wrap:wrap}.footnote span:last-child{color:var(--blue)}@media(max-width:760px){.lead{grid-template-columns:1fr;gap:15px}.forecast{display:grid;grid-template-columns:auto 1fr;column-gap:14px;border:0;padding:0}.forecast .stamp{grid-row:2/4;margin:5px 0}.forecast .over,.notation{grid-column:1/-1}.forecast h2{font-size:29px}.forecast p{max-width:none;font-size:15px}.observations{grid-template-columns:1fr;gap:5px}.map-title{flex-wrap:wrap}.flag,.edition{font-size:9px}}
+@media(max-width:420px){.flag span:last-child{display:none}.legend>span:nth-child(2){display:none}.map-title{gap:7px}.mast h1{font-size:clamp(34px,9.7vw,44px)}.chart{aspect-ratio:760/500}.hours button{padding:4px 7px}}
+</style></head>
+<body><main>
+<header><div class="flag"><span>AVGRS Meteorological Office</span><span>Research conditions</span><span>Series 04 / Synthetic issue</span></div><div class="mast"><h1>Gate Weather Service</h1><div class="edition">Continual-learning forecast</div></div></header>
+<div class="lead"><section class="map-block"><div class="map-title"><div><span class="over">Synoptic chart</span><h2>Retention pressure</h2></div><div class="hours" aria-label="Select forecast horizon"><button type="button" aria-pressed="true">Now</button><button type="button" aria-pressed="false">+6 h</button><button type="button" aria-pressed="false">+12 h</button></div></div>
+<div class="map-frame"><canvas class="chart" id="chart" role="img" aria-label="Fictional pressure contours around Replay Basin, Fisher Ridge and the Verifier Sound."></canvas></div>
+<div class="legend"><span class="ramp">Thin echo <i aria-hidden="true"></i> Dense echo</span><span>Isobars every 4 rP</span><span id="cycle">Cycle 00Z</span></div></section>
+<section class="forecast" aria-live="polite"><span class="over">Duty forecaster’s bulletin</span><div class="stamp" aria-hidden="true" id="stamp">H</div><h2 id="headline">High over Fisher Ridge.</h2><p id="bulletin"></p><div class="notation">Front bearing &nbsp; <b id="front"></b></div></section></div>
+<section class="observations"><div><span class="over">Relay network</span><h2>Station reports</h2><span class="meta">Synthetic observations / sector 5</span></div><div class="table-wrap"><table><thead><tr><th>Station</th><th>Candidate</th><th>Return</th><th>Outlook</th></tr></thead><tbody id="reports"></tbody></table></div></section>
+<footer class="footnote"><span>Issued by the AVGRS Synoptic Desk · All fields simulated</span><span>Plate WX / 0412</span></footer></main>
+<script>
+const reports=[
+  {title:'High over Fisher Ridge.',sign:'H',text:'A warm pocket of retained memory sits over the eastern gates. Replay Basin remains cool beneath a shallow layer of unfinished trials.',bearing:'ENE / 068°',rows:[[73,'Rising'],[52,'Steady'],[64,'Veering']]},
+  {title:'A replay front turns east.',sign:'F',text:'A narrow band of duplicate hypotheses crosses the central spine. The verifier coast should see longer echoes as the front passes.',bearing:'ESE / 112°',rows:[[66,'Easing'],[67,'Rising'],[59,'Variable']]},
+  {title:'Clear at Verifier Sound.',sign:'L',text:'Residual gradient fog lifts from the western gates. A low above Replay Basin draws the last unclaimed returns into its orbit.',bearing:'WNW / 289°',rows:[[58,'Falling'],[61,'Easing'],[76,'Clearing']]}
+];
+const stations=[['Fisher Ridge','EXP 0413'],['Replay Basin','EXP 0410'],['Verifier Sound','EXP 0412']];
+const palette=['#adcbd5','#b9d7d8','#c5ddcf','#d6e1c4','#e3e3b9','#e9dbab','#ebcd9d','#e7b58d','#dc9b81','#ca8177'];
+const canvas=document.querySelector('#chart'),ctx=canvas.getContext('2d');
+const width=760,height=415;
+function field(x,y,t){
+  const a=(x-(.67-t*.065))/.22,b=(y-(.34+t*.09))/.37;
+  const c=(x-(.23+t*.055))/.20,d=(y-(.58-t*.035))/.36;
+  return 48+40*Math.exp(-a*a-b*b)-28*Math.exp(-c*c-d*d)+7*Math.sin(7*y+4*x+t*.5)+5*Math.cos(13*x-6*y-t*.6);
+}
+function drawChart(t){
+  const ratio=Math.min(devicePixelRatio,2);
+  canvas.width=width*ratio;canvas.height=height*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);
+  const tile=document.createElement('canvas');tile.width=width;tile.height=height;
+  const pen=tile.getContext('2d'),raster=pen.createImageData(width,height);
+  const colors=palette.map(hex=>[1,3,5].map(j=>parseInt(hex.slice(j,j+2),16)));
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const value=field(x/width,y/height,t),band=Math.max(0,Math.min(9,Math.floor((value-16)/7)));
+    const rgb=colors[band],offset=4*(y*width+x);
+    const isobar=Math.abs((value+2)%4-2)<.16;
+    const noise=((x*13+y*17+x*y)%9-4)*.50;
+    for(let c=0;c<3;c++)raster.data[offset+c]=rgb[c]*(isobar?.82:1)+noise;
+    raster.data[offset+3]=255;
+  }
+  pen.putImageData(raster,0,0);ctx.drawImage(tile,0,0);
+  ctx.lineWidth=1;ctx.strokeStyle='rgba(51,76,84,.22)';ctx.setLineDash([2,4]);ctx.beginPath();
+  for(let x=38;x<width;x+=76){ctx.moveTo(x,0);ctx.lineTo(x,height);}
+  for(let y=35;y<height;y+=69){ctx.moveTo(0,y);ctx.lineTo(width,y);}
+  ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#36516a';ctx.font='11px Consolas,monospace';ctx.textAlign='left';
+  for(let i=0;i<5;i++)ctx.fillText((10+i*5)+'°E',54+i*150,height-9);
+  for(let i=0;i<3;i++)ctx.fillText((55-i*5)+'°N',8,56+i*130);
+  // A cold front, with each pennant aligned to the local tangent.
+  function front(x){return 315-110*Math.sin((x-48)/320+t*.4)+22*Math.cos(x/90+t*.4);}
+  ctx.beginPath();for(let x=0;x<=width;x+=4){if(!x)ctx.moveTo(x,front(x));else ctx.lineTo(x,front(x));}ctx.strokeStyle='#32558e';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle='#32558e';for(let x=45;x<width;x+=76){const y=front(x),s=(front(x+1)-y);ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan(s));ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(6,0);ctx.lineTo(0,8);ctx.closePath();ctx.fill();ctx.restore();}
+  const spots=[[.68,.34,'Fisher Ridge','H'],[.24,.55,'Replay Basin','L'],[.78,.77,'Verifier Sound','']];
+  spots.forEach(([x,y,name,symbol],i)=>{
+    x=(x+(i===0?-1:1)*t*.032)*width;y=(y+(i===0?1:-1)*t*.036)*height;
+    ctx.textAlign='center';
+    if(symbol){ctx.font='italic 45px Georgia,serif';ctx.fillStyle=symbol==='H'?'#97503d':'#244e83';ctx.fillText(symbol,x,y-7);}
+    ctx.font='bold 13px Georgia,serif';const w=ctx.measureText(name).width;ctx.fillStyle='rgba(247,244,231,.88)';ctx.fillRect(x-w/2-5,y-2,w+10,19);ctx.fillStyle='#233140';ctx.fillText(name,x,y+12);
+  });
+}
+function select(hour){
+  document.querySelectorAll('.hours button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===hour)));
+  const forecast=reports[hour];document.getElementById('headline').textContent=forecast.title;document.getElementById('stamp').textContent=forecast.sign;document.getElementById('bulletin').textContent=forecast.text;document.getElementById('front').textContent=forecast.bearing;
+  document.getElementById('cycle').textContent='Cycle '+String(hour*6).padStart(2,'0')+'Z';
+  const rows=document.getElementById('reports');rows.replaceChildren();
+  stations.forEach((station,i)=>{const row=rows.insertRow();[...station,forecast.rows[i][0]+' rP',forecast.rows[i][1]].forEach(value=>{row.insertCell().textContent=value;});});
+  drawChart(hour);
+}
+document.querySelectorAll('.hours button').forEach((b,i)=>b.onclick=()=>select(i));select(0);
+</script></body></html>

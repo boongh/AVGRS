@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVGRS · Research loop map / Swarm core</title>
+<style>
+  :root{color-scheme:dark;--void:#060b10;--panel:#0a1620;--edge:#294051;--text:#e3f4fb;--quiet:#9ab3c1;--ice:#66ecf5;--blue:#298db4;--glow:#adff67;--hot:#ffac62;--mono:"IBM Plex Mono",Consolas,monospace}
+  *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 42% 20%,#11253744,transparent 72%),var(--void);color:var(--text);font:14px/1.45 "Barlow","Segoe UI",sans-serif}
+  .shell{max-width:1580px;margin:auto;padding:12px clamp(10px,1.9vw,30px) 22px}h1,h2,h3,p,figure,dl,dd,ol{margin:0}
+  .top,.panel-head,.foot,.locator,.status-line,.signal-label,.nav-controls,.pathrow,.scale{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .top{border-block:1px solid #506476;padding:9px 0;margin-bottom:9px}.brand{font:900 1.5rem/.9 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.07em}
+  .wordmark{display:flex;align-items:center;gap:12px}.mark{width:28px;height:24px;background:repeating-linear-gradient(120deg,transparent 0 4px,var(--ice) 4px 8px);clip-path:polygon(38% 0,81% 0,100% 100%,74% 100%,64% 70%,35% 70%,15% 100%,0 100%)}.brand small{display:block;margin-top:5px;font:600 8px/1 var(--mono);letter-spacing:.15em;color:var(--quiet)}
+  .meta,.eyebrow,.foot,.panel-head,.small,.loc,.scale,.rulers,.counter,.code,.key,.signal-label,.status-line{font:500 10px/1.4 var(--mono);letter-spacing:.055em}
+  .meta,.eyebrow,.panel-head,.counter,.key,.signal-label,.status-line,.rulers,.scale{text-transform:uppercase}.meta,.quiet,.loc,.scale,.rulers,.small{color:var(--quiet)}.ice{color:var(--ice)}.green{color:var(--glow)}.orange{color:var(--hot)}
+  .lamp{display:inline-block;width:6px;height:6px;background:var(--glow);box-shadow:0 0 9px #adff6799;margin-right:5px}.channel{border-left:1px solid var(--edge);padding-left:16px}
+  .title{display:flex;align-items:center;justify-content:space-between;gap:2rem;padding:8px 0 15px}.title h1{font:750 clamp(1.85rem,3.2vw,3.15rem)/1 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.06em}.title p{color:var(--quiet);max-width:47ch;font-size:13px}.title .eyebrow{color:var(--ice);margin-bottom:3px}
+  .panel{border:1px solid var(--edge);background:linear-gradient(140deg,#10212d66,transparent 72%),var(--panel);min-width:0;position:relative}
+  .panel:before{content:"";position:absolute;pointer-events:none;z-index:1;left:-1px;top:-1px;width:18px;border-top:2px solid var(--blue)}
+  .panel-head{background:#122430;border-bottom:1px solid var(--edge);padding:7px 10px;font-weight:bold}.panel-head span:last-child{font-size:9px;color:var(--quiet);font-weight:normal}.panel-head b{font:inherit;color:var(--ice);margin-right:6px}
+  .grid{display:grid;grid-template-columns:minmax(160px,.74fr) minmax(0,2.65fr) minmax(230px,1fr);gap:8px;align-items:stretch}
+  .rail,.right{display:flex;flex-direction:column}.rail .status-line{margin-top:auto;background:#0a1721;padding:10px;border-top:1px solid var(--edge);flex-wrap:wrap}
+  .selector{display:grid;padding:5px 7px;gap:3px}.selector button,.nav-controls button{background:#0c1a26;border:1px solid #223b4b;border-left:2px solid #39515d;color:var(--text);text-align:left;padding:8px;font:600 11px/1.2 var(--mono);cursor:pointer}
+  .selector button{display:grid;grid-template-columns:18px 1fr;align-items:center;gap:3px 6px}.selector strong,.selector small{display:block}.selector .idx{color:var(--quiet);grid-row:span 2}.selector small{font:500 8px var(--mono);text-transform:uppercase;color:var(--quiet);letter-spacing:.05em}
+  .selector button:hover,.nav-controls button:hover{border-color:var(--ice)}.selector button[aria-pressed="true"]{background:#12363f;border-color:var(--ice);box-shadow:inset 3px 0 0 var(--ice)}.selector button[aria-pressed="true"] .idx{color:var(--ice)}
+  :focus-visible{outline:2px solid var(--hot);outline-offset:2px}.mapwrap{display:flex;flex-direction:column;background:#07121c}.mapbody{display:grid;align-items:center;flex:1;background-image:linear-gradient(#1b354133 1px,transparent 1px),linear-gradient(90deg,#1b354133 1px,transparent 1px),radial-gradient(ellipse at center,#16465766,transparent 62%);background-size:21px 21px,21px 21px,100% 100%}
+  .mapbody svg{display:block;width:100%;height:auto}.legend{display:flex;flex-wrap:wrap;gap:12px;padding:7px 9px;border-top:1px solid var(--edge)}.key{font-size:9px;color:var(--quiet);display:flex;align-items:center;gap:4px}.key i{width:16px;border-top:2px solid var(--ice)}.key:nth-child(2) i{border-top:2px dashed var(--hot)}.key:nth-child(3) i{border-top:2px dotted var(--glow)}
+  .route,.retry,.memory{fill:none;stroke-width:2.3}.route{stroke:#71e1eb;stroke-dasharray:3 3}.retry{stroke:var(--hot);stroke-dasharray:5 4}.memory{stroke:var(--glow);stroke-dasharray:2 5}
+  .station{cursor:pointer}.station rect{fill:#0b2332;stroke:#467789;stroke-width:1.4}.station text{font:600 13px var(--mono);fill:#e2f5ff;pointer-events:none}.station .idx{font-size:10px;fill:var(--ice)}.station[aria-pressed="true"] rect{fill:#0a3a44;stroke:#80f9ff;stroke-width:2.4;filter:drop-shadow(0 0 5px #43f1ff66)}.station:focus-visible rect{stroke:var(--hot);stroke-width:3}.svg-sm{font:10px var(--mono);fill:#86a5b6;letter-spacing:.06em}
+  .reader{padding:14px;flex:1}.reader .eyebrow{color:var(--ice)}.reader h2{font:650 clamp(1.45rem,2.1vw,2.1rem)/1.05 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.045em;margin:5px 0 10px}.reader p,.reader dd{font-size:13px;line-height:1.5}.reader dl{margin-top:14px}.reader dt{border-top:1px solid var(--edge);padding-top:7px;font:600 10px var(--mono);color:var(--quiet);letter-spacing:.09em}.reader dd{margin:3px 0 10px}
+  .nav-controls{padding:7px;border-top:1px solid var(--edge)}.nav-controls button{padding:7px 9px}.counter{color:var(--ice)}
+  .rack{display:grid;grid-template-columns:1.2fr .92fr 1.05fr;gap:8px;margin-top:8px}.module-pad{padding:10px 12px}.module-pad h3{font-size:14px;margin:8px 0 2px}.module-pad p{font-size:12px;color:#b5c7d1}
+  .trace{display:block;width:100%;height:76px;background:repeating-linear-gradient(0deg,#14303b 0 1px,transparent 1px 14px),repeating-linear-gradient(90deg,#14303b 0 1px,transparent 1px 20px),#08151c}
+  .gatebank{display:flex;gap:5px;margin:7px 0}.gatebank i{display:grid;place-items:center;height:30px;flex:1;background:#362b22;color:var(--hot);border:1px solid #776044;font:600 12px var(--mono)}.gatebank i:last-child{border:1px solid #e88979;background:repeating-linear-gradient(135deg,#342124 0 4px,#542b2b 4px 7px);color:#ffd6c9}
+  .lineage{display:grid;grid-template-columns:1fr auto 1fr;gap:4px;align-items:center;margin:8px 0 6px;font:600 10px var(--mono);color:var(--glow)}.lineage span{padding:5px;border:1px solid #496740;background:#16251c;text-align:center}.lineage b{color:#6a935a}
+  .foot{border-bottom:1px solid var(--edge);padding:10px 0 6px;color:var(--quiet);flex-wrap:wrap}.foot a{color:var(--ice);text-underline-offset:3px}
+  @media(max-width:960px){.grid{grid-template-columns:minmax(0,1.8fr) minmax(235px,1fr)}.rail{grid-column:1/-1;order:-1}.rail .panel-head,.rail .status-line{display:none}.selector{display:flex;flex-wrap:wrap}.selector button{display:flex;padding:5px 7px;gap:5px}.selector small{display:none}.rack{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(max-width:700px){.grid,.rack{grid-template-columns:1fr}.title{display:block}.title p{margin-top:7px}.channel{display:none}.reader{padding:12px}.reader dl{margin-top:8px}.reader dd{margin-bottom:6px}.mapbody svg{min-height:195px}.foot{font-size:9px}.top{padding:7px 0}.right{order:1}}
+  @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style>
+</head><body><div class="shell">
+<header class="top"><div class="wordmark"><span class="mark" aria-hidden="true"></span><div class="brand">AVGRS<small>SWARM RESEARCH SYSTEMS</small></div><span class="meta channel">Swarm core / routing</span></div><span class="meta"><i class="lamp"></i>Offline teaching console</span></header>
+<main>
+  <section class="title"><div><div class="eyebrow">Topology viewer / R–07</div><h1>Research loop map</h1></div><p>Select a node to follow one experiment through proposal, implementation, verification, evaluation, and persistent memory.</p></section>
+  <div class="grid">
+    <nav class="panel rail" aria-label="Select a stage"><div class="panel-head"><span><b>01</b>Node register</span><span>7 stages</span></div><div class="selector" id="selector"></div><div class="status-line"><span class="green">FTS5 / memory</span><span>2-hop brief</span></div></nav>
+    <figure class="panel mapwrap"><figcaption class="panel-head"><span><b>02</b>Swarm topology</span><span>Logical route</span></figcaption>
+      <div class="mapbody"><svg id="map" viewBox="0 0 720 420" aria-labelledby="map-title map-desc">
+        <title id="map-title">Interactive research loop</title><desc id="map-desc">Select any of the seven numbered stages. The orange dashed route returns a failed check to the worker. Green dots feed the recorded finding back into the next brief.</desc>
+        <defs>
+          <marker id="way" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 9 4.5 0 9Z" fill="#71e1eb"/></marker>
+          <marker id="repair-arrow" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 9 4.5 0 9Z" fill="#ffac62"/></marker>
+          <marker id="memory-arrow" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 9 4.5 0 9Z" fill="#adff67"/></marker>
+        </defs>
+        <g fill="none" stroke="#214654"><ellipse cx="360" cy="213" rx="270" ry="146" stroke-dasharray="3 8"/><ellipse cx="360" cy="213" rx="216" ry="116" stroke-dasharray="1 11"/><path d="M8 204h18m-9-9v18m676-9h18m-9-9v18M357 12v15m-7-8h14m-7 375v15m-7-7h14"/></g>
+        <g class="svg-sm"><text x="13" y="22">GRID Δ/07</text><text x="610" y="402">LOCAL MODEL</text></g>
+        <g class="route" marker-end="url(#way)"><path d="M196 85 211 66H281"/><path d="M425 66H481l35 30"/><path d="M584 130l43 51v21"/><path d="M627 241v40l-69 39"/><path d="M454 336H390"/><path d="M245 337h-61l-58-59"/></g>
+        <path class="memory" marker-end="url(#memory-arrow)" d="M103 235v-60l41-53"/>
+        <path class="retry" marker-end="url(#repair-arrow)" d="M565 216h-15l-37-37v-44"/>
+        <text class="svg-sm" x="518" y="184" style="fill:#ffbf8b">REPAIR</text><text class="svg-sm" x="28" y="181" style="fill:#b1e380">RECALL</text>
+        <g id="core" aria-hidden="true"></g><text x="359" y="269" text-anchor="middle" class="svg-sm" style="fill:#8fe4f4">SWARM CORE // ROUTER</text>
+        <g id="stations"></g>
+      </svg></div>
+      <div class="legend"><span class="key"><i></i>Handoff</span><span class="key"><i></i>Repair loop</span><span class="key"><i></i>Memory return</span></div>
+    </figure>
+    <aside class="panel right"><div class="panel-head"><span><b>03</b>Node inspector</span><span>Selected</span></div><div class="reader" aria-live="polite" aria-atomic="true"><div class="eyebrow" id="stop">Node 01 / 07</div><h2 id="role">Orchestrator</h2><p id="action">The orchestrator assembles the brief from recent experiments and nearby lineage.</p><dl><dt>INBOUND</dt><dd id="input">Prior scores, relationships, and recorded failures.</dd><dt>OUTBOUND</dt><dd id="output">A bounded research brief. Once the proposal exists, the orchestrator provisions a separate working copy for the worker.</dd></dl></div><div class="nav-controls"><button id="prev" type="button">← Prev</button><span class="counter" id="counter">01 / 07</span><button id="next" type="button">Next →</button></div></aside>
+  </div>
+  <section class="rack" aria-label="Supporting instruments">
+    <article class="panel"><div class="panel-head"><span><b>04</b>Handoff scope</span><span>Illustrative signal</span></div><div class="module-pad"><div class="signal-label"><span class="ice" id="channel">Brief channel</span><span class="quiet">TX / RX</span></div><svg class="trace" viewBox="0 0 420 76" preserveAspectRatio="none" aria-hidden="true"><path id="signal-b" fill="none" stroke="#7862d4" stroke-width="1.3"/><path id="signal-a" fill="none" stroke="#65e8ee" stroke-width="1.6"/></svg><div class="scale"><span>Dispatch</span><span>Receipt</span></div></div></article>
+    <article class="panel"><div class="panel-head"><span><b>05</b>Repair circuit</span><span>Stop hook</span></div><div class="module-pad"><div class="signal-label"><span class="orange">Worker attempt limit</span><span>05</span></div><div class="gatebank" aria-label="Five attempts in the source configuration"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i></div><p>Failed checks return diagnostics. At the configured fifth failed attempt, synthesis receives <code>IMPL_FAILED</code> and an error log.</p></div></article>
+    <article class="panel"><div class="panel-head"><span><b>06</b>Lineage memory</span><span>SQLite / FTS5</span></div><div class="module-pad"><div class="signal-label"><span class="green">Feedback path</span><span>Index readback</span></div><div class="lineage"><span>SYNTHESIS</span><b>→</b><span>STATE.DB</span><span>STATE.DB</span><b>→</b><span>NEXT BRIEF</span></div><p>Search retrieves related findings. Lineage links show which earlier experiment a proposal extends or challenges.</p></div></article>
+  </section>
+</main><footer class="foot"><span>AVGRS / SWARM CORE · Interactive model</span><a href="./explainer_research_loop_astra_3_scifi.html">Inspect a worked result →</a></footer></div>
+<script>
+  const stages=[
+    ['Orchestrator','Brief channel','The orchestrator assembles the brief from recent experiments and nearby lineage.','Prior scores, relationships, and recorded failures.','A bounded research brief. Once the proposal exists, the orchestrator provisions a separate working copy for the worker.'],
+    ['Researcher','Proposal channel','The researcher searches past experiments and literature for a baseline, then proposes one testable change.','A brief, relevant baselines, and known dead ends.','A proposal in SQLite and HYPOTHESIS.md specifying the method and settings.'],
+    ['Worker','Source channel','The worker implements the proposed learner in its dedicated Git worktree.','The hypothesis, the fixed learner interface, and the smoke test.','Candidate source code for local verification.'],
+    ['Stop hook','Gate channel','The hook checks code structure, restricted operations, lint, and a small CPU test.','The candidate source and its attempt count.','Passing code advances. Failed checks return diagnostics or trigger the breaker at the attempt limit.'],
+    ['Verifier','Queue channel','The verifier exports the checked changes and checks the evaluation daemon’s heartbeat.','A locally validated candidate and a recent heartbeat.','A candidate diff and a queued job. A stale heartbeat holds up submission.'],
+    ['GPU daemon','Telemetry channel','The host launches a disposable GPU container to evaluate the queued candidate on hidden tasks.','A queued job identifying the candidate and requested evaluation tiers.','Benchmark telemetry or an abort reason when a runtime guardrail trips.'],
+    ['Synthesizer','Memory channel','The synthesizer interprets the outcome against the proposal and records evidence for the next research round.','Benchmark telemetry or the implementation failure log.','A finalized experiment, lineage, and searchable findings in SQLite.']
+  ];
+  const positions=[[130,84],[281,47],[485,96],[566,203],[454,316],[245,317],[35,237]];
+  const widths=[133,144,99,108,100,144,137],ns='http://www.w3.org/2000/svg';
+  const $=id=>document.getElementById(id);
+  function shape(type,attrs,parent){const s=document.createElementNS(ns,type);for(const [k,v] of Object.entries(attrs))s.setAttribute(k,v);parent.append(s);return s;}
+  function torus(u,v){const ring=49+15*Math.cos(v),a=ring*Math.cos(u),b=ring*Math.sin(u),c=15*Math.sin(v);return [(359+.94*a-.34*b).toFixed(1),(204+.15*a+.43*b-.96*c).toFixed(1)].join(' ');}
+  for(let axis=0;axis<2;axis++){
+    const count=axis?30:12;
+    for(let i=0;i<count;i++){
+      const fixed=i*2*Math.PI/count,points=[];
+      for(let j=0;j<=60;j++){const t=j*2*Math.PI/60;points.push(torus(axis?fixed:t,axis?t:fixed));}
+      shape('path',{d:'M'+points.join(' L'),fill:'none',stroke:axis?'#6ae6f0':'#51a3ce','stroke-width':axis?'0.7':'1','opacity':axis?'.61':'.84'},$('core'));
+    }
+  }
+  const nav=[],nodes=[];
+  stages.forEach(([name,channel],i)=>{
+    const num=String(i+1).padStart(2,'0'),button=document.createElement('button');button.type='button';
+    for(const [tag,value] of [['span',num],['strong',name],['small',channel]]){const label=document.createElement(tag);label.textContent=value;button.append(label);}
+    button.firstElementChild.className='idx';button.addEventListener('click',()=>select(i));$('selector').append(button);nav.push(button);
+    const [x,y]=positions[i],g=shape('g',{class:'station',role:'button',tabindex:'0','aria-label':num+' '+name},$('stations'));
+    shape('rect',{x,y,width:widths[i],height:38,rx:2},g);shape('text',{x:x+9,y:y+15,class:'idx'},g).textContent='N/'+num;
+    shape('text',{x:x+9,y:y+30},g).textContent=name;
+    g.addEventListener('click',()=>select(i));g.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();select(i);}});nodes.push(g);
+  });
+  let current=0;
+  function signal(seed,lane){
+    const points=[];for(let x=0;x<=420;x+=3){const peak=((x+29*seed+12*lane)%77);const burst=peak>32&&peak<63?Math.sin(peak*(.48+seed*.024))*((peak-32)/2.1):0;points.push(x+' '+(lane+Math.sin(x*.04+seed)*3+burst).toFixed(1));}return 'M'+points.join(' L');
+  }
+  function select(index){
+    current=(index+stages.length)%stages.length;const entry=stages[current],number=String(current+1).padStart(2,'0');
+    ['role','channel','action','input','output'].forEach((id,i)=>$(id).textContent=entry[i]);
+    $('stop').textContent='Node '+number+' / 07';$('counter').textContent=number+' / 07';
+    nav.forEach((button,i)=>{button.setAttribute('aria-pressed',String(i===current));nodes[i].setAttribute('aria-pressed',String(i===current));});
+    $('signal-a').setAttribute('d',signal(current+1,23));$('signal-b').setAttribute('d',signal(current+4,49));
+  }
+  $('prev').addEventListener('click',()=>select(current-1));$('next').addEventListener('click',()=>select(current+1));select(0);
+</script></body></html>

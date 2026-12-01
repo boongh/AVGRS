@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101715">
+<title>Parallax Station — AVGRS return scope</title>
+<style>
+:root{color-scheme:dark;--page:#101715;--surface:#141d18;--line:#39473d;--ink:#f1f1dc;--soft:#b3bfae;--acid:#ddfa8c;--mono:"IBM Plex Mono",Consolas,monospace;--sans:Barlow,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font:16px/1.45 var(--sans);background:var(--page)}main{max-width:1320px;padding:0 clamp(14px,4vw,60px) 34px;margin:auto}
+header,footer,.heading,.panel-title,.station,.legend,.mode{display:flex;align-items:center}.mast{margin:0 auto;padding:21px 0;justify-content:space-between;border-bottom:1px solid var(--line);gap:16px}.station{gap:12px;font-size:18px;font-weight:700;letter-spacing:-.03em}.logo{width:32px;height:32px;display:block;border:1px solid var(--acid);border-radius:50%;background:repeating-radial-gradient(circle at 50% 55%,transparent 0 3px,var(--acid) 3.5px 4.5px,transparent 5px 7px);clip-path:polygon(0 0,100% 0,100% 100%,53% 100%,53% 55%,45% 100%,0 100%)}.code,.label,.mode,.scope-key,.track small,button,.micro,footer{font:11px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase}.code{color:var(--soft)}.mode{gap:9px;color:var(--acid);white-space:nowrap}.dot,.swatch{width:7px;height:7px;background:var(--acid);border-radius:50%;display:inline-block}.heading{justify-content:space-between;align-items:flex-end;padding:28px 0 22px;gap:20px}.heading p{margin:0 0 8px;color:var(--soft)}h1{font-size:clamp(46px,6.1vw,86px);line-height:.95;letter-spacing:-.065em;font-weight:500;margin:0}button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:9px 13px;cursor:pointer}button:hover{border-color:var(--acid)}button:focus-visible{outline:2px solid var(--acid);outline-offset:3px}
+.instrument{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(255px,.85fr);border-block:1px solid var(--line);background:var(--surface)}.scope{min-width:0;position:relative;display:grid;place-items:center;isolation:isolate;min-height:400px;background-image:radial-gradient(#3f4d3c 1px,transparent 1px);background-size:16px 16px;overflow:hidden}.scope:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at center,transparent 35%,#121a15 93%);z-index:-1}.scope canvas{width:min(100%,500px);aspect-ratio:1;display:block;max-width:100%}.scope-key{position:absolute;color:var(--soft);font-size:10px;pointer-events:none;line-height:1.65}.nw{top:14px;left:14px}.se{bottom:14px;right:14px;text-align:right}.side{display:flex;flex-direction:column;border-left:1px solid var(--line);padding:23px;gap:20px}.panel-title{justify-content:space-between;color:var(--soft);margin:0 0 10px}.panel-title h2{font:inherit;color:var(--ink);margin:0}.track-list{display:grid;gap:3px}.track{width:100%;display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:10px;text-align:left;border-color:transparent;border-bottom:1px solid var(--line);padding:9px 7px;border-radius:0}.track strong{font:600 14px var(--sans);text-transform:none;letter-spacing:0}.track small{color:var(--soft);font-size:10px;letter-spacing:.025em}.track .symbol{color:var(--acid);font-size:18px;text-align:center}.track[aria-pressed="true"]{background:#293721;border-left:2px solid var(--acid);color:var(--acid)}.readout{margin-top:auto;border-top:1px solid var(--line);padding-top:13px}.readout h3{font-weight:450;font-size:clamp(25px,3vw,40px);letter-spacing:-.045em;line-height:1.1;margin:3px 0 4px}.readout .label{color:var(--acid)}.readout p{font:13px/1.5 var(--sans);color:var(--soft);margin:0}.numbers{display:grid;grid-template-columns:repeat(3,1fr);padding:13px 0 0;gap:3px}.numbers div{display:grid;gap:3px}.numbers span{font:10px var(--mono);text-transform:uppercase;color:var(--soft)}.numbers b{font:normal clamp(16px,2.2vw,24px) var(--mono);color:var(--ink)}.floor{display:grid;grid-template-columns:.85fr 1.6fr;align-items:center;gap:26px;padding:23px 0;border-bottom:1px solid var(--line)}.floor h2{font-size:24px;letter-spacing:-.04em;font-weight:500;margin:2px 0}.floor .micro{color:var(--soft)}.gates{display:flex;gap:5px}.gates div{flex:1;min-width:0}.gates i{display:block;height:6px;background:#39443a}.gates span{display:block;margin-top:6px;color:var(--soft);font:10px var(--mono)}.gates .passed i{background:#a4bd78}.gates .waiting i{background:repeating-linear-gradient(-45deg,#dfab77 0 3px,#4c4336 3px 6px)}footer{justify-content:space-between;color:var(--soft);padding-top:12px;text-transform:none;letter-spacing:0;gap:10px;flex-wrap:wrap}
+@media(max-width:760px){.instrument{grid-template-columns:1fr}.scope{min-height:0}.scope canvas{max-width:470px}.side{border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:16px}.readout{border:0;margin:0;padding:0}.floor{grid-template-columns:1fr;gap:12px}.heading{align-items:center}.mast>.code{display:none}}
+@media(max-width:510px){.side{grid-template-columns:1fr}.scope-key{font-size:8px}.scope-key.nw{top:7px;left:6px}.scope-key.se{bottom:7px;right:6px}.heading{gap:8px}.heading button{padding:8px;font-size:10px}.mode{font-size:9px}.floor{padding-block:16px}.numbers{max-width:340px}}
+</style>
+</head>
+<body><main>
+<header class="mast"><div class="station"><i class="logo" aria-hidden="true"></i>Parallax Station</div><span class="code">AVGRS / Swarm instrumentation</span><span class="mode"><i class="dot"></i>Synthetic feed</span></header>
+<div class="heading"><div><p class="label">Receiver PS–04 &nbsp; / &nbsp; Gate surveillance</p><h1>Return scope</h1></div><button type="button" id="motion">Hold sweep</button></div>
+<section class="instrument" aria-label="Return surveillance">
+<div class="scope"><span class="scope-key nw">PPI / 04<br>Sector A–F</span><canvas id="radar" role="img" aria-label="Circular simulated radar with four experiment tracks. Choose a track in the register to inspect its echo."></canvas><span class="scope-key se">Relative bearing<br>Scale 1 : 800</span></div>
+<div class="side"><section><div class="panel-title label"><h2>Track register</h2><span>4 returns</span></div><div class="track-list" id="tracks"></div></section>
+<section class="readout" aria-live="polite"><span class="label" id="selected">Track selected</span><h3 id="alias">Lattice</h3><p id="method"></p><div class="numbers"><div><span>Bearing</span><b id="bearing"></b></div><div><span>Drift</span><b id="drift"></b></div><div><span>Echo</span><b id="echo"></b></div></div></section></div>
+</section>
+<section class="floor"><div><span class="label">Echo processing</span><h2>Gate harmonics</h2><span class="micro" id="harmonics"></span></div><div class="gates" id="gates" aria-hidden="true"></div></section>
+<footer><span>Parallax Research Instruments &nbsp; / &nbsp; AVGRS</span><span>Closed-circuit simulation · Plate R–17</span></footer>
+</main>
+<script>
+const tracks = [
+  {tag:'0412', call:'Lattice', method:'LoRA + EWC', bearing:58, distance:.65, drift:4, echo:74, gates:6},
+  {tag:'0413', call:'Marrow', method:'Fisher-MoE', bearing:133, distance:.53, drift:7, echo:71, gates:5},
+  {tag:'0410', call:'Kite', method:'Replay-CNN', bearing:231, distance:.72, drift:9, echo:69, gates:6},
+  {tag:'0409', call:'Almanac', method:'EWC-MLP', bearing:313, distance:.48, drift:18, echo:61, gates:3}
+];
+const byId = id => document.getElementById(id);
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+let active=0, moving=!motionPreference.matches, phase=-.39, previous=0, frame=0;
+const buttons=tracks.map((track,index) => {
+  const button=document.createElement('button');
+  button.type='button'; button.className='track';
+  button.innerHTML='<span class="symbol" aria-hidden="true">◇</span><strong>'+track.call+'</strong><small>EXP '+track.tag+'</small>';
+  button.onclick=()=>selectTrack(index); byId('tracks').append(button); return button;
+});
+function selectTrack(index){
+  active=index;
+  const item=tracks[index];
+  buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+  byId('selected').textContent='EXP '+item.tag+' / acquired';
+  byId('alias').textContent=item.call; byId('method').textContent=item.method+' · candidate transponder';
+  byId('bearing').textContent=String(item.bearing).padStart(3,'0')+'°';
+  byId('drift').textContent=String(item.drift).padStart(2,'0'); byId('echo').textContent=item.echo;
+  byId('harmonics').textContent='EXP '+item.tag+' · '+item.gates+' of 8 returns phase-locked';
+  byId('gates').replaceChildren(...Array.from({length:8},(_,i)=>{
+    const segment=document.createElement('div');
+    segment.className=i<item.gates?'passed':i===item.gates?'waiting':'';
+    segment.innerHTML='<i></i><span>G'+(i+1)+'</span>';return segment;
+  }));
+  draw();
+}
+const canvas=byId('radar'),ctx=canvas.getContext('2d');
+function draw(){
+  const side=Math.max(1,Math.round(canvas.clientWidth*Math.min(2,devicePixelRatio)));
+  if(canvas.width!==side || canvas.height!==side){canvas.width=canvas.height=side;}
+  ctx.setTransform(side/500,0,0,side/500,0,0);ctx.clearRect(0,0,500,500);ctx.save();ctx.translate(250,250);
+  const tau=Math.PI*2, rim=195;
+  function line(x,y,X,Y,color){ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke();}
+  function circle(r,color){ctx.strokeStyle=color;ctx.beginPath();ctx.arc(0,0,r,0,tau);ctx.stroke();}
+  function point(deg,r){let a=(deg-90)*Math.PI/180;return [Math.cos(a)*r,Math.sin(a)*r];}
+  const field=ctx.createRadialGradient(-14,7,8,0,0,rim);field.addColorStop(0,'#253526');field.addColorStop(.76,'#1c2a20');field.addColorStop(1,'#152218');
+  ctx.fillStyle=field;ctx.beginPath();ctx.arc(0,0,rim,0,tau);ctx.fill();ctx.lineWidth=1;
+  for(let deg=0;deg<360;deg+=10){const [x,y]=point(deg,rim);if(deg%30===0) line(0,0,x,y,'#374736');}
+  [39,78,117,156,195,200].forEach(r=>circle(r,'#50634d'));
+  for(let deg=0;deg<360;deg+=2){const strong=deg%10===0;const a=point(deg,204),b=point(deg,strong?213:208);line(...a,...b,strong?'#8fa283':'#52624e');}
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='10px Consolas,monospace';ctx.fillStyle='#aebca5';
+  for(let deg=0;deg<360;deg+=30){const [x,y]=point(deg,227);ctx.fillText(String(deg).padStart(3,'0'),x,y);}
+  for(let i=1;i<=32;i++){const end=phase-(i-1)*.017;ctx.fillStyle='rgba(169,213,105,'+(1-i/33)*.18+')';ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,rim,end-.017,end);ctx.closePath();ctx.fill();}
+  line(0,0,Math.cos(phase)*rim,Math.sin(phase)*rim,'#c3ea88');
+  tracks.forEach((track,i)=>{
+    const [x,y]=point(track.bearing,track.distance*rim);ctx.save();ctx.translate(x,y);ctx.strokeStyle=i===active?'#e5ffa5':'#a6b998';
+    ctx.lineWidth=i===active?1.5:1;ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(5,0);ctx.lineTo(0,5);ctx.lineTo(-5,0);ctx.closePath();ctx.stroke();
+    if(i===active){circle(10,'#d6f294');circle(17,'#78965d');}
+    ctx.fillStyle=i===active?'#f1ffd8':'#b3c4a8';ctx.textAlign=x>0?'right':'left';ctx.font='11px Consolas,monospace';ctx.fillText(track.tag,x>0?-12:12,-13);ctx.restore();
+  });
+  line(-6,0,6,0,'#dde8b5');line(0,-6,0,6,'#dde8b5');ctx.restore();
+}
+function spin(now){if(previous)phase=(phase+Math.min(80,now-previous)*.00068)%(2*Math.PI);previous=now;draw();frame=requestAnimationFrame(spin);}
+function syncMotion(){cancelAnimationFrame(frame);previous=0;byId('motion').textContent=moving?'Hold sweep':'Resume sweep';if(moving&&!document.hidden)frame=requestAnimationFrame(spin);else draw();}
+byId('motion').onclick=()=>{moving=!moving;syncMotion();};
+motionPreference.addEventListener('change',e=>{moving=!e.matches;syncMotion();});document.addEventListener('visibilitychange',syncMotion);window.addEventListener('resize',draw);
+selectTrack(0);syncMotion();
+</script></body></html>

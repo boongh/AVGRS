@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candidate Dossier // AVGRS Archive Core</title>
+<style>
+:root{color-scheme:dark;--bg:#06090f;--case:#0b111b;--inset:#080e16;--edge:#2a3c4a;--soft:#a3b6bd;--type:#e9f2ec;--ice:#81ffdf;--gold:#ffc76a;--rose:#ff94ba;--blue:#80aafc;--mono:"IBM Plex Mono",Consolas,"Liberation Mono",monospace;--sans:"Barlow Semi Condensed","Arial Narrow","Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--type);font:14px/1.4 var(--sans)}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 5%,#152430 0,transparent 68%),#06090f}button{font:inherit;cursor:pointer;color:inherit}button:focus-visible{outline:2px solid #fff;outline-offset:2px;z-index:1}button:disabled{opacity:.4;cursor:default}main{width:min(1450px,97%);margin:12px auto 24px;background:#080e15;border:1px solid #3a4d59;box-shadow:0 12px 100px #0007}.panel{background:var(--case);border:1px solid var(--edge);min-width:0}.cap,.tiny,.tiny-button,.tag,.chip,.metrics small,.tab small,.foot,.keys,.register,.plot-key,.meter,.telemetry,.folio,.stepnum,.siglabel,.ticker,.nav-key,.parts{font:500 .7rem/1.4 var(--mono);letter-spacing:.075em;text-transform:uppercase}.cap{margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--edge);padding:8px 11px;color:#c4dbe2;background:#101925}.cap b:before{content:"";width:5px;height:8px;display:inline-block;margin-right:6px;background:var(--ice)}.cap em{font-style:normal;color:var(--soft);font-size:.65rem}.panel.gold .cap b:before{background:var(--gold)}.panel.rose .cap b:before{background:var(--rose)}.panel.blue .cap b:before{background:var(--blue)}
+.head{display:flex;align-items:center;gap:14px;padding:12px 15px;background:linear-gradient(100deg,#13222b,#0e1520 69%,#0c1720);border-top:2px solid var(--ice)}.sigil{width:38px;height:38px;color:var(--ice);flex-shrink:0}.head h1{margin:0;font-weight:680;font-size:clamp(1.5rem,2.15vw,2.1rem);line-height:1.08;letter-spacing:-.045em}.tiny{color:var(--soft);font-size:.64rem}.head .tiny{margin-top:4px}.metrics{display:flex;margin-left:auto;align-items:center;gap:clamp(12px,2.2vw,32px)}.metrics div{border-left:1px solid var(--edge);padding-left:14px}.metrics small{display:block;color:var(--soft);font-size:.58rem}.metrics strong{font:600 1.03rem var(--mono);color:var(--ice)}.metrics div:nth-child(2) strong{color:var(--gold)}.metrics div:nth-child(3) strong{color:var(--blue)}.ticker{border-block:1px solid var(--edge);display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:5px 14px;font-size:.63rem;color:#b6c4ce}.ticker strong{color:#071914;background:var(--ice);font-weight:750;padding:2px 6px}.ticker i{color:var(--gold);font-style:normal}.ticker .sim{color:var(--rose);margin-left:auto}
+.desk{display:grid;grid-template-columns:minmax(175px,.78fr) minmax(0,2.4fr) minmax(225px,1.06fr);grid-template-areas:"index stack reader" "signal stack reader" "signal passage reader";gap:7px;padding:7px;align-items:stretch}.index{grid-area:index}.signal{grid-area:signal}.stack{grid-area:stack}.reader{grid-area:reader;display:flex;flex-direction:column}.passage{grid-area:passage}.tabs{padding:4px 6px 6px}.tab{display:grid;grid-template-columns:25px 1fr auto;align-items:center;gap:5px;text-align:left;background:#0b121c;border:none;border-bottom:1px solid #25323e;width:100%;min-height:33px;padding:4px 6px;font-size:.93rem}.tab:hover{background:#15242c}.tab[aria-pressed=true]{background:linear-gradient(95deg,#244437,#11242a);box-shadow:inset 2px 0 var(--ice);color:var(--ice)}.tab small{color:#8a9ca9;font-size:.63rem}.tab i{height:5px;width:5px;background:#63808b;transform:rotate(45deg)}.tab[aria-pressed=true] i{background:var(--ice);box-shadow:0 0 7px var(--ice)}.nav-key{padding:4px 11px 8px;font-size:.58rem;color:#92a6af}
+.visual{margin:0;position:relative;background:radial-gradient(ellipse at 48% 54%,#13312e,#0b1721 52%,#080e16 92%);isolation:isolate;overflow:hidden}.visual:before{position:absolute;inset:0;z-index:-1;content:"";background-image:radial-gradient(#4b797a60 .7px,transparent .85px);background-size:13px 13px}.visual svg{display:block;width:100%;height:clamp(275px,26vw,370px);overflow:visible}.stackmeta{display:flex;justify-content:space-between;gap:8px;color:var(--soft);padding:7px 10px;border-top:1px solid var(--edge);font:500 .64rem var(--mono)}.stackmeta b{color:var(--ice)}.plot-key{font-size:.59rem;color:var(--soft);display:flex;gap:15px;padding:8px 10px}.plot-key span:before{content:"";width:10px;height:2px;background:var(--ice);margin-right:5px;vertical-align:middle;display:inline-block}.plot-key span:nth-child(2):before{background:var(--gold)}.spectrum{width:100%;height:84px;display:block}.bank{padding:0 10px 10px;display:grid;gap:5px}.register{display:flex;justify-content:space-between;border-top:1px dotted #32404c;padding-top:4px;font-size:.59rem;color:var(--soft)}.register b{color:var(--blue);font-weight:normal}
+.readerBody{padding:15px 13px 12px}.folio{color:var(--gold);font-size:.71rem}.reader h2{font:650 clamp(1.4rem,2.2vw,2.15rem)/1.04 var(--sans);letter-spacing:-.04em;margin:10px 0 8px}.readerBody>p{font-size:1rem;color:#d4e1e4;margin:6px 0 17px;line-height:1.5}.parts{border-top:1px solid var(--edge);display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:baseline;margin:0;padding:10px 0;font-size:.66rem;color:#9ab1ba}.parts dd{margin:0;color:var(--ice);font-size:.75rem;text-transform:none;letter-spacing:.015em}.parts dt:last-of-type+dd{color:var(--gold)}.plate{padding:10px 11px;border:1px solid #504132;border-left:3px solid var(--gold);background:repeating-linear-gradient(0deg,#171a1e,#171a1e 3px,#15181c 4px)}.plate .tiny{color:var(--gold)}.plate p{color:#fce3b1;margin:7px 0 0;font-family:var(--mono);font-size:.85rem;line-height:1.55}.note{border-top:1px dashed #3a4954;margin-top:12px;padding-top:10px}.note .tiny{color:var(--rose)}.note p{color:#cdced9;margin:5px 0;font-size:.92rem}.read-controls{display:flex;justify-content:space-between;gap:5px;margin-top:auto;border-top:1px solid var(--edge);padding:9px}.tiny-button{background:#14232e;border:1px solid #485d6a;padding:7px 9px;font-size:.66rem}.tiny-button:hover:enabled{color:var(--ice);border-color:var(--ice)}
+.lane{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:9px 12px;gap:9px;align-items:center}.port{border:1px solid #355751;background:linear-gradient(100deg,#132921,#141d26);min-width:0;padding:6px 10px}.port:last-child{border-color:#4b425e;background:linear-gradient(100deg,#1c1b2d,#161d26)}.port .tiny{font-size:.57rem}.port b{display:block;color:var(--ice);font-size:1.06rem;line-height:1.2}.port:last-child b{color:#c4b3ff}.beam{color:var(--gold);font:600 1rem var(--mono)}.lower{padding:0 7px 7px;display:grid;grid-template-columns:1.2fr 1fr .8fr;gap:7px}.logrows{padding:4px 10px 7px}.logline{display:grid;grid-template-columns:42px 60px minmax(0,1fr);gap:6px;border-bottom:1px dotted #273c49;align-items:baseline;padding:4px 0;color:#bacbd0;font:500 .69rem/1.35 var(--mono)}.logline strong{color:var(--ice);font-size:.61rem}.logline time{color:#8ea4b3}.topo{min-height:93px;display:block;width:100%}.heat{display:grid;grid-template-columns:repeat(20,1fr);gap:3px;padding:12px 11px 5px}.heat i{height:8px;background:var(--v);border:1px solid #9bb7b317}.heatlabel{display:flex;justify-content:space-between;padding:3px 11px 9px;color:#8095a3;font:500 .56rem var(--mono)}.foot{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--edge);padding:6px 11px;font-size:.57rem;color:var(--soft)}.foot b{color:var(--ice)}
+@media(max-width:1000px){.desk{grid-template-columns:minmax(158px,.8fr) minmax(0,2fr) minmax(198px,1.05fr)}.metrics div:last-child{display:none}.tab{font-size:.86rem}.readerBody{padding:11px}.visual svg{height:300px}.port b{font-size:.95rem}}
+@media(max-width:780px){.desk{grid-template-columns:minmax(158px,.8fr) minmax(0,2fr);grid-template-areas:"index stack" "signal passage" "reader reader"}.readerBody{display:grid;grid-template-columns:1fr 1fr;column-gap:24px}.readerBody .folio,.reader h2,.readerBody>p,.parts{grid-column:1}.plate{grid-column:2;grid-row:1/4}.note{grid-column:2;grid-row:4}.visual svg{height:314px}.lower{grid-template-columns:1fr 1fr}.kernel{grid-column:1/-1}.heat{grid-template-columns:repeat(40,1fr)}.head{padding:9px}.ticker{gap:9px}.ticker span:nth-last-child(2){display:none}}
+@media(max-width:555px){main{width:100%;margin:0;border-inline:0}.head{gap:8px}.sigil{width:26px}.metrics div{padding-left:8px}.metrics div:not(:first-child){display:none}.metrics strong{font-size:.88rem}.head .tiny{font-size:.57rem;letter-spacing:.02em}.ticker{padding:5px 7px;font-size:.52rem;gap:6px}.ticker span:nth-child(3){display:none}.desk{grid-template-columns:1fr;grid-template-areas:"index" "stack" "reader" "passage" "signal";gap:5px;padding:5px}.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:4px}.tab{display:flex;gap:4px;font-size:.75rem;padding:4px;min-height:33px}.tab small{font-size:.52rem}.tab i,.nav-key{display:none}.visual svg{height:auto;aspect-ratio:580/270}.cap{font-size:.64rem}.cap em{font-size:.55rem}.readerBody{display:block}.readerBody>p{margin-bottom:10px}.stackmeta{font-size:.55rem}.lower{padding:0 5px 5px;grid-template-columns:1fr}.kernel{grid-column:auto}.foot{flex-wrap:wrap;font-size:.51rem}.heat{grid-template-columns:repeat(20,1fr)}}
+@media(prefers-reduced-motion:no-preference){.scan{animation:scan 7s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}@keyframes scan{from{opacity:.25}to{opacity:.9}}}
+</style></head>
+<body><main>
+<header class="head"><svg class="sigil" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 1 38 11v18L20 39 2 29V11z M6 13l14 8 14-8M20 21v14 M10 15l10-6 10 6m-20 7 10 6 10-6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg><div><h1>Candidate dossier</h1><div class="tiny">AVGRS // Research swarm / Evidence compiler</div></div>
+<div class="metrics"><div><small>Case file</small><strong>AX·0412</strong></div><div><small>Evidence plates</small><strong>08 / 08</strong></div><div><small>Lineage depth</small><strong>02 HOPS</strong></div></div></header>
+<div class="ticker"><strong>ARCHIVE BUS</strong><span>Research loop <i>λ–04</i></span><span>Replay sampling / persistent index</span><span>Agent systems ↔ host core</span><span class="sim">Illustrative case</span></div>
+<div class="desk"><section class="index panel"><h2 class="cap"><b>Record index</b><em>8 objects</em></h2><nav id="tabs" class="tabs" aria-label="Select a dossier record"></nav><div class="nav-key">Address space / AX-0412</div></section>
+<section class="stack panel"><h2 class="cap"><b>Evidence tomography</b><em id="plateID">PLATE 01 / 08</em></h2>
+<figure class="visual"><svg id="layers" viewBox="0 0 580 270" role="img" aria-labelledby="figureTitle"><title id="figureTitle">Eight evidence plates form the candidate’s document history. The selected one is highlighted.</title><defs><linearGradient id="glaze" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#85ffdb" stop-opacity=".3"/><stop offset="1" stop-color="#8af7ff" stop-opacity=".04"/></linearGradient><filter id="glow" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="2"/></filter></defs><g id="drawing"></g></svg></figure>
+<div class="stackmeta"><span>PROJECTION <b>ISO / 32°</b></span><span>ADDRESS <b id="address"></b></span><span>SCAN <b>LOCKED</b></span></div></section>
+<section class="signal panel blue"><h2 class="cap"><b>Swarm carrier</b><em>Simulated</em></h2><div class="plot-key"><span>Trace A</span><span>Echo B</span></div>
+<svg id="spectrum" class="spectrum" viewBox="0 0 220 80" preserveAspectRatio="none" aria-hidden="true"></svg>
+<div class="bank"><div class="register">Sync window <b id="window"></b></div><div class="register">Lattice mode <b>Phase align</b></div><div class="register">Carrier bus <b>Loop / α</b></div></div></section>
+<article class="reader panel gold" aria-label="Selected record"><div class="cap"><b>Evidence reader</b><em>Decoded</em></div>
+<div class="readerBody"><div class="folio" id="locator"></div><h2 id="title"></h2><p id="explain"></p>
+<dl class="parts"><dt>Author</dt><dd id="from"></dd><dt>Reader</dt><dd id="to"></dd></dl>
+<div class="plate"><div class="tiny">Reconstructed case / excerpt</div><p id="excerpt"></p></div>
+<div class="note"><div class="tiny">Verification cue</div><p id="look"></p></div></div>
+<div class="read-controls"><button type="button" class="tiny-button" id="prev">← Prev</button><button type="button" class="tiny-button" id="next">Next record →</button></div></article>
+<section class="passage panel rose"><h2 class="cap"><b>Custody relay</b><em id="transfer"></em></h2><div class="lane"><div class="port"><div class="tiny">TX / emitter</div><b id="emit"></b></div><div class="beam" aria-hidden="true">⟶</div><div class="port"><div class="tiny">RX / subscriber</div><b id="accept"></b></div></div></section></div>
+<div class="lower"><section class="panel"><h2 class="cap"><b>Archive trace</b><em>Case transcript</em></h2><div id="log" class="logrows"></div></section>
+<section class="panel blue"><h2 class="cap"><b>Lineage weave</b><em>Replay branch</em></h2><svg class="topo" id="topo" viewBox="0 0 330 94" role="img" aria-label="Illustrative lineage from the parent learner to a replay experiment and a later seed."></svg></section>
+<section class="panel gold kernel"><h2 class="cap"><b>Core memory array</b><em>Simulated</em></h2><div id="heat" class="heat" aria-hidden="true"></div><div class="heatlabel"><span>BANK 00</span><span>RETENTION / 0x4F</span></div></section></div>
+<footer class="foot"><span><b>AVGRS</b> &nbsp; / &nbsp; continual learning archive</span><span>Example experiment · synthetic instrument readouts</span></footer>
+</main><script>
+const records = [
+  {tab:'Seed', title:'The seed record', from:'Python selector', to:'Researcher', text:'A batch begins with a parent or starting point. The selector reads experiment history from SQLite and supplies context for the next hypothesis.', excerpt:'Earlier replay experiments left an open question about how often old examples enter a batch.', look:'Find the previous experiment or starting point. Its history explains why this question came up.'},
+  {tab:'Proposal', title:'The hypothesis', from:'Researcher', to:'Python coordinator and Worker', text:'The Researcher proposes a specific change and an expected effect. Python registers the proposal and assigns a Worker an isolated Git worktree.', excerpt:'Draw replay examples evenly across earlier tasks. We expect less forgetting on the oldest task.', look:'Identify one change and one predicted effect. The Verifier will need both when reading the diff.'},
+  {tab:'Diff', title:'The candidate diff', from:'Worker', to:'Stop gate and Verifier', text:'The Worker changes the candidate in its assigned worktree. The diff records what actually changed, so the review can compare the implementation with the proposal.', excerpt:'Replay sampling now gives each earlier task the same share. The model architecture stays fixed.', look:'Check the scope. An unrelated edit makes the result harder to attribute to the proposed change.'},
+  {tab:'Checks', title:'The check result', from:'Shared Python Stop gate', to:'Workflow coordinator', text:'The candidate passes through AST checks, Ruff and a CPU smoke run. Antigravity invokes the gate as a hook. Codex calls the same check script directly.', excerpt:'The candidate passes the structural checks and runs on the CPU smoke input.', look:'A passing gate clears the candidate for review. The hidden benchmark still has to measure its effect.'},
+  {tab:'Review', title:'The review decision', from:'Verifier', to:'Python coordinator', text:'The Verifier compares the committed diff with the registered hypothesis. Approval allows Python to submit a benchmark ticket for the candidate.', excerpt:'Approved. The sampling weights implement the proposed change, and the diff is confined to replay.', look:'Look for a judgment about the match between the claim and the code. Performance evidence comes later.'},
+  {tab:'Ticket', title:'The benchmark ticket', from:'Python coordinator', to:'Host benchmark daemon', text:'The ticket asks the host to run the approved candidate. The daemon launches the benchmark in Docker. The default configuration uses synthetic data.', excerpt:'Run the approved sampling candidate through the configured benchmark.', look:'This is the boundary crossing. The agent hands off a request and waits for the host to produce a result.'},
+  {tab:'Result', title:'The result record', from:'Benchmark daemon', to:'Synthesizer', text:'An execution returns telemetry or error details. The Synthesizer reads that evidence to interpret what happened to the candidate.', excerpt:'In this example the run completed. Earlier tasks retained more performance, with a smaller gain on the latest task.', look:'Distinguish measured outcomes from explanations. A failed run supplies diagnostic evidence and cannot establish a performance gain.'},
+  {tab:'Findings', title:'The next seed’s history', from:'Synthesizer, then Python', to:'SQLite and a later selector', text:'The Synthesizer writes findings. Python persists them alongside the experiment lineage and cleans up completed worktrees. A later batch can use the record when choosing seeds.', excerpt:'Test whether the oldest task still benefits when replay capacity shrinks. Keep the parent link for comparison.', look:'Follow the parent link and the open question. Together they carry evidence into a later experiment.'}
+];
+const byId = id => document.getElementById(id);
+const ns = 'http://www.w3.org/2000/svg';
+function shape(parent,tag,attrs,text) {
+  const el=document.createElementNS(ns,tag);
+  for(const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
+  if(text!==undefined) el.textContent=text;
+  parent.appendChild(el);
+  return el;
+}
+function line(parent,points,color,width=1,extra={}) {
+  return shape(parent,'polyline',{points,stroke:color,'stroke-width':width,fill:'none',...extra});
+}
+function label(parent,x,y,text,color,size=8) {
+  return shape(parent,'text',{x,y,fill:color,'font-family':'Consolas,monospace','font-size':size,'letter-spacing':1},text);
+}
+const teal='#81ffdf',gold='#ffc76a',violet='#b5a8ff',faint='#668590';
+const pad=n=>String(n).padStart(2,'0');
+function tomography(selected) {
+  const base=byId('drawing');
+  base.replaceChildren();
+  for(let i=0;i<=8;i++) {
+    const dx=i*31;
+    line(base,[[77+dx,210+.16*dx],[210+dx,147+.16*dx]],'#243b41',.8);
+    line(base,[[89+i*14,207-i*6],[327+i*14,246-i*6]],'#243b41',.8);
+  }
+  for(const x of [36,49,531,544]) {
+    for(let y=34;y<247;y+=8) line(base,[[x,y],[x+(y%3===0?4:2),y]],'#41606a',.6);
+  }
+  for(let i=0;i<8;i++){
+    const x=393+i*2, y=58+i*16, end=432+i*2;
+    line(base,[[x,y],[x+8,y],[end,y+12],[469,y+12]],selected===i?teal:'#39515e',.7,{'stroke-dasharray':'2 2'});
+    shape(base,'rect',{x:470,y:y+10,width:4,height:4,fill:selected===i?teal:'#40606a'});
+  }
+  label(base,439,209,'INDEX BUS',faint,6);
+  label(base,67,169,'READ HEAD',faint,6);
+  for(let j=0;j<16;j++){
+    const x=68+j*2.5, h=3+((j*7+selected*3)%12);
+    line(base,[[x,190],[x,190-h]],j%7===0?gold:'#517478',1.2);
+  }
+  // Eight projected sheets. Nudge the selected sheet left to expose its etched face.
+  const planes=Array.from({length:8},(_,i)=>7-i).filter(i=>i!==selected);
+  planes.push(selected);
+  for(const i of planes) {
+    const active=i===selected, shift=active?-22:0;
+    const project=(u,v)=>[230+u*156-v*100+i*2+shift,24+u*35+v*60+i*16];
+    const coords=[project(0,0),project(1,0),project(1,1),project(0,1)];
+    const ink=active?teal:'#4f7e82', shadow=active?'url(#glaze)':'#0b1e27';
+    if(active) shape(base,'polygon',{points:coords,fill:'none',stroke:teal,'stroke-width':3,opacity:.28,filter:'url(#glow)'});
+    shape(base,'polygon',{points:coords,fill:shadow,'fill-opacity':active?1:.86,stroke:ink,'stroke-width':active?1.6:.8});
+    for(let k=1;k<10;k++){
+      line(base,[project(k/10,0),project(k/10,1)],ink,active?.55:.32,{opacity:active?.54:.36});
+      line(base,[project(0,k/10),project(1,k/10)],ink,active?.55:.32,{opacity:active?.54:.36});
+    }
+    // The exposed edges carry one pattern per record even when another plate is on top.
+    for(let j=0;j<20;j++) {
+      const u=.04+j*.047;
+      const h=(j+i*3)%7===0?.07:.025;
+      line(base,[project(u,1),project(u,1-h)],(j+i)%5===0?gold:ink,active?1:.65);
+    }
+    if(active) {
+      for(let k=0;k<6;k++) {
+        const v=.12+k*.048;
+        const tracks=[project(.07,v),project(.19+k*.03,v),project(.23+k*.03,v+.075),project(.38+k*.045,v+.075)];
+        line(base,tracks,k%3===0?'#a9b8ff':teal,.7,{opacity:.8});
+        const [cx,cy]=tracks[3];shape(base,'circle',{cx,cy,r:1,fill:teal});
+      }
+      for(let k=0;k<16;k++) {
+        const a=.56+(k%4)*.078, b=.61+Math.floor(k/4)*.073;
+        shape(base,'polygon',{points:[project(a,b),project(a+.069,b),project(a+.069,b+.045),project(a,b+.045)],fill:(k+selected)%5===0?gold:teal,opacity:(k+selected)%5===0?.75:.24});
+      }
+      const shift=selected*.012;
+      const trace=[project(.08,.65),project(.21+shift,.65),project(.21+shift,.47),project(.47,.47),project(.47,.51+shift),project(.84,.51+shift)];
+      line(base,trace,gold,2);trace.forEach(([cx,cy])=>shape(base,'circle',{cx,cy,r:2,fill:gold}));
+      const runner=shape(base,'circle',{r:2.4,fill:'#fff5cf'});
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        shape(runner,'animateMotion',{dur:'4s',repeatCount:'indefinite',path:'M'+trace.map(p=>p.join(' ')).join(' L')});
+      } else {
+        runner.setAttribute('cx',trace[2][0]); runner.setAttribute('cy',trace[2][1]);
+      }
+      const corner=project(1,0);
+      line(base,[corner,[416,corner[1]],[431,corner[1]-11],[505,corner[1]-11]],teal,1);
+      label(base,432,corner[1]-15,'PL.'+pad(i+1)+' / '+records[i].tab.toUpperCase(),teal,7);
+      const other=project(0,1);
+      line(base,[other,[107,other[1]],[95,other[1]+9],[60,other[1]+9]],gold,.8);
+      label(base,61,other[1]+4,'READ',gold,7);
+      coords.forEach(([cx,cy])=>shape(base,'circle',{cx,cy,r:2,fill:teal}));
+    }
+  }
+  label(base,15,17,'ORTHO // TRACE VOLUME',faint,7);label(base,460,256,'AX–0412',faint,7);
+}
+function spectrum(index) {
+  const svg=byId('spectrum'); svg.replaceChildren();
+  for(let i=0;i<8;i++)line(svg,[[i*32,4],[i*32,76]],'#253840',.65);
+  for(let i=0;i<5;i++)line(svg,[[5,7+i*16],[215,7+i*16]],'#30414a',.6);
+  for(let k=0;k<2;k++){
+    const points=Array.from({length:101},(_,j)=>{
+      const wave=Math.sin(j*.11+k+index*.6)*9+Math.sin(j*.39+index)*2.4;
+      const peak=Math.exp(-Math.pow((j-36-k*18-index*1.5)/11,2))*16*Math.cos(j*.74);
+      return [5+j*2.1,39+k*11+wave+peak];
+    });
+    line(svg,points,k?gold:teal,k?.9:1.35);
+  }
+  byId('window').textContent=(112+index*16)+' μs';
+}
+function lineage(index) {
+  const svg=byId('topo'); svg.replaceChildren();
+  const nodes=[[31,48],[101,24],[101,72],[198,44],[277,24],[277,70]];
+  for(const [a,b,c] of [[0,1,teal],[0,2,'#465764'],[1,3,teal],[2,3,'#465764'],[3,4,violet],[3,5,'#465764']]) {
+    const [x,y]=nodes[a],[X,Y]=nodes[b],mid=(x+X)/2;
+    shape(svg,'path',{d:'M'+x+' '+y+' C'+mid+' '+y+' '+mid+' '+Y+' '+X+' '+Y,stroke:c,fill:'none','stroke-width':1.2});
+  }
+  const focus=[0,1,1,2,3,3,4,5][index];
+  nodes.forEach(([cx,cy],i)=>{
+    shape(svg,'circle',{cx,cy,r:i===focus?8:4,fill:'#09151d',stroke:i===focus?gold:teal});
+    shape(svg,'circle',{cx,cy,r:1.7,fill:i===focus?gold:teal});
+  });
+  label(svg,12,68,'PARENT',faint,7);label(svg,81,12,'REPLAY',teal,7);label(svg,174,63,'RECORD',teal,7);label(svg,256,12,'SEED+1',violet,7);
+}
+const stages=[
+  ['READ','Seed context loaded','MAP','Parent record resolved'],
+  ['CLAIM','Hypothesis registered','BIND','Worktree assigned'],
+  ['PATCH','Sampling code revised','DIFF','Candidate diff available'],
+  ['CHECK','AST and Ruff passed','SMOKE','CPU smoke run passed'],
+  ['REVIEW','Claim compared with diff','ALLOW','Candidate approved'],
+  ['QUEUE','Ticket submitted to host','RUN','Docker runner invoked'],
+  ['RETURN','Benchmark run completed','DECODE','Telemetry ready'],
+  ['WRITE','Findings recorded','LINK','Parent relation stored']
+];
+function instruments(index) {
+  spectrum(index); lineage(index);
+  const heat=byId('heat'); heat.replaceChildren();
+  const swatch=['#16282f','#20494c','#2d6f72','#3fa695','#7cddc2','#d1a467','#8676ab'];
+  for(let i=0;i<80;i++) {
+    const bit=document.createElement('i');
+    bit.style.setProperty('--v',swatch[(i*i+index*5+Math.floor(i/9)*3+i*index)%swatch.length]);
+    heat.append(bit);
+  }
+  const log=byId('log'); log.replaceChildren();
+  const [a,x,b,y]=stages[index];
+  for(const [n,[key,str]] of [['OPEN','Read archive plate '+pad(index+1)],[a,x],[b,y],['READY','Cursor attached to '+records[index].tab.toLowerCase()]].entries()){
+    const row=document.createElement('div'); row.className='logline';
+    for(const [tag,text] of [['time','+'+pad(index*4+n)+'.0'],['strong',key],['span',str]]){
+      const cell=document.createElement(tag);cell.textContent=text;row.append(cell);
+    }
+    log.append(row);
+  }
+}
+const tabs=records.map((record,i)=>{
+  const button=document.createElement('button');button.className='tab';button.type='button';
+  const num=document.createElement('small');num.textContent=pad(i+1);
+  const lamp=document.createElement('i');lamp.setAttribute('aria-hidden','true');
+  button.append(num,record.tab,lamp);button.onclick=()=>openRecord(i);byId('tabs').append(button);
+  return button;
+});
+let selected=0;
+function openRecord(index) {
+  selected=index;const row=records[index];
+  for(const key of ['title','from','to','excerpt','look'])byId(key).textContent=row[key];
+  byId('explain').textContent=row.text;byId('emit').textContent=row.from;byId('accept').textContent=row.to;
+  byId('plateID').textContent='Plate '+pad(index+1)+' / 08';
+  byId('locator').textContent='Object '+pad(index+1)+' / '+row.tab;
+  byId('address').textContent='0x'+(0x4f10+index*16).toString(16).toUpperCase();
+  byId('transfer').textContent='Relay '+pad(index+1);
+  byId('prev').disabled=index===0;byId('next').disabled=index===records.length-1;
+  tabs.forEach((t,i)=>t.setAttribute('aria-pressed',String(index===i)));
+  tomography(index);instruments(index);
+}
+byId('prev').onclick=()=>openRecord(selected-1);byId('next').onclick=()=>openRecord(selected+1);
+byId('tabs').addEventListener('keydown',e=>{
+  let next=selected;
+  if(e.key==='ArrowDown'||e.key==='ArrowRight')next=(selected+1)%records.length;
+  else if(e.key==='ArrowUp'||e.key==='ArrowLeft')next=(selected+records.length-1)%records.length;
+  else if(e.key==='Home')next=0;
+  else if(e.key==='End')next=records.length-1;
+  else return;
+  e.preventDefault();openRecord(next);tabs[next].focus();
+});
+openRecord(0);
+</script></body></html>

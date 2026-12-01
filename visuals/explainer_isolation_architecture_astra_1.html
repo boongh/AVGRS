@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Boundary atlas · AVGRS</title>
+<style>
+:root{--ink:#ecf3fc;--muted:#acc0d4;--line:#385066;--accent:#85d5fe;--sheet:#0d2032;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:#081622;color:var(--ink);font:16px/1.55 "Inter","Segoe UI",sans-serif}
+main{width:min(1210px,100%);margin:auto;padding:clamp(18px,4vw,58px)}
+.mast,.folio,.kicker,.meta,.badge,.fact dt,.fig-label,footer{font:600 .72rem/1.45 "IBM Plex Mono",Consolas,monospace;letter-spacing:.09em;text-transform:uppercase}
+.mast{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-bottom:1px solid var(--line);padding-bottom:14px;color:#c5d5e2}
+.wordmark{display:inline-flex;align-items:center;gap:9px;font:bold 17px/1 "Inter","Segoe UI",sans-serif;letter-spacing:.07em}.mark{width:19px;height:19px;background:repeating-linear-gradient(135deg,#a0d9ff 0 3px,transparent 3px 6px);transform:skew(-9deg)}
+h1{font:500 clamp(3rem,8.8vw,7.3rem)/.98 "Barlow","Segoe UI",sans-serif;letter-spacing:-.077em;margin:clamp(24px,4vw,52px) 0 16px}
+.intro{color:#b8ccdb;max-width:60ch;font-size:clamp(1rem,1.6vw,1.22rem);margin:0 0 28px}
+.atlas{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(270px,.94fr);border:1px solid var(--line);background:var(--sheet)}
+.figure{margin:0;display:flex;flex-direction:column;justify-content:space-between;background-color:#10283c;background-image:linear-gradient(#88b8d00c 1px,transparent 1px),linear-gradient(90deg,#88b8d00c 1px,transparent 1px),linear-gradient(#88b8d014 1px,transparent 1px),linear-gradient(90deg,#88b8d014 1px,transparent 1px);background-size:16px 16px,16px 16px,80px 80px,80px 80px;border-right:1px solid var(--line);min-width:0}
+.fig-label{padding:20px 24px;color:#accadd}.drawing{width:min(100%,470px);aspect-ratio:1.13;position:relative;margin:auto;isolation:isolate}
+.drawing::before{content:"";position:absolute;left:48%;top:7%;height:83%;border-left:1px dashed #a2d3e0;z-index:-1}
+.deck{--hue:#85d5fe;position:absolute;inset-inline:9% 12%;width:79%;height:37%;background:transparent;color:var(--hue);border:0;padding:0;appearance:none;cursor:pointer;text-align:left}
+.deck[data-layer="0"]{top:2%;z-index:3}.deck[data-layer="1"]{top:29%;z-index:2;--hue:#e4c385}.deck[data-layer="2"]{top:56%;z-index:1;--hue:#98e3bb}
+.plate,.underside{position:absolute;inset:0;clip-path:polygon(0 42%,65% 2%,100% 45%,35% 86%)}
+.underside{background:var(--hue);transform:translateY(7px);opacity:.45}
+.plate{background:var(--hue);transition:transform .18s ease}.plate::before,.plate::after{position:absolute;content:"";inset:1.8%;clip-path:inherit;background:#173547}
+.plate::after{inset:12%;background:repeating-linear-gradient(30deg,transparent 0 13px,#8faeb551 13px 14px),repeating-linear-gradient(150deg,transparent 0 15px,#8faeb551 15px 16px);clip-path:inherit}
+.deck[aria-pressed="true"] .plate,.deck:hover .plate{transform:translateY(-5px)}
+.deck[aria-pressed="true"] .plate::before{background:color-mix(in srgb,var(--hue) 26%,#0e2a3a)}
+.layer-tag{position:absolute;left:4%;top:59%;font:700 clamp(.78rem,2.2vw,1.05rem)/1.2 Consolas,monospace;background:#0c2131;border:1px solid currentColor;padding:3px 8px}
+:focus-visible{outline:3px solid white;outline-offset:3px}.deck:focus-visible{outline-offset:-6px;border-radius:4px}
+figcaption{font-size:.84rem;color:var(--muted);padding:13px 24px;border-top:1px solid var(--line)}
+.detail{padding:clamp(20px,3.1vw,43px);display:flex;flex-direction:column;justify-content:center;min-width:0}.kicker{margin:0;color:var(--accent)}
+h2{font-size:clamp(1.8rem,4vw,3.4rem);letter-spacing:-.06em;line-height:1.02;margin:12px 0}.summary{margin:0;color:#c5d3dd}.facts{margin:20px 0 0}
+.fact{padding:11px 0;border-top:1px solid var(--line)}.fact dt{color:var(--accent);margin-bottom:3px}.fact dd{margin:0}.source{margin:14px 0 0;font: .81rem/1.55 "IBM Plex Mono",Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}
+.legend{margin:24px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.legend div{padding:14px 0 6px;border-top:1px solid var(--line)}.meta{color:#9fc9e1;display:block;margin-bottom:5px}.legend p{color:#c3cfda;margin:0;font-size:.91rem}footer{margin:24px 0 0;padding-top:12px;border-top:1px solid var(--line);color:#92a9be}
+@media(max-width:720px){.atlas{grid-template-columns:1fr}.figure{border-right:0;border-bottom:1px solid var(--line)}.drawing{width:min(100%,360px)}.legend{grid-template-columns:1fr;gap:4px}.fig-label{padding:12px 16px}.mast{font-size:.63rem}.layer-tag{font-size:.8rem}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}@media print{.drawing{width:280px}.atlas{grid-template-columns:1fr 1fr}.legend{grid-template-columns:repeat(3,1fr)}}
+</style></head><body><main>
+<header class="mast"><span class="wordmark"><i class="mark" aria-hidden="true"></i>AVGRS</span><span>Architecture / field atlas</span></header>
+<h1>Boundary atlas</h1>
+<p class="intro">Three controls shape where an autonomous worker can write code, when that code can leave its worktree, and where the hidden benchmark runs.</p>
+<section class="atlas" aria-label="Interactive architecture diagram">
+<figure class="figure"><div class="fig-label">Exploded view / select a layer</div>
+<div class="drawing" role="group" aria-label="Architecture layers">
+<button class="deck" data-layer="0" aria-pressed="true" aria-controls="detail" aria-label="Layer 1, development container"><span class="underside"></span><span class="plate"></span><span class="layer-tag">01 / DEV</span></button>
+<button class="deck" data-layer="1" aria-pressed="false" aria-controls="detail" aria-label="Layer 2, worker policy"><span class="underside"></span><span class="plate"></span><span class="layer-tag">02 / WORKER</span></button>
+<button class="deck" data-layer="2" aria-pressed="false" aria-controls="detail" aria-label="Layer 3, host evaluation"><span class="underside"></span><span class="plate"></span><span class="layer-tag">03 / HOST</span></button>
+</div><figcaption>The first two layers govern authoring. The file queue links authoring to a separate evaluator on the host.</figcaption></figure>
+<article class="detail" id="detail" aria-live="polite" aria-atomic="true">
+<p class="kicker" id="layer-number">Layer 01 / environment</p><h2 id="title">Development container</h2>
+<p class="summary" id="summary">The agent works inside a container with the research workspace mounted. The hidden evaluator stays on the host.</p>
+<dl class="facts"><div class="fact"><dt id="label-a">Inside the mount</dt><dd id="answer-a">The workspace holds experiment worktrees, orchestration tools and the shared queue.</dd></div><div class="fact"><dt id="label-b">Outside the boundary</dt><dd id="answer-b">The agent container has no GPU device, host Docker socket or hidden benchmark mount.</dd></div></dl>
+<p class="source" id="source">.devcontainer/devcontainer.json · .devcontainer/Dockerfile</p></article></section>
+<section class="legend" aria-label="Reading the layers"><div><b class="meta">01 / Environment</b><p>The mount configuration defines which host resources the container sees.</p></div><div><b class="meta">02 / Authority</b><p>Worker hooks narrow which visible files a particular experiment can read and change.</p></div><div><b class="meta">03 / Execution</b><p>The host launches a disposable GPU evaluator with its own runtime limits.</p></div></section>
+<footer>AVGRS research system &nbsp; / &nbsp; Isolation architecture</footer></main>
+<script>
+const layers = [
+  {number:'Layer 01 / environment', title:'Development container', summary:'The agent works inside a container with the research workspace mounted. The hidden evaluator stays on the host.', a:'Inside the mount', first:'The workspace holds experiment worktrees, orchestration tools and the shared queue.', b:'Outside the boundary', second:'The agent container has no GPU device, host Docker socket or hidden benchmark mount.', source:'.devcontainer/devcontainer.json · .devcontainer/Dockerfile', color:'#85d5fe'},
+  {number:'Layer 02 / authority', title:'Worker policy', summary:'The code-writing worker receives a specific experiment and file tools. Each read or edit is checked against its assigned worktree.', a:'Per file operation', first:'The worker can read the hypothesis, learner source and smoke test. It may edit its learner source. The shared interface stays locked.', b:'Before handoff', second:'The stop hook checks the candidate syntax tree, lint and CPU smoke test. Repeated failures can end the implementation attempt.', source:'tools/pre_tool_guard.py · tools/stop_hook.py', color:'#e4c385'},
+  {number:'Layer 03 / execution', title:'Host evaluation', summary:'The host daemon picks up a queued candidate and launches the GPU benchmark in a disposable container, separate from the agent.', a:'During the run', first:'The evaluator uses a read-only root filesystem and disables container networking. Runtime checks monitor memory, speed, output validity and time.', b:'On return', second:'The experiment receives telemetry in its artifacts and a completion record in the queue. The hidden evaluation code stays on the host.', source:'tools/submit_benchmark.py · hidden_benchmark/daemon.py · hidden_benchmark/guardrails.py', color:'#98e3bb'}
+];
+const nodes = {'layer-number':'number',title:'title',summary:'summary','label-a':'a','answer-a':'first','label-b':'b','answer-b':'second',source:'source'};
+const buttons = Array.from(document.querySelectorAll('.deck'));
+function selectLayer(index) {
+  const layer = layers[index];
+  for (const [id, key] of Object.entries(nodes)) document.getElementById(id).textContent = layer[key];
+  document.getElementById('detail').style.setProperty('--accent',layer.color);
+  buttons.forEach((button, i) => button.setAttribute('aria-pressed',String(i === index)));
+}
+buttons.forEach((button, index) => button.addEventListener('click', () => selectLayer(index)));
+</script></body></html>

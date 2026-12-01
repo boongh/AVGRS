@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Fortune Lift · AVGRS</title>
+<style>
+:root{color-scheme:light;--paper:#f0e6d4;--green:#153f36;--brass:#c9a766;--ochre:#83663d;--line:#b9a88d;--burgundy:#763e46}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--green);font-family:"Spectral",Georgia,serif}
+main{max-width:1390px;margin:0 auto;padding:0 clamp(15px,4vw,72px) 20px}
+.mast,.foot,.buttonrow,.plate,.collection-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.caps,.mast,.foot,button,select,label,.floorname,.kicker,.ticket-code,.stock{font:600 .7rem/1.5 "IBM Plex Mono",Consolas,monospace;letter-spacing:.075em;text-transform:uppercase}
+.mast{padding:19px 0 14px;border-bottom:3px double var(--ochre)}.brand{display:flex;align-items:center;gap:11px}.monogram{border:1px solid currentColor;border-radius:50% 50% 3px 3px;padding:4px 7px;font:700 .92rem Georgia,serif;letter-spacing:-.13em}
+.machine{display:grid;grid-template-columns:1fr minmax(0,.94fr);border-bottom:3px double var(--ochre)}
+.fascia{align-self:center;min-width:0;padding:35px clamp(14px,4vw,66px) 35px 0}
+.kicker{display:flex;align-items:center;gap:11px;color:var(--burgundy)}.kicker:before{content:"";width:34px;border-top:1px solid var(--burgundy)}
+h1{font:400 clamp(4rem,8.4vw,8rem)/.85 "Instrument Serif",Baskerville,"Times New Roman",serif;letter-spacing:-.071em;margin:20px 0 14px}h1 i{color:var(--burgundy);font-weight:400}
+.deck{font:italic clamp(1rem,1.7vw,1.45rem)/1.45 Georgia,serif;margin:0 0 25px}
+.controls{border-block:1px solid var(--line);padding:14px 0}.controls label{display:block;margin-bottom:6px}
+select{background:#f9f1df;color:var(--green);width:100%;padding:10px 8px;border:1px solid var(--ochre);border-radius:0;text-transform:none;font-size:.85rem;letter-spacing:.015em}
+.buttonrow{justify-content:start;flex-wrap:wrap;margin-top:12px}button{background:var(--green);color:var(--paper);border:1px solid var(--green);cursor:pointer;padding:10px 14px;border-radius:0}
+button:focus-visible,select:focus-visible{outline:3px solid var(--burgundy);outline-offset:3px}button:hover{box-shadow:inset 0 0 0 1px currentColor}
+#ride{display:flex;align-items:center;gap:9px}.coin{display:inline-grid;place-items:center;height:20px;width:20px;border-radius:50%;border:3px double #755632;background:var(--brass);color:#3e352a;font:700 .72rem Georgia,serif}
+#narration{font:400 1.03rem/1.45 Georgia,serif;margin:15px 0 0;max-width:48ch}
+.album{padding:19px 0 0}.collection-head{justify-content:flex-start;flex-wrap:wrap;gap:10px}.collection-head h2{font:400 1.45rem/1.1 Georgia,serif;letter-spacing:-.04em;margin:0}.collection-head .caps{color:#666044;font-size:.58rem}
+#stubs{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}#stubs:empty{margin:0}.stub{background:var(--stock);color:var(--dye);border:1px dashed var(--dye);padding:5px 9px;font-size:.61rem}.stub[aria-pressed=true]{border-style:solid}
+
+.case{align-self:stretch;position:relative;isolation:isolate;overflow:hidden;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 20%,#336251,#153c33 57%,#092c27);padding:32px 22px 46px}
+.case:before,.case:after{position:absolute;content:"";inset:12px;pointer-events:none;border:1px solid #b7995f77}
+.case:after{inset:17px;border-color:#b7995f44}
+.set{position:relative;width:min(84%,365px);min-width:0;z-index:1}
+.arch{position:relative;margin:auto;width:100%;height:clamp(72px,7.5vw,104px);border:3px double var(--brass);border-bottom:none;border-radius:999px 999px 0 0;display:flex;justify-content:center;align-items:end;overflow:hidden;background:repeating-conic-gradient(from -90deg at 50% 100%,#b19a6244 0deg 1deg,transparent 1deg 12deg)}
+.indicator{color:#e9cb90;text-shadow:0 2px #15271f;background:#213e33;border:3px double #bca16c;border-radius:50% 50% 0 0;border-bottom:none;padding:9px 22px 4px;min-width:84px;text-align:center;font:400 1.65rem/1 "Old Standard TT",Georgia,serif}
+.portal{position:relative;isolation:isolate;height:clamp(294px,31vw,416px);border:8px ridge #ae945e;background:#291e26;outline:2px solid #202e24;box-shadow:-10px 0 0 #977e4e,10px 0 0 #977e4e,-14px 0 0 #283d31,14px 0 0 #283d31,0 14px 20px #09221aa8;overflow:hidden;display:grid;place-items:center}
+.threshold{height:10px;margin:0 -15px;background:repeating-linear-gradient(90deg,#957d51 0 2px,#bd9f63 2px 3px);box-shadow:0 3px #423e2e}
+.cab{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:13px;padding:14px 13%;background:radial-gradient(ellipse at 50% 8%,#c79f7455,transparent 48%),repeating-linear-gradient(90deg,#522931 0,#773e44 8%,#492630 16%);color:#f6dfaa;text-align:center}
+.cab:before{content:"";width:45px;height:19px;background:#f5cf8d;border-radius:0 0 50% 50%;position:absolute;top:0;left:calc(50% - 22px);box-shadow:0 8px 30px #f9c98c99}
+.door{position:absolute;inset:0 auto 0 0;width:50%;border:2px solid #7f673d;background:linear-gradient(90deg,#a88950,#dbbd82 25%,#ac8d57 63%,#d2b37a);box-shadow:inset 0 0 0 3px #cfb079;overflow:hidden;transition:transform .8s cubic-bezier(.55,.03,.22,1)}
+.door.right{inset:0 0 0 auto;transform:scaleX(-1);background:linear-gradient(90deg,#b29962,#dec28d 25%,#ae945f 63%,#cfb27e)}
+.door:before{content:"";position:absolute;inset:5% 12% 5% 14%;border:3px double #715c39;background:linear-gradient(135deg,transparent 17%,#7e674070 17.4%,transparent 17.8%,transparent 20%,#7e674070 20.4%,transparent 20.8%),linear-gradient(45deg,transparent 17%,#7e674070 17.4%,transparent 17.8%,transparent 20%,#7e674070 20.4%,transparent 20.8%)}
+.door:after{content:"";position:absolute;width:68%;height:28%;top:36%;right:-35%;border:4px double #6f5c37;transform:rotate(45deg);background:repeating-linear-gradient(135deg,#765c3666 0 1px,transparent 1px 5px)}
+.open .door.left{transform:translateX(-97%)}.open .door.right{transform:translateX(97%) scaleX(-1)}
+.plate{min-height:43px;justify-content:center;padding:7px 12px;max-width:90%;margin:20px auto 0;text-align:center;background:#d2b37d;color:#342e23;border:3px double #715b39;box-shadow:0 2px 4px #0005}
+.floorname{font-size:.67rem;letter-spacing:.08em}.foot{margin-top:11px;color:#61624d;font-size:.59rem}.foot span:last-child{text-align:right}
+.cab{padding:13px 9%}.ticket{width:100%;color:var(--dye,#703e42);background:var(--stock,#f2d8aa);border:3px double currentColor;padding:13px 11px 10px;text-align:center;transform:rotate(-2deg);box-shadow:1px 4px 0 #20151955;position:relative}
+.ticket:before,.ticket:after{position:absolute;content:"";background:#683a3e;width:10px;height:10px;top:67%;border-radius:50%}.ticket:before{left:-7px}.ticket:after{right:-7px}
+.ticket-code{display:flex;align-items:center;justify-content:space-between;font-size:.56rem;gap:5px}.seal{border-block:1px solid currentColor;display:flex;align-items:center;justify-content:center;margin:8px 0 9px;padding:7px 0;gap:8px}
+.seal b{font:400 1.85rem/1 Georgia,serif}.seal span{font:italic .83rem Georgia,serif}
+.ticket h2{font:500 clamp(1.28rem,2.4vw,2.15rem)/1.02 Georgia,serif;letter-spacing:-.045em;margin:0 0 7px}
+.ticket p{margin:0;font:italic clamp(.83rem,1.22vw,1.04rem)/1.25 Georgia,serif;text-wrap:balance}
+.stock{display:block;border-top:1px dashed currentColor;margin-top:11px;padding-top:6px;font-size:.51rem}
+#print{border:0;background:transparent;color:var(--burgundy);text-decoration:underline;text-underline-offset:3px;font-size:.65rem}
+@media(max-width:830px){.fascia{padding-right:19px}.case{padding:25px 10px}.set{width:82%}.ticket{padding:9px}.seal{margin:5px 0}.deck{margin-bottom:17px}}
+@media(max-width:630px){.mast{padding:11px 0;font-size:.56rem}.brand{gap:6px}.machine{grid-template-columns:1fr}.fascia{padding:20px 0}.kicker{font-size:.6rem}h1{font-size:clamp(3.7rem,13.8vw,5.6rem);margin:12px 0 8px}.deck{margin:0 0 15px}.case{padding:24px 12px}.set{width:min(77%,310px)}.portal{height:275px}.arch{height:62px}.indicator{font-size:1.3rem;padding:5px 16px 3px;min-width:62px}.plate{margin-top:11px;min-height:30px}.album{padding-top:15px}.foot{gap:10px}}
+@media(prefers-reduced-motion:reduce){.door{transition:none}}
+@media print{body{background:white}main{padding:0}.mast,.fascia,.arch,.threshold,.plate,.foot,.door{display:none!important}
+.machine,.case,.set,.portal,.cab{position:static!important;display:block;width:auto;height:auto;border:0;box-shadow:none;background:none;outline:0;padding:0;overflow:visible}
+.case:before,.case:after,.cab:before{display:none}.ticket{margin:1cm auto;width:8cm;max-width:100%;transform:none;box-shadow:none;padding:15px;color:#171717;border-color:currentColor}.ticket h2{font-size:22pt}.ticket p{font-size:13pt}}
+</style></head>
+<body><main>
+<div class="mast"><span class="brand"><b class="monogram" aria-hidden="true">AV</b> AVGRS / PENNY ARCADE</span><span>MECHANICAL SOUVENIRS</span></div>
+<div class="machine"><section class="fascia"><div class="kicker">Institute of Vertical Peer Review</div>
+<h1>The fortune <i>lift</i></h1><p class="deck">One imaginary token buys a trip and a fortune for your manuscript.</p>
+<div class="controls"><label for="destination">Choose a floor</label><select id="destination"></select>
+<div class="buttonrow"><button id="ride" type="button"><span class="coin" aria-hidden="true">1</span> Insert token &amp; ride</button><button id="print" type="button" hidden>Print this ticket</button></div></div>
+<p id="narration" role="status">The porter folds your ticket in two. He keeps the longer half for the return journey.</p>
+<section class="album"><div class="collection-head"><h2>Ticket wallet</h2><span class="caps" id="count">0 of 4 collected</span></div><div id="stubs" aria-label="Collected tickets"></div></section></section>
+<section class="case" aria-label="Brass Art Deco souvenir lift"><div class="set">
+<div class="arch"><div class="indicator" id="floor">00</div></div><div class="portal" id="portal"><div class="cab" id="cab" aria-hidden="true">
+<article class="ticket" id="ticket" aria-label="Fortune ticket"><div class="ticket-code"><span>AVGRS · CAR 404</span><span id="serial"></span></div>
+<div class="seal"><b aria-hidden="true" id="symbol"></b><span id="seal"></span></div><h2 id="ticketName"></h2><p id="fortune"></p><span class="stock" id="stock"></span></article>
+</div><div class="door left" aria-hidden="true"></div><div class="door right" aria-hidden="true"></div></div>
+<div class="threshold"></div><div class="plate"><span class="floorname" id="plate">Submission Lobby</span></div>
+</div></section></div><footer class="foot"><span>INSTITUTE OF VERTICAL PEER REVIEW</span><span>ONE PASSENGER · ONE MANUSCRIPT</span></footer>
+</main><script>
+const floors=[
+  {code:'13',name:'More Baselines',title:'The extra chair',symbol:'≡',seal:'Thirteen seats',fortune:'You will meet a baseline whose baseline remembers you.',arrival:'Thirteen chairs are already taken. Each baseline has brought a baseline of its own. You stand.',stock:'Companion fare · comparisons travel free',dye:'#224b42',paper:'#dbe0ae'},
+  {code:'−2',name:'Office of Reviewer 2',title:'The pencilled amendment',symbol:'✎',seal:'Second opinion',fortune:'A stranger will improve your paper by suggesting a different paper.',arrival:'A pencil enters before its owner. At the reviewer’s suggestion the lift briefly considers becoming a staircase.',stock:'Amended fare · pencil marks accepted',dye:'#68413b',paper:'#f0d0a7'},
+  {code:'25',name:'Revision of the Revision',title:'The other colour',symbol:'Ⅱ',seal:'Duplicate issue',fortune:'Your future self has already returned this ticket with minor edits.',arrival:'Two copies of you board. One has incorporated the feedback on the feedback. Neither will let the other press the button.',stock:'Duplicate fare · retain both originals',dye:'#474063',paper:'#ded2ea'},
+  {code:'07',name:'Consensus (Closed)',title:'The silent seventh',symbol:'◇',seal:'Sealed edition',fortune:'Agreement is waiting behind this door. Its opening hours are under review.',arrival:'Seven is very quiet. The minutes are being revised. A ticket slides out under the door.',stock:'Visitor fare · admission indefinitely deferred',dye:'#683747',paper:'#efd0ca'}
+];
+const byId=id=>document.getElementById(id);
+const destination=byId('destination'),portal=byId('portal'),wallet=byId('stubs'),collected=new Map();
+let travel=0;
+for(const [index,f] of floors.entries()){destination.add(new Option(f.code+'  /  '+f.name,String(index)))}
+function display(index){
+  const floor=floors[index],ticket=byId('ticket');
+  byId('floor').textContent=floor.code;byId('plate').textContent=floor.name;
+  byId('serial').textContent='FL '+floor.code;byId('symbol').textContent=floor.symbol;byId('seal').textContent=floor.seal;byId('ticketName').textContent=floor.title;byId('fortune').textContent=floor.fortune;byId('stock').textContent=floor.stock;
+  ticket.style.setProperty('--stock',floor.paper);ticket.style.setProperty('--dye',floor.dye);
+  portal.classList.add('open');byId('cab').setAttribute('aria-hidden','false');byId('print').hidden=false;
+  for(const [key,stub] of collected)stub.setAttribute('aria-pressed',String(key===index));
+}
+function collect(index){
+  const floor=floors[index];
+  if(!collected.has(index)){
+    const stub=document.createElement('button');stub.type='button';stub.className='stub';stub.textContent=floor.code+' / '+floor.seal;
+    stub.style.setProperty('--stock',floor.paper);stub.style.setProperty('--dye',floor.dye);
+    stub.addEventListener('click',()=>{clearTimeout(travel);destination.value=String(index);display(index);byId('narration').textContent=floor.fortune});
+    wallet.append(stub);collected.set(index,stub);byId('count').textContent=collected.size+' of '+floors.length+' collected';
+  }
+  display(index);byId('narration').textContent=floor.arrival;
+}
+byId('ride').addEventListener('click',()=>{
+  const index=Number(destination.value);clearTimeout(travel);
+  portal.classList.remove('open');byId('cab').setAttribute('aria-hidden','true');byId('print').hidden=true;
+  byId('plate').textContent='Token accepted';byId('narration').textContent='The brass wheels turn towards '+floors[index].name+'.';
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){collect(index)}else{travel=setTimeout(()=>collect(index),740)}
+});
+byId('print').addEventListener('click',()=>window.print());
+</script></body></html>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import torch
@@ -60,6 +61,22 @@ class TierBenchmark:
     epochs_per_task: int
     task_agnostic_eval: bool
     timeout_sec: float
+    data_source: str
+
+
+def resolve_data_dir(data_dir: str | Path | None, *, synthetic: bool) -> Path | None:
+    """Require an explicit local dataset directory or synthetic mode."""
+    if synthetic:
+        if data_dir is not None:
+            raise ValueError("--synthetic cannot be combined with --data-dir")
+        return None
+
+    if data_dir is None:
+        raise ValueError("Real benchmark mode requires --data-dir")
+    root = Path(data_dir)
+    if not root.is_dir():
+        raise FileNotFoundError(f"Benchmark dataset directory does not exist: {root}")
+    return root
 
 
 def build_synthetic_split_tasks(

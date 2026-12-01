@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVGRS · A result, with receipts / Evidence console</title>
+<style>
+  :root{color-scheme:dark;--base:#080b13;--card:#0d1422;--edge:#2d394e;--text:#edf1fa;--muted:#a8b1c5;--amber:#ffc456;--pink:#f38aca;--blue:#79bcff;--green:#98eeab;--mono:"IBM Plex Mono",Consolas,monospace}
+  *{box-sizing:border-box}body{margin:0;background:linear-gradient(125deg,#131629 0,transparent 52%),var(--base);color:var(--text);font:14px/1.45 "Inter","Segoe UI",sans-serif}
+  .console{width:min(1540px,97%);margin:auto;padding:9px 0 20px}.head,.head-right,.banner,.cap,.strip,.key,.metric-foot,.compare,.row,.foot,.note-head{display:flex;align-items:center;justify-content:space-between;gap:9px}
+  h1,h2,h3,p,figure,ol,dl,dd{margin:0}.head{padding:6px 10px;background:#171c29;border:1px solid #40506a;border-left:4px solid var(--amber)}.logo{font:850 1.3rem/1.1 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.055em}
+  .logo span{color:var(--amber);padding-right:5px}.micro,.cap,.foot,.chip,.switch button,.mono,.trace,.step-no,.g-label,.read-formula,.tag,.axis{font-family:var(--mono)}
+  .micro,.cap,.chip,.tag,.g-label,.axis{font-size:10px;font-weight:550;letter-spacing:.055em;text-transform:uppercase}.micro,.axis,.foot,.g-label,.read-formula{color:var(--muted)}
+  .amber{color:var(--amber)}.pink{color:var(--pink)}.blue{color:var(--blue)}.green{color:var(--green)}
+  .head-right{font-size:10px;gap:13px}.pilot{display:inline-block;background:var(--amber);width:7px;height:7px;box-shadow:0 0 8px #ffae3166;margin-right:6px}.perforation{display:inline-block;width:56px;height:8px;background:repeating-linear-gradient(90deg,#515c75 0 2px,transparent 2px 5px)}
+  .banner{padding:11px 2px 12px;gap:15px;align-items:end}.banner h1{font:650 clamp(1.9rem,3.6vw,3.5rem)/1 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.065em}.banner h1 em{color:var(--amber);font-style:normal}.banner p{max-width:62ch;font-size:12px;color:var(--muted);margin-top:4px}
+  .switch{max-width:100%;display:flex;gap:4px;align-items:center;flex-wrap:wrap}.switch button{border:1px solid #485670;color:var(--muted);background:#131b2b;padding:8px 10px;cursor:pointer;font-size:11px;font-weight:600}
+  .switch button[aria-pressed=true]{border-color:var(--amber);box-shadow:inset 0 -2px var(--amber);color:#ffe2a1;background:#302922}.switch button:hover{border-color:#ffe2a1}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  .ribbon{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--edge);margin-bottom:7px;background:#101822}.ribbon div{padding:6px 10px}.ribbon div+div{border-left:1px solid var(--edge)}.ribbon b{font:650 11px var(--mono);margin-left:6px}
+  .grid{display:grid;grid-template-columns:minmax(0,.96fr) minmax(0,1.64fr) minmax(0,.93fr);gap:7px}
+  .pane{border:1px solid var(--edge);background:linear-gradient(145deg,#18223970,transparent 60%),var(--card);min-width:0}.cap{border-bottom:1px solid var(--edge);background:#182135;color:#dce4f1;padding:6px 9px;font-weight:650}.cap span:last-child{font-size:9px;color:var(--muted);font-weight:500}.cap i{display:inline-block;width:5px;height:9px;background:var(--amber);vertical-align:-1px;margin-right:7px}
+  .pad{padding:12px}.hypothesis h2{font:650 clamp(1.35rem,1.85vw,1.8rem)/1.08 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.035em;margin:6px 0}.hypothesis p,.interpret p,.proposal p{color:#bfcbdb;font-size:13px}.pair{display:grid;gap:6px;margin-top:12px}
+  .pair .row{justify-content:start;border:1px solid var(--edge);padding:6px 7px;font:600 10px var(--mono)}.pair b{width:24px;color:var(--amber)}.pair .relative{font:500 9px var(--mono);color:var(--muted);padding-left:13px;border-left:1px dashed #68627b;margin-left:16px}
+  .plot{display:flex;flex-direction:column}.plot h2{font:650 1.35rem/1.15 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.03em}.plot .pad{padding-bottom:0}.scope{display:block;width:100%;height:auto;flex:1;max-height:245px;background:linear-gradient(0deg,transparent,#15223555)}
+  .scope text{font:10px var(--mono);fill:var(--muted)}.scope .read{font-weight:bold;font-size:13px}.scope .line{stroke:var(--edge);stroke-width:1;stroke-dasharray:3 4}
+  .key{padding:6px 10px;border-top:1px solid var(--edge);justify-content:start;flex-wrap:wrap}.key .micro{font-size:9px}.key i{display:inline-block;width:12px;border-top:2px solid var(--amber);vertical-align:middle;margin-right:4px}.key .comparison i{border-color:var(--blue);border-top-style:dashed}
+  .interpret .pad{padding:10px}.interpret h2{font:650 1.16rem/1.15 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;margin-bottom:5px}.dial-wrap{display:grid;grid-template-columns:86px 1fr;gap:10px;align-items:center;border-bottom:1px solid var(--edge);margin-bottom:8px;padding-bottom:8px}.dial-wrap svg{max-width:100%;height:auto}.dial-wrap small{font:500 10px var(--mono);color:var(--muted)}.dial-wrap strong{display:block;color:var(--pink);font:600 1.1rem var(--mono)}
+  .secondary{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.86fr) minmax(0,.86fr) minmax(0,1.15fr);gap:7px;margin-top:7px}
+  table{width:100%;border-collapse:collapse;font:500 11px var(--mono)}td,th{padding:6px 5px;text-align:right;border-bottom:1px solid var(--edge)}th{font-size:9px;color:var(--muted)}td:first-child,th:first-child{text-align:left}tr.active{background:#352e24;color:#ffde93}.matrix{padding:6px 8px}.matrix p{font-size:10px;margin:6px 4px;color:var(--muted)}
+  .readout{padding:9px 11px}.readout .value{font:600 clamp(1.8rem,3.7vw,3.6rem)/1.05 "Barlow Condensed","Arial Narrow","Segoe UI",sans-serif;letter-spacing:-.055em}.read-formula{display:block;font-size:10px;margin:3px 0 6px}.meter{position:relative;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),#75849c 0 10%),#1a2740;height:6px;overflow:hidden}.meter i{display:block;width:var(--percent);height:100%;background:var(--blue)}.meter.signed i{position:absolute;right:50%;background:var(--pink)}.meter.signed:after{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid #f7e8ff}
+  .axis{display:flex;justify-content:space-between;font-size:8px;margin-top:2px}.delta{display:grid;grid-template-columns:1.1fr 1.4fr 42px;align-items:center;gap:5px;font:500 10px var(--mono);margin:8px 0}
+  .delta-track{height:7px;background:#1a2438;position:relative}.delta-track:before{content:"";position:absolute;left:50%;height:11px;top:-2px;border-left:1px solid #8b91a2}.delta-track i{position:absolute;left:50%;height:100%;background:var(--green)}.delta.loss i{right:50%;left:auto;background:var(--pink)}.deltas .pad{padding:8px 11px}.deltas p{font-size:11px;color:var(--muted)}
+  .evidence{display:grid;grid-template-columns:2.15fr 1fr;gap:7px;margin-top:7px;align-items:start}.receipts{display:grid;grid-template-columns:1fr 1fr;gap:0 15px;padding:5px 10px 9px}
+  .receipts details{border-bottom:1px solid var(--edge)}.receipts summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:6px;font-weight:600;padding:7px 0;font-size:12px}.receipts summary::-webkit-details-marker{display:none}.receipts summary:after{content:"+";margin-left:auto;color:var(--amber);font:600 13px var(--mono)}.receipts details[open] summary:after{content:"−"}
+  .step-no{font-size:9px;color:var(--amber)}.receipts p{font-size:12px;line-height:1.45;color:var(--muted);padding:0 4px 9px 20px}.receipts code{color:#d0dceb;overflow-wrap:anywhere}.proposal .trace{margin-top:8px;border-top:1px solid var(--edge);padding-top:6px;font-size:10px;color:var(--green)}
+  .foot{border-top:1px solid var(--edge);font-size:10px;flex-wrap:wrap;margin-top:9px;padding-top:8px}.foot a{color:var(--amber);text-underline-offset:3px}
+  @media(max-width:1000px){.grid{grid-template-columns:.9fr 1.45fr}.interpret{grid-column:1/-1}.interpret .pad{display:grid;grid-template-columns:210px 1fr;align-items:center;gap:12px}.dial-wrap{border-bottom:0;margin:0;padding:0}.secondary{grid-template-columns:repeat(2,minmax(0,1fr))}.ribbon div{padding:5px}.ribbon b{display:block;margin:1px 0 0}.banner{align-items:center}}
+  @media(max-width:660px){.console{width:94%}.head-right .perforation,.head-right .bus{display:none}.banner{display:block}.switch{margin-top:9px}.ribbon{grid-template-columns:1fr 1fr}.ribbon div:nth-child(3){border-left:0}.ribbon div:nth-child(n+3){border-top:1px solid var(--edge)}.grid,.evidence{grid-template-columns:1fr}.plot{grid-row:1}.interpret .pad{display:block}.dial-wrap{border-bottom:1px solid var(--edge);padding-bottom:6px;margin-bottom:6px}.receipts{grid-template-columns:1fr}.cap{font-size:9px}.cap span:last-child{font-size:8px}.head-right{font-size:9px}.hypothesis .pair{margin:8px 0 0}}
+  @media(max-width:400px){.secondary{grid-template-columns:1fr 1fr}.secondary .matrix-panel,.secondary .deltas{grid-column:1/-1}.readout{padding:7px}.read-formula{font-size:9px}}
+  @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style>
+</head><body><div class="console">
+<header class="head"><div class="logo"><span>◈</span> AVGRS</div><div class="head-right micro"><span class="bus">Swarm core / Synthesis instruments</span><span class="perforation" aria-hidden="true"></span><span><i class="pilot"></i>Offline model</span></div></header>
+<main>
+<div class="banner"><div><h1>A result, <em>with receipts.</em></h1><p>A worked example from the research loop. Select a learner to inspect its measurements and follow the evidence back to the proposal.</p></div><div class="switch" role="group" aria-label="Inspect a learner"><button type="button" data-run="parent" aria-pressed="false">P / Baseline</button><button type="button" data-run="child" aria-pressed="true">C / Replay</button></div></div>
+<div class="ribbon"><div><span class="micro">Source</span><b class="amber">Illustrative data</b></div><div><span class="micro">Selected</span><b id="selected" class="blue">C / Replay</b></div><div><span class="micro">Task order</span><b>A → B</b></div><div><span class="micro">Lineage</span><b class="green">Child EXTENDS parent</b></div></div>
+<div class="grid">
+  <article class="pane hypothesis"><div class="cap"><span><i></i>Research brief</span><span>HYP / A–B</span></div><div class="pad"><div class="micro amber">Testable change</div><h2>Does replay preserve the first task?</h2><p>Both learners train on A and then B. The child revisits some A examples while training on B. The parent trains sequentially. Both use the same example tasks and checkpoints.</p><div class="pair"><div class="row"><b>P</b>Sequential baseline</div><span class="relative">└ EXTENDS</span><div class="row"><b>C</b>Replay candidate</div></div></div></article>
+  <figure class="pane plot"><figcaption class="cap"><span><i></i>Task A retention scope</span><span>Accuracy / percent</span></figcaption><div class="pad"><h2>Before and after learning B</h2></div>
+    <svg class="scope" viewBox="0 0 470 210" role="img" aria-labelledby="slope-title slope-desc"><title id="slope-title">Task A accuracy at two checkpoints</title><desc id="slope-desc">Both learners start at 90%. The replay child ends at 84% and the baseline parent at 70%.</desc>
+      <g class="line"><path d="M57 32H433M57 76H433M57 120H433M57 164H433M98 22v149M374 22v149"/></g>
+      <g text-anchor="end"><text x="45" y="36">95</text><text x="45" y="80">85</text><text x="45" y="124">75</text><text x="45" y="168">65</text></g>
+      <g><path id="other-curve" fill="none" stroke="#79bcff" stroke-width="2" stroke-dasharray="5 4"/><path id="active-curve" fill="none" stroke="#ffc456" stroke-width="3"/>
+        <circle cx="98" cy="54" r="4" fill="#ffc456"/><circle id="other-end" cx="374" cy="142" r="4" fill="#79bcff"/><circle id="active-end" cx="374" cy="80" r="5" fill="#ffc456"/>
+        <text class="read" x="69" y="46" style="fill:#ffd991">90%</text><text class="read" id="other-text" x="384" y="146" style="fill:#87c9ff">70%</text><text class="read" id="active-text" x="384" y="84" style="fill:#ffd991">84%</text>
+        <text x="98" y="189" text-anchor="middle">AFTER TASK A</text><text x="374" y="189" text-anchor="middle">AFTER TASK B</text></g>
+    </svg><div class="key"><span class="micro"><i></i><span id="active-name">Replay child</span></span><span class="micro comparison"><i></i><span id="other-name">Baseline parent</span></span></div>
+  </figure>
+  <article class="pane interpret"><div class="cap"><span><i></i>Synthesis channel</span><span>Interpretation</span></div><div class="pad"><div class="dial-wrap">
+    <svg viewBox="0 0 100 100" role="img" aria-label="Final task A accuracy, also shown in text"><g transform="rotate(-90 50 50)"><circle cx="50" cy="50" r="45" stroke="#374559" stroke-width="2" fill="none" pathLength="100" stroke-dasharray=".4 2.1"/><circle cx="50" cy="50" r="35" stroke="#392536" stroke-width="7" fill="none"/><circle id="ring" cx="50" cy="50" r="35" stroke="#f38aca" stroke-width="7" fill="none" pathLength="100" stroke-dasharray="84 100"/></g><text x="50" y="55" text-anchor="middle" fill="#fbd7ec" style="font:600 16px Consolas,monospace" id="ring-value">84%</text></svg>
+    <div><div class="micro">Final Task A</div><strong>Retention</strong><small>A after learning B</small></div></div>
+    <div aria-live="polite" aria-atomic="true"><h2 id="note-title">Replay child</h2><p id="note">Task A loses 6 points after B. The baseline loses 20. The child retains more of A, while its final B accuracy is lower.</p></div></div></article>
+</div>
+<div class="secondary">
+  <section class="pane matrix-panel"><div class="cap"><span><i></i>Evidence matrix</span><span>Accuracy %</span></div><div class="matrix"><table aria-label="Accuracy by learner, measured task and checkpoint"><thead><tr><th scope="col">Run</th><th scope="col">A / A</th><th scope="col">A / B</th><th scope="col">B / B</th></tr></thead><tbody><tr data-row="parent"><th scope="row">Parent</th><td>90</td><td>70</td><td>84</td></tr><tr data-row="child" class="active"><th scope="row">Child</th><td>90</td><td>84</td><td>80</td></tr></tbody></table><p>Column letters give measured task / last task trained.</p></div></section>
+  <section class="pane"><div class="cap"><span><i></i>Final average</span><span>ACC</span></div><div class="readout"><div class="value blue" id="accuracy">82%</div><span class="read-formula" id="avg-formula">(84 + 80) ÷ 2</span><div class="meter" aria-hidden="true"><i id="avg-fill" style="--percent:82%"></i></div><div class="axis"><span>0%</span><span>100%</span></div></div></section>
+  <section class="pane"><div class="cap"><span><i></i>Backward transfer</span><span>BWT</span></div><div class="readout"><div class="value pink" id="transfer">−6 pp</div><span class="read-formula" id="transfer-formula">84 − 90 points</span><div class="meter signed" aria-hidden="true"><i id="bwt-fill" style="--percent:12%"></i></div><div class="axis"><span>−25 pp</span><span>+25 pp</span></div></div></section>
+  <section class="pane deltas"><div class="cap"><span><i></i>Child minus parent</span><span>Final change</span></div><div class="pad"><div class="delta"><span>Task A</span><div class="delta-track"><i style="width:42%"></i></div><b class="green">+14 pp</b></div><div class="delta loss"><span>Task B</span><div class="delta-track"><i style="width:12%"></i></div><b class="pink">−4 pp</b></div><p>Both deltas use the final checkpoint. Units are percentage points (pp).</p></div></section>
+</div>
+<div class="evidence">
+  <section class="pane"><div class="cap"><span><i></i>Artifact register</span><span>Open a receipt</span></div><div class="receipts">
+    <details open><summary><span class="step-no">01</span>Research brief &amp; proposal</summary><p>The orchestrator gathers recent lineage. The researcher records the expected change in <code>HYPOTHESIS.md</code> and registers the relationship to the parent.</p></details>
+    <details><summary><span class="step-no">02</span>Candidate &amp; local checks</summary><p>The worker implements <code>src/candidate.py</code> in its worktree. The stop hook checks code structure, lint, and CPU behavior. A failed check returns diagnostics until the attempt limit.</p></details>
+    <details><summary><span class="step-no">03</span>Snapshot &amp; queue record</summary><p>The verifier exports <code>candidate.diff</code>, checks the daemon heartbeat, and queues the candidate with its requested tiers.</p></details>
+    <details><summary><span class="step-no">04</span>Measured outcome</summary><p>The GPU daemon evaluates the candidate on hidden tasks. <code>telemetry.json</code> preserves measurements or an abort reason.</p></details>
+    <details><summary><span class="step-no">05</span>Searchable record</summary><p>The synthesizer finalizes status and findings in SQLite. Lineage and full-text search keep both successful results and failed experiments available for future proposals.</p></details>
+  </div></section>
+  <aside class="pane proposal"><div class="cap"><span><i></i>Next experiment</span><span>Research brief</span></div><div class="pad"><p>Vary the amount of replay, hold the order of tasks fixed, and repeat across seeds. Compare final accuracy on each task to see whether the gain on A consistently costs accuracy on B.</p><div class="trace">Parent → replay child → proposed follow-up</div></div></aside>
+</div>
+</main><footer class="foot"><span>AVGRS / EVIDENCE CONSOLE · All measurements are fictional teaching values.</span><a href="./explainer_research_loop_astra_1_scifi.html">Inspect the swarm route →</a></footer></div>
+<script>
+  const runs={
+    parent:{name:'Baseline parent',short:'P / Baseline',scores:[90,70,84],note:'Task A loses 20 percentage points after learning B. Task B finishes at 84%. This parent establishes the reference for judging the child.'},
+    child:{name:'Replay child',short:'C / Replay',scores:[90,84,80],note:'Task A loses 6 points after B. The baseline loses 20. The child retains more of A, while its final B accuracy is lower.'}
+  };
+  const $=id=>document.getElementById(id),buttons=[...document.querySelectorAll('[data-run]')],rows=[...document.querySelectorAll('[data-row]')];
+  const ordinate=value=>32+(95-value)*4.4;
+  function plot(line,run){
+    const [start,end]=run.scores;
+    $(line+'-curve').setAttribute('d','M98 '+ordinate(start)+' L374 '+ordinate(end));
+    $(line+'-end').setAttribute('cy',ordinate(end));
+    $(line+'-text').setAttribute('y',ordinate(end)+4);$(line+'-text').textContent=end+'%';
+    $(line+'-name').textContent=run.name;
+  }
+  function select(key){
+    const run=runs[key],other=runs[key==='parent'?'child':'parent'],[initialA,finalA,finalB]=run.scores;
+    const average=(finalA+finalB)/2,bwt=finalA-initialA;
+    $('selected').textContent=run.short;$('accuracy').textContent=average+'%';$('avg-fill').style.setProperty('--percent',average+'%');
+    $('avg-formula').textContent='('+finalA+' + '+finalB+') ÷ 2';
+    $('transfer').textContent=String(bwt).replace('-','−')+' pp';$('bwt-fill').style.setProperty('--percent',(Math.abs(bwt)/50*100)+'%');
+    $('transfer-formula').textContent=finalA+' − '+initialA+' points';
+    $('ring').setAttribute('stroke-dasharray',finalA+' 100');$('ring-value').textContent=finalA+'%';
+    $('note-title').textContent=run.name;$('note').textContent=run.note;
+    buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.run===key)));
+    rows.forEach(r=>r.classList.toggle('active',r.dataset.row===key));plot('active',run);plot('other',other);
+  }
+  buttons.forEach(b=>b.addEventListener('click',()=>select(b.dataset.run)));select('child');
+</script></body></html>

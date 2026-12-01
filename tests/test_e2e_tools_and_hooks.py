@@ -1057,7 +1057,7 @@ def test_submit_benchmark_heartbeat_and_queue(
 
     ok_proc = ws.run_tool(
         "submit_benchmark.py",
-        ["--exp-id", "exp_sub", "--workspace", str(ws.root)],
+        ["--exp-id", "exp_sub", "--workspace", str(ws.root), "--force"],
         timeout=10,
     )
     assert ok_proc.returncode == 0, (
@@ -1070,6 +1070,9 @@ def test_submit_benchmark_heartbeat_and_queue(
     for key in ("exp_id", "commit_hash", "candidate_path", "hparams", "submitted_at", "max_tier"):
         assert key in job, f"Queued job JSON missing {key!r}: {job}"
     assert job["exp_id"] == "exp_sub"
+    assert job["source_version"] == 2
+    assert job["source_entry"] == "src/candidate.py"
+    assert job["candidate_path"] is None
     assert isinstance(job["hparams"], dict)
     assert isinstance(job["max_tier"], int) and job["max_tier"] >= 1
 

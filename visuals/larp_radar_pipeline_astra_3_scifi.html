@@ -1,0 +1,139 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0c18"><title>Lost Band Radio — Far-side intercept desk</title><style>:root{color-scheme:dark;--bg:#060a10;--panel:#0b121a;--border:#29414c;--muted:#94a9b2;--ink:#e6efee;--accent:#9cecdf;--second:#cefa83;--grid:#16303a;--mono:"IBM Plex Mono",Consolas,monospace;--sans:"Barlow","Segoe UI",Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 var(--sans)}main{max-width:1540px;margin:0 auto;padding:12px clamp(12px,2vw,34px) 18px}header,.bar,.title,.subline,.flex,footer{display:flex;justify-content:space-between;align-items:center;gap:9px}header{border-bottom:1px solid var(--border);padding-bottom:11px;flex-wrap:wrap}.brand,.status{display:flex;align-items:center;gap:10px}.brand b{font:700 17px var(--sans);letter-spacing:.08em}.sys,.status,.bar,.eyebrow,.small,footer,.chips,button,.log,.node-data,.dict,.legend,.value span{font:10px/1.5 var(--mono);letter-spacing:.065em;text-transform:uppercase}.sys,.small,.eyebrow,.legend,footer{color:var(--muted)}.status{color:var(--accent)}.dot{width:6px;height:6px;display:inline-block;background:var(--accent);box-shadow:0 0 7px var(--accent)}main>h1,.title h1{font:550 clamp(29px,3.8vw,56px)/1 var(--sans);letter-spacing:-.055em;margin:3px 0 1px}.title{align-items:flex-end;padding:16px 0}.title p{margin:0}.frame{background:linear-gradient(135deg,var(--panel),var(--bg));border:1px solid var(--border);position:relative;min-width:0}.frame:before,.frame:after{content:"";position:absolute;width:10px;height:2px;background:var(--accent);opacity:.8;pointer-events:none;z-index:1}.frame:before{left:-1px;top:-1px}.frame:after{right:-1px;bottom:-1px}.bar{padding:9px 12px;border-bottom:1px solid var(--border);color:var(--accent);font-weight:700}.bar h2{font:inherit;margin:0}.bar span{font-weight:400;color:var(--muted);letter-spacing:.03em}.pad{padding:12px}.gridbg{background-color:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:22px 22px}.plot{width:100%;display:block}.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 10px;line-height:1.3;font-size:9px}.legend i{display:inline-block;width:11px;height:2px;background:var(--accent);vertical-align:middle;margin-right:4px}.legend i.alt{background:var(--second)}button{background:transparent;color:var(--ink);border:1px solid var(--border);padding:7px 10px;cursor:pointer}button:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.value{display:grid;gap:3px}.value b{font:normal 25px/1 var(--mono);color:var(--accent);letter-spacing:-.06em}.value span{color:var(--muted);font-size:9px}.dict{margin:0}.dict div,.row{display:flex;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid var(--border)}.dict dt{color:var(--muted)}.dict dd{margin:0;color:var(--ink);text-align:right}footer{margin-top:11px;border-top:1px solid var(--border);padding-top:9px;font-size:9px;flex-wrap:wrap}.log{list-style:none;margin:0;padding:4px 12px;color:var(--ink);text-transform:none;letter-spacing:0}.log li{display:grid;grid-template-columns:44px 83px 1fr;gap:6px;padding:5px 0;border-bottom:1px solid var(--border);align-items:baseline}.log li:last-child{border:0}.log time{color:var(--muted)}.log b{color:var(--accent);font-weight:400}.tag{color:var(--second)}.hash{height:8px;width:67px;display:block;background:repeating-linear-gradient(-55deg,var(--border) 0 2px,transparent 2px 4px)}.values{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.brand .mark{height:24px;width:24px}.ns svg{width:100%;display:block}@media(max-width:600px){main{padding:9px}.sys{display:none}.title{padding-block:13px}.small,.eyebrow,.status{font-size:9px}.bar{padding:7px 9px}.log li{grid-template-columns:40px 75px minmax(0,1fr)}}
+:root{--bg:#0a0c18;--panel:#161426;--border:#3b3651;--grid:#242439;--ink:#f0eafb;--muted:#abb0ca;--accent:#d4a7ff;--second:#ffba73}.brand .mark{color:var(--accent)}.modebox{display:flex;align-items:center;gap:9px}.mask{height:12px;width:39px;background:repeating-linear-gradient(90deg,#66557e 0px 2px,transparent 2px 4px)}.title{padding:15px 0 12px}.title h1{letter-spacing:-.055em}.subtitle{font:10px var(--mono);color:var(--muted)}.workstation{display:grid;grid-template-columns:minmax(160px,.78fr) minmax(340px,2.7fr) minmax(170px,.86fr);gap:9px}.bank{display:flex;flex-direction:column;gap:9px;min-width:0}.bank .fill{flex:1}.frequency{font:400 clamp(32px,4.1vw,64px)/1 var(--mono);letter-spacing:-.09em;color:var(--second);white-space:nowrap}.frequency small{font:10px var(--mono);letter-spacing:0;margin-left:5px;color:var(--muted)}.vfo .pad{padding-top:15px}.vfo .dict{margin-top:10px}.bandmarks{padding:4px 8px}.bandmarks button{display:grid;grid-template-columns:18px 1fr auto;align-items:center;gap:6px;text-align:left;width:100%;border-color:transparent;border-bottom:1px solid var(--border);padding:6px 2px;font-size:9px;letter-spacing:0;text-transform:none}.bandmarks button b{font-size:11px;color:var(--muted)}.bandmarks button i{font:8px var(--mono);color:var(--muted)}.bandmarks button[aria-pressed=true]{background:#322742;border-left-color:var(--accent)}.bandmarks button[aria-pressed=true] b{color:var(--second)}.legendtext{padding:7px 9px}.frequency-plot{min-width:0;display:flex;flex-direction:column}.scale{position:relative;isolation:isolate;flex:1;display:grid;grid-template-rows:minmax(200px,1fr) 25px 16px;overflow:hidden;border-bottom:1px solid var(--border);background:#0e1020}.scale canvas{width:100%;height:100%;position:absolute;inset:0 0 auto;z-index:-1}.bandnums,.stationmarks{position:relative;grid-row:2;display:flex;align-items:center;justify-content:space-between;padding:1px 4px;font:9px var(--mono);background:linear-gradient(transparent,#111221 35%);color:#e4d7ec;pointer-events:none}.stationmarks{grid-row:3;display:block;background:#141323;font-size:8px}.stationmarks span{position:absolute;transform:translateX(-50%);color:var(--second)}.cursor{position:absolute;top:0;bottom:0;width:1px;background:#ffd092;left:var(--tuned);z-index:1;pointer-events:none;box-shadow:0 0 4px #ffac5d}.cursor:before,.cursor:after{content:"";width:0;height:0;position:absolute;left:-4px;border-inline:4px solid transparent}.cursor:before{top:0;border-top:7px solid var(--second)}.cursor:after{bottom:0;border-bottom:7px solid var(--second)}.scope-key{position:absolute;left:7px;top:6px;pointer-events:none;background:#121225c9;padding:3px 6px;color:#e6d9f0;font:8px/1.3 var(--mono);letter-spacing:.06em}.scope-key b{font-weight:400;color:var(--second)}.scale input{position:absolute;z-index:3;inset:0;width:100%;height:100%;margin:0;opacity:0;appearance:none;-webkit-appearance:none;cursor:crosshair}.scale input::-webkit-slider-thumb{width:1px;height:125px;appearance:none;-webkit-appearance:none}.scale input::-moz-range-thumb{width:1px;height:125px;border:0}.scale:focus-within{outline:2px solid var(--second);outline-offset:-3px}.tunerbar{display:flex;align-items:center;gap:6px;justify-content:space-between;padding:6px 8px;flex-wrap:wrap}.tunerbar .small{font-size:9px;letter-spacing:.01em}.tunerbar button,.diagbtn{font-size:9px;padding:5px 9px}.tunerbar button[aria-pressed=true]{border-color:var(--second);color:var(--second)}.quad{height:100px}.node{height:66px}.levels{padding:5px 10px}.level{display:flex;align-items:center;gap:8px;font:9px var(--mono);color:var(--muted);margin:6px 0}.level i{display:block;flex:1;height:5px;background:repeating-linear-gradient(90deg,#262139 0 4px,transparent 4px 6px)}.level i:before{content:"";display:block;width:var(--level);height:5px;background:repeating-linear-gradient(90deg,#bd95e0 0 4px,transparent 4px 6px)}.level b{color:var(--second);font-weight:400}.decks{display:grid;grid-template-columns:1.68fr 1fr;gap:9px;margin-top:9px}.transcript{min-width:0}.spoken{padding:9px 13px 13px}.spoken h2{font:500 clamp(21px,2.4vw,32px)/1.1 var(--sans);letter-spacing:-.04em;color:var(--ink);margin:0 0 6px}.spoken p{max-width:76ch;margin:0;color:#f1d9cb;font:normal clamp(13px,1.4vw,18px)/1.38 Georgia,serif}.spectrum-key{display:flex;justify-content:space-between;align-items:center;gap:7px}.ramp{width:42px;height:5px;display:inline-block;background:linear-gradient(to right,#302855,#664791,#ad6c9d,#e9a070,#ffdd88)}.minitrace{height:45px}.code-strip{font:9px var(--mono);display:flex;justify-content:space-between;gap:8px;color:var(--muted);padding:2px 10px 8px}.comms .log li{grid-template-columns:41px 72px minmax(0,1fr)}@media(min-width:1350px){.scale{grid-template-rows:minmax(270px,1fr) 25px 16px}}@media(max-width:910px){.workstation{grid-template-columns:minmax(144px,.75fr) minmax(275px,1.7fr) minmax(148px,.75fr);gap:6px}.bandmarks button{grid-template-columns:13px 1fr;gap:2px}.bandmarks button i{grid-column:2}.bank{gap:6px}.tunerbar .small{flex:1 1 100%}.log li{font-size:9px}}
+@media(max-width:700px){.workstation{grid-template-columns:1fr 1fr}.frequency-plot{grid-column:1/-1;grid-row:1}.scale{min-height:250px}.bank:nth-child(3){grid-column:2}.vfo .pad{padding-top:9px}.bandmarks button{grid-template-columns:15px 1fr auto}.bandmarks button i{grid-column:auto}.decks{grid-template-columns:1fr}.sys,.subtitle{display:none}.tunerbar .small{flex:initial}.title h1{font-size:33px}.quad{height:94px}}@media(max-width:420px){.title h1{font-size:30px}.bandmarks button{grid-template-columns:13px 1fr}.bandmarks button i{grid-column:2}.bar{font-size:9px}.bar span{font-size:8px}.scale{min-height:214px}.tunerbar .small{flex:1 1 100%}.workstation,.decks{gap:6px}.frequency{font-size:31px}.freqnote{display:none}}
+</style></head><body><main>
+<header><div class="brand"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M1 16h4l3-8 4 15 4-19 4 14 3-7 2 5h2"/></svg><b>LOST BAND RADIO</b></div><span class="sys">AVGRS spectrum operations &nbsp; / &nbsp; far-side receiving array</span><span class="status"><i class="dot"></i> Synth receiver</span></header>
+<div class="title"><div><span class="eyebrow">Listening post LB–412 &nbsp; / &nbsp; pirate shortwave</span><h1>Far-side intercept</h1></div><div class="modebox"><i class="mask"></i><span class="subtitle">SW–5 BAND &nbsp; · &nbsp; 1.00 MHz SPAN</span></div></div>
+<div class="workstation"><div class="bank">
+<section class="frame vfo"><div class="bar"><h2>Tuned carrier</h2><span>VFO–A</span></div><div class="pad"><div class="frequency"><span id="freq">5.14</span><small>MHz</small></div><dl class="dict"><div><dt>Demod</dt><dd id="demod">AM / mono</dd></div><div><dt>Link</dt><dd id="lock">Carrier lock</dd></div></dl></div></section>
+<section class="frame fill"><div class="bar"><h2>Preset bank</h2><span>4 channels</span></div><div id="presets" class="bandmarks" aria-label="Tune a preset station"></div></section>
+<section class="frame"><div class="bar"><h2>Local oscillator</h2><span>LO</span></div><svg id="lo" class="plot minitrace" role="img" aria-label="Simulated oscillator traces"></svg><div class="code-strip"><span>Δ frequency</span><span id="offset"></span></div></section></div>
+<section class="frame frequency-plot"><div class="bar"><h2>Waterfall receiver</h2><span class="spectrum-key">FFT / 1024 <i class="ramp"></i></span></div>
+<div class="scale" id="scale" style="--tuned:14%"><canvas id="waterfall" role="img" aria-label="Synthetic waterfall spectrum with four broad carrier signals"></canvas><span class="scope-key">SPECTRAL DENSITY &nbsp; / &nbsp; <b>−84 … −12 dB</b></span><div class="bandnums" aria-hidden="true"><span>5.00</span><span>5.20</span><span>5.40</span><span>5.60</span><span>5.80</span><span>6.00</span></div><div class="stationmarks" aria-hidden="true"><span style="left:14%">A</span><span style="left:39%">B</span><span style="left:64%">C</span><span style="left:88%">D</span></div><i class="cursor"></i><input type="range" id="dial" min="500" max="600" step="1" value="514" aria-label="Shortwave tuning" aria-describedby="guide"></div>
+<div class="tunerbar"><span class="small" id="guide">Drag the spectrum or use the arrow keys.</span><div><button type="button" id="freeze">Hold scroll</button> <button type="button" id="sound" aria-pressed="false">Enable sound</button></div></div></section>
+<div class="bank"><section class="frame"><div class="bar"><h2>Phase portrait</h2><span>I / Q</span></div><svg id="phase" class="plot quad" role="img" aria-label="Synthetic quadrature phase trace"></svg><div class="legend"><i></i><span id="phase-label">Carrier A</span></div></section>
+<section class="frame"><div class="bar"><h2>Relay topology</h2><span>HOP / 9</span></div><svg id="relay" class="plot node" role="img" aria-label="Simulated receiving relay map"></svg></section>
+<section class="frame fill"><div class="bar"><h2>Filter bank</h2><span>3 taps</span></div><div class="levels"><div class="level">IF <i style="--level:67%"></i><b id="ifv">67</b></div><div class="level">RF <i style="--level:85%"></i><b id="rfv">85</b></div><div class="level">AF <i style="--level:52%"></i><b id="afv">52</b></div></div></section></div></div>
+<div class="decks"><section class="frame transcript" aria-labelledby="station"><div class="bar"><span style="color:var(--second)">Demodulated transmission</span><span id="carrier">5.14 MHz · A</span></div><div class="spoken" id="caption" aria-live="polite" aria-atomic="true"><h2 id="station">Replay Ferry</h2><p id="copy"></p></div></section>
+<section class="frame comms"><div class="bar"><h2>Research relay</h2><span>Swarm intercom</span></div><ul class="log"><li><time>03:24</time><b>Researcher</b><span id="rx-msg">Sweeping the replay band.</span></li><li><time>03:25</time><b>Worker</b><span>Routing the carrier through the sandbox.</span></li><li><time>03:26</time><b>Verifier</b><span id="verify-msg">Reading the return.</span></li></ul></section></div>
+<footer><span>AVGRS offshore broadcast cooperative</span><i class="hash"></i><span>Fictional signals / local audio synthesis</span></footer>
+</main><script>function plotOn(id,width,height){const el=document.getElementById(id);el.setAttribute('viewBox','0 0 '+width+' '+height);el.setAttribute('preserveAspectRatio','none');const ns='http://www.w3.org/2000/svg';el.replaceChildren();function add(tag,attrs,content){const n=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));if(content!==undefined)n.textContent=content;el.append(n);return n;}return {line:(x1,y1,x2,y2,stroke,w=1,d='')=>add('line',{x1,y1,x2,y2,stroke,'stroke-width':w,'stroke-dasharray':d}),path:(d,stroke,w=1,fill='none')=>add('path',{d,stroke,'stroke-width':w,fill}),circle:(cx,cy,r,stroke,fill='none',w=1)=>add('circle',{cx,cy,r,stroke,fill,'stroke-width':w}),label:(x,y,txt,color,size=9,anchor='start')=>add('text',{x,y,fill:color,'font-family':'Consolas,monospace','font-size':size,'text-anchor':anchor},txt),rect:(x,y,width,height,fill)=>add('rect',{x,y,width,height,fill})};}
+const pen={a:getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),b:getComputedStyle(document.documentElement).getPropertyValue('--second').trim(),grid:getComputedStyle(document.documentElement).getPropertyValue('--grid').trim(),quiet:'#91a6ac'};
+function stars(p,w,h,count,seed){for(let i=0;i<count;i++){seed=(seed*16807)%2147483647;const x=seed%w;seed=(seed*16807)%2147483647;const y=seed%h;p.circle(x,y,i%11===0?1.25:.65,'none',i%6===0?pen.a:pen.quiet);}}
+function grid(p,w,h,step){for(let x=0;x<w;x+=step)p.line(x,0,x,h,pen.grid);for(let y=0;y<h;y+=step)p.line(0,y,w,y,pen.grid);}
+function trace(id,seed,width=410,height=85){const p=plotOn(id,width,height);grid(p,width,height,20);for(let band=0;band<2;band++){let d='';for(let x=0;x<=width;x+=2){const y=height*(.49+.18*Math.sin(x*.034+seed+band*1.4)+.075*Math.sin(x*.149+band) +.14*Math.sin(x*.085+seed)*Math.cos(x*.021+band)-band*.05);d+=(x?'L':'M')+x+' '+y.toFixed(1);}p.path(d,band?pen.b:pen.a,band?1:1.8);}p.line(0,height*.5,width,height*.5,pen.quiet,.65,'3 5');}
+function nodeMap(id,seed=1){const w=240,h=93,p=plotOn(id,w,h);grid(p,w,h,24);const points=[[16,64],[52,31],[48,74],[92,46],[120,20],[134,73],[171,44],[196,18],[218,63]];const edges=[[0,1],[0,2],[1,3],[1,4],[2,3],[2,5],[3,4],[3,5],[3,6],[4,6],[4,7],[5,6],[5,8],[6,7],[6,8],[7,8]];edges.forEach(([a,b],i)=>p.line(...points[a],...points[b],i%4===seed%4?pen.a:'#45606c',i%4===seed%4?1.7:.85));points.forEach(([x,y],i)=>{p.circle(x,y,i===seed%9?5:2.5,pen.a,i===seed%9?pen.b:'#111b23');if(i%2===0)p.label(x+4,y-5,'R'+(i+1),pen.quiet,7);});}
+const waterfall=document.getElementById('waterfall'),gfx=waterfall.getContext('2d');
+let rolling=!matchMedia('(prefers-reduced-motion: reduce)').matches,lastTick=0,scanTimer=0,sampleRow=0;
+const sizeX=480,sizeY=109,signalLayer=document.createElement('canvas');signalLayer.width=sizeX;signalLayer.height=sizeY;const sigCtx=signalLayer.getContext('2d');
+const heat=[[9,15,32],[24,24,53],[43,33,79],[72,47,102],[106,64,126],[155,90,135],[202,120,129],[247,160,111],[255,210,141],[255,239,174]];
+function intensity(x,t){
+ let n=.13+.14*Math.sin(31*x+2.8*Math.sin(t*.012))+.1*Math.sin(t*.28+x*173);
+ for(let j=0;j<4;j++){const center=[.14,.39,.64,.88][j]+.006*Math.sin(t*.035+j);const d=Math.abs(x-center);n+=(.42+.18*Math.sin(t*.08+j)**2)*Math.exp(-d*112)+.16*Math.exp(-Math.abs(d-.023)*115)+.13*Math.exp(-Math.abs(d-.038)*110);}
+ return n;
+}
+function noiseRow(row,offset,t){let s=(t+11)*3541;for(let k=0;k<sizeX;k++){s=(s*16807)%2147483647;const raw=intensity(k/(sizeX-1),t)+.25*(s%1000)/1000;const v=Math.max(0,Math.min(9,raw*9)),lo=Math.floor(v),hi=Math.min(9,lo+1),r=v-lo;for(let c=0;c<3;c++)row[offset+k*4+c]=heat[lo][c]+(heat[hi][c]-heat[lo][c])*r;row[offset+k*4+3]=255;}}
+function seedField(){const data=sigCtx.createImageData(sizeX,sizeY);for(let y=0;y<sizeY;y++)noiseRow(data.data,y*sizeX*4,sizeY-y);sigCtx.putImageData(data,0,0);sampleRow=sizeY;}
+function shiftField(){sigCtx.drawImage(signalLayer,0,0,sizeX,sizeY-1,0,1,sizeX,sizeY-1);const line=sigCtx.createImageData(sizeX,1);noiseRow(line.data,0,++sampleRow);sigCtx.putImageData(line,0,0);}
+function viewWater(){
+ const w=Math.max(1,waterfall.clientWidth),h=Math.max(1,waterfall.clientHeight),r=Math.min(2,devicePixelRatio);
+ if(waterfall.width!==Math.round(w*r)||waterfall.height!==Math.round(h*r)){waterfall.width=Math.round(w*r);waterfall.height=Math.round(h*r);}
+ gfx.setTransform(r,0,0,r,0,0);const knee=Math.max(65,Math.round((h-36)*.37)),base=h-41;
+ gfx.fillStyle='#0c101f';gfx.fillRect(0,0,w,h);gfx.drawImage(signalLayer,0,knee,w,Math.max(1,base-knee));
+ gfx.lineWidth=1;gfx.strokeStyle='#363147';gfx.beginPath();for(let x=0;x<=w;x+=w/10){gfx.moveTo(x,0);gfx.lineTo(x,base);}for(let y=0;y<knee;y+=20){gfx.moveTo(0,y);gfx.lineTo(w,y);}gfx.stroke();
+ const gradient=gfx.createLinearGradient(0,4,0,knee);gradient.addColorStop(0,'#c68adc88');gradient.addColorStop(1,'#6f52890d');
+ gfx.beginPath();for(let x=0;x<=w;x+=2){const frac=x/w;const y=Math.max(3,knee-8-(intensity(frac,sampleRow)+.09*Math.sin(x*.95+sampleRow))*knee*.92);if(!x)gfx.moveTo(x,y);else gfx.lineTo(x,y);}gfx.strokeStyle='#f7bade';gfx.lineWidth=1.3;gfx.stroke();gfx.lineTo(w,knee);gfx.lineTo(0,knee);gfx.closePath();gfx.fillStyle=gradient;gfx.fill();
+ gfx.fillStyle='#ffcb8c';gfx.fillRect(0,knee-1,w,1);
+}
+function updateReceiver(value,station,distance){
+ const k=station?stations.indexOf(station):4;document.getElementById('freq').textContent=(value/100).toFixed(2);
+ document.getElementById('lock').textContent=station?'Carrier lock':'Searching';document.getElementById('offset').textContent=distance+' × 10 kHz';
+ document.getElementById('phase-label').textContent=station?'Carrier '+station.code:'Off-channel noise';
+ const listenerNote=document.getElementById('rx-msg');if(listenerNote)listenerNote.textContent=['Replay reading on the ferry band.','Integer sequence on the Fisher carrier.','Queue operator opened a sideband.','Verifier beacon on the far side.','Sweeping between unclaimed channels.'][k];
+ const verifierNote=document.getElementById('verify-msg');if(verifierNote)verifierNote.textContent=station?'Decoded station '+station.code+' from the candidate echo.':'No coherent carrier at this frequency.';
+ document.querySelectorAll('#presets button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===k)));
+ const nums=[Math.round(41+signal*39),Math.round(29+signal*59),Math.round(18+signal*45)];
+ ['ifv','rfv','afv'].forEach((id,i)=>{const n=document.getElementById(id);n.textContent=nums[i];n.previousElementSibling.style.setProperty('--level',nums[i]+'%');});
+ const p=plotOn('phase',200,100);grid(p,200,100,20);p.line(100,0,100,100,'#736381',.8);p.line(0,50,200,50,'#736381',.8);
+ let d='';for(let i=0;i<=430;i++){const t=i/430*Math.PI*2,x=100+67*Math.sin((k+2)*t+.35),y=50+36*Math.sin((k+3)*t+value*.006);d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);}p.path(d,pen.a,1.15);
+ trace('lo',value/11,230,45);nodeMap('relay',k+1);viewWater();
+}
+function syncScroll(){clearInterval(scanTimer);document.getElementById('freeze').textContent=rolling?'Hold scroll':'Resume scroll';if(rolling&&!document.hidden)scanTimer=setInterval(()=>{shiftField();viewWater();},140);}
+document.getElementById('freeze').onclick=()=>{rolling=!rolling;syncScroll();};
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',e=>{rolling=!e.matches;syncScroll();});
+document.addEventListener('visibilitychange',syncScroll);window.addEventListener('resize',viewWater);
+seedField();syncScroll();
+
+const stations=[
+  {at:514,code:'A',label:'Replay Ferry',caption:'“Last crossing for old examples. One ticket each, please. If you have already made this trip, that is precisely why you are here.”',tones:[196,246.94,293.66,246.94],wave:'sine',pace:440},
+  {at:539,code:'B',label:'The Fisher Numbers',caption:'“Four. Twelve. Four. Twelve. For those listening alone, a gradient kept in a locked drawer still has weight.”',tones:[220,329.63,220,392,293.66],wave:'triangle',pace:310},
+  {at:564,code:'C',label:'Queue After Dark',caption:'“This one goes out to every candidate still waiting for the daemon. Your request is folded inside the next record sleeve.”',tones:[174.61,207.65,261.63,311.13,261.63,207.65],wave:'sine',pace:540},
+  {at:588,code:'D',label:'Verifier Lightship',caption:'“We saw your return at the third gate. The logbook is dry. The lantern will stay lit until the last seed comes home.”',tones:[392,392,261.63,293.66,261.63],wave:'triangle',pace:670}
+];
+const dial=document.querySelector('#dial'),button=document.querySelector('#sound');
+let received=null,signal=0,context=null,master=null,noiseGain=null,noise=null,nextBeat=0,beatTimer=null,beat=0,enabled=false;
+stations.forEach(station=>{const b=document.createElement('button');b.type='button';b.innerHTML='<b>'+station.code+'</b><span>'+station.label+'</span><i>'+(station.at/100).toFixed(2)+'</i>';b.onclick=()=>{dial.value=station.at;update();};document.getElementById('presets').append(b);});
+
+function update(){
+ const value=Number(dial.value),nearest=stations.reduce((a,b)=>Math.abs(a.at-value)<Math.abs(b.at-value)?a:b);
+ const distance=Math.abs(nearest.at-value),station=distance<=3?nearest:null,freq=(value/100).toFixed(2);
+ signal=station?1-distance*.23:0;
+ dial.parentElement.style.setProperty('--tuned',(value-500)+'%');
+ dial.setAttribute('aria-valuetext',freq+' MHz, '+(station?station.label:'between stations'));
+ document.querySelector('#carrier').textContent=freq+' MHz · '+(station?station.code:'static');
+ if(received!==station || !document.body.dataset.tuned){
+   document.querySelector('#station').textContent=station?station.label:'Between stations';
+   document.querySelector('#copy').textContent=station?station.caption:'Dry carrier hiss. Somewhere beyond it, a station is winding up its aerial.';
+   received=station;beat=0;nextBeat=0;document.body.dataset.tuned='yes';
+ }
+ updateReceiver(value,station,distance);
+ if(enabled && noiseGain)noiseGain.gain.setTargetAtTime(.064-.053*signal,context.currentTime,.04);
+}
+function tick(){
+ if(!received||!enabled||document.hidden||context.currentTime<nextBeat)return;
+ const now=context.currentTime,osc=context.createOscillator(),env=context.createGain(),station=received;
+ osc.type=station.wave;osc.frequency.value=station.tones[beat%station.tones.length];
+ env.gain.setValueAtTime(.0001,now);env.gain.exponentialRampToValueAtTime(.085*signal,now+.035);
+ env.gain.exponentialRampToValueAtTime(.0001,now+.29);osc.connect(env);env.connect(master);
+ osc.start(now);osc.stop(now+.32);osc.onended=()=>{osc.disconnect();env.disconnect();};
+ beat++;nextBeat=now+station.pace/1000;
+}
+async function toggle(){
+ button.disabled=true;
+ try{
+   if(enabled){enabled=false;clearInterval(beatTimer);beatTimer=null;await context.suspend();}
+   else{
+     if(!context){
+       const AudioEngine=window.AudioContext||window.webkitAudioContext;
+       if(!AudioEngine){button.textContent='Audio unavailable';button.dataset.unavailable='yes';return;}
+       context=new AudioEngine();master=context.createGain();master.gain.value=.58;master.connect(context.destination);
+       noiseGain=context.createGain();noiseGain.gain.value=.03;noiseGain.connect(master);
+       const buffer=context.createBuffer(1,context.sampleRate*2,context.sampleRate),samples=buffer.getChannelData(0);
+       for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+       noise=context.createBufferSource();noise.buffer=buffer;noise.loop=true;
+       const filter=context.createBiquadFilter();filter.type='bandpass';filter.frequency.value=1600;filter.Q.value=.65;
+       noise.connect(filter);filter.connect(noiseGain);noise.start();
+     }
+     await context.resume();enabled=true;nextBeat=0;beat=0;update();tick();beatTimer=setInterval(tick,80);
+   }
+   button.textContent=enabled?'Mute sound':'Enable sound';button.setAttribute('aria-pressed',String(enabled));
+ }catch{enabled=false;clearInterval(beatTimer);button.textContent='Audio unavailable';button.dataset.unavailable='yes';}
+ finally{button.disabled=button.dataset.unavailable==='yes';}
+}
+dial.addEventListener('input',update);button.addEventListener('click',toggle);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&enabled&&!button.disabled)toggle();});
+update();
+const relayLines=[
+ ['Researcher','The carrier has a second envelope.'],['Worker','Passing the sideband to the receiver.'],['Verifier','{name} echoed back on the return channel.'],
+ ['Synthesizer','Archiving a copy of the folded waveform.'],['Worker','The daemon has a free recording slot.'],['Researcher','The earlier replay window is audible here.'],
+ ['Verifier','Carrier phase is legible on the last pass.']
+];let relayCursor=0;
+function scrollRelay(){
+ const list=document.querySelector('.comms .log'),row=relayLines[relayCursor%relayLines.length];
+ const li=document.createElement('li');const time=document.createElement('time'),role=document.createElement('b'),message=document.createElement('span');
+ time.textContent='03:'+String((27+relayCursor)%60).padStart(2,'0');role.textContent=row[0];message.textContent=row[1].replace('{name}',received?received.label:'The noise floor');li.append(time,role,message);
+ list.firstElementChild.remove();list.append(li);relayCursor++;
+}
+setInterval(()=>{if(rolling&&!document.hidden)scrollRelay();},6100);
+</script></body></html>

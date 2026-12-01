@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light">
+<title>Who makes the call? · AVGRS</title>
+<style>
+:root{--ink:#282039;--lilac:#d4c3ee;--paper:#fffdf5;--orange:#fa6944;--quiet:#645a70;--edge:#302840}
+*{box-sizing:border-box}body{margin:0;background:#eeeaf3;color:var(--ink);font:16px/1.5 "Work Sans","Segoe UI",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #3822b0;outline-offset:4px}
+.top{border-bottom:2px solid var(--edge);background:var(--lilac)}.cover,.work{width:min(1150px,100%);margin:auto;padding:clamp(16px,4.6vw,56px)}.cover{padding-top:17px;padding-bottom:clamp(22px,3.4vw,42px)}
+.name,.label,.tally,.case-count,.progress,.answer-type{font:700 .74rem/1.4 "IBM Plex Mono",Consolas,monospace;letter-spacing:.07em;text-transform:uppercase}
+.name{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #70687c;padding-bottom:13px}.brand{font:800 1.12rem "Archivo Black","Arial Black",sans-serif;letter-spacing:.05em}
+.hero{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:23px}h1{font:850 clamp(3rem,6.8vw,5.8rem)/.96 "Archivo Black","Arial Black","Segoe UI",sans-serif;letter-spacing:-.075em;margin:0}
+.hero p{max-width:54ch;color:#423750;margin:13px 0 0}.glyph{flex:0 0 clamp(80px,15vw,165px);aspect-ratio:1.45;position:relative;isolation:isolate}
+.glyph i{display:block;position:absolute;inset:19% 44% 14% 9%;border:2px solid var(--edge);border-radius:50%;transform:rotate(28deg);background:repeating-linear-gradient(-45deg,#2b223b 0 2px,#fa6944 2px 7px)}.glyph i:nth-child(2){translate:27% -8%;background:var(--paper)}.glyph i:nth-child(3){translate:57% -16%;background:var(--orange)}.glyph i:nth-child(3):after{content:"?";position:absolute;inset:0;display:grid;place-items:center;transform:rotate(-28deg);font:900 clamp(1.45rem,4vw,3rem)/1 Georgia,serif}
+.work{display:grid;grid-template-columns:minmax(165px,.62fr) minmax(0,2fr);gap:clamp(18px,3vw,43px);align-items:start;padding-top:clamp(20px,3.7vw,43px)}
+.rail{padding:3px 0}.rail h2{font-size:1.33rem;letter-spacing:-.045em;margin:0 0 2px}.tally{font-size:.66rem;color:var(--quiet)}.case-list{display:grid;margin:15px 0;gap:4px}
+.case-list button{border:1px solid transparent;background:none;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:3px;padding:7px 9px;font-size:.93rem;font-weight:560}.case-list button[aria-current="true"]{border-color:var(--edge);background:#e2d7ef;font-weight:750}.case-list button:hover{background:#e3dee9}
+.status-dot{display:grid;place-items:center;flex:0 0 15px;height:15px;border:1px solid #8b8093;border-radius:50%;font:700 .7rem/1 sans-serif}.done .status-dot{color:white;background:#315746;border-color:#315746}
+.panel{min-width:0;border:2px solid var(--edge);border-radius:5px;background:var(--paper);box-shadow:5px 5px 0 #c7bed3;overflow:hidden}
+.panel-head{padding:10px clamp(16px,3vw,32px);background:var(--ink);color:white;display:flex;justify-content:space-between;align-items:center;gap:9px}.panel-head .case-count{color:#e1d0f8}
+.panel-body{padding:clamp(18px,3vw,34px)}.answer-type{margin:0 0 7px;color:var(--quiet)}
+#prompt{font:720 clamp(1.8rem,3.4vw,2.9rem)/1.08 "Work Sans","Segoe UI",sans-serif;letter-spacing:-.055em;margin:0 0 24px;max-width:25ch}
+fieldset{padding:0;margin:0;border:0}legend{margin-bottom:8px;font-weight:650}.choices{display:grid;gap:6px}
+.choices label{position:relative;display:flex;align-items:center;gap:11px;border:1px solid #ada2b4;border-radius:4px;padding:8px 11px;cursor:pointer}.choices input{width:1.05em;height:1.05em;accent-color:#4f3d64}.choices label:has(:checked){border-color:#4f3d64;box-shadow:inset 3px 0 #4f3d64;background:#f2eafa}
+.buttons{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:15px}.check,.next,.again{border:1.5px solid var(--edge);border-radius:3px;font-weight:700;padding:8px 14px}.check{background:var(--orange)}.next,.again{background:transparent}.check:hover{background:#ff8565}.check:disabled{filter:saturate(.4);opacity:.55;cursor:default}
+.feedback{margin-top:19px;padding:13px 15px;border-left:4px solid var(--accent,#79539b);background:#efe9f7}.feedback[data-right="true"]{--accent:#39674e;background:#e9f0e3}.feedback p{margin:4px 0}.feedback small{display:block;color:#4c4657;overflow-wrap:anywhere}.summary{color:#50475c;font-size:.89rem;margin:0}.again{margin-top:12px;background:var(--paper);font-size:.85rem}
+@media(max-width:700px){.work{grid-template-columns:1fr;gap:14px}.rail{order:2}.case-list{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{gap:9px}.glyph{flex-basis:70px}.name{font-size:.62rem}.panel{box-shadow:3px 3px 0 #c7bed3}.hero p{font-size:.94rem}}
+@media(max-width:380px){.glyph{display:none}.case-list{grid-template-columns:1fr}}@media(prefers-reduced-motion:no-preference){.feedback.show{animation:reveal .16s ease-out}@keyframes reveal{from{transform:translateY(4px);opacity:.4}to{transform:none;opacity:1}}}
+</style></head><body>
+<header class="top"><div class="cover"><div class="name"><span class="brand">AVGRS</span><span>Isolation architecture / practice</span></div>
+<div class="hero"><div><h1>Who makes the call?</h1><p>Six decisions from the research loop. Pick the boundary responsible for each one, then check your reasoning.</p></div>
+<div class="glyph" aria-hidden="true"><i></i><i></i><i></i></div></div></div></header>
+<main class="work"><nav class="rail" aria-label="Practice cases"><h2>Case file</h2><span class="tally" id="progress" aria-live="polite">0 of 6 solved</span><div class="case-list" id="cases"></div>
+<p class="summary" id="wrap-up" hidden>You have traced all three layers across six decisions.</p><button class="again" type="button" id="reset" hidden>Start over</button></nav>
+<section class="panel" aria-label="Boundary decision"><div class="panel-head"><b class="label">Decision card</b><span id="count" class="case-count">Case 1 / 6</span></div>
+<div class="panel-body"><p class="answer-type" id="case-name">The missing tier</p><h2 id="prompt" tabindex="-1">A researcher opens the development workspace. Why is the hidden benchmark directory absent?</h2>
+<form id="question"><fieldset><legend>Choose the responsible layer</legend>
+<div class="choices"><label><input type="radio" name="layer" value="0">Development container</label><label><input type="radio" name="layer" value="1">Worker policy and stop hook</label><label><input type="radio" name="layer" value="2">Host-side GPU evaluator</label></div></fieldset>
+<div class="buttons"><button class="check" type="submit" id="check" disabled>Check answer</button><button class="next" type="button" id="next" hidden>Next case →</button></div></form>
+<div id="result" aria-live="polite" aria-atomic="true"></div></div></section></main>
+<script>
+const cases = [
+  {name:'The missing tier',prompt:'A researcher opens the development workspace. Why is the hidden benchmark directory absent?',answer:0,reason:'The development container mounts the research workspace. The hidden benchmark directory stays outside that mount, on the host.',file:'.devcontainer/devcontainer.json'},
+  {name:'The locked contract',prompt:'A worker can edit its learner. Which layer keeps the learner interface read-only to that worker?',answer:1,reason:'The per-tool guard checks each edit against the assigned worktree. It excludes interface.py from the writable learner source.',file:'tools/pre_tool_guard.py'},
+  {name:'The stalled run',prompt:'A candidate passes its CPU smoke test, then trains too slowly on a hidden tier. Who measures its runtime speed?',answer:2,reason:'The evaluator can measure throughput during a benchmark. Its runtime guardrails can stop a run that falls below the configured speed.',file:'hidden_benchmark/guardrails.py'},
+  {name:'The broken learner',prompt:'An implementation fails the CPU smoke test before submission. Who can ask the worker for a repair?',answer:1,reason:'The worker stop hook runs static checks, lint and the CPU smoke test. A failed check can trigger another implementation attempt within the retry budget.',file:'tools/stop_hook.py'},
+  {name:'The GPU device',prompt:'The candidate is still being written. Which configuration keeps the physical GPU out of the authoring environment?',answer:0,reason:'The development container starts without GPU access. The host daemon supplies GPU access later to its disposable evaluation container.',file:'.devcontainer/devcontainer.json'},
+  {name:'The invalid output',prompt:'A learner produces invalid numeric output during hidden evaluation. Which layer sees the actual model output?',answer:2,reason:'The benchmark runner can check tensor shapes and finite values while exercising the learner on hidden tasks. A CPU smoke test samples only its own small inputs.',file:'hidden_benchmark/runner.py · hidden_benchmark/guardrails.py'}
+];
+const scope = [
+  'The development container decides which host directories and devices the authoring environment receives.',
+  'Worker policy governs individual file operations and checks the implementation before submission.',
+  'The host evaluator runs the submitted learner on hidden tiers and observes its runtime behavior.'
+];
+const el = id => document.getElementById(id);
+const answers = cases.map(()=>({pick:null,submitted:null,solved:false}));
+let current = 0;
+const radios = Array.from(document.querySelectorAll('input[name="layer"]'));
+const items = cases.map((item,i) => {
+  const button = document.createElement('button');
+  const dot = document.createElement('span');
+  dot.className='status-dot';dot.setAttribute('aria-hidden','true');
+  button.type='button';button.append(document.createTextNode(item.name),dot);
+  button.addEventListener('click',()=>display(i,true));
+  el('cases').append(button);return button;
+});
+function progress() {
+  const solved = answers.filter(answer=>answer.solved).length;
+  el('progress').textContent=solved+' of '+cases.length+' solved';
+  el('wrap-up').hidden=solved!==cases.length;
+  el('reset').hidden=solved!==cases.length;
+  items.forEach((button,i)=>{
+    button.classList.toggle('done',answers[i].solved);
+    button.querySelector('span').textContent=answers[i].solved ? '✓' : '';
+    button.setAttribute('aria-label',cases[i].name + (answers[i].solved ? ', solved' : ', unsolved'));
+    if(i===current) button.setAttribute('aria-current','true'); else button.removeAttribute('aria-current');
+  });
+}
+function feedback() {
+  const record=answers[current], item=cases[current], box=el('result');
+  box.replaceChildren();
+  if(record.submitted===null)return;
+  const right=record.submitted===item.answer;
+  const card=document.createElement('div');
+  card.className='feedback show';card.dataset.right=String(right);
+  const heading=document.createElement('strong'), body=document.createElement('p');
+  heading.textContent=right ? 'Correct.' : 'Try another layer.';
+  body.textContent=right ? item.reason : scope[record.submitted];
+  card.append(heading,body);
+  if(right){const small=document.createElement('small');small.textContent=item.file;card.append(small)}
+  box.append(card);
+}
+function display(index,focusHeading=false) {
+  current=index;
+  const record=answers[index], item=cases[index];
+  el('count').textContent='Case '+(index+1)+' / '+cases.length;
+  el('case-name').textContent=item.name;el('prompt').textContent=item.prompt;
+  radios.forEach(r=>{r.checked=Number(r.value)===record.pick;r.disabled=record.solved});
+  el('check').disabled=record.pick===null||record.solved;el('next').hidden=!record.solved || answers.every(a=>a.solved);
+  progress();feedback();
+  if(focusHeading)el('prompt').focus();
+}
+radios.forEach(r=>r.addEventListener('change',()=>{
+  answers[current].pick=Number(r.value);answers[current].submitted=null;
+  el('check').disabled=false;feedback();
+}));
+el('question').addEventListener('submit',event=>{
+  event.preventDefault();
+  const record=answers[current];
+  if(record.pick===null||record.solved)return;
+  record.submitted=record.pick;
+  record.solved=record.pick===cases[current].answer;
+  display(current);
+  if(record.solved){
+    if(answers.every(a=>a.solved))el('reset').focus();else el('next').focus();
+  }
+});
+el('next').addEventListener('click',()=>{
+  for(let n=1;n<=cases.length;n++){const i=(current+n)%cases.length;if(!answers[i].solved){display(i,true);break}}
+});
+el('reset').addEventListener('click',()=>{answers.forEach(a=>{a.pick=null;a.submitted=null;a.solved=false});display(0,true)});
+display(0);
+</script></body></html>

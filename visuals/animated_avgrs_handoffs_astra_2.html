@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Candidate Dossier · AVGRS</title>
+<style>
+:root{--ink:#282b25;--muted:#555c4e;--rust:#963c29;--paper:#fffdf2;--linen:#efecdf;--line:#bdbaa9;--leaf:#314e3c;--type:"Courier Prime","Courier New",monospace;--body:"Source Sans 3","Segoe UI",sans-serif;--serif:"Baskervville",Georgia,serif;font-family:var(--body);color:var(--ink);background:var(--linen);color-scheme:light}
+*{box-sizing:border-box}body{margin:0}main{max-width:1350px;padding:0 clamp(16px,5vw,78px) 48px;margin:auto}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:3px solid #08626e;outline-offset:3px}.mast{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 0 13px;border-bottom:1px solid var(--ink)}.identity{display:flex;align-items:center;gap:10px;font-weight:750;letter-spacing:-.035em}.stamp-icon{width:25px;height:22px;background:repeating-linear-gradient(0deg,var(--leaf) 0 3px,transparent 3px 5px);border-radius:50%;transform:rotate(-22deg)}.micro,.mast small,.tabs button span,.locator,.who dt,.figcaption,.folio,.controls button,.label{font:700 .7rem/1.4 var(--type);letter-spacing:.06em;text-transform:uppercase}.mast small,.micro,.figcaption,.folio{color:var(--muted)}.heading{display:grid;grid-template-columns:1.9fr 1fr;gap:40px;align-items:end;margin:35px 0 28px}h1{font:normal clamp(3.2rem,6.4vw,6.7rem)/.98 var(--serif);letter-spacing:-.072em;margin:0}h1 em{color:var(--rust);font-weight:400}.heading p{margin:0;font-size:clamp(1rem,1.3vw,1.15rem);line-height:1.46;max-width:37ch}
+.folder{background:#c9ad77;border:1px solid #978052;border-radius:0 7px 7px 7px;padding:clamp(10px,2.4vw,32px);position:relative;box-shadow:0 5px 13px #30291815;margin-top:43px}.folder:before{content:"";position:absolute;left:-1px;top:-18px;width:min(235px,55%);height:18px;background:#c9ad77;clip-path:polygon(0 0,92% 0,100% 100%,0 100%)}
+.tabs{display:flex;gap:3px;align-items:stretch}.tabs button{flex:1 1 0;min-width:0;background:#ddd2b3;border:1px solid #998969;border-bottom:0;font-size:.83rem;font-weight:650;border-radius:4px 7px 0 0;padding:8px 5px 10px;text-align:center}.tabs button span{display:block;color:#64563c;font-size:.61rem;margin-bottom:3px}.tabs button[aria-pressed="true"]{background:var(--leaf);color:#fffbed;border-color:var(--leaf)}.tabs button[aria-pressed="true"] span{color:#dce5d1}.tabs button:hover{box-shadow:inset 0 3px #7d745d}
+.document{background:var(--paper);box-shadow:2px 3px 0 #e6dcc1,4px 6px 0 #88806970;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(245px,1fr);padding:clamp(17px,3vw,46px);gap:clamp(20px,4vw,65px);position:relative}.locator{color:var(--rust);display:flex;align-items:center;gap:10px}.locator:before{content:"";width:19px;height:2px;background:var(--rust)}h2{font:normal clamp(2rem,3.9vw,4.3rem)/1.02 var(--serif);letter-spacing:-.055em;margin:18px 0 14px}.explain{font-size:clamp(1rem,1.3vw,1.15rem);line-height:1.5;max-width:52ch;margin:0}.who{display:flex;gap:32px;border-top:1px solid var(--line);margin:22px 0 0;padding-top:12px}.who div{flex:1}.who dt{color:var(--muted)}.who dd{margin:4px 0;font-weight:650;line-height:1.35}.evidence{background:#ede9dd;border:1px solid #cfccba;padding:18px clamp(13px,1.8vw,25px);position:relative;align-self:stretch;display:flex;flex-direction:column;background-image:repeating-linear-gradient(0deg,transparent,transparent 22px,#80745b10 23px)}.evidence:before{content:"";width:40px;height:13px;background:#d0b877ac;position:absolute;top:-7px;left:calc(50% - 20px);transform:rotate(-4deg)}.evidence .label{color:var(--rust);font-size:.64rem}.excerpt{font:normal clamp(1.1rem,1.8vw,1.7rem)/1.3 var(--serif);letter-spacing:-.02em;margin:14px 0 18px}.note{margin:auto 0 0;border-top:1px dashed #a29780;padding-top:11px;font-size:.91rem;line-height:1.45}.note strong{display:block;font:700 .65rem/1.4 var(--type);letter-spacing:.055em;text-transform:uppercase;color:var(--leaf);margin-bottom:4px}.controls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 1px 0}.controls button{background:transparent;border:1px solid #71623f;border-radius:3px;padding:8px 12px}.controls button:disabled{opacity:.45;cursor:default}.controls button:hover:enabled{background:#ddc69a}.folio{color:#433925}.figcaption{line-height:1.6;margin:15px 0 0;font-size:.65rem;text-transform:none;letter-spacing:.02em}
+@media(max-width:750px){.heading{display:block}.heading p{margin:14px 0 0;max-width:53ch}.document{grid-template-columns:1.1fr 1fr;gap:20px}.tabs button{font-size:.74rem}.who{gap:12px}.folder{margin-top:34px}}
+@media(max-width:580px){.mast small{font-size:.6rem}.heading{margin:24px 0 18px}.folder{padding:9px}.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-bottom:5px}.tabs button{border:1px solid #998969;border-radius:3px;padding:6px 2px;line-height:1.2}.tabs button span{font-size:.55rem}.document{grid-template-columns:1fr;gap:22px}.who{margin-top:15px}.controls{padding:0 1px 3px}.controls button{font-size:.62rem}.folio{font-size:.61rem}.excerpt{margin:9px 0 12px}.mast{padding:14px 0 10px}}
+@media(prefers-reduced-motion:no-preference){.document.arrive{animation:arrive .23s ease-out}@keyframes arrive{from{transform:translateY(3px);opacity:.75}}}
+</style></head><body><main>
+<header class="mast"><div class="identity"><i class="stamp-icon" aria-hidden="true"></i> AVGRS / Research archive</div><small>Field notes</small></header>
+<section class="heading"><h1>The candidate <em>dossier</em></h1><p>Trace a single idea through the documents it leaves behind. Open each tab to see who writes it, who reads it and what it proves.</p></section>
+<div class="folder"><nav id="tabs" class="tabs" aria-label="Documents in the dossier"></nav>
+<article id="page" class="document"><div><div class="locator" id="locator"></div><h2 id="title"></h2><p class="explain" id="explain"></p>
+<dl class="who"><div><dt>Prepared by</dt><dd id="from"></dd></div><div><dt>Read by</dt><dd id="to"></dd></div></dl></div>
+<aside class="evidence"><div class="label">Illustrative case / excerpt</div><p class="excerpt" id="excerpt"></p><p class="note"><strong>What to look for</strong><span id="look"></span></p></aside></article>
+<div class="controls"><button id="prev" type="button">← Previous</button><span class="folio" id="folio"></span><button id="next" type="button">Next →</button></div></div>
+<p class="figcaption">The example follows an imagined change to replay sampling. Excerpts paraphrase the artifacts an AVGRS experiment produces.</p>
+</main><script>
+const records = [
+  {tab:'Seed', title:'The seed record', from:'Python selector', to:'Researcher', text:'A batch begins with a parent or starting point. The selector reads experiment history from SQLite and supplies context for the next hypothesis.', excerpt:'Earlier replay experiments left an open question about how often old examples enter a batch.', look:'Find the previous experiment or starting point. Its history explains why this question came up.'},
+  {tab:'Proposal', title:'The hypothesis', from:'Researcher', to:'Python coordinator and Worker', text:'The Researcher proposes a specific change and an expected effect. Python registers the proposal and assigns a Worker an isolated Git worktree.', excerpt:'Draw replay examples evenly across earlier tasks. We expect less forgetting on the oldest task.', look:'Identify one change and one predicted effect. The Verifier will need both when reading the diff.'},
+  {tab:'Diff', title:'The candidate diff', from:'Worker', to:'Stop gate and Verifier', text:'The Worker changes the candidate in its assigned worktree. The diff records what actually changed, so the review can compare the implementation with the proposal.', excerpt:'Replay sampling now gives each earlier task the same share. The model architecture stays fixed.', look:'Check the scope. An unrelated edit makes the result harder to attribute to the proposed change.'},
+  {tab:'Checks', title:'The check result', from:'Shared Python Stop gate', to:'Workflow coordinator', text:'The candidate passes through AST checks, Ruff and a CPU smoke run. Antigravity invokes the gate as a hook. Codex calls the same check script directly.', excerpt:'The candidate passes the structural checks and runs on the CPU smoke input.', look:'A passing gate clears the candidate for review. The hidden benchmark still has to measure its effect.'},
+  {tab:'Review', title:'The review decision', from:'Verifier', to:'Python coordinator', text:'The Verifier compares the committed diff with the registered hypothesis. Approval allows Python to submit a benchmark ticket for the candidate.', excerpt:'Approved. The sampling weights implement the proposed change, and the diff is confined to replay.', look:'Look for a judgment about the match between the claim and the code. Performance evidence comes later.'},
+  {tab:'Ticket', title:'The benchmark ticket', from:'Python coordinator', to:'Host benchmark daemon', text:'The ticket asks the host to run the approved candidate. The daemon launches the benchmark in Docker. The default configuration uses synthetic data.', excerpt:'Run the approved sampling candidate through the configured benchmark.', look:'This is the boundary crossing. The agent hands off a request and waits for the host to produce a result.'},
+  {tab:'Result', title:'The result record', from:'Benchmark daemon', to:'Synthesizer', text:'An execution returns telemetry or error details. The Synthesizer reads that evidence to interpret what happened to the candidate.', excerpt:'In this example the run completed. Earlier tasks retained more performance, with a smaller gain on the latest task.', look:'Distinguish measured outcomes from explanations. A failed run supplies diagnostic evidence and cannot establish a performance gain.'},
+  {tab:'Findings', title:'The next seed’s history', from:'Synthesizer, then Python', to:'SQLite and a later selector', text:'The Synthesizer writes findings. Python persists them alongside the experiment lineage and cleans up completed worktrees. A later batch can use the record when choosing seeds.', excerpt:'Test whether the oldest task still benefits when replay capacity shrinks. Keep the parent link for comparison.', look:'Follow the parent link and the open question. Together they carry evidence into a later experiment.'}
+];
+const get = id => document.getElementById(id);
+const tabs = records.map((record,index) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  const number = document.createElement('span');
+  number.textContent = String(index+1).padStart(2,'0');
+  button.append(number,record.tab);
+  button.onclick = () => openRecord(index);
+  get('tabs').appendChild(button);
+  return button;
+});
+let selected = 0;
+function openRecord(index) {
+  selected = index;
+  const row = records[index];
+  ['title','from','to','excerpt','look'].forEach(key => get(key).textContent = row[key]);
+  get('explain').textContent = row.text;
+  get('locator').textContent = 'Document ' + String(index+1).padStart(2,'0') + ' / ' + row.tab;
+  get('folio').textContent = 'Folio ' + (index+1) + ' of ' + records.length;
+  tabs.forEach((tab,i) => tab.setAttribute('aria-pressed',String(i === index)));
+  get('prev').disabled = index === 0;
+  get('next').disabled = index === records.length-1;
+  const page = get('page');
+  page.classList.remove('arrive');
+  void page.offsetWidth;
+  page.classList.add('arrive');
+}
+get('prev').onclick = () => openRecord(selected-1);
+get('next').onclick = () => openRecord(selected+1);
+openRecord(0);
+</script></body></html>
