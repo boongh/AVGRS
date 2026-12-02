@@ -213,7 +213,7 @@ def run_benchmark(
     device: str | None = None,
     synthetic: bool = False,
     max_tier: int = 3,
-    vram_cap_fraction: float = 0.80,
+    vram_cap_fraction: float = 0.25,
     min_steps_per_sec: float = 1.0,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -320,7 +320,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--synthetic", action="store_true", help="Run a synthetic pipeline check"
     )
     parser.add_argument("--max-tier", type=int, default=3)
-    parser.add_argument("--vram-cap", type=float, default=0.80)
+    parser.add_argument("--vram-cap", type=float, default=0.25)
     parser.add_argument("--min-steps-per-sec", type=float, default=1.0)
     return parser
 

@@ -35,7 +35,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "reports_dir": "state/reports",
     "max_worker_attempts": 5,
     "heartbeat_ttl_sec": 120,
-    "vram_cap_fraction": 0.80,
+    "vram_cap_fraction": 0.25,
     "min_steps_per_sec": 1.0,
     "tier_timeout_sec": {1: 120, 2: 300, 3: 600},
     "container_runtime": "docker",

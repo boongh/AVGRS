@@ -259,12 +259,20 @@ class ResearchBatch:
             ]
             target_lit = literature.get(slot["target_lit_id"])
             baseline = self.paths["workspace_dir"] / "src"
+            orthogonal_line = ""
+            if slot["strategy"] == "NOVEL_ROOT":
+                existing = [
+                    row["title"]
+                    for row in self.rows("SELECT title FROM experiments ORDER BY exp_id DESC LIMIT 20")
+                ]
+                orthogonal_line = f"Existing experiments to stay orthogonal to: {json.dumps(existing)}\n"
             prompt = (
                 f"Research goal: {self.options.get('goal', 'Improve continual learning.')}\n"
                 f"Assigned slot: {json.dumps(slot)}\n"
                 f"Two-hop lineage: {json.dumps(contexts)}\n"
                 f"Assigned literature: {json.dumps(target_lit)}\n"
                 f"Recent known dead ends: {json.dumps(dead_ends)}\n"
+                f"{orthogonal_line}"
                 f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and any "
                 "available parent candidate.diff. Search for related experiments and prior art. "
                 "Return exactly the assigned parents and relation, using null for absent parents. "

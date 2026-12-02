@@ -206,7 +206,7 @@ def build_docker_command(
     """Construct an air-gapped disposable GPU container invocation."""
     runtime = str(cfg.get("container_runtime", "docker"))
     gpu_image = str(cfg.get("gpu_image", "avgrs-gpu-bench:latest"))
-    vram_cap = float(cfg.get("vram_cap_fraction", 0.80))
+    vram_cap = float(cfg.get("vram_cap_fraction", 0.25))
     min_steps = float(cfg.get("min_steps_per_sec", 1.0))
 
     bench_host = str(BENCH_DIR.resolve())

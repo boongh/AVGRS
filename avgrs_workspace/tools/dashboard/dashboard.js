@@ -2,6 +2,7 @@
 
 const byId = (id) => document.getElementById(id);
 const runCards = new Map();
+const litCards = new Map();
 let latest;
 let refreshTimer;
 let refreshing = false;
@@ -34,6 +35,8 @@ const names = {
   verifier_pending: "Awaiting verifier", worker_pending: "Awaiting worker",
   synthesis_pending: "Awaiting synthesis", synthesis_pending_save: "Saving synthesis",
   explore_ucb: "UCB exploration", diversity_or_prior_art: "Diversity or prior art",
+  known_baseline: "Known baseline", known_dead_end: "Known dead end",
+  related_prior_art: "Related prior art",
 };
 
 function label(value) {
@@ -47,9 +50,9 @@ function label(value) {
 function status(value) {
   const badge = element("span", label(value), "status");
   const state = (value || "").toLowerCase();
-  if (state.includes("failed") || state === "interrupted") badge.dataset.tone = "error";
+  if (state.includes("failed") || state === "interrupted" || state === "known_dead_end") badge.dataset.tone = "error";
   else if (state.includes("deferred") || state === "stale" || state === "aborted") badge.dataset.tone = "warn";
-  else if (["active", "running", "researching", "implementing", "verifying", "synthesizing"].includes(state)) badge.dataset.tone = "live";
+  else if (["active", "running", "researching", "implementing", "verifying", "synthesizing", "known_baseline"].includes(state)) badge.dataset.tone = "live";
   else badge.dataset.tone = "quiet";
   return badge;
 }
@@ -201,6 +204,99 @@ function renderExperiments({ database, experiments }) {
   text("experiment-count", count);
 }
 
+function updateLitFilter(items) {
+  const select = byId("literature-filter");
+  const chosen = select.value;
+  const cats = [...new Set(items.map((item) => item.category))];
+  if (chosen && !cats.includes(chosen)) cats.push(chosen);
+  cats.sort();
+  const key = cats.join("|");
+  if (select.dataset.cats !== key) {
+    select.replaceChildren(new Option("All categories", ""), ...cats.map((c) => new Option(label(c), c)));
+    select.value = chosen;
+    select.dataset.cats = key;
+  }
+}
+
+function makeLitCard(item, openByDefault) {
+  const details = element("details", null, "run lit-card");
+  details.open = openByDefault;
+  const summary = element("summary");
+  const name = element("span", null, "run-name");
+  const title = element("strong");
+  const id = element("span", item.lit_id, "run-id");
+  const meta = element("span", null, "phase");
+  const teaser = element("span", null, "phase lit-teaser");
+  name.append(title, id, meta, teaser);
+  const badgeWrap = element("span");
+  summary.append(name, badgeWrap);
+
+  const body = element("div", null, "lit-body");
+  const fullSummary = element("p", null, "lit-summary");
+  const footer = element("div", null, "lit-meta");
+  body.append(fullSummary, footer);
+  details.append(summary, body);
+  return { details, title, meta, teaser, badgeWrap, fullSummary, footer };
+}
+
+function updateLitCard(card, item) {
+  card.title.textContent = item.title || item.lit_id;
+  const linkedTxt = item.linked_exp_ids?.length
+    ? `Linked: ${item.linked_exp_ids.join(", ")}`
+    : "Unlinked synthesis note";
+  card.meta.textContent = [
+    linkedTxt,
+    item.age_sec != null && `${duration(item.age_sec)} ago`,
+  ].filter(Boolean).join(" · ");
+  card.teaser.textContent = item.summary || "";
+  card.badgeWrap.replaceChildren(status(item.category));
+  card.fullSummary.textContent = item.summary || "No summary recorded.";
+  const metaNodes = [];
+  if (item.linked_exp_ids?.length) {
+    metaNodes.push(document.createTextNode("Experiments: "));
+    item.linked_exp_ids.forEach((eid) => metaNodes.push(element("span", eid, "lit-exp-pill")));
+  }
+  if (item.source_ref) metaNodes.push(element("span", `Source: ${item.source_ref}`, "lit-ref"));
+  card.footer.hidden = metaNodes.length === 0;
+  card.footer.replaceChildren(...metaNodes);
+}
+
+function renderLiterature({ database, literature }) {
+  const items = literature?.items || [];
+  updateLitFilter(items);
+  const chosen = byId("literature-filter").value;
+  byId("lit-filter-wrap").hidden = !chosen && !items.length;
+  const matching = items.filter((item) => !chosen || item.category === chosen);
+
+  const container = byId("literature");
+  const current = new Set(matching.map((item) => item.lit_id));
+  for (const [id, card] of litCards) {
+    if (!current.has(id)) {
+      card.details.remove();
+      litCards.delete(id);
+    }
+  }
+  matching.forEach((item, index) => {
+    if (!litCards.has(item.lit_id)) litCards.set(item.lit_id, makeLitCard(item, index === 0));
+    const card = litCards.get(item.lit_id);
+    updateLitCard(card, item);
+    if (container.children[index] !== card.details) container.insertBefore(card.details, container.children[index] || null);
+  });
+
+  const empty = !matching.length;
+  byId("literature").hidden = empty;
+  byId("lit-empty").hidden = !empty;
+  const unavailable = database.health === "unavailable";
+  text("lit-empty-title", unavailable ? "Literature database unavailable" : chosen ? "No matching reviews" : "No literature reviews recorded");
+  text("lit-empty-detail", unavailable ? "Retrying on the next refresh." : chosen ? "Choose another category to see more reviews." : "Synthesized baselines and dead ends will appear here.");
+
+  const total = literature?.total ?? 0;
+  const clipped = total > items.length;
+  let count = total > 0 ? `${total} total` : "";
+  if (clipped || chosen) count = `${matching.length} shown · ${total} total`;
+  text("literature-count", count);
+}
+
 function renderNotice(data) {
   const messages = [];
   if (disconnected) messages.push(data ? "Connection lost. Showing the last snapshot." : "Cannot reach the dashboard. Retrying automatically.");
@@ -235,6 +331,7 @@ async function refresh() {
     renderBenchmark(data);
     renderRuns(data);
     renderExperiments(data);
+    renderLiterature(data);
     latest = data;
     disconnected = false;
   } catch {
@@ -242,6 +339,7 @@ async function refresh() {
     if (!latest) {
       text("swarm-empty-title", "Awaiting connection");
       text("exp-empty-title", "Awaiting connection");
+      text("lit-empty-title", "Awaiting connection");
     }
   } finally {
     renderNotice(latest);
@@ -256,5 +354,6 @@ async function refresh() {
 
 byId("refresh").addEventListener("click", refresh);
 byId("status-filter").addEventListener("change", () => { if (latest) renderExperiments(latest); });
+byId("literature-filter").addEventListener("change", () => { if (latest) renderLiterature(latest); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) schedule(); else refresh(); });
 refresh();

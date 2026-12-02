@@ -56,7 +56,7 @@ class InvalidPredictionError(GuardrailViolation):
 def check_vram(
     used_bytes: float,
     total_bytes: float,
-    vram_cap_fraction: float = 0.80,
+    vram_cap_fraction: float = 0.25,
 ) -> float:
     """Validate memory usage ratio against vram_cap_fraction."""
     if total_bytes <= 0:
@@ -128,7 +128,7 @@ class GuardrailMonitor:
 
     def __init__(
         self,
-        vram_cap_fraction: float = 0.80,
+        vram_cap_fraction: float = 0.25,
         min_steps_per_sec: float = 1.0,
         tier_timeout_sec: float = 120.0,
         warmup_batches: int = 50,
@@ -179,11 +179,10 @@ class GuardrailMonitor:
         if not torch.cuda.is_available():
             return 0.0
 
-        free_b, total_b = torch.cuda.mem_get_info()
+        _free_b, total_b = torch.cuda.mem_get_info()
         alloc_b = int(torch.cuda.max_memory_allocated())
-        used_b = max(alloc_b, int(total_b) - int(free_b))
-        self.peak_vram_mb = max(self.peak_vram_mb, used_b / (1024.0 * 1024.0))
-        return check_vram(used_b, total_b, self.vram_cap_fraction)
+        self.peak_vram_mb = max(self.peak_vram_mb, alloc_b / (1024.0 * 1024.0))
+        return check_vram(alloc_b, total_b, self.vram_cap_fraction)
 
     def check_step_rate(self, steps: int, elapsed_sec: float) -> float:
         """Verify throughput meets min_steps_per_sec."""

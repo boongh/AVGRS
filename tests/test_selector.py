@@ -111,7 +111,8 @@ class SelectorTests(unittest.TestCase):
         self.assertTrue(all(slot["strategy"] == "COLD_START" for slot in self.select()))
         good = self.experiment("Real", tier=1, score=0.1)
         slots = self.select(10)
-        self.assertEqual([slot["primary_exp_id"] for slot in slots], [good])
+        self.assertEqual([slot["primary_exp_id"] for slot in slots], [good, None])
+        self.assertEqual(slots[1]["strategy"], "NOVEL_ROOT")
 
     def test_explicit_relative_and_absolute_telemetry_locations(self):
         for index, relative in enumerate((True, False)):
@@ -141,21 +142,23 @@ class SelectorTests(unittest.TestCase):
         self.experiment("Best", tier=3, score=0.9)
         explored = self.experiment("Slightly stronger", tier=2, score=0.6)
         leaf = self.experiment("Slightly weaker", tier=2, score=0.5)
-        self.assertEqual(self.select(2)[1]["primary_exp_id"], explored)
+        self.assertEqual(self.select(3)[1]["primary_exp_id"], explored)
         self.experiment("First child", status="IN_PROGRESS", parent=explored)
         self.experiment("Second child", status="QUEUED", parent=explored)
-        self.assertEqual(self.select(2)[1]["primary_exp_id"], leaf)
-        self.assertEqual(self.select(2, ucb_c=0)[1]["primary_exp_id"], explored)
+        self.assertEqual(self.select(3)[1]["primary_exp_id"], leaf)
+        self.assertEqual(self.select(3, ucb_c=0)[1]["primary_exp_id"], explored)
 
     def test_dead_end_is_only_available_as_a_pivot(self):
         dead_end = self.experiment("Linked dead end", tier=3)
         valid = self.experiment("Unlinked experiment", tier=2)
         self.link(dead_end, self.literature("Dead end", "KNOWN_DEAD_END"))
-        first, second = self.select(2)
+        first, second, novel = self.select(3)
         self.assertEqual(first["primary_exp_id"], valid)
         self.assertEqual(first["relation"], "EXTENDS")
         self.assertEqual(second["primary_exp_id"], dead_end)
         self.assertEqual(second["relation"], "PIVOTS_FROM")
+        self.assertEqual(novel["strategy"], "NOVEL_ROOT")
+        self.assertIsNone(novel["primary_exp_id"])
 
     def test_cli_emits_json_and_prioritizes_unlinked_literature(self):
         for title in ("Consolidation", "Replay", "Prototypes", "Distillation"):
@@ -166,13 +169,16 @@ class SelectorTests(unittest.TestCase):
         self.link(first, linked)
         before = self.db_path.read_bytes()
         proc = subprocess.run(
-            [sys.executable, selector.__file__, "--workspace", str(self.workspace), "--batch-size", "3"],
+            [sys.executable, selector.__file__, "--workspace", str(self.workspace), "--batch-size", "4"],
             check=True, capture_output=True, text=True,
         )
         slots = json.loads(proc.stdout)
-        self.assertEqual(slots, self.select())
+        self.assertEqual(slots, self.select(4))
         self.assertEqual(slots[2]["target_lit_id"], unlinked)
-        self.assertEqual(len({slot["primary_exp_id"] for slot in slots}), 3)
+        self.assertEqual(slots[3]["strategy"], "NOVEL_ROOT")
+        non_null = [slot["primary_exp_id"] for slot in slots if slot["primary_exp_id"] is not None]
+        self.assertEqual(len(non_null), 3)
+        self.assertEqual(len(set(non_null)), 3)
         self.assertEqual(self.db_path.read_bytes(), before)
 
     def test_combines_reserves_two_unused_seeds_from_different_lineages(self):
@@ -182,12 +188,13 @@ class SelectorTests(unittest.TestCase):
         sibling = self.experiment("Second branch", tier=2, score=0.7, parent=sibling_parent)
         self.experiment("Frontier", tier=3, score=0.8)
         right = self.experiment("Independent lineage", tier=2, score=0.6)
-        slots = self.select(4)
+        slots = self.select(5)
         combined = slots[2]
         self.assertEqual(slots[0]["primary_exp_id"], first)
         self.assertEqual(combined["relation"], "COMBINES")
         self.assertEqual((combined["primary_exp_id"], combined["secondary_exp_id"]), (left, right))
         self.assertEqual(slots[3]["primary_exp_id"], sibling)
+        self.assertEqual(slots[4]["strategy"], "NOVEL_ROOT")
         seeds = [
             slot[key] for slot in slots for key in ("primary_exp_id", "secondary_exp_id") if slot[key]
         ]
@@ -204,7 +211,7 @@ class SelectorTests(unittest.TestCase):
             "abort_reason": "BENCHMARK_OOM",
             "tiers": {"tier1": {"avg_accuracy": 0.4, "forgetting": 0.3, "plasticity_drop_task": 0}},
         }), encoding="utf-8")
-        second_phase = self.select()[2]
+        second_phase = self.select(4)[2]
         self.assertEqual(second_phase["primary_exp_id"], aborted)
         self.assertEqual(second_phase["relation"], "PIVOTS_FROM")
         self.assertEqual(second_phase["hints"], [
@@ -214,7 +221,25 @@ class SelectorTests(unittest.TestCase):
         telemetry = json.loads(path.read_text())
         telemetry["benchmark_mode"] = "synthetic"
         path.write_text(json.dumps(telemetry))
-        self.assertNotIn(aborted, [slot["primary_exp_id"] for slot in self.select()])
+        self.assertNotIn(aborted, [slot["primary_exp_id"] for slot in self.select(4)])
+
+    def test_reserves_novel_root_slot_for_batch_size_at_least_two(self):
+        best = self.experiment("Best", tier=2, score=0.7)
+        self.experiment("Second", tier=1, score=0.6)
+        single = self.select(1)
+        self.assertEqual([slot["strategy"] for slot in single], ["EXPLOIT"])
+        self.assertEqual(single[0]["primary_exp_id"], best)
+
+        pair = self.select(2)
+        self.assertEqual([slot["strategy"] for slot in pair], ["EXPLOIT", "NOVEL_ROOT"])
+        self.assertEqual(pair[0]["primary_exp_id"], best)
+        self.assertIsNone(pair[1]["primary_exp_id"])
+        self.assertIsNone(pair[1]["secondary_exp_id"])
+        self.assertEqual(pair[1]["relation"], "EXTENDS")
+
+        self.experiment("Another root", tier=1, score=0.5)
+        pair_next = self.select(2)
+        self.assertNotEqual(pair_next[1]["directive"], pair[1]["directive"])
 
 
 if __name__ == "__main__":

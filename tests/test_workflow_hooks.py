@@ -65,6 +65,32 @@ def test_parallel_session_claim_has_one_owner(tmp_path):
     assert exp["worker_session_id"] == ["worker-one", "worker-two"][decisions.index("allow")]
 
 
+def test_pre_tool_guard_native_stdout_filters_metadata(tmp_path, monkeypatch, capsys):
+    target = _experiment(tmp_path, "exp_0001")
+    sibling = _experiment(tmp_path, "exp_0002")
+    monkeypatch.setenv("AVGRS_WORKSPACE", str(tmp_path))
+
+    allow_payload = _pre_tool(
+        tmp_path,
+        "worker-one",
+        "[AVGRS_EXP_ID: exp_0001]\nImplement the learner.",
+        "read_file",
+        Path=str(target.relative_to(tmp_path)),
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(allow_payload)))
+    assert pre_tool_guard.main() == 0
+    allow_out = json.loads(capsys.readouterr().out)
+    assert allow_out["decision"] == "allow"
+    assert set(allow_out) <= {"decision", "reason", "permissionOverrides", "overwrite"}
+
+    deny_payload = _pre_tool(tmp_path, "worker-one", "", "edit_file", Path=str(sibling))
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(deny_payload)))
+    assert pre_tool_guard.main() == 0
+    deny_out = json.loads(capsys.readouterr().out)
+    assert deny_out["decision"] == "deny"
+    assert set(deny_out) <= {"decision", "reason", "permissionOverrides", "overwrite"}
+
+
 def test_stop_binds_and_uses_native_bounded_continuation(tmp_path, monkeypatch, capsys):
     _experiment(tmp_path, "exp_0001")
     monkeypatch.setenv("AVGRS_WORKSPACE", str(tmp_path))
@@ -81,7 +107,11 @@ def test_stop_binds_and_uses_native_bounded_continuation(tmp_path, monkeypatch, 
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
         assert stop_hook.main() == 0
         result = json.loads(capsys.readouterr().out)
-        assert result["attempts"] == attempt
+        assert set(result) <= {"decision", "reason"}
+        assert (
+            db_cli.get_experiment("exp_0001", workspace_root=tmp_path)["experiment"]["worker_attempts"]
+            == attempt
+        )
         assert result["decision"] == ("continue" if attempt < 5 else "allow")
         if attempt < 5:
             assert "Invalid learner" in result["reason"]

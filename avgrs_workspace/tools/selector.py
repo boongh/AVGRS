@@ -205,15 +205,18 @@ def select_batch_seeds(
                     return exp_id
         return None
 
+    reserve_novel = batch_size >= 2
+    branch_budget = batch_size - 1 if reserve_novel else batch_size
+
     exploit = next((seed for seed in by_quality if seed not in dead_ends), None)
-    if exploit is not None:
+    if exploit is not None and len(slots) < branch_budget:
         add_slot("EXPLOIT", exploit, relation=relation_for(exploit),
                  directive="Use the strongest completed benchmark evidence to guide the proposal.")
-    if len(slots) < batch_size and (seed := frontier_seed()) is not None:
+    if len(slots) < branch_budget and (seed := frontier_seed()) is not None:
         add_slot("EXPLORE_UCB", seed, relation=relation_for(seed),
                  directive="Explore this under-tested branch of the experiment graph.")
 
-    if len(slots) < batch_size:
+    if len(slots) < branch_budget:
         seed = frontier_seed()
         if seed is not None and prior_art is not None:
             add_slot("DIVERSITY_OR_PRIOR_ART", seed, lit=prior_art, relation=relation_for(seed),
@@ -236,9 +239,16 @@ def select_batch_seeds(
                 add_slot("DIVERSITY_OR_PRIOR_ART", seed, relation=relation_for(seed),
                          directive="Explore an additional frontier in the experiment graph.")
 
-    while len(slots) < batch_size and (seed := frontier_seed()) is not None:
+    while len(slots) < branch_budget and (seed := frontier_seed()) is not None:
         add_slot("EXPLORE_UCB", seed, relation=relation_for(seed),
                  directive="Explore this under-tested branch of the experiment graph.")
+    if reserve_novel:
+        root_count = sum(1 for exp_id in experiments if exp_id not in parents)
+        add_slot(
+            "NOVEL_ROOT",
+            directive="Propose a novel disconnected root mechanism orthogonal to existing experiments. Focus on: "
+            + _root_directive(root_count),
+        )
     return slots
 
 

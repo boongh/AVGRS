@@ -226,7 +226,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 return {"approved": True, "reason": "Ready for benchmark"}
             self.fail("The pending experiment must not be synthesized")
 
-        result = await self.run_workflow(fake_agent, poll_timeout_sec=0.04)
+        result = await self.run_workflow(fake_agent, batch_size=4, poll_timeout_sec=0.04)
         self.assertEqual(result["experiments"], {"exp_0005": "QUEUED"})
         self.assertIn("QUEUED", result["deferred"]["exp_0005"])
         self.assertTrue((self.root / "worktrees" / "exp_0005").is_dir())

@@ -10,7 +10,13 @@
 <body>
   <header class="masthead">
     <div class="wrap mast-inner">
-      <a class="wordmark" href="/" aria-label="AVGRS dashboard home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>AVGRS</a>
+      <div class="brand-nav">
+        <a class="wordmark" href="/" aria-label="AVGRS dashboard home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>AVGRS</a>
+        <nav class="mast-tabs" aria-label="Dashboard views">
+          <a class="mast-tab" href="/" aria-current="page">Overview</a>
+          <a class="mast-tab" href="/telemetry"><span class="tab-pulse" aria-hidden="true"></span>Telemetry</a>
+        </nav>
+      </div>
       <div class="sync">
         <span id="connection" class="connection" aria-live="off">Connecting…</span>
         <button type="button" id="refresh">Refresh</button>
@@ -57,6 +63,14 @@
           <tbody id="experiments"></tbody>
         </table>
       </div>
+    </section>
+    <section class="section" aria-labelledby="lit-title">
+      <div class="section-head">
+        <div class="title-group"><h2 id="lit-title">Literature reviews</h2><span id="literature-count" class="count"></span></div>
+        <label id="lit-filter-wrap" hidden><span class="sr-only">Filter literature reviews by category</span><select id="literature-filter"><option value="">All categories</option></select></label>
+      </div>
+      <div id="lit-empty" class="empty"><strong id="lit-empty-title">Loading literature…</strong><span id="lit-empty-detail"></span></div>
+      <div id="literature" class="runs"></div>
     </section>
   </main>
 </body>

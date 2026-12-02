@@ -133,3 +133,6 @@ Run `python3 -m pytest tests/` from the checkout root for the repository tests. 
 - Align literature search and ingestion across Antigravity, Codex, and OpenRouter, including source references and provenance.
 - Add exclusive GPU benchmark claims so multiple daemons cannot process the same ticket concurrently.
 - Improve GPU daemon crash recovery and reconciliation across benchmark tickets, Git references, telemetry, and SQLite. Until then, run only one GPU daemon per workspace.
+- Redesign failed-attempt recovery: currently `FAILED` and `IMPL_FAILED` experiments are never selected for retry, and `ABORTED` recovery is limited to narrow OOM/timeout fallback cases in `selector.py`.
+- Add per-tier GPU VRAM caps (e.g., tighter cap for Tier 1 Split-MNIST vs. Tiers 2–3 Split-CIFAR-10/100) instead of a single global `vram_cap_fraction`.
+- Add a Docker host RAM cap (`--memory`) to the benchmark container in `hidden_benchmark/daemon.py` so candidates cannot bypass the VRAM cap by caching datasets in CPU RAM.

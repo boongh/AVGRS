@@ -182,6 +182,12 @@ def main() -> int:
 
         native = is_native_payload(payload)
         code, response = evaluate_pre_tool(payload)
+        if native:
+            response = {
+                k: v
+                for k, v in response.items()
+                if k in {"decision", "reason", "permissionOverrides", "overwrite"}
+            }
         print(json.dumps(response))
         return 0 if native else code
     except Exception as exc:  # noqa: BLE001

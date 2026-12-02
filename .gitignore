@@ -19,3 +19,5 @@ avgrs_workspace/state/artifacts/experiments/*
 avgrs_workspace/state/artifacts/literature/*
 avgrs_workspace/state/reports/*
 avgrs_workspace/state/runs/
+
+avgrs-datasets/*

@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVGRS · Live Telemetry</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/telemetry.css">
+  <script src="/telemetry.js" defer></script>
+</head>
+<body class="telemetry-page">
+  <header class="masthead">
+    <div class="wrap mast-inner">
+      <div class="brand-nav">
+        <a class="wordmark" href="/" aria-label="AVGRS dashboard home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>AVGRS</a>
+        <nav class="mast-tabs" aria-label="Dashboard views">
+          <a class="mast-tab" href="/">Overview</a>
+          <a class="mast-tab" href="/telemetry" aria-current="page"><span class="tab-pulse" aria-hidden="true"></span>Telemetry</a>
+        </nav>
+      </div>
+      <div class="sync">
+        <span id="connection" class="connection" aria-live="off">Connecting…</span>
+        <button type="button" id="refresh">Refresh</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="ticker-bar" aria-label="Live research telemetry ticker">
+    <div class="ticker-lead">
+      <span id="ticker-live-pill" class="live-pill" data-tone="quiet"><i aria-hidden="true"></i>SIGNAL LOCK</span>
+      <span id="ticker-hb" class="ticker-hb tabular">DAEMON —</span>
+      <span id="ticker-delta-pill" class="delta-pill tabular" hidden>+0 NEW</span>
+    </div>
+    <div class="ticker-viewport">
+      <div id="ticker-track" class="ticker-track tabular"></div>
+    </div>
+  </div>
+
+  <main class="wrap cockpit">
+    <noscript><p class="notice">Enable JavaScript to load the live telemetry cockpit.</p></noscript>
+    <p class="notice" id="notice" role="status" hidden></p>
+
+    <section class="row-top" aria-label="Primary telemetry summary">
+      <article class="panel panel-ledger">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-mint" aria-hidden="true"></span><span>SWARM LEDGER · FUNNEL</span></div>
+          <span id="ledger-best-pill" class="hdr-pill tabular" data-tone="quiet">—</span>
+        </header>
+        <div class="panel-body ledger-body">
+          <div class="hero-stat">
+            <span id="ledger-hero-label" class="micro-lbl">BEST VERIFIED SCORE</span>
+            <div id="ledger-hero" class="hero-val tabular">—</div>
+            <div id="ledger-sub" class="micro-sub">Awaiting real-data evaluation…</div>
+          </div>
+
+          <div class="kpi-grid tabular">
+            <div class="kpi-cell"><span class="kpi-k">EXPERIMENTS</span><strong id="kpi-exps" class="kpi-v">—</strong></div>
+            <div class="kpi-cell"><span class="kpi-k">SWARM RUNS</span><strong id="kpi-runs" class="kpi-v">—</strong></div>
+            <div class="kpi-cell"><span class="kpi-k">GATE FAILS</span><strong id="kpi-gates" class="kpi-v">—</strong></div>
+            <div class="kpi-cell"><span class="kpi-k">WORKTREES</span><strong id="kpi-worktrees" class="kpi-v">—</strong></div>
+          </div>
+
+          <div class="stack-wrap">
+            <div class="stack-head"><span class="micro-lbl">STATUS DISTRIBUTION</span><span id="ledger-db-health" class="micro-lbl tabular">—</span></div>
+            <div id="status-stack-bar" class="stack-bar" aria-label="Experiment status distribution"></div>
+            <div id="status-legend" class="stack-legend tabular"></div>
+          </div>
+
+          <div class="funnel-wrap">
+            <span class="micro-lbl">TIER PROGRESSION FUNNEL</span>
+            <div id="tier-funnel" class="tier-funnel tabular"></div>
+          </div>
+
+          <div class="ledger-foot tabular">
+            <span>PEAK VRAM <strong id="ledger-vram">—</strong></span>
+            <span>GPU WALL <strong id="ledger-wall">—</strong></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel panel-pipeline">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-emerald" aria-hidden="true"></span><span>LIVE FLOW · 5-STAGE PARALLEL SCREENING</span></div>
+          <span id="pipeline-mode-pill" class="hdr-pill tabular" data-tone="quiet">—</span>
+        </header>
+        <div class="panel-body pipeline-body">
+          <div id="pipeline-run-strip" class="pipeline-strip tabular">Awaiting swarm snapshot…</div>
+          <div class="pipeline-svg-wrap">
+            <svg id="pipeline-svg" viewBox="0 0 760 156" role="img" aria-label="Five-stage continual learning research pipeline"></svg>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel panel-radar">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-amber" aria-hidden="true"></span><span>PHASE PORTRAIT · RADAR</span></div>
+          <span id="phase-mode-pill" class="hdr-pill tabular" data-tone="quiet">—</span>
+        </header>
+        <div class="panel-body radar-body">
+          <div class="canvas-box radar-canvas-box">
+            <canvas id="canvas-phase"></canvas>
+          </div>
+          <dl class="micro-table tabular">
+            <div><dt>DAEMON</dt><dd id="radar-daemon">—</dd></div>
+            <div><dt>QUEUE</dt><dd id="radar-queue">—</dd></div>
+            <div><dt>DONE TICKETS</dt><dd id="radar-done">—</dd></div>
+            <div><dt>MAX VRAM</dt><dd id="radar-vram">—</dd></div>
+            <div><dt>AVG / WALL</dt><dd id="radar-wall">—</dd></div>
+            <div><dt>GRAPH LINKS</dt><dd id="radar-graph">—</dd></div>
+          </dl>
+        </div>
+      </article>
+    </section>
+
+    <section id="middle-tier" class="row-hero" aria-label="Neural manifold and live experiments">
+      <svg id="tether-overlay" aria-hidden="true">
+        <defs>
+          <filter id="tether-glow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="2.4" result="blur"/>
+            <feMerge>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+        </defs>
+        <path id="callout-leader" class="callout-leader" d=""/>
+        <circle id="callout-node" class="callout-node" cx="-20" cy="-20" r="3"/>
+
+        <g class="tether-group" data-idx="0">
+          <circle id="tether-halo-0" class="tether-halo" cx="-20" cy="-20" r="7"/>
+          <circle id="tether-src-0" class="tether-src" cx="-20" cy="-20" r="3.2"/>
+          <path id="tether-path-0" class="tether-path" data-tone="live" d=""/>
+          <circle id="tether-dot-0" class="tether-dot" cx="-20" cy="-20" r="3.2"/>
+        </g>
+        <g class="tether-group" data-idx="1">
+          <circle id="tether-halo-1" class="tether-halo" cx="-20" cy="-20" r="7"/>
+          <circle id="tether-src-1" class="tether-src" cx="-20" cy="-20" r="3.2"/>
+          <path id="tether-path-1" class="tether-path" data-tone="live" d=""/>
+          <circle id="tether-dot-1" class="tether-dot" cx="-20" cy="-20" r="3.2"/>
+        </g>
+        <g class="tether-group" data-idx="2">
+          <circle id="tether-halo-2" class="tether-halo" cx="-20" cy="-20" r="7"/>
+          <circle id="tether-src-2" class="tether-src" cx="-20" cy="-20" r="3.2"/>
+          <path id="tether-path-2" class="tether-path" data-tone="warn" d=""/>
+          <circle id="tether-dot-2" class="tether-dot" cx="-20" cy="-20" r="3.2"/>
+        </g>
+        <g class="tether-group" data-idx="3">
+          <circle id="tether-halo-3" class="tether-halo" cx="-20" cy="-20" r="7"/>
+          <circle id="tether-src-3" class="tether-src" cx="-20" cy="-20" r="3.2"/>
+          <path id="tether-path-3" class="tether-path" data-tone="error" d=""/>
+          <circle id="tether-dot-3" class="tether-dot" cx="-20" cy="-20" r="3.2"/>
+        </g>
+      </svg>
+
+      <article class="panel panel-dark panel-torus">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr panel-hdr-dark">
+          <div class="hdr-left"><span class="dot dot-mint" aria-hidden="true"></span><span>NEURAL MANIFOLD · 2,800-STRAND TORUS</span></div>
+          <span id="torus-lock-pill" class="hdr-meta tabular">PARAM SHELL · TIERS 1–3</span>
+        </header>
+        <div class="torus-chamber">
+          <div class="torus-label-tl">
+            <span class="tl-title">CONTINUAL MANIFOLD</span>
+            <span id="torus-sub-status" class="tl-sub tabular">2,800 GEODESICS · 136 FLUX RAYS</span>
+          </div>
+          <div class="torus-label-tr tabular">
+            SPIN <span id="torus-angle">114.1</span>° · AXIS LOCK
+          </div>
+          <div class="canvas-box torus-canvas-box">
+            <canvas id="canvas-torus"></canvas>
+          </div>
+          <aside id="torus-callout" class="torus-callout tabular" aria-label="Focused experiment callout">
+            <div id="tc-head" class="tc-head">FOCUSED TARGET · —</div>
+            <div id="tc-body" class="tc-body">No experiments indexed</div>
+            <div id="tc-meta" class="tc-meta">Awaiting state snapshot</div>
+          </aside>
+          <div id="torus-signal-box" class="torus-signal-box tabular">
+            <div id="ts-line1" class="ts-line">SIGNAL LOCK · —</div>
+            <div id="ts-line2" class="ts-sub">HEARTBEAT — · QUEUE —</div>
+          </div>
+          <div id="torus-foot" class="torus-foot tabular">
+            <span>MANIFOLD SYNC</span>
+            <span>READY</span>
+          </div>
+        </div>
+      </article>
+
+      <div class="hero-right">
+        <article class="panel panel-feed">
+          <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <header class="panel-hdr">
+            <div class="hdr-left"><span class="dot dot-emerald" aria-hidden="true"></span><span>LIVE EXPERIMENTS &amp; BRANCHES · SIGNAL FEED</span></div>
+            <span id="feed-count-pill" class="hdr-pill tabular" data-tone="quiet">0 LINKED</span>
+          </header>
+          <div class="panel-body feed-body">
+            <div id="feed-cards" class="feed-cards" role="list"></div>
+            <div id="feed-more" class="feed-more tabular" hidden></div>
+          </div>
+        </article>
+
+        <article class="panel panel-inspector">
+          <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <header class="panel-hdr">
+            <div class="hdr-left"><span class="dot dot-cyan" aria-hidden="true"></span><span>TELEMETRY INSPECTOR · LOSS &amp; TASK MATRIX</span></div>
+            <div class="hdr-right">
+              <span id="insp-exp-pill" class="hdr-pill tabular" data-tone="quiet">—</span>
+              <div id="tier-tabs" class="tier-tabs" role="group" aria-label="Benchmark tier selector">
+                <button type="button" class="tier-btn" data-tier="tier1">T1</button>
+                <button type="button" class="tier-btn" data-tier="tier2">T2</button>
+                <button type="button" class="tier-btn" data-tier="tier3">T3</button>
+              </div>
+            </div>
+          </header>
+          <div class="panel-body insp-body">
+            <div id="insp-metrics" class="insp-metrics tabular"></div>
+            <p id="insp-error-banner" class="insp-error-banner" hidden></p>
+            <div class="insp-split">
+              <div class="insp-pane">
+                <div id="loss-pane-title" class="sub-hdr tabular">LOSS OSCILLOSCOPE / TIER READINESS</div>
+                <div class="canvas-box insp-canvas-box">
+                  <canvas id="canvas-loss"></canvas>
+                </div>
+              </div>
+              <div class="insp-pane">
+                <div id="matrix-pane-title" class="sub-hdr tabular">T×T TASK ACCURACY / ARTIFACT AUDIT</div>
+                <div id="accuracy-matrix-wrap" class="accuracy-matrix-wrap tabular"></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="row-bottom" aria-label="Lineage topology, live trace, and kernel matrix">
+      <article class="panel panel-topology">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-emerald" aria-hidden="true"></span><span>LINEAGE TOPOLOGY &amp; KNOWLEDGE MAP</span></div>
+          <span id="topo-pill" class="hdr-pill tabular" data-tone="quiet">0 EDGES</span>
+        </header>
+        <div class="panel-body topo-body">
+          <div class="canvas-box topo-canvas-box">
+            <canvas id="canvas-topology"></canvas>
+          </div>
+          <div class="topo-legend tabular">
+            <span class="leg-item"><i class="leg-swatch sw-extends" aria-hidden="true"></i>EXTENDS</span>
+            <span class="leg-item"><i class="leg-swatch sw-pivots" aria-hidden="true"></i>PIVOTS</span>
+            <span class="leg-item"><i class="leg-swatch sw-combines" aria-hidden="true"></i>COMBINES</span>
+            <span class="leg-item"><i class="leg-swatch sw-run" aria-hidden="true"></i>SWARM RUN</span>
+            <span class="leg-item"><i class="leg-swatch sw-lit" aria-hidden="true"></i>LITERATURE</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel panel-dark panel-trace">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr panel-hdr-dark">
+          <div class="hdr-left"><span class="dot dot-mint" aria-hidden="true"></span><span>LIVE SIGNAL TRACE · $ tail -f avgrs.events</span></div>
+          <div class="hdr-right">
+            <span id="trace-count" class="hdr-meta tabular">0 EVENTS</span>
+            <button type="button" id="trace-pause" class="trace-btn">Pause</button>
+          </div>
+        </header>
+        <div class="trace-console">
+          <ul id="trace-log" class="trace-log tabular" aria-live="polite"></ul>
+        </div>
+      </article>
+
+      <article class="panel panel-matrix">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-amber" aria-hidden="true"></span><span>KERNEL MATRIX · GUARDRAILS</span></div>
+          <span id="matrix-pill" class="hdr-pill tabular" data-tone="quiet">8 PROBES</span>
+        </header>
+        <div class="panel-body matrix-body">
+          <div class="canvas-box matrix-canvas-box">
+            <canvas id="canvas-matrix"></canvas>
+          </div>
+          <ul id="system-checks" class="system-checks tabular"></ul>
+        </div>
+      </article>
+    </section>
+
+    <section class="row-literature" aria-label="Synthesized literature reviews">
+      <article class="panel panel-literature">
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <header class="panel-hdr">
+          <div class="hdr-left"><span class="dot dot-emerald" aria-hidden="true"></span><span>LITERATURE BANK · SYNTHESIZED REVIEWS &amp; DEAD ENDS</span></div>
+          <div class="hdr-right">
+            <div id="lit-cat-pills" class="lit-cat-pills tabular"></div>
+            <span id="lit-bank-pill" class="hdr-pill tabular" data-tone="quiet">0 REVIEWS</span>
+          </div>
+        </header>
+        <div class="panel-body lit-bank-body">
+          <div id="lit-cards" class="lit-grid"></div>
+        </div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
