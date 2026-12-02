@@ -34,7 +34,8 @@ PROPOSAL_SCHEMA = {
     "type": "object",
     "properties": PROPOSAL_PROPERTIES,
     "required": [
-        key for key in PROPOSAL_PROPERTIES
+        key
+        for key in PROPOSAL_PROPERTIES
         if key not in {"parent_exp_id", "secondary_parent_exp_id"}
     ],
 }
@@ -87,8 +88,13 @@ class RunStatus:
         self.exp_slots = {}
         self.branches = {}
         self.data = {
-            "version": 1, "run_id": run_id, "harness": harness, "mode": mode,
-            "state": "active", "phase": "Preflight", "started_at": time.time(),
+            "version": 1,
+            "run_id": run_id,
+            "harness": harness,
+            "mode": mode,
+            "state": "active",
+            "phase": "Preflight",
+            "started_at": time.time(),
         }
 
     def publish(self):
@@ -97,10 +103,16 @@ class RunStatus:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self.path.parent, delete=False, suffix=".tmp",
+                mode="w",
+                encoding="utf-8",
+                dir=self.path.parent,
+                delete=False,
+                suffix=".tmp",
             ) as stream:
                 tmp_path = Path(stream.name)
-                json.dump({**self.data, "branches": list(self.branches.values())}, stream)
+                json.dump(
+                    {**self.data, "branches": list(self.branches.values())}, stream
+                )
             tmp_path.replace(self.path)
             self.write_failed = False
         except OSError:
@@ -122,11 +134,16 @@ class RunStatus:
         self.publish()
 
     def select(self, slots):
-        self.branches.update({
-            slot["slot_index"]: {
-                "slot": slot["slot_index"], "strategy": slot["strategy"], "stage": "research_pending",
-            } for slot in slots
-        })
+        self.branches.update(
+            {
+                slot["slot_index"]: {
+                    "slot": slot["slot_index"],
+                    "strategy": slot["strategy"],
+                    "stage": "research_pending",
+                }
+                for slot in slots
+            }
+        )
         self.publish()
 
     def branch(self, slot, stage, exp_id=None):
@@ -141,10 +158,12 @@ class RunStatus:
         self.branch(self.exp_slots[exp_id], stage)
 
     def track_synthesis(self, exp_ids):
-        self.select([
-            {"slot_index": slot, "strategy": "SYNTHESIS"}
-            for slot, _ in enumerate(exp_ids, 1)
-        ])
+        self.select(
+            [
+                {"slot_index": slot, "strategy": "SYNTHESIS"}
+                for slot, _ in enumerate(exp_ids, 1)
+            ]
+        )
         for slot, exp_id in enumerate(exp_ids, 1):
             self.branch(slot, "synthesis_pending", exp_id=exp_id)
 
@@ -172,7 +191,12 @@ class ResearchBatch:
         self.config = self.cli("_common")
         self.paths = {key: Path(value) for key, value in self.config["paths"].items()}
         self.db_path = self.paths["db_path"]
-        self.live = RunStatus(self.paths["state_dir"], runtime.get("harness", "unknown"), self.mode, self.log)
+        self.live = RunStatus(
+            self.paths["state_dir"],
+            runtime.get("harness", "unknown"),
+            self.mode,
+            self.log,
+        )
         self.deferred = {}
         self.issues = {}
 
@@ -183,17 +207,31 @@ class ResearchBatch:
     def cli(self, tool, *options, stdin=None):
         command = [sys.executable, str(self.root / "tools" / f"{tool}.py"), *options]
         result = subprocess.run(
-            command, cwd=self.root, capture_output=True, encoding="utf-8", input=stdin,
-            errors="replace", env={**self.child_env, "PYTHONIOENCODING": "utf-8",
-                                   "AVGRS_WORKSPACE": str(self.root)},
+            command,
+            cwd=self.root,
+            capture_output=True,
+            encoding="utf-8",
+            input=stdin,
+            errors="replace",
+            env={
+                **self.child_env,
+                "PYTHONIOENCODING": "utf-8",
+                "AVGRS_WORKSPACE": str(self.root),
+            },
         )
         if result.returncode:
-            detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+            detail = (
+                result.stderr.strip()
+                or result.stdout.strip()
+                or f"exit {result.returncode}"
+            )
             raise RuntimeError(f"{tool} {options[0] if options else ''}: {detail}")
         return json.loads(result.stdout)
 
     def rows(self, sql, parameters=()):
-        with closing(sqlite3.connect(self.db_path.as_uri() + "?mode=ro", uri=True)) as conn:
+        with closing(
+            sqlite3.connect(self.db_path.as_uri() + "?mode=ro", uri=True)
+        ) as conn:
             conn.row_factory = sqlite3.Row
             return [dict(row) for row in conn.execute(sql, parameters)]
 
@@ -202,7 +240,8 @@ class ResearchBatch:
             return {}
         placeholders = ", ".join("?" for _ in exp_ids)
         rows = self.rows(
-            f"SELECT exp_id, status FROM experiments WHERE exp_id IN ({placeholders})", exp_ids,
+            f"SELECT exp_id, status FROM experiments WHERE exp_id IN ({placeholders})",
+            exp_ids,
         )
         return {row["exp_id"]: row["status"] for row in rows}
 
@@ -219,14 +258,26 @@ class ResearchBatch:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as stream:
             stream.write(reason + "\n")
-        stored_path = path.relative_to(self.root) if path.is_relative_to(self.root) else path
-        self.cli("db_cli", "set-status", "--exp-id", exp_id, "--status", status,
-                 "--error-log-path", stored_path.as_posix())
+        stored_path = (
+            path.relative_to(self.root) if path.is_relative_to(self.root) else path
+        )
+        self.cli(
+            "db_cli",
+            "set-status",
+            "--exp-id",
+            exp_id,
+            "--status",
+            status,
+            "--error-log-path",
+            stored_path.as_posix(),
+        )
 
     def preflight(self):
         if not (self.paths["workspace_dir"] / ".git").exists():
-            raise RuntimeError(f"Initialize the inner repository first: cd {self.root} and run "
-                               "bash tools/init_workspace.sh")
+            raise RuntimeError(
+                f"Initialize the inner repository first: cd {self.root} and run "
+                "bash tools/init_workspace.sh"
+            )
         self.cli("db_cli", "init")
         ttl = self.config["heartbeat_ttl_sec"]
         try:
@@ -242,7 +293,11 @@ class ResearchBatch:
     async def call_agent(self, type_name, role, model, schema, prompt, **context):
         try:
             return await self.agent(
-                prompt, type_name=type_name, role=role, model=model, schema=schema,
+                prompt,
+                type_name=type_name,
+                role=role,
+                model=model,
+                schema=schema,
                 context=context,
             ), None
         except Exception as exc:
@@ -255,7 +310,8 @@ class ResearchBatch:
             seeds = [slot["primary_exp_id"], slot["secondary_exp_id"]]
             contexts = [
                 self.cli("db_cli", "context", "--exp-id", exp_id, "--hops", "2")
-                for exp_id in seeds if exp_id
+                for exp_id in seeds
+                if exp_id
             ]
             target_lit = literature.get(slot["target_lit_id"])
             baseline = self.paths["workspace_dir"] / "src"
@@ -263,7 +319,9 @@ class ResearchBatch:
             if slot["strategy"] == "NOVEL_ROOT":
                 existing = [
                     row["title"]
-                    for row in self.rows("SELECT title FROM experiments ORDER BY exp_id DESC LIMIT 20")
+                    for row in self.rows(
+                        "SELECT title FROM experiments ORDER BY exp_id DESC LIMIT 20"
+                    )
                 ]
                 orthogonal_line = f"Existing experiments to stay orthogonal to: {json.dumps(existing)}\n"
             prompt = (
@@ -282,7 +340,11 @@ class ResearchBatch:
                 "Use read-only tools and return one proposal via finish. The script registers it."
             )
             proposal, _ = await self.call_agent(
-                "avgrs-researcher", role, "pro", PROPOSAL_SCHEMA, prompt,
+                "avgrs-researcher",
+                role,
+                "pro",
+                PROPOSAL_SCHEMA,
+                prompt,
                 seed_ids=[seed for seed in seeds if seed],
             )
             return slot, proposal
@@ -304,25 +366,43 @@ class ResearchBatch:
                 hypothesis = proposal["hypothesis"].strip()
                 markdown = proposal["hypothesis_markdown"].strip()
                 if not all((title, hypothesis, markdown)):
-                    raise ValueError("Title, hypothesis, and hypothesis_markdown are required")
+                    raise ValueError(
+                        "Title, hypothesis, and hypothesis_markdown are required"
+                    )
                 primary, secondary = slot["primary_exp_id"], slot["secondary_exp_id"]
                 relation = slot["relation"]
-                if (proposal.get("parent_exp_id"), proposal.get("secondary_parent_exp_id"),
-                        proposal["relation"]) != (primary, secondary, relation):
-                    raise ValueError("Proposal parents or relation differ from the assigned slot")
+                if (
+                    proposal.get("parent_exp_id"),
+                    proposal.get("secondary_parent_exp_id"),
+                    proposal["relation"],
+                ) != (primary, secondary, relation):
+                    raise ValueError(
+                        "Proposal parents or relation differ from the assigned slot"
+                    )
                 lit_ids = set(proposal["lit_ids"])
                 if slot["target_lit_id"]:
                     lit_ids.add(slot["target_lit_id"])
                 if unknown := lit_ids.difference(literature):
-                    raise ValueError(f"Unknown literature IDs: {', '.join(sorted(unknown))}")
+                    raise ValueError(
+                        f"Unknown literature IDs: {', '.join(sorted(unknown))}"
+                    )
                 description = " ".join([title, *proposal["mechanism_tags"]])
                 tokens = set(re.findall(r"\w+", description.casefold()))
-                if any(len(tokens & prior) / max(1, len(tokens | prior)) > 0.7
-                       for prior in accepted_tokens):
-                    raise ValueError("Proposal overlaps an earlier proposal in this batch")
+                if any(
+                    len(tokens & prior) / max(1, len(tokens | prior)) > 0.7
+                    for prior in accepted_tokens
+                ):
+                    raise ValueError(
+                        "Proposal overlaps an earlier proposal in this batch"
+                    )
                 options = [
-                    "propose", f"--title={title}", f"--hypothesis={hypothesis}",
-                    "--unique-title", "--relation", relation, f"--rationale={proposal['rationale']}",
+                    "propose",
+                    f"--title={title}",
+                    f"--hypothesis={hypothesis}",
+                    "--unique-title",
+                    "--relation",
+                    relation,
+                    f"--rationale={proposal['rationale']}",
                 ]
                 if primary:
                     options += ["--parent", primary]
@@ -336,7 +416,14 @@ class ResearchBatch:
                 path = self.artifact(exp_id, "HYPOTHESIS.md")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(markdown + "\n", encoding="utf-8")
-                self.cli("worktree_cli", "create", "--exp-id", exp_id, "--hypothesis-file", str(path))
+                self.cli(
+                    "worktree_cli",
+                    "create",
+                    "--exp-id",
+                    exp_id,
+                    "--hypothesis-file",
+                    str(path),
+                )
                 self.live.experiment(exp_id, "worker_pending")
             except Exception as exc:
                 if exp_id is None:
@@ -351,7 +438,10 @@ class ResearchBatch:
         self.live.experiment(exp_id, "implementing")
         worktree = self.paths["worktrees_dir"] / exp_id
         _, error = await self.call_agent(
-            "avgrs-worker", f"Worker {exp_id}", "flash", {"type": "string"},
+            "avgrs-worker",
+            f"Worker {exp_id}",
+            "flash",
+            {"type": "string"},
             f"[AVGRS_EXP_ID: {exp_id}]\n"
             f"Implement the hypothesis in {worktree / 'HYPOTHESIS.md'} within {worktree}. "
             "Call finish with a short account of the changes to trigger the Stop checks.",
@@ -359,29 +449,44 @@ class ResearchBatch:
         )
         status = self.statuses([exp_id]).get(exp_id)
         if status == "IN_PROGRESS":
-            self.fail(exp_id, "IMPL_FAILED", error or "Worker ended without passing the Stop gate")
-        self.live.experiment(exp_id, "verifier_pending" if status == "IMPL_READY"
-                             else "implementation_failed")
+            self.fail(
+                exp_id,
+                "IMPL_FAILED",
+                error or "Worker ended without passing the Stop gate",
+            )
+        self.live.experiment(
+            exp_id,
+            "verifier_pending" if status == "IMPL_READY" else "implementation_failed",
+        )
         return exp_id
 
     async def verify_and_queue(self, exp_id):
         self.live.experiment(exp_id, "verifying")
         try:
-            diff = self.cli("worktree_cli", "export-diff", "--exp-id", exp_id, "--commit")
+            diff = self.cli(
+                "worktree_cli", "export-diff", "--exp-id", exp_id, "--commit"
+            )
             if not diff["has_changes"]:
                 raise ValueError("Candidate diff is empty")
             review_path = Path(diff["review_diff_path"])
             commit_hash = diff["commit_hash"]
             review, error = await self.call_agent(
-                "avgrs-verifier", f"Verifier {exp_id}", "pro", VERIFY_SCHEMA,
+                "avgrs-verifier",
+                f"Verifier {exp_id}",
+                "pro",
+                VERIFY_SCHEMA,
                 f"Review {review_path} for commit {commit_hash} against {self.artifact(exp_id, 'HYPOTHESIS.md')}. "
                 "Return approval and concrete reasoning via finish. The script submits "
                 "approved candidates to the host daemon.",
-                exp_id=exp_id, review_file=review_path.name,
+                exp_id=exp_id,
+                review_file=review_path.name,
             )
             decision = {
-                "exp_id": exp_id, "commit_hash": commit_hash, "source_entry": "src/candidate.py",
-                "review_file": review_path.name, "approved": (review or {}).get("approved") is True,
+                "exp_id": exp_id,
+                "commit_hash": commit_hash,
+                "source_entry": "src/candidate.py",
+                "review_file": review_path.name,
+                "approved": (review or {}).get("approved") is True,
                 "reason": error or (review or {}).get("reason") or "",
             }
             record = self.artifact(exp_id, "verification.json")
@@ -398,7 +503,9 @@ class ResearchBatch:
 
         self.live.experiment(exp_id, "submitting")
         try:
-            self.cli("submit_benchmark", "--exp-id", exp_id, "--approved-commit", commit_hash)
+            self.cli(
+                "submit_benchmark", "--exp-id", exp_id, "--approved-commit", commit_hash
+            )
         except Exception as exc:
             status = self.statuses([exp_id]).get(exp_id)
             if status not in (BENCHMARK_TERMINAL | {"QUEUED", "RUNNING"}):
@@ -419,15 +526,23 @@ class ResearchBatch:
         waiting = list(queued)
         while waiting:
             statuses = self.statuses(waiting)
-            waiting = [exp_id for exp_id in waiting if statuses.get(exp_id) not in BENCHMARK_TERMINAL]
+            waiting = [
+                exp_id
+                for exp_id in waiting
+                if statuses.get(exp_id) not in BENCHMARK_TERMINAL
+            ]
             if not waiting:
                 return
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 for exp_id in waiting:
-                    self.deferred[exp_id] = f"Daemon status {statuses.get(exp_id)} at poll timeout"
+                    self.deferred[exp_id] = (
+                        f"Daemon status {statuses.get(exp_id)} at poll timeout"
+                    )
                     self.live.experiment(exp_id, "benchmark_deferred")
-                self.log(f"Poll timed out; retained live worktrees: {', '.join(waiting)}")
+                self.log(
+                    f"Poll timed out; retained live worktrees: {', '.join(waiting)}"
+                )
                 return
             await asyncio.sleep(min(poll_sec, remaining))
 
@@ -435,10 +550,15 @@ class ResearchBatch:
         if status != "FAILED":
             return status in SYNTHESIS_STATUSES
         try:
-            telemetry = json.loads(self.artifact(exp_id, "telemetry.json").read_text(encoding="utf-8"))
+            telemetry = json.loads(
+                self.artifact(exp_id, "telemetry.json").read_text(encoding="utf-8")
+            )
         except (OSError, ValueError):
             return True
-        return not isinstance(telemetry, dict) or telemetry.get("benchmark_mode") != "synthetic"
+        return (
+            not isinstance(telemetry, dict)
+            or telemetry.get("benchmark_mode") != "synthetic"
+        )
 
     async def synthesize(self, item, *, run_id=None):
         exp_id, status = item
@@ -446,7 +566,10 @@ class ResearchBatch:
         directory = self.artifact(exp_id, "HYPOTHESIS.md").parent
         run_context = f" Benchmark run ID: {run_id}." if run_id else ""
         result, error = await self.call_agent(
-            "avgrs-synthesizer", f"Synthesizer {exp_id}", "flash", SYNTH_SCHEMA,
+            "avgrs-synthesizer",
+            f"Synthesizer {exp_id}",
+            "flash",
+            SYNTH_SCHEMA,
             f"Experiment {exp_id} ended with {status}.{run_context} Read the available HYPOTHESIS.md, "
             f"candidate.diff, telemetry.json, and error.log in {directory}. Return a Markdown "
             "writeup and any generalizable literature or dead ends via finish. Distinguish "
@@ -465,8 +588,12 @@ class ResearchBatch:
         path = self.artifact(exp_id, "writeup.md")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            (writeup or f"# {exp_id}\n\nOutcome: {status}. See the available experiment artifacts.")
-            + "\n", encoding="utf-8",
+            (
+                writeup
+                or f"# {exp_id}\n\nOutcome: {status}. See the available experiment artifacts."
+            )
+            + "\n",
+            encoding="utf-8",
         )
         self.cli("db_cli", "finalize", "--exp-id", exp_id, "--status", status)
         literature = result.get("literature", [])
@@ -474,17 +601,35 @@ class ResearchBatch:
             item["category"] == "KNOWN_DEAD_END" for item in literature
         ):
             error_path = self.artifact(exp_id, "error.log")
-            detail = error_path.read_text(encoding="utf-8", errors="replace") if error_path.is_file() else ""
-            summary = " ".join(detail.split())[:700] or "The implementation did not pass the worker gate."
-            literature = [*literature, {
-                "title": f"{exp_id} implementation failure",
-                "category": "KNOWN_DEAD_END",
-                "summary": f"Specific to this implementation: {summary}",
-            }]
+            detail = (
+                error_path.read_text(encoding="utf-8", errors="replace")
+                if error_path.is_file()
+                else ""
+            )
+            summary = (
+                " ".join(detail.split())[:700]
+                or "The implementation did not pass the worker gate."
+            )
+            literature = [
+                *literature,
+                {
+                    "title": f"{exp_id} implementation failure",
+                    "category": "KNOWN_DEAD_END",
+                    "summary": f"Specific to this implementation: {summary}",
+                },
+            ]
         for item in literature:
-            lit = self.cli("db_cli", "add-lit", f"--title={item['title']}",
-                           "--category", item["category"], f"--summary={item['summary']}")
-            self.cli("db_cli", "link-lit", "--exp-id", exp_id, "--lit-id", lit["lit_id"])
+            lit = self.cli(
+                "db_cli",
+                "add-lit",
+                f"--title={item['title']}",
+                "--category",
+                item["category"],
+                f"--summary={item['summary']}",
+            )
+            self.cli(
+                "db_cli", "link-lit", "--exp-id", exp_id, "--lit-id", lit["lit_id"]
+            )
 
     def persist_synthesis(self, synthesis):
         try:
@@ -505,7 +650,9 @@ class ResearchBatch:
             self.live.experiment(exp_id, "cleanup_failed")
             self.record_issue(exp_id, f"Cleanup failed: {exc}")
         else:
-            self.live.experiment(exp_id, "finished" if synthesis_saved else "synthesis_save_failed")
+            self.live.experiment(
+                exp_id, "finished" if synthesis_saved else "synthesis_save_failed"
+            )
 
     async def renew_synthesis(self, keys):
         while True:
@@ -527,7 +674,9 @@ class ResearchBatch:
                 # Implementation or verification can fail before a benchmark is submitted.
                 saved = True
                 if self.should_synthesize(exp_id, status):
-                    saved = self.persist_synthesis(await self.synthesize((exp_id, status)))
+                    saved = self.persist_synthesis(
+                        await self.synthesize((exp_id, status))
+                    )
                 self.cleanup_experiment(exp_id, synthesis_saved=saved)
                 return
             if claimed.get("pending"):
@@ -556,7 +705,9 @@ class ResearchBatch:
             if not job["saved"]:
                 result = None
                 if self.should_synthesize(exp_id, job["status"]):
-                    _, _, result, error = await self.synthesize((exp_id, job["status"]), run_id=job["run_id"])
+                    _, _, result, error = await self.synthesize(
+                        (exp_id, job["status"]), run_id=job["run_id"]
+                    )
                     if error or result is None:
                         raise RuntimeError(error or "Synthesizer returned no result")
                 update("save", payload=result)
@@ -565,7 +716,9 @@ class ResearchBatch:
             self.live.experiment(exp_id, "finished")
         except (Exception, asyncio.CancelledError) as exc:
             with suppress(OSError, RuntimeError, ValueError):
-                update("release", payload=str(exc) if isinstance(exc, Exception) else None)
+                update(
+                    "release", payload=str(exc) if isinstance(exc, Exception) else None
+                )
             raise
         finally:
             heartbeat.cancel()
@@ -586,14 +739,20 @@ class ResearchBatch:
             async def finish(exp_id):
                 if exp_id in statuses:
                     async with capacity:
-                        await self.finish_experiment(exp_id, statuses[exp_id], queued_only=True)
+                        await self.finish_experiment(
+                            exp_id, statuses[exp_id], queued_only=True
+                        )
 
             if exp_ids:
                 await self.parallel(exp_ids, finish)
             if not self.options.get("watch_synthesis"):
                 if self.options.get("report"):
                     self.log(self.cli("report"))
-                return {"experiments": statuses, "deferred": self.deferred, "issues": self.issues}
+                return {
+                    "experiments": statuses,
+                    "deferred": self.deferred,
+                    "issues": self.issues,
+                }
             await asyncio.sleep(positive_number(self.options, "poll_sec", 5))
             self.live.branches.clear()
             self.live.exp_slots.clear()
@@ -624,7 +783,9 @@ class ResearchBatch:
         heartbeat = asyncio.create_task(self.live.pulse())
         outcome = "failed"
         try:
-            if self.options.get("synthesis_only") or self.options.get("watch_synthesis"):
+            if self.options.get("synthesis_only") or self.options.get(
+                "watch_synthesis"
+            ):
                 result = await self.run_synthesis()
             else:
                 result = await self.run_batch()
@@ -658,16 +819,23 @@ class ResearchBatch:
         self.log(f"Selected {len(slots)} research slots")
 
         self.phase("Research & Propose (Parallel)")
-        literature = {row["lit_id"]: row for row in self.rows(
-            "SELECT * FROM literature ORDER BY created_at DESC, lit_id DESC",
-        )}
-        dead_ends = [row for row in literature.values() if row["category"] == "KNOWN_DEAD_END"][:12]
+        literature = {
+            row["lit_id"]: row
+            for row in self.rows(
+                "SELECT * FROM literature ORDER BY created_at DESC, lit_id DESC",
+            )
+        }
+        dead_ends = [
+            row for row in literature.values() if row["category"] == "KNOWN_DEAD_END"
+        ][:12]
 
         async def research(slot):
             index = slot["slot_index"]
             self.live.branch(index, "researching")
             result = await self.research(slot, dead_ends, literature)
-            self.live.branch(index, "proposal_ready" if result[1] is not None else "research_failed")
+            self.live.branch(
+                index, "proposal_ready" if result[1] is not None else "research_failed"
+            )
             return result
 
         results = await self.parallel(slots, research) if slots else []
@@ -687,12 +855,18 @@ class ResearchBatch:
 
         if self.options.get("report"):
             self.log(self.cli("report"))
-        return {"experiments": statuses, "deferred": self.deferred, "issues": self.issues}
+        return {
+            "experiments": statuses,
+            "deferred": self.deferred,
+            "issues": self.issues,
+        }
 
     async def run_staged(self, registered, poll_sec, timeout_sec):
         self.phase("Implement (Workers)")
         prepared = self.statuses(registered)
-        workers = [exp_id for exp_id in registered if prepared.get(exp_id) == "IN_PROGRESS"]
+        workers = [
+            exp_id for exp_id in registered if prepared.get(exp_id) == "IN_PROGRESS"
+        ]
 
         async def implement(exp_id):
             try:
@@ -709,7 +883,9 @@ class ResearchBatch:
         statuses = self.statuses(registered)
         queued = []
         for exp_id in registered:
-            if statuses.get(exp_id) == "IMPL_READY" and await self.verify_and_queue(exp_id):
+            if statuses.get(exp_id) == "IMPL_READY" and await self.verify_and_queue(
+                exp_id
+            ):
                 queued.append(exp_id)
 
         self.phase("Await Host GPU Daemon")
@@ -717,8 +893,12 @@ class ResearchBatch:
 
         self.phase("Synthesize & Cleanup")
         statuses = self.statuses(registered)
-        finished = [(exp_id, statuses[exp_id]) for exp_id in registered
-                    if statuses.get(exp_id) in FINISHED_STATUSES]
+        finished = [
+            (exp_id, statuses[exp_id])
+            for exp_id in registered
+            if statuses.get(exp_id) in FINISHED_STATUSES
+        ]
+
         async def finish(item):
             await self.finish_experiment(*item)
 
