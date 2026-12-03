@@ -1,0 +1,17 @@
+.token-page { padding-bottom: 2rem; }
+.token-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+.token-filters { display: flex; flex-wrap: wrap; gap: .75rem; }
+.token-filters label { display: grid; gap: .3rem; font-size: .82rem; }
+.token-filters select { max-width: min(18rem, 80vw); }
+.token-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.token-page .metric-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.token-page td small { display: block; margin-top: .2rem; opacity: .75; }
+.token-page td { font-variant-numeric: tabular-nums; }
+.token-page meter { width: 5.5rem; vertical-align: middle; margin-right: .45rem; accent-color: #5ecbb4; }
+.token-pager { display: flex; justify-content: flex-end; gap: .55rem; margin-top: .8rem; }
+.token-pager button:disabled { opacity: .5; }
+@media (max-width: 640px) {
+  .token-heading .caption, #status { text-align: left; }
+  .token-metrics .metric { grid-template-columns: 1fr; }
+  .token-metrics .metric-value { text-align: left; }
+}

@@ -2,13 +2,16 @@
 
 import asyncio
 import json
+import tempfile
 import unittest
 from contextlib import asynccontextmanager
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import httpx
 
 from avgrs_workspace.tools.api_chat import ApiChat, ApiError
+from avgrs_workspace.tools.token_stats import record_for, snapshot
 
 VERDICT = {
     "type": "object",
@@ -61,10 +64,17 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                     captured.append(request)
                     return httpx.Response(200, json=completion('{"approved":false}'))
 
-                async with chat(handler, base_url=endpoint, zdr=endpoint == OPENROUTER) as session:
-                    self.assertEqual(await review(session), {"approved": False})
-                    self.assertEqual(session.usage["prompt_tokens"], 5)
-                    self.assertEqual(session.usage["completion_tokens"], 2)
+                with tempfile.TemporaryDirectory() as directory:
+                    state = Path(directory)
+                    with record_for(state, self.fail, batch_id="batch", workflow_id="batch", harness="api",
+                                    role="verifier", assignment="Verifier exp_0001", experiment="exp_0001"):
+                        async with chat(handler, base_url=endpoint, zdr=endpoint == OPENROUTER) as session:
+                            self.assertEqual(await review(session), {"approved": False})
+                            self.assertEqual(session.usage["prompt_tokens"], 5)
+                            self.assertEqual(session.usage["completion_tokens"], 2)
+                    (event,) = snapshot(state)["events"]
+                    self.assertEqual((event["role"], event["model"]), ("verifier", "served-model"))
+                    self.assertEqual((event["input_tokens"], event["output_tokens"]), (5, 2))
                 (req,) = requests
                 self.assertEqual(str(req.url), endpoint + "/chat/completions")
                 self.assertEqual(req.headers["Authorization"], f"Bearer {KEY}")

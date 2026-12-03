@@ -13,6 +13,8 @@ from ipaddress import ip_address
 
 import httpx
 
+from .token_stats import current_recorder
+
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_SEARCH_CHARS = 16_000
@@ -324,6 +326,16 @@ class ApiChat:
         if not isinstance(raw, dict) or raw.get("error"):
             raise ApiError("Provider returned a generation error")
         usage = raw.get("usage")
+        if record := current_recorder.get():
+            metrics = usage if isinstance(usage, dict) else {}
+            details = metrics.get("prompt_tokens_details")
+            provider = raw.get("provider")
+            served = raw.get("model")
+            record(served if isinstance(served, str) and served else model,
+                   provider if isinstance(provider, str) and provider else (
+                       "OpenRouter" if self.is_openrouter else "Compatible API"
+                   ), metrics.get("prompt_tokens"), metrics.get("completion_tokens"),
+                   details.get("cached_tokens") if isinstance(details, dict) else None)
         missing_usage = False
         for name in ("prompt_tokens", "completion_tokens"):
             count = usage.get(name) if isinstance(usage, dict) else None

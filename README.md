@@ -49,6 +49,8 @@ The launcher sends role instructions, scoped source and experiment snapshots to 
 
 The API launcher writes progress to stderr and a JSON summary to stdout, including request attempts, reported token counts, and returned model IDs. API keys are excluded from workspace-helper and smoke-test environments.
 
+The dashboard's **Token Stats** tab shows reported API completion usage and Codex App Server usage updates by batch and role. Detached synthesis records identify both the originating batch and the workflow that performed synthesis. Standalone model checks and Antigravity token usage are outside this ledger. To populate the synthetic preview locally, run `python3 -m tools.token_stats` from `avgrs_workspace/`. The preview is excluded from live totals.
+
 ## Run with Codex
 
 Install a current Codex CLI in the agent container and run `codex login` with your ChatGPT account. This local entry point uses managed OAuth through the [Codex App Server](https://developers.openai.com/codex/app-server#auth-endpoints). Codex owns token storage and refresh. Set `--codex-bin` if the executable is outside your PATH.

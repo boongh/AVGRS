@@ -118,6 +118,7 @@ def submit_benchmark(
     workspace_root: str | Path | None = None,
     force: bool = False,
     approved_commit: str | None = None,
+    batch_id: str | None = None,
 ) -> dict[str, Any]:
     """Check heartbeat and atomically queue an experiment benchmark job."""
     ws_root = resolve_workspace_root(workspace_root)
@@ -224,6 +225,8 @@ def submit_benchmark(
                    VALUES (?, ?, ?, ?, ?)""",
                 (run_id, exp_id, commit_hash, now, now),
             )
+            if batch_id:
+                conn.execute("INSERT INTO synthesis_batch_origins VALUES (?, ?)", (run_id, batch_id))
         tmp_path = None
         published = False
         try:
@@ -257,6 +260,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-tier", type=int)
     parser.add_argument("--candidate-path")
     parser.add_argument("--approved-commit", help="Require the verifier's saved approval for this exact commit")
+    parser.add_argument("--batch-id", help="Workflow ID for attribution of deferred synthesis usage")
     parser.add_argument(
         "--force",
         action="store_true",
@@ -280,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
             workspace_root=args.workspace,
             force=args.force,
             approved_commit=args.approved_commit,
+            batch_id=args.batch_id,
         )
     except (TypeError, ValueError, KeyError, OSError, sqlite3.Error) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)

@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import db_cli, html_fetch  # noqa: E402
+from tools import db_cli, html_fetch, token_stats  # noqa: E402
 from tools._common import load_config  # noqa: E402
 
 ASSETS = {
@@ -29,6 +29,9 @@ ASSETS = {
     "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
     "/telemetry.css": ("telemetry.css", "text/css; charset=utf-8"),
     "/telemetry.js": ("telemetry.js", "text/javascript; charset=utf-8"),
+    "/token-stats": ("token-stats.html", "text/html; charset=utf-8"),
+    "/token-stats.css": ("token-stats.css", "text/css; charset=utf-8"),
+    "/token-stats.js": ("token-stats.js", "text/javascript; charset=utf-8"),
 }
 EXP_ID = re.compile(r"exp_[0-9]+")
 LIT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -1337,6 +1340,23 @@ def make_server(config, port):
             elif request.path == "/api/telemetry":
                 body = json.dumps(telemetry_snapshot(config), allow_nan=False).encode("utf-8")
                 self.respond(200, body, "application/json; charset=utf-8")
+            elif request.path == "/api/token-stats":
+                params = parse_qs(request.query)
+                source = params.get("source", ["auto"])[0]
+                batch = params.get("batch", [""])[0]
+                before = params.get("before", [""])[0]
+                if (source not in {"auto", "live", "sample"} or len(batch) > 64
+                        or (before and not re.fullmatch(r"[1-9][0-9]{0,17}", before))):
+                    self.respond(400, b"Invalid token stats filters")
+                    return
+                try:
+                    result = token_stats.snapshot(config["paths"]["state_dir"], source=source,
+                                                  batch=batch, before=int(before) if before else None)
+                except (OSError, sqlite3.Error):
+                    self.respond(503, b"Token stats are temporarily unavailable")
+                    return
+                self.respond(200, json.dumps(result, allow_nan=False).encode("utf-8"),
+                             "application/json; charset=utf-8")
             elif request.path.startswith("/api/literature/"):
                 lit_id = unquote(request.path.removeprefix("/api/literature/"))
                 if not LIT_ID.fullmatch(lit_id):

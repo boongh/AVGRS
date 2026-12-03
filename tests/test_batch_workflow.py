@@ -301,6 +301,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_detached_antigravity_result_is_synthesized_once_by_codex(self):
         from avgrs_workspace.tools import codex_workflow as codex
         from hidden_benchmark import daemon
+        from tools.token_stats import current_recorder, snapshot
 
         async def submit(agent_type, role, prompt):
             if agent_type == "avgrs-researcher":
@@ -318,6 +319,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         pending = self.heartbeat.parent / "pending" / "exp_0001.json"
         ticket = json.loads(pending.read_text(encoding="utf-8"))
         self.assertEqual(self.rows("SELECT run_id FROM synthesis_jobs"), [(ticket["run_id"],)])
+        (origin,) = (self.root / "state" / "runs").glob("*.json")
 
         # The daemon validates provenance and writes SQLite exactly as in a real run.
         with tempfile.TemporaryDirectory() as data_tmp:
@@ -363,6 +365,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             async def run_turn(self, thread, prompt, schema, effort):
                 calls.append(prompt)
                 test.assertIn(ticket["run_id"], prompt)
+                current_recorder.get()("fixture-model", "Codex App Server", 10, 4)
                 return {"writeup_markdown": "# Recovered", "literature": [{
                     "title": "Finding", "category": "RELATED_PRIOR_ART", "summary": "One finding",
                 }]}
@@ -377,6 +380,10 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered, {"experiments": {"exp_0001": "COMPLETED"}, "deferred": {}, "issues": {}})
         self.assertEqual(repeated, {"experiments": {}, "deferred": {}, "issues": {}})
         self.assertEqual(len(calls), 1)
+        (usage,) = snapshot(self.root / "state")["events"]
+        self.assertEqual((usage["batch_id"], usage["role"], usage["experiment"]),
+                         (origin.stem, "synthesizer", "exp_0001"))
+        self.assertNotEqual(usage["workflow_id"], usage["batch_id"])
         self.assertEqual(self.rows("SELECT title FROM literature"), [("Finding",)])
         self.assertEqual(self.rows("SELECT count(*) FROM experiment_literature"), [(1,)])
         archive = self.artifact_dir("exp_0001") / "runs" / ticket["run_id"]

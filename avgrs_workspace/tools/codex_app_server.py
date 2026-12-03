@@ -8,6 +8,7 @@ import json
 import os
 
 from ._common import AgentError as CodexError
+from .token_stats import count, current_recorder
 
 MAX_TOOL_OUTPUT_CHARS = 48_000
 
@@ -145,6 +146,7 @@ class CodexAppServer:
         self.turn_events = {}
         self.search_threads = set()
         self.thread_tools: dict[str, set[str]] = {}
+        self.thread_usage = {}
         self.request_id = 0
         self.failure = None
 
@@ -240,6 +242,8 @@ class CodexAppServer:
                             future.set_exception(CodexError(str(error.get("message", "RPC error"))))
                         else:
                             future.set_result(message.get("result", {}))
+                elif method == "thread/tokenUsage/updated":
+                    self.record_usage(message.get("params"))
                 elif method in {"item/completed", "turn/completed"}:
                     params = message["params"]
                     events = self.turn_events.get(params.get("threadId"))
@@ -254,6 +258,26 @@ class CodexAppServer:
                     future.set_exception(self.failure)
             for events in self.turn_events.values():
                 events.put_nowait(("connection/closed", {}))
+
+    def record_usage(self, params):
+        if not isinstance(params, dict) or not isinstance(params.get("threadId"), str):
+            return
+        thread_id = params["threadId"]
+        if thread_id not in self.thread_usage:
+            return
+        usage = params.get("tokenUsage")
+        total = usage.get("total") if isinstance(usage, dict) else None
+        if not isinstance(total, dict):
+            return
+        record, model, previous = self.thread_usage[thread_id]
+        values = [count(total.get(key)) for key in ("inputTokens", "outputTokens", "cachedInputTokens")]
+        deltas = [value - (old or 0) if value is not None and value >= (old or 0) else None
+                  for value, old in zip(values, previous)]
+        if any(delta for delta in deltas) or (all(old is None for old in previous) and 0 in deltas):
+            record(model, "Codex App Server", *deltas)
+        self.thread_usage[thread_id] = (record, model, [
+            value if delta is not None else old for value, old, delta in zip(values, previous, deltas)
+        ])
 
     async def _dispatch_tool_call(self, params):
         thread_id = params.get("threadId")
@@ -326,7 +350,10 @@ class CodexAppServer:
         )
         if dynamic_tools:
             params["dynamicTools"] = dynamic_tools
-        thread_id = (await self.request("thread/start", params))["thread"]["id"]
+        response = await self.request("thread/start", params)
+        thread_id = response["thread"]["id"]
+        if record := current_recorder.get():
+            self.thread_usage[thread_id] = (record, response.get("model") or model or "Codex default", [None] * 3)
         self.thread_tools[thread_id] = {tool["name"] for tool in dynamic_tools}
         if researcher:
             self.search_threads.add(thread_id)
@@ -378,5 +405,9 @@ class CodexAppServer:
             self.turn_events.pop(thread_id, None)
 
     def release_thread(self, thread_id):
+        if thread_id in self.thread_usage:
+            record, model, totals = self.thread_usage.pop(thread_id)
+            if all(value is None for value in totals):
+                record(model, "Codex App Server", None, None)
         self.thread_tools.pop(thread_id, None)
         self.search_threads.discard(thread_id)

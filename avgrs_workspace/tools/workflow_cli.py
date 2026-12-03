@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from tools.research_batch import SCHEDULING_MODES, ResearchBatch
+from tools.token_stats import record_for
 
 
 def add_batch_arguments(parser):
@@ -49,7 +50,19 @@ def create_role_batch(root, options, agent, *, harness, check_runtime=None, chil
 
     async def bounded_agent(prompt, **kwargs):
         async with capacity:
-            return await agent(prompt, **kwargs)
+            context = kwargs["context"]
+            workflow_id = batch.live.data["run_id"]
+            with record_for(batch.paths["state_dir"], log, harness=harness, workflow_id=workflow_id,
+                            batch_id=context.get("origin_batch_id") or workflow_id,
+                            role=kwargs["type_name"].removeprefix("avgrs-"), assignment=kwargs["role"],
+                            experiment=context.get("exp_id")):
+                return await agent(prompt, **kwargs)
+
+    async def record_preflight():
+        workflow_id = batch.live.data["run_id"]
+        with record_for(batch.paths["state_dir"], log, harness=harness, workflow_id=workflow_id,
+                        batch_id=workflow_id, role="preflight", assignment="Model capability checks"):
+            return await check_runtime()
 
     async def parallel(items, operation):
         return await asyncio.gather(*(operation(item) for item in items))
@@ -57,8 +70,9 @@ def create_role_batch(root, options, agent, *, harness, check_runtime=None, chil
     batch_options = vars(options).copy()
     if options.ucb_c is None:
         batch_options.pop("ucb_c")
-    return ResearchBatch(root, {
+    batch = ResearchBatch(root, {
         "args": batch_options, "log": log, "phase": lambda name: log(f"\n{name}"),
         "agent": bounded_agent, "parallel": parallel, "harness": harness,
-        "check_runtime": check_runtime, "child_env": child_env,
+        "check_runtime": record_preflight if check_runtime is not None else None, "child_env": child_env,
     })
+    return batch

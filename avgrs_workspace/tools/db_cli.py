@@ -99,6 +99,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_synthesis_active
     ON synthesis_jobs(exp_id) WHERE completed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_synthesis_experiment ON synthesis_jobs(exp_id);
 
+CREATE TABLE IF NOT EXISTS synthesis_batch_origins (
+    run_id TEXT PRIMARY KEY REFERENCES synthesis_jobs(run_id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS experiments_fts USING fts5(
     exp_id UNINDEXED,
     title,

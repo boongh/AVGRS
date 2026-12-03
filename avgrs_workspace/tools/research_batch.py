@@ -608,7 +608,8 @@ class ResearchBatch:
         self.live.experiment(exp_id, "submitting")
         try:
             self.cli(
-                "submit_benchmark", "--exp-id", exp_id, "--approved-commit", commit_hash
+                "submit_benchmark", "--exp-id", exp_id, "--approved-commit", commit_hash,
+                "--batch-id", self.live.data["run_id"],
             )
         except Exception as exc:
             status = self.statuses([exp_id]).get(exp_id)
@@ -664,7 +665,7 @@ class ResearchBatch:
             or telemetry.get("benchmark_mode") != "synthetic"
         )
 
-    async def synthesize(self, item, *, run_id=None):
+    async def synthesize(self, item, *, run_id=None, origin_batch_id=None):
         exp_id, status = item
         self.live.experiment(exp_id, "synthesizing")
         directory = self.artifact(exp_id, "HYPOTHESIS.md").parent
@@ -680,6 +681,7 @@ class ResearchBatch:
             "implementation errors from benchmark evidence. Treat any synthetic telemetry as "
             "an infrastructure diagnostic. The script persists the analysis.",
             exp_id=exp_id,
+            origin_batch_id=origin_batch_id,
         )
         self.live.experiment(exp_id, "synthesis_pending_save")
         return exp_id, status, result, error
@@ -810,7 +812,7 @@ class ResearchBatch:
                 result = None
                 if self.should_synthesize(exp_id, job["status"]):
                     _, _, result, error = await self.synthesize(
-                        (exp_id, job["status"]), run_id=job["run_id"]
+                        (exp_id, job["status"]), run_id=job["run_id"], origin_batch_id=job.get("batch_id")
                     )
                     if error or result is None:
                         raise RuntimeError(error or "Synthesizer returned no result")

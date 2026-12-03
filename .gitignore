@@ -12,6 +12,8 @@ __pycache__/
 avgrs_workspace/worktrees/*
 avgrs_workspace/state/state.db
 avgrs_workspace/state/state.db-*
+avgrs_workspace/state/token_stats.db
+avgrs_workspace/state/token_stats.db-*
 avgrs_workspace/state/queue/pending/*
 avgrs_workspace/state/queue/done/*
 avgrs_workspace/state/queue/.daemon_heartbeat

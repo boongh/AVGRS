@@ -104,13 +104,15 @@ class SynthesisQueue:
             """, (now, now))]
 
     def claim(self, exp_id):
+        init_db(db_path=self.db)
         now = time.time()
         with closing(get_connection(db_path=self.db)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(f"""
-                SELECT j.run_id, e.status, e.telemetry_path,
+                SELECT j.run_id, e.status, e.telemetry_path, origin.batch_id,
                        j.writeup_markdown IS NOT NULL AS saved, ({READY}) AS ready
                 FROM synthesis_jobs j JOIN experiments e USING (exp_id)
+                LEFT JOIN synthesis_batch_origins origin ON origin.run_id = j.run_id
                 WHERE j.exp_id = ? AND j.completed_at IS NULL
             """, (now, now, exp_id)).fetchone()
             if row is None:
@@ -124,6 +126,7 @@ class SynthesisQueue:
                          (token, now + LEASE_SEC, row["run_id"]))
             return {"tracked": True, "job": {
                 "run_id": row["run_id"], "token": token, "status": row["status"], "saved": bool(row["saved"]),
+                "batch_id": row["batch_id"],
             }}
 
     def update(self, run_id, token, action, payload):

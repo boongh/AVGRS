@@ -155,3 +155,8 @@ tbody tr:last-child td { border-bottom: 0; }
   .table-scroll { border-radius: 5px; }
   th, td { padding: 9px 10px; }
 }
+@media (max-width: 420px) {
+  .mast-inner { flex-wrap: wrap; gap: 0 8px; padding-block: 6px; }
+  .brand-nav { flex-wrap: wrap; gap: 0 8px; }
+  .mast-tab { min-height: 38px; }
+}
