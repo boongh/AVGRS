@@ -8,6 +8,7 @@ heartbeat_path: state/queue/.daemon_heartbeat
 artifacts_dir: state/artifacts
 experiments_artifacts_dir: state/artifacts/experiments
 literature_artifacts_dir: state/artifacts/literature
+html_cache_dir: state/artifacts/html_cache
 reports_dir: state/reports
 
 max_worker_attempts: 5
@@ -22,3 +23,7 @@ tier_timeout_sec:
 container_runtime: docker
 gpu_image: avgrs-gpu-bench:latest
 default_max_tier: 3
+
+codex_models:
+  pro: gpt-6.2-sol
+  flash: gpt-6.1-terra

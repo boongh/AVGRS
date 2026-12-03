@@ -1,7 +1,7 @@
 ---
 name: avgrs-synthesizer
 description: Returns a synthesis of terminal AVGRS experiments and reusable research findings.
-model: flash
+model: pro
 tools: [read_file]
 ---
 

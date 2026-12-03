@@ -3,6 +3,18 @@ from typing import Any
 from uuid import UUID, uuid4
 
 
+class AgentResponse:
+    def __init__(self, status: str, data: Any = None):
+        self.status: str = status
+        self.data: Any = data
+
+    def get_status(self) -> str:
+        return self.status
+
+    def get_data(self) -> Any:
+        return self.data
+
+
 class Agent(ABC):
     def __init__(self, name: str, research_phase: str):
         self.id: UUID = uuid4()
@@ -21,13 +33,11 @@ class Agent(ABC):
         self.research_phase = research_phase
 
     @abstractmethod
-    def run(self):
+    def run(self) -> AgentResponse:
+        """
+        Run the agent.
+
+        Returns:
+            str: The status of agent execution.
+        """
         pass
-
-
-class ResearchAgent(Agent):
-    def __init__(self, name: str, research_phase: str):
-        super().__init__(name, research_phase)
-
-    def run(self) -> Any:
-        raise NotImplementedError

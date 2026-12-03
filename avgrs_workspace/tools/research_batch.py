@@ -16,6 +16,20 @@ import uuid
 from contextlib import closing, suppress
 from pathlib import Path
 
+LIT_CATEGORIES = ("KNOWN_BASELINE", "KNOWN_DEAD_END", "RELATED_PRIOR_ART")
+RESEARCH_LITERATURE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "category": {
+            "type": "string",
+            "enum": list(LIT_CATEGORIES),
+        },
+        "summary": {"type": "string"},
+        "source_ref": {"type": ["string", "null"]},
+    },
+    "required": ["title", "category", "summary", "source_ref"],
+}
 PROPOSAL_PROPERTIES = {
     "title": {"type": "string"},
     "hypothesis": {"type": "string"},
@@ -28,6 +42,7 @@ PROPOSAL_PROPERTIES = {
     },
     "rationale": {"type": "string"},
     "lit_ids": {"type": "array", "items": {"type": "string"}},
+    "new_literature": {"type": "array", "items": RESEARCH_LITERATURE_SCHEMA},
     "mechanism_tags": {"type": "array", "items": {"type": "string"}},
 }
 PROPOSAL_SCHEMA = {
@@ -50,7 +65,7 @@ LITERATURE_SCHEMA = {
         "title": {"type": "string"},
         "category": {
             "type": "string",
-            "enum": ["KNOWN_BASELINE", "KNOWN_DEAD_END", "RELATED_PRIOR_ART"],
+            "enum": list(LIT_CATEGORIES),
         },
         "summary": {"type": "string"},
     },
@@ -75,6 +90,41 @@ def positive_number(options, name, default):
     if not math.isfinite(value) or value <= 0:
         raise ValueError(f"{name} must be a finite positive number")
     return value
+
+
+def _normalize_source_ref(value):
+    return value.strip().casefold() if isinstance(value, str) else ""
+
+
+def _normalize_lit_title(value):
+    return " ".join(value.casefold().split()) if isinstance(value, str) else ""
+
+
+def _parse_new_literature(raw_entries):
+    if raw_entries is None:
+        return []
+    if not isinstance(raw_entries, list):
+        raise ValueError("new_literature must be a list")
+    parsed = []
+    for entry in raw_entries:
+        if not isinstance(entry, dict):
+            raise ValueError("Each new_literature entry must be an object")
+        raw_title = entry.get("title")
+        raw_summary = entry.get("summary")
+        raw_category = entry.get("category")
+        raw_ref = entry.get("source_ref")
+        if raw_ref is not None and not isinstance(raw_ref, str):
+            raise ValueError("new_literature source_ref must be a string or null")
+        item_title = raw_title.strip() if isinstance(raw_title, str) else ""
+        item_summary = raw_summary.strip() if isinstance(raw_summary, str) else ""
+        category = raw_category.strip() if isinstance(raw_category, str) else ""
+        source_ref = raw_ref.strip() if isinstance(raw_ref, str) else ""
+        if not item_title or not item_summary:
+            raise ValueError("new_literature entries require non-empty title and summary")
+        if category not in LIT_CATEGORIES:
+            raise ValueError(f"Invalid new_literature category {category!r}")
+        parsed.append((item_title, category, item_summary, source_ref or None))
+    return parsed
 
 
 class RunStatus:
@@ -332,12 +382,20 @@ class ResearchBatch:
                 f"Recent known dead ends: {json.dumps(dead_ends)}\n"
                 f"{orthogonal_line}"
                 f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and any "
-                "available parent candidate.diff. Search for related experiments and prior art. "
+                "available parent candidate.diff. Search for related experiments and prior art; "
+                "you can also search external literature (arXiv, TechRxiv, Semantic Scholar, "
+                "OpenAlex, Europe PMC) via tools/external_search.py (or search_external_literature) "
+                "and read non-PDF HTML paper URLs (e.g., https://arxiv.org/html/<id>, never .pdf) "
+                "via tools/html_fetch.py (or fetch_html_pages). "
                 "Return exactly the assigned parents and relation, using null for absent parents. "
-                "Include the assigned literature ID if present and use existing IDs for other "
-                "references. The worker begins at the baseline, so include enough implementation "
-                "detail in hypothesis_markdown to reproduce any needed parent mechanisms. "
-                "Use read-only tools and return one proposal via finish. The script registers it."
+                "Include the assigned literature ID if present and use existing IDs in lit_ids for "
+                "other literature already in state/state.db. For any new external papers or prior art "
+                "you reviewed, emit concise reusable summaries in new_literature (title, category, "
+                "summary, source_ref such as an arXiv ID, DOI, URL, or null) so AVGRS saves them to "
+                "the literature bank via add-lit for future agents to reuse without re-summarizing "
+                "(use [] if no new literature was reviewed). The worker begins at the baseline, so "
+                "include enough implementation detail in hypothesis_markdown to reproduce any needed "
+                "parent mechanisms. Use read-only tools and return one proposal via finish. The script registers it."
             )
             proposal, _ = await self.call_agent(
                 "avgrs-researcher",
@@ -352,9 +410,46 @@ class ResearchBatch:
             self.log(f"{role} failed: {exc}")
             return slot, None
 
+    def _record_new_literature(
+        self, entries, literature, lit_by_source_ref, lit_by_title
+    ):
+        added_ids = []
+        for item_title, category, item_summary, source_ref in entries:
+            ref_key = _normalize_source_ref(source_ref)
+            title_key = _normalize_lit_title(item_title)
+            matched_id = (
+                lit_by_source_ref.get(ref_key) if ref_key else None
+            ) or lit_by_title.get(title_key)
+            if matched_id is not None:
+                added_ids.append(matched_id)
+                continue
+            lit = self.cli(
+                "db_cli",
+                "add-lit",
+                f"--title={item_title}",
+                "--category",
+                category,
+                f"--summary={item_summary}",
+                *([f"--source-ref={source_ref}"] if source_ref else []),
+            )
+            new_lit_id = lit["lit_id"]
+            literature[new_lit_id] = lit
+            if ref_key:
+                lit_by_source_ref.setdefault(ref_key, new_lit_id)
+            lit_by_title.setdefault(title_key, new_lit_id)
+            added_ids.append(new_lit_id)
+        return added_ids
+
     def register(self, results, literature):
         registered = []
         accepted_tokens = []
+        lit_by_source_ref = {}
+        lit_by_title = {}
+        for lit_id, record in literature.items():
+            if ref_key := _normalize_source_ref(record.get("source_ref")):
+                lit_by_source_ref.setdefault(ref_key, lit_id)
+            if title_key := _normalize_lit_title(record.get("title")):
+                lit_by_title.setdefault(title_key, lit_id)
         for slot, proposal in results:
             if proposal is None:
                 continue
@@ -395,6 +490,12 @@ class ResearchBatch:
                     raise ValueError(
                         "Proposal overlaps an earlier proposal in this batch"
                     )
+                parsed_new_lit = _parse_new_literature(proposal.get("new_literature"))
+                lit_ids.update(
+                    self._record_new_literature(
+                        parsed_new_lit, literature, lit_by_source_ref, lit_by_title
+                    )
+                )
                 options = [
                     "propose",
                     f"--title={title}",
@@ -444,6 +545,9 @@ class ResearchBatch:
             {"type": "string"},
             f"[AVGRS_EXP_ID: {exp_id}]\n"
             f"Implement the hypothesis in {worktree / 'HYPOTHESIS.md'} within {worktree}. "
+            "If documentation is needed, you may fetch non-PDF HTML documentation pages via "
+            "python3 tools/html_fetch.py --url <url> (Antigravity) or fetch_html_pages "
+            "(Codex/API). "
             "Call finish with a short account of the changes to trigger the Stop checks.",
             exp_id=exp_id,
         )
@@ -568,7 +672,7 @@ class ResearchBatch:
         result, error = await self.call_agent(
             "avgrs-synthesizer",
             f"Synthesizer {exp_id}",
-            "flash",
+            "pro",
             SYNTH_SCHEMA,
             f"Experiment {exp_id} ended with {status}.{run_context} Read the available HYPOTHESIS.md, "
             f"candidate.diff, telemetry.json, and error.log in {directory}. Return a Markdown "

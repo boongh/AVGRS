@@ -45,6 +45,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.logs = []
         self.phases = []
         self.agent_calls = []
+        self.agent_call_models = []
 
     def db(self, *arguments):
         result = subprocess.run(
@@ -66,6 +67,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
         async def agent(prompt, *, type_name, role, model, schema):
             self.agent_calls.append(type_name)
+            self.agent_call_models.append((type_name, model))
             return await fake_agent(type_name, role, prompt)
 
         runtime = {
@@ -83,7 +85,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             await eval(compiled, runtime)
         return json.loads(output.getvalue())
 
-    def proposal(self, prompt, title):
+    def proposal(self, prompt, title, *, new_literature=None):
         slot = json.loads(re.search("^Assigned slot: (.+)$", prompt, re.MULTILINE)[1])
         return {
             "title": title,
@@ -94,6 +96,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "relation": slot["relation"],
             "rationale": "Assigned research direction",
             "lit_ids": [],
+            "new_literature": [] if new_literature is None else new_literature,
             "mechanism_tags": [],
         }
 
@@ -248,7 +251,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         threads = []
 
         class FakeAppServer:
-            def __init__(self, *_):
+            def __init__(self, *_, **__):
                 pass
 
             async def __aenter__(self):
@@ -257,7 +260,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *_):
                 pass
 
-            async def start_thread(self, instructions, model, *, researcher):
+            async def start_thread(self, instructions, model, *, researcher=False, worker=False):
                 thread = str(len(threads) + 1)
                 threads.append(thread)
                 return thread
@@ -343,7 +346,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         test = self
 
         class FakeAppServer:
-            def __init__(self, *_):
+            def __init__(self, *_, **__):
                 pass
 
             async def __aenter__(self):
@@ -352,8 +355,9 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *_):
                 pass
 
-            async def start_thread(self, instructions, model, *, researcher):
+            async def start_thread(self, instructions, model, *, researcher=False, worker=False):
                 test.assertFalse(researcher)
+                test.assertFalse(worker)
                 return "synthesis-thread"
 
             async def run_turn(self, thread, prompt, schema, effort):
@@ -423,6 +427,224 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 await watcher
         self.assertEqual(calls, ["avgrs-synthesizer"])
         self.assertEqual((self.artifact_dir(exp_id) / "writeup.md").read_text(), "# Watched\n")
+
+    async def test_synthesizer_uses_pro_tier_in_batch_and_agent_definition(self):
+        synthesizer_md = (SOURCE.parent / ".agents" / "agents" / "synthesizer.md").read_text(encoding="utf-8")
+        self.assertRegex(synthesizer_md, re.compile(r"^model:\s*pro\s*$", re.MULTILINE))
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                return self.proposal(prompt, "Pro tier check")
+            if agent_type == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_FAILED")
+                return "Worker failed"
+            return {"writeup_markdown": "# Pro synth", "literature": []}
+
+        summary = await self.run_workflow(fake_agent, batch_size=1)
+        self.assertEqual(summary["experiments"], {"exp_0001": "IMPL_FAILED"})
+        self.assertEqual(
+            self.agent_call_models,
+            [
+                ("avgrs-researcher", "pro"),
+                ("avgrs-worker", "flash"),
+                ("avgrs-synthesizer", "pro"),
+            ],
+        )
+
+    async def test_researcher_new_literature_persists_searches_links_and_deduplicates(self):
+        from avgrs_workspace.tools import agent_loop
+        from avgrs_workspace.tools.research_batch import PROPOSAL_SCHEMA
+
+        self.db("init")
+        existing_ref = self.db(
+            "add-lit",
+            "--title", "Elastic Weight Consolidation",
+            "--category", "KNOWN_BASELINE",
+            "--summary", "Existing Fisher regularization baseline.",
+            "--source-ref", "https://arxiv.org/abs/1612.00796",
+        )["lit_id"]
+        existing_title = self.db(
+            "add-lit",
+            "--title", "Gradient Episodic Memory",
+            "--category", "KNOWN_BASELINE",
+            "--summary", "Existing gradient projection baseline.",
+        )["lit_id"]
+
+        strict = agent_loop.strict_schema(PROPOSAL_SCHEMA)
+        seen_prompts = []
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                seen_prompts.append(prompt)
+                slot_num = int(role.split()[1])
+                if slot_num == 1:
+                    answer = self.proposal(
+                        prompt,
+                        "Logit Distillation Replay",
+                        new_literature=[
+                            {
+                                "title": "  Dark Experience Replay  ",
+                                "category": "RELATED_PRIOR_ART",
+                                "summary": "Retains network logits alongside replay buffers to mitigate forgetting.",
+                                "source_ref": "  https://arxiv.org/abs/2004.07211  ",
+                            },
+                            {
+                                "title": "Naive Unbounded Buffer",
+                                "category": "KNOWN_DEAD_END",
+                                "summary": "Exceeds the persistent memory budget per task.",
+                                "source_ref": None,
+                            },
+                            {
+                                "title": "EWC under alternate title",
+                                "category": "KNOWN_BASELINE",
+                                "summary": "Duplicate by normalized source_ref.",
+                                "source_ref": "  HTTPS://ARXIV.ORG/ABS/1612.00796 ",
+                            },
+                        ],
+                    )
+                elif slot_num == 2:
+                    answer = self.proposal(
+                        prompt,
+                        "Gradient Orthogonal Projection",
+                        new_literature=[
+                            {
+                                "title": "DER++ Duplicate",
+                                "category": "RELATED_PRIOR_ART",
+                                "summary": "Same paper matched via normalized source_ref from slot 1.",
+                                "source_ref": "https://arxiv.org/abs/2004.07211",
+                            },
+                            {
+                                "title": "  naive   unbounded   buffer ",
+                                "category": "KNOWN_DEAD_END",
+                                "summary": "Same dead end matched via normalized title from slot 1.",
+                                "source_ref": None,
+                            },
+                            {
+                                "title": "gradient episodic memory",
+                                "category": "KNOWN_BASELINE",
+                                "summary": "Same baseline matched via pre-existing DB title.",
+                                "source_ref": "https://arxiv.org/abs/1706.08840",
+                            },
+                        ],
+                    )
+                else:
+                    answer = self.proposal(
+                        prompt,
+                        "Invalid Literature Slot",
+                        new_literature=[
+                            {
+                                "title": "Should Not Orphan",
+                                "category": "RELATED_PRIOR_ART",
+                                "summary": "Valid entry before invalid sibling.",
+                                "source_ref": "https://arxiv.org/abs/2501.99999",
+                            },
+                            {
+                                "title": "Blank Summary Entry",
+                                "category": "RELATED_PRIOR_ART",
+                                "summary": "   ",
+                                "source_ref": None,
+                            },
+                        ],
+                    )
+                agent_loop.validate_answer(answer, strict)
+                return answer
+            if agent_type == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Ready"
+            if agent_type == "avgrs-verifier":
+                return {"approved": False, "reason": "Stop after verification"}
+            return {"writeup_markdown": "# Summary", "literature": []}
+
+        summary = await self.run_workflow(fake_agent, batch_size=3)
+        self.assertEqual(summary["experiments"], {"exp_0001": "FAILED", "exp_0002": "FAILED"})
+        self.assertTrue(any("new_literature" in p and "add-lit" in p for p in seen_prompts))
+        self.assertTrue(any("Skipped slot 3" in msg for msg in self.logs))
+
+        lit_rows = self.rows(
+            "SELECT lit_id, title, category, summary, source_ref FROM literature ORDER BY lit_id"
+        )
+        self.assertEqual(
+            lit_rows,
+            [
+                (existing_ref, "Elastic Weight Consolidation", "KNOWN_BASELINE",
+                 "Existing Fisher regularization baseline.", "https://arxiv.org/abs/1612.00796"),
+                (existing_title, "Gradient Episodic Memory", "KNOWN_BASELINE",
+                 "Existing gradient projection baseline.", None),
+                ("lit_0003", "Dark Experience Replay", "RELATED_PRIOR_ART",
+                 "Retains network logits alongside replay buffers to mitigate forgetting.",
+                 "https://arxiv.org/abs/2004.07211"),
+                ("lit_0004", "Naive Unbounded Buffer", "KNOWN_DEAD_END",
+                 "Exceeds the persistent memory budget per task.", None),
+            ],
+        )
+
+        search_res = self.db("search", "--query", "logits", "--scope", "literature")
+        self.assertEqual([item["lit_id"] for item in search_res["literature"]], ["lit_0003"])
+        self.assertEqual(search_res["literature"][0]["source_ref"], "https://arxiv.org/abs/2004.07211")
+
+        links = self.rows(
+            "SELECT exp_id, lit_id FROM experiment_literature ORDER BY exp_id, lit_id"
+        )
+        self.assertEqual(
+            links,
+            [
+                ("exp_0001", existing_ref),
+                ("exp_0001", "lit_0003"),
+                ("exp_0001", "lit_0004"),
+                ("exp_0002", existing_title),
+                ("exp_0002", "lit_0003"),
+                ("exp_0002", "lit_0004"),
+            ],
+        )
+
+    def test_register_rejects_invalid_new_literature_entries(self):
+        from avgrs_workspace.tools.research_batch import ResearchBatch
+
+        self.db("init")
+        batch = ResearchBatch(
+            self.root,
+            {
+                "args": {},
+                "phase": self.phases.append,
+                "log": self.logs.append,
+                "parallel": None,
+                "agent": None,
+            },
+        )
+        slot = {
+            "slot_index": 1,
+            "strategy": "NOVEL_ROOT",
+            "primary_exp_id": None,
+            "secondary_exp_id": None,
+            "target_lit_id": None,
+            "relation": "EXTENDS",
+        }
+        batch.live.select([slot])
+        base_proposal = {
+            "title": "Valid Proposal Title",
+            "hypothesis": "Falsifiable hypothesis.",
+            "hypothesis_markdown": "# Details\n\nBody.",
+            "parent_exp_id": None,
+            "secondary_parent_exp_id": None,
+            "relation": "EXTENDS",
+            "rationale": "Test validation",
+            "lit_ids": [],
+            "mechanism_tags": [],
+        }
+        bad_cases = [
+            [{"title": "   ", "category": "RELATED_PRIOR_ART", "summary": "ok", "source_ref": None}],
+            [{"title": "Valid", "category": "RELATED_PRIOR_ART", "summary": "", "source_ref": None}],
+            [{"title": "Valid", "category": "NOT_A_CATEGORY", "summary": "ok", "source_ref": None}],
+            [{"title": "Valid", "category": "RELATED_PRIOR_ART", "summary": "ok", "source_ref": 123}],
+        ]
+        for idx, bad_lit in enumerate(bad_cases, 1):
+            with self.subTest(case=idx):
+                literature = {}
+                registered = batch.register([(slot, {**base_proposal, "new_literature": bad_lit})], literature)
+                self.assertEqual(registered, [])
+                self.assertEqual(literature, {})
+        self.assertEqual(self.rows("SELECT * FROM literature"), [])
+        self.assertEqual(self.rows("SELECT * FROM experiments"), [])
 
 
 if __name__ == "__main__":

@@ -34,6 +34,10 @@ def provider_reply(payload, mode):
     transcript = "\n".join(message.get("content") or "" for message in messages)
     assert KEY not in transcript
     if payload.get("tools"):
+        tool_names = {tool["function"]["name"] for tool in payload["tools"]}
+        if "search_experiments" not in tool_names:
+            assert tool_names == {"fetch_html_pages"}
+            return model_choice("Proceeding without documentation lookup.")
         query = "AVGRS_PROBE" if "AVGRS_PROBE" in transcript else "replay"
         if any(message["role"] == "tool" for message in messages):
             return model_choice("Search complete.")
@@ -52,7 +56,7 @@ def provider_reply(payload, mode):
             "title": title, "hypothesis": title, "hypothesis_markdown": "# " + title,
             "rationale": "Test the assigned direction", "parent_exp_id": slot["primary_exp_id"],
             "secondary_parent_exp_id": slot["secondary_exp_id"], "relation": slot["relation"],
-            "lit_ids": [], "mechanism_tags": [],
+            "lit_ids": [], "new_literature": [], "mechanism_tags": [],
         }
     elif "files" in fields:
         ids = set(re.findall(r"\[AVGRS_EXP_ID: (exp_\d+)\]", transcript))

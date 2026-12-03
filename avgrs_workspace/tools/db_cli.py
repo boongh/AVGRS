@@ -10,6 +10,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
@@ -147,6 +148,20 @@ CREATE TRIGGER IF NOT EXISTS literature_au AFTER UPDATE ON literature BEGIN
     INSERT INTO literature_fts(rowid, lit_id, title, summary)
     VALUES (new.rowid, new.lit_id, new.title, new.summary);
 END;
+
+CREATE TABLE IF NOT EXISTS html_cache (
+    url TEXT PRIMARY KEY,
+    normalized_url TEXT NOT NULL,
+    final_url TEXT,
+    title TEXT,
+    content_type TEXT,
+    html_path TEXT NOT NULL,
+    text_length INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_html_cache_normalized_url ON html_cache(normalized_url);
 """
 
 
@@ -697,6 +712,140 @@ def list_all_literature(
     return out
 
 
+def normalize_cache_url(url: str) -> str:
+    """Normalize a URL for cache lookup while preserving path and query."""
+    raw = url.strip()
+    if not raw:
+        return ""
+    parts = urlsplit(raw)
+    scheme = parts.scheme.lower()
+    netloc = parts.netloc
+    if netloc:
+        userinfo = ""
+        hostport = netloc
+        if "@" in netloc:
+            userinfo, hostport = netloc.rsplit("@", 1)
+        host = parts.hostname
+        try:
+            port = parts.port
+            port_valid = True
+        except ValueError:
+            port = None
+            port_valid = False
+        if port_valid and host is not None:
+            host_norm = host.lower()
+            if ":" in host_norm and not host_norm.startswith("["):
+                host_norm = f"[{host_norm}]"
+            if port is not None and not (
+                (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+            ):
+                normalized_hostport = f"{host_norm}:{port}"
+            else:
+                normalized_hostport = host_norm
+            netloc = f"{userinfo}@{normalized_hostport}" if "@" in parts.netloc else normalized_hostport
+        else:
+            hostport_norm = hostport.lower()
+            netloc = f"{userinfo}@{hostport_norm}" if "@" in parts.netloc else hostport_norm
+    return urlunsplit((scheme, netloc, parts.path, parts.query, ""))
+
+
+def get_cached_html(
+    url: str,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any] | None:
+    """Return the newest cached HTML metadata row matching url or normalized_url."""
+    init_db(db_path=db_path, workspace_root=workspace_root)
+    clean_url = url.strip()
+    norm = normalize_cache_url(clean_url)
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM html_cache
+            WHERE url = ? OR normalized_url = ?
+            ORDER BY fetched_at DESC, rowid DESC
+            LIMIT 1
+            """,
+            (clean_url, norm),
+        ).fetchone()
+    return _row_to_dict(row)
+
+
+def put_cached_html(
+    url: str,
+    html_path: str,
+    sha256: str,
+    *,
+    normalized_url: str | None = None,
+    final_url: str | None = None,
+    title: str | None = None,
+    content_type: str | None = None,
+    text_length: int = 0,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Atomically insert or replace an HTML cache metadata row."""
+    clean_url = url.strip()
+    if not clean_url:
+        raise ValueError("url must not be empty")
+    if not html_path.strip():
+        raise ValueError("html_path must not be empty")
+    if not sha256.strip():
+        raise ValueError("sha256 must not be empty")
+    length_int = int(text_length)
+    if length_int < 0:
+        raise ValueError("text_length must be >= 0")
+
+    norm = (
+        normalized_url.strip()
+        if normalized_url is not None and normalized_url.strip()
+        else normalize_cache_url(clean_url)
+    )
+    init_db(db_path=db_path, workspace_root=workspace_root)
+    now = utc_now_iso()
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO html_cache (
+                url, normalized_url, final_url, title, content_type,
+                html_path, text_length, sha256, fetched_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                clean_url,
+                norm,
+                final_url,
+                title,
+                content_type,
+                html_path,
+                length_int,
+                sha256,
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM html_cache WHERE url = ?", (clean_url,)).fetchone()
+    return dict(row)
+
+
+def list_cached_html(
+    limit: int = 100,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """List cached HTML metadata rows ordered by fetched_at descending."""
+    if limit < 0:
+        raise ValueError("limit must be >= 0")
+    init_db(db_path=db_path, workspace_root=workspace_root)
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
+        rows = conn.execute(
+            "SELECT * FROM html_cache ORDER BY fetched_at DESC, rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="AVGRS SQLite + FTS5 lineage database CLI")
     parser.add_argument("--workspace", help="Override avgrs_workspace root path")
@@ -777,6 +926,22 @@ def _build_parser() -> argparse.ArgumentParser:
     p_stat.add_argument("--diff-path")
     p_stat.add_argument("--commit-hash")
     p_stat.add_argument("--telemetry-path")
+
+    p_get_html = sub.add_parser("get-html-cache", help="Look up cached HTML metadata by URL")
+    p_get_html.add_argument("--url", required=True)
+
+    p_put_html = sub.add_parser("put-html-cache", help="Store or update cached HTML metadata")
+    p_put_html.add_argument("--url", required=True)
+    p_put_html.add_argument("--html-path", required=True)
+    p_put_html.add_argument("--sha256", required=True)
+    p_put_html.add_argument("--normalized-url")
+    p_put_html.add_argument("--final-url")
+    p_put_html.add_argument("--title")
+    p_put_html.add_argument("--content-type")
+    p_put_html.add_argument("--text-length", type=int, default=0)
+
+    p_list_html = sub.add_parser("list-html-cache", help="List cached HTML metadata entries")
+    p_list_html.add_argument("--limit", type=int, default=100)
 
     return parser
 
@@ -863,6 +1028,23 @@ def main(argv: list[str] | None = None) -> int:
                 telemetry_path=args.telemetry_path,
                 **kwargs,
             )
+        elif args.command == "get-html-cache":
+            entry = get_cached_html(url=args.url, **kwargs)
+            result = {"hit": entry is not None, "entry": entry}
+        elif args.command == "put-html-cache":
+            result = put_cached_html(
+                url=args.url,
+                html_path=args.html_path,
+                sha256=args.sha256,
+                normalized_url=args.normalized_url,
+                final_url=args.final_url,
+                title=args.title,
+                content_type=args.content_type,
+                text_length=args.text_length,
+                **kwargs,
+            )
+        elif args.command == "list-html-cache":
+            result = list_cached_html(limit=args.limit, **kwargs)
         else:
             parser.error(f"Unknown command: {args.command}")
             return 2

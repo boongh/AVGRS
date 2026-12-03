@@ -9,17 +9,142 @@ import os
 
 from ._common import AgentError as CodexError
 
+MAX_TOOL_OUTPUT_CHARS = 48_000
+
+
+def _build_dynamic_tools(researcher, worker, *, has_external_search, has_fetch_html):
+    tools = []
+    if researcher:
+        tools.append({
+            "name": "search_experiments",
+            "description": "Read-only keyword search over AVGRS experiments and cached literature.",
+            "inputSchema": {
+                "type": "object", "properties": {"query": {"type": "string"}},
+                "required": ["query"], "additionalProperties": False,
+            },
+        })
+        if has_external_search:
+            tools.append({
+                "name": "search_external_literature",
+                "description": (
+                    "Search external free preprint and paper aggregators (arXiv, TechRxiv, Semantic Scholar, "
+                    "OpenAlex, Europe PMC, Crossref). Returns metadata, abstracts, and HTML URLs "
+                    "(such as https://arxiv.org/html/<id>) that can be read with fetch_html_pages."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "sources": {"type": "array", "items": {"type": "string"}},
+                        "limit": {"type": "integer"},
+                    },
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+            })
+        if has_fetch_html:
+            tools.append({
+                "name": "fetch_html_pages",
+                "description": (
+                    "Fetch one or more non-PDF HTML web or literature pages (e.g., arXiv experimental HTML "
+                    "https://arxiv.org/html/<id>, PMC HTML, or PyTorch/Python documentation pages), strip HTML tags, "
+                    "and return plain text via the local read-through cache. ONLY useful for pages likely NOT to be "
+                    "PDF (do not pass URLs ending with .pdf)."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "urls": {"type": "array", "items": {"type": "string"}},
+                        "max_chars": {"type": "integer"},
+                    },
+                    "required": ["urls"],
+                    "additionalProperties": False,
+                },
+            })
+    elif worker and has_fetch_html:
+        tools.append({
+            "name": "fetch_html_pages",
+            "description": (
+                "Fetch one or more non-PDF HTML web or literature pages (e.g., arXiv experimental HTML "
+                "https://arxiv.org/html/<id>, PMC HTML, or PyTorch/Python documentation pages), strip HTML tags, "
+                "and return plain text via the local read-through cache. ONLY useful for pages likely NOT to be "
+                "PDF (do not pass URLs ending with .pdf)."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "urls": {"type": "array", "items": {"type": "string"}},
+                    "max_chars": {"type": "integer"},
+                },
+                "required": ["urls"],
+                "additionalProperties": False,
+            },
+        })
+    return tools
+
+
+def _validate_codex_tool_args(tool_name, arguments):
+    if not isinstance(arguments, dict):
+        return None
+    if tool_name == "search_experiments":
+        if arguments.keys() != {"query"} or not isinstance(arguments["query"], str):
+            return None
+        query = arguments["query"].strip()
+        return {"query": query} if 0 < len(query) <= 500 else None
+    if tool_name == "search_external_literature":
+        if set(arguments) - {"query", "sources", "limit"} or "query" not in arguments:
+            return None
+        if not isinstance(arguments["query"], str):
+            return None
+        query = arguments["query"].strip()
+        if not 0 < len(query) <= 500:
+            return None
+        cleaned = {"query": query, "sources": None, "limit": 5}
+        if "sources" in arguments:
+            sources = arguments["sources"]
+            if not isinstance(sources, list) or not all(isinstance(s, str) and s.strip() for s in sources):
+                return None
+            cleaned["sources"] = [s.strip() for s in sources] or None
+        if "limit" in arguments:
+            limit = arguments["limit"]
+            if type(limit) is not int or not 1 <= limit <= 20:
+                return None
+            cleaned["limit"] = limit
+        return cleaned
+    if tool_name == "fetch_html_pages":
+        if set(arguments) - {"urls", "max_chars"} or "urls" not in arguments:
+            return None
+        urls = arguments["urls"]
+        if not isinstance(urls, list) or not 1 <= len(urls) <= 5:
+            return None
+        cleaned_urls = []
+        for url in urls:
+            if not isinstance(url, str) or not 0 < len(url.strip()) <= 2000:
+                return None
+            cleaned_urls.append(url.strip())
+        cleaned = {"urls": cleaned_urls, "max_chars": None}
+        if "max_chars" in arguments:
+            max_chars = arguments["max_chars"]
+            if type(max_chars) is not int or not 500 <= max_chars <= 100_000:
+                return None
+            cleaned["max_chars"] = max_chars
+        return cleaned
+    return None
+
 
 class CodexAppServer:
-    def __init__(self, executable, cwd, search):
+    def __init__(self, executable, cwd, search, *, external_search=None, fetch_html=None):
         self.executable = executable
         self.cwd = cwd
         self.search = search
+        self.external_search = external_search
+        self.fetch_html = fetch_html
         self.process = None
         self.reader = None
         self.pending = {}
         self.turn_events = {}
         self.search_threads = set()
+        self.thread_tools: dict[str, set[str]] = {}
         self.request_id = 0
         self.failure = None
 
@@ -130,30 +255,62 @@ class CodexAppServer:
             for events in self.turn_events.values():
                 events.put_nowait(("connection/closed", {}))
 
+    async def _dispatch_tool_call(self, params):
+        thread_id = params.get("threadId")
+        tool_name = params.get("tool")
+        allowed_tools = self.thread_tools.get(thread_id)
+        if allowed_tools is None and thread_id in self.search_threads:
+            allowed_tools = {"search_experiments"}
+        if not allowed_tools or tool_name not in allowed_tools:
+            return False, "Tool or arguments are unavailable to this role."
+
+        cleaned = _validate_codex_tool_args(tool_name, params.get("arguments"))
+        if cleaned is None:
+            return False, "Tool or arguments are unavailable to this role."
+
+        try:
+            if tool_name == "search_experiments":
+                payload = await asyncio.to_thread(self.search, cleaned["query"])
+            elif tool_name == "search_external_literature" and self.external_search is not None:
+                payload = await asyncio.to_thread(
+                    self.external_search,
+                    cleaned["query"],
+                    sources=cleaned["sources"],
+                    limit=cleaned["limit"],
+                )
+            elif tool_name == "fetch_html_pages" and self.fetch_html is not None:
+                payload = await asyncio.to_thread(
+                    self.fetch_html,
+                    cleaned["urls"],
+                    max_chars=cleaned["max_chars"],
+                )
+            else:
+                return False, "Tool or arguments are unavailable to this role."
+        except Exception:
+            if tool_name == "search_experiments":
+                return False, "The local experiment search failed."
+            return False, f"The {tool_name} tool failed."
+
+        if not isinstance(payload, str):
+            payload = json.dumps(payload)
+        if len(payload) > MAX_TOOL_OUTPUT_CHARS:
+            payload = payload[:MAX_TOOL_OUTPUT_CHARS] + "\n[Tool output truncated.]"
+        return True, payload
+
     async def handle_server_request(self, message):
         params = message.get("params", {})
         response = {"id": message["id"]}
         if message["method"] != "item/tool/call":
             response["error"] = {"code": -32601, "message": "AVGRS does not grant approvals or external requests"}
         else:
-            query = params.get("arguments", {}).get("query") if isinstance(params.get("arguments"), dict) else None
-            allowed = (params.get("threadId") in self.search_threads and params.get("tool") == "search_experiments"
-                       and isinstance(query, str) and 0 < len(query.strip()) <= 500)
-            if allowed:
-                try:
-                    payload = await asyncio.to_thread(self.search, query.strip())
-                except Exception:
-                    allowed = False
-                    payload = "The local experiment search failed."
-            else:
-                payload = "Tool or arguments are unavailable to this role."
+            allowed, payload = await self._dispatch_tool_call(params)
             response["result"] = {
                 "success": allowed,
                 "contentItems": [{"type": "inputText", "text": payload}],
             }
         await self.send(response)
 
-    async def start_thread(self, instructions, model, *, researcher=False):
+    async def start_thread(self, instructions, model, *, researcher=False, worker=False):
         params = {
             "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only",
             "ephemeral": True, "developerInstructions": instructions,
@@ -161,16 +318,16 @@ class CodexAppServer:
         }
         if model:
             params["model"] = model
-        if researcher:
-            params["dynamicTools"] = [{
-                "name": "search_experiments",
-                "description": "Read-only keyword search over AVGRS experiments and cached literature.",
-                "inputSchema": {
-                    "type": "object", "properties": {"query": {"type": "string"}},
-                    "required": ["query"], "additionalProperties": False,
-                },
-            }]
+        dynamic_tools = _build_dynamic_tools(
+            researcher,
+            worker,
+            has_external_search=self.external_search is not None,
+            has_fetch_html=self.fetch_html is not None,
+        )
+        if dynamic_tools:
+            params["dynamicTools"] = dynamic_tools
         thread_id = (await self.request("thread/start", params))["thread"]["id"]
+        self.thread_tools[thread_id] = {tool["name"] for tool in dynamic_tools}
         if researcher:
             self.search_threads.add(thread_id)
         return thread_id
@@ -221,4 +378,5 @@ class CodexAppServer:
             self.turn_events.pop(thread_id, None)
 
     def release_thread(self, thread_id):
+        self.thread_tools.pop(thread_id, None)
         self.search_threads.discard(thread_id)

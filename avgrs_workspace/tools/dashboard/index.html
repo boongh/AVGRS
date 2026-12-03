@@ -24,25 +24,27 @@
     </div>
   </header>
   <main class="wrap">
-    <h1>Research overview</h1>
-    <noscript><p class="notice">Enable JavaScript to load the live dashboard.</p></noscript>
-    <p class="notice" id="notice" role="status" hidden></p>
-    <section class="bench" aria-label="GPU benchmark status">
-      <div class="metric">
-        <h2>Benchmark daemon</h2>
-        <p id="daemon" class="metric-value">—</p>
-        <p id="daemon-age" class="caption"></p>
-      </div>
-      <div class="metric">
-        <h2>Current benchmark</h2>
-        <p id="running" class="metric-value">—</p>
-        <p id="running-age" class="caption"></p>
-      </div>
-      <div class="metric">
-        <h2>Queue depth</h2>
-        <p id="backlog" class="metric-value">—</p>
-        <p id="wait" class="caption"></p>
-      </div>
+    <section class="overview" aria-labelledby="overview-title">
+      <h1 id="overview-title">Research overview</h1>
+      <noscript><p class="notice">Enable JavaScript to load the live dashboard.</p></noscript>
+      <p class="notice" id="notice" role="status" hidden></p>
+      <section class="bench" aria-label="GPU benchmark status">
+        <div class="metric">
+          <h2>Benchmark daemon</h2>
+          <p id="daemon" class="metric-value">—</p>
+          <p id="daemon-age" class="caption"></p>
+        </div>
+        <div class="metric">
+          <h2>Current benchmark</h2>
+          <p id="running" class="metric-value">—</p>
+          <p id="running-age" class="caption"></p>
+        </div>
+        <div class="metric">
+          <h2>Queue depth</h2>
+          <p id="backlog" class="metric-value">—</p>
+          <p id="wait" class="caption"></p>
+        </div>
+      </section>
     </section>
     <section class="section" aria-labelledby="swarm-title">
       <div class="section-head"><h2 id="swarm-title">Research swarms</h2><span id="swarm-count" class="count"></span></div>
@@ -73,5 +75,21 @@
       <div id="literature" class="runs"></div>
     </section>
   </main>
+  <dialog id="lit-reader" class="lit-reader" closedby="any" aria-labelledby="lit-reader-title">
+    <header class="lit-reader-head">
+      <div class="lit-reader-titles">
+        <h1 id="lit-reader-title">Literature</h1>
+        <p id="lit-reader-meta" class="caption"></p>
+      </div>
+      <div class="lit-reader-controls">
+        <a id="lit-reader-source" class="lit-reader-link" target="_blank" rel="noopener noreferrer" hidden>Open source ↗</a>
+        <form method="dialog">
+          <button type="submit" id="lit-reader-close" class="lit-reader-close" autofocus>Close</button>
+        </form>
+      </div>
+    </header>
+    <p id="lit-reader-status" class="lit-reader-status" role="status" hidden></p>
+    <div id="lit-reader-body" class="lit-reader-body" tabindex="0"></div>
+  </dialog>
 </body>
 </html>

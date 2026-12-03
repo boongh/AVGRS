@@ -3,10 +3,12 @@
 const byId = (id) => document.getElementById(id);
 const runCards = new Map();
 const litCards = new Map();
+const litDialog = byId("lit-reader");
 let latest;
 let refreshTimer;
 let refreshing = false;
 let disconnected = false;
+let readerToken = 0;
 
 function text(id, value) {
   const node = byId(id);
@@ -218,17 +220,182 @@ function updateLitFilter(items) {
   }
 }
 
+function safeExternalUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function openExternalTab(url) {
+  const safe = safeExternalUrl(url);
+  if (safe) window.open(safe, "_blank", "noopener,noreferrer");
+}
+
+function showReaderDialog({ title, meta, statusText, bodyText, externalUrl, externalKind }) {
+  if (!litDialog) return;
+  text("lit-reader-title", title || "Literature");
+  text("lit-reader-meta", meta || "");
+  const statusNode = byId("lit-reader-status");
+  statusNode.hidden = !statusText;
+  statusNode.textContent = statusText || "";
+  text("lit-reader-body", bodyText || "");
+  const sourceLink = byId("lit-reader-source");
+  const safeUrl = safeExternalUrl(externalUrl);
+  if (safeUrl) {
+    sourceLink.href = safeUrl;
+    sourceLink.textContent = externalKind === "pdf" ? "Open PDF ↗" : "Open source ↗";
+    sourceLink.hidden = false;
+  } else {
+    sourceLink.removeAttribute("href");
+    sourceLink.hidden = true;
+  }
+  if (!litDialog.open) litDialog.showModal();
+}
+
+async function openLiteratureReader(item) {
+  if (!item) return;
+  const token = ++readerToken;
+  showReaderDialog({
+    title: item.title || item.lit_id,
+    meta: [item.lit_id, label(item.category)].filter(Boolean).join(" · "),
+    statusText: "Loading cached text…",
+    bodyText: "",
+    externalUrl: item.external_url,
+    externalKind: item.external_kind,
+  });
+  try {
+    const response = await fetch(`/api/literature/${encodeURIComponent(item.lit_id)}`, { cache: "no-store" });
+    if (token !== readerToken) return;
+    if (!response.ok) throw new Error("Literature record unavailable");
+    const data = await response.json();
+    if (token !== readerToken) return;
+    if (data.cached && data.text) {
+      const meta = [
+        data.lit_id,
+        label(data.category),
+        data.cache_source === "artifact" ? "Local artifact" : "HTML cache",
+        data.cached_url || data.source_ref,
+        data.text_length ? `${data.text_length.toLocaleString()} chars` : null,
+        data.truncated ? "Truncated" : null,
+      ].filter(Boolean).join(" · ");
+      showReaderDialog({
+        title: data.title || data.lit_id,
+        meta,
+        statusText: "",
+        bodyText: data.text,
+        externalUrl: data.external_url,
+        externalKind: data.external_kind,
+      });
+      return;
+    }
+    const safeUrl = safeExternalUrl(data.external_url);
+    if (safeUrl) {
+      openExternalTab(safeUrl);
+      showReaderDialog({
+        title: data.title || data.lit_id,
+        meta: [data.lit_id, label(data.category), data.source_ref].filter(Boolean).join(" · "),
+        statusText: "No cached full text found locally. Opened external source in a new tab (or use the source link above).",
+        bodyText: data.summary || "No summary recorded.",
+        externalUrl: safeUrl,
+        externalKind: data.external_kind,
+      });
+      return;
+    }
+    showReaderDialog({
+      title: data.title || data.lit_id,
+      meta: [data.lit_id, label(data.category), data.source_ref].filter(Boolean).join(" · "),
+      statusText: "No cached text or external URL recorded for this literature item.",
+      bodyText: data.summary || "No summary recorded.",
+      externalUrl: null,
+      externalKind: null,
+    });
+  } catch {
+    if (token !== readerToken) return;
+    showReaderDialog({
+      title: item.title || item.lit_id,
+      meta: [item.lit_id, label(item.category)].filter(Boolean).join(" · "),
+      statusText: "Could not load cached text from the dashboard server.",
+      bodyText: item.summary || "",
+      externalUrl: item.external_url,
+      externalKind: item.external_kind,
+    });
+  }
+}
+
+async function openCacheLookup(refText, fallbackTitle, fallbackSummary, fallbackUrl, fallbackKind) {
+  if (!refText) return;
+  const token = ++readerToken;
+  showReaderDialog({
+    title: fallbackTitle || refText,
+    meta: `Cache lookup · ${refText}`,
+    statusText: `Looking up "${refText}" in local HTML cache…`,
+    bodyText: "",
+    externalUrl: fallbackUrl,
+    externalKind: fallbackKind,
+  });
+  try {
+    const response = await fetch(`/api/cache/lookup?q=${encodeURIComponent(refText)}`, { cache: "no-store" });
+    if (token !== readerToken) return;
+    if (!response.ok) throw new Error("Lookup failed");
+    const data = await response.json();
+    if (token !== readerToken) return;
+    if (data.found && data.text) {
+      const meta = [
+        "HTML cache",
+        data.url || refText,
+        data.text_length ? `${data.text_length.toLocaleString()} chars` : null,
+        data.truncated ? "Truncated" : null,
+      ].filter(Boolean).join(" · ");
+      showReaderDialog({
+        title: data.title || fallbackTitle || refText,
+        meta,
+        statusText: "",
+        bodyText: data.text,
+        externalUrl: data.external_url || fallbackUrl,
+        externalKind: data.external_kind || fallbackKind,
+      });
+      return;
+    }
+    const safeUrl = safeExternalUrl(fallbackUrl);
+    if (safeUrl) openExternalTab(safeUrl);
+    showReaderDialog({
+      title: fallbackTitle || refText,
+      meta: `Source · ${refText}`,
+      statusText: safeUrl
+        ? `Not in local HTML cache for "${refText}". Opened external source in a new tab.`
+        : `Not found in local HTML cache for "${refText}".`,
+      bodyText: fallbackSummary || "No summary recorded.",
+      externalUrl: safeUrl,
+      externalKind: fallbackKind,
+    });
+  } catch {
+    if (token !== readerToken) return;
+    showReaderDialog({
+      title: fallbackTitle || refText,
+      meta: `Source · ${refText}`,
+      statusText: "Cache lookup failed.",
+      bodyText: fallbackSummary || "",
+      externalUrl: fallbackUrl,
+      externalKind: fallbackKind,
+    });
+  }
+}
+
 function makeLitCard(item, openByDefault) {
   const details = element("details", null, "run lit-card");
   details.open = openByDefault;
   const summary = element("summary");
   const name = element("span", null, "run-name");
-  const title = element("strong");
+  const titleSlot = element("span", null, "lit-title-slot");
   const id = element("span", item.lit_id, "run-id");
   const meta = element("span", null, "phase");
   const teaser = element("span", null, "phase lit-teaser");
-  name.append(title, id, meta, teaser);
-  const badgeWrap = element("span");
+  name.append(titleSlot, id, meta, teaser);
+  const badgeWrap = element("span", null, "lit-actions");
   summary.append(name, badgeWrap);
 
   const body = element("div", null, "lit-body");
@@ -236,11 +403,75 @@ function makeLitCard(item, openByDefault) {
   const footer = element("div", null, "lit-meta");
   body.append(fullSummary, footer);
   details.append(summary, body);
-  return { details, title, meta, teaser, badgeWrap, fullSummary, footer };
+  return { details, titleSlot, id, meta, teaser, badgeWrap, fullSummary, footer, item: null, headerKey: null, footerKey: null };
+}
+
+function buildActionControl(kind, labelText, className, item, onClickFn) {
+  const safeUrl = safeExternalUrl(item.external_url);
+  if (kind === "ext" && safeUrl) {
+    const link = element("a", labelText, className);
+    link.href = safeUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.addEventListener("click", (event) => event.stopPropagation());
+    return link;
+  }
+  const btn = element("button", labelText, className);
+  btn.type = "button";
+  btn.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onClickFn();
+  });
+  return btn;
 }
 
 function updateLitCard(card, item) {
-  card.title.textContent = item.title || item.lit_id;
+  card.item = item;
+  const extUrl = safeExternalUrl(item.external_url);
+  const titleText = item.title || item.lit_id;
+  const headerKey = [
+    titleText,
+    item.category,
+    Boolean(item.has_cached_text),
+    extUrl || "",
+    item.external_kind || "",
+    item.source_ref || "",
+  ].join("\0");
+
+  if (card.headerKey !== headerKey) {
+    card.headerKey = headerKey;
+    let titleNode;
+    let pillNode = null;
+    if (item.has_cached_text) {
+      titleNode = buildActionControl("cached", titleText, "lit-title-btn", item, () => openLiteratureReader(card.item));
+      pillNode = buildActionControl("cached", "Cached text", "lit-open-pill lit-open-cached", item, () => openLiteratureReader(card.item));
+    } else if (extUrl) {
+      titleNode = buildActionControl("ext", titleText, "lit-title-link", item);
+      pillNode = buildActionControl("ext", item.external_kind === "pdf" ? "PDF ↗" : "Source ↗", "lit-open-pill lit-open-ext", item);
+    } else if (item.source_ref) {
+      titleNode = buildActionControl(
+        "lookup",
+        titleText,
+        "lit-title-btn",
+        item,
+        () => openCacheLookup(card.item.source_ref, card.item.title, card.item.summary, card.item.external_url, card.item.external_kind),
+      );
+      pillNode = buildActionControl(
+        "lookup",
+        "Lookup cache",
+        "lit-open-pill lit-open-ext",
+        item,
+        () => openCacheLookup(card.item.source_ref, card.item.title, card.item.summary, card.item.external_url, card.item.external_kind),
+      );
+    } else {
+      titleNode = element("strong", titleText);
+    }
+    card.titleSlot.replaceChildren(titleNode);
+    const badges = pillNode ? [pillNode, status(item.category)] : [status(item.category)];
+    card.badgeWrap.replaceChildren(...badges);
+  }
+
   const linkedTxt = item.linked_exp_ids?.length
     ? `Linked: ${item.linked_exp_ids.join(", ")}`
     : "Unlinked synthesis note";
@@ -249,16 +480,40 @@ function updateLitCard(card, item) {
     item.age_sec != null && `${duration(item.age_sec)} ago`,
   ].filter(Boolean).join(" · ");
   card.teaser.textContent = item.summary || "";
-  card.badgeWrap.replaceChildren(status(item.category));
   card.fullSummary.textContent = item.summary || "No summary recorded.";
-  const metaNodes = [];
-  if (item.linked_exp_ids?.length) {
-    metaNodes.push(document.createTextNode("Experiments: "));
-    item.linked_exp_ids.forEach((eid) => metaNodes.push(element("span", eid, "lit-exp-pill")));
+
+  const footerKey = [
+    (item.linked_exp_ids || []).join(","),
+    item.source_ref || "",
+    Boolean(item.has_cached_text),
+    extUrl || "",
+  ].join("\0");
+  if (card.footerKey !== footerKey) {
+    card.footerKey = footerKey;
+    const metaNodes = [];
+    if (item.linked_exp_ids?.length) {
+      metaNodes.push(document.createTextNode("Experiments: "));
+      item.linked_exp_ids.forEach((eid) => metaNodes.push(element("span", eid, "lit-exp-pill")));
+    }
+    if (item.source_ref) {
+      metaNodes.push(document.createTextNode("Source: "));
+      if (item.has_cached_text) {
+        metaNodes.push(buildActionControl("cached", item.source_ref, "lit-ref-action", item, () => openLiteratureReader(card.item)));
+      } else if (extUrl) {
+        metaNodes.push(buildActionControl("ext", `${item.source_ref} ↗`, "lit-ref-action", item));
+      } else {
+        metaNodes.push(buildActionControl(
+          "lookup",
+          item.source_ref,
+          "lit-ref-action",
+          item,
+          () => openCacheLookup(card.item.source_ref, card.item.title, card.item.summary, card.item.external_url, card.item.external_kind),
+        ));
+      }
+    }
+    card.footer.hidden = metaNodes.length === 0;
+    card.footer.replaceChildren(...metaNodes);
   }
-  if (item.source_ref) metaNodes.push(element("span", `Source: ${item.source_ref}`, "lit-ref"));
-  card.footer.hidden = metaNodes.length === 0;
-  card.footer.replaceChildren(...metaNodes);
 }
 
 function renderLiterature({ database, literature }) {
@@ -349,6 +604,29 @@ async function refresh() {
     clearTimeout(timeout);
     refreshing = false;
     schedule();
+  }
+}
+
+if (litDialog) {
+  litDialog.addEventListener("close", () => { litDialog.returnValue = ""; });
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const outsideDialog = (event) => {
+      const rect = litDialog.getBoundingClientRect();
+      return (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      );
+    };
+    let pressedOutside = false;
+    litDialog.addEventListener("pointerdown", (event) => {
+      pressedOutside = outsideDialog(event);
+    });
+    litDialog.addEventListener("pointerup", (event) => {
+      if (pressedOutside && outsideDialog(event)) litDialog.close();
+      pressedOutside = false;
+    });
   }
 }
 

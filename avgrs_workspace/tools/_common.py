@@ -32,6 +32,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "artifacts_dir": "state/artifacts",
     "experiments_artifacts_dir": "state/artifacts/experiments",
     "literature_artifacts_dir": "state/artifacts/literature",
+    "html_cache_dir": "state/artifacts/html_cache",
     "reports_dir": "state/reports",
     "max_worker_attempts": 5,
     "heartbeat_ttl_sec": 120,
@@ -41,6 +42,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "container_runtime": "docker",
     "gpu_image": "avgrs-gpu-bench:latest",
     "default_max_tier": 3,
+    "codex_models": {"pro": "gpt-6.2-sol", "flash": "gpt-6.1-terra"},
 }
 
 PATH_KEYS = (
@@ -54,6 +56,7 @@ PATH_KEYS = (
     "artifacts_dir",
     "experiments_artifacts_dir",
     "literature_artifacts_dir",
+    "html_cache_dir",
     "reports_dir",
 )
 
@@ -73,6 +76,13 @@ def resolve_workspace_root(workspace: str | Path | None = None) -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _unquote_yaml_scalar(value: str) -> tuple[str, bool]:
+    """Strip matching outer YAML quotes and report whether the scalar was quoted."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        return value[1:-1], True
+    return value, False
+
+
 def _parse_yaml_fallback(text: str) -> dict[str, Any]:
     """Minimal stdlib YAML subset parser used when PyYAML is unavailable."""
     data: dict[str, Any] = {}
@@ -83,9 +93,17 @@ def _parse_yaml_fallback(text: str) -> dict[str, Any]:
             continue
         if raw_line.startswith(" ") and current_map_key is not None and ":" in line:
             k, v = line.strip().split(":", 1)
-            k_parsed: Any = int(k) if k.strip().isdigit() else k.strip()
-            v_str = v.strip().strip("\"'")
-            v_parsed: Any = int(v_str) if v_str.isdigit() else v_str
+            k_raw = k.strip()
+            k_clean, k_quoted = _unquote_yaml_scalar(k_raw)
+            k_parsed: Any = int(k_clean) if (not k_quoted and k_clean.isdigit()) else k_clean
+            v_raw = v.strip()
+            v_clean, v_quoted = _unquote_yaml_scalar(v_raw)
+            if not v_quoted and (not v_raw or v_raw in ("null", "~")):
+                v_parsed: Any = None
+            elif not v_quoted and v_clean.isdigit():
+                v_parsed = int(v_clean)
+            else:
+                v_parsed = v_clean
             if isinstance(data.get(current_map_key), dict):
                 data[current_map_key][k_parsed] = v_parsed
             continue
@@ -93,14 +111,19 @@ def _parse_yaml_fallback(text: str) -> dict[str, Any]:
         if ":" not in line:
             continue
         key, val = line.split(":", 1)
-        key = key.strip()
+        key, _ = _unquote_yaml_scalar(key.strip())
         val = val.strip()
-        if not val:
+        if not val or val == "{}":
             data[key] = {}
-            current_map_key = key
+            if not val:
+                current_map_key = key
+        elif val in ("null", "~"):
+            data[key] = None
         else:
-            val_clean = val.strip("\"'")
-            if val_clean.isdigit():
+            val_clean, val_quoted = _unquote_yaml_scalar(val)
+            if val_quoted:
+                data[key] = val_clean
+            elif val_clean.isdigit():
                 data[key] = int(val_clean)
             else:
                 try:
@@ -132,7 +155,15 @@ def load_config(
             raw_text = candidate.read_text(encoding="utf-8")
             loaded = yaml.safe_load(raw_text) if yaml is not None else _parse_yaml_fallback(raw_text)
             if isinstance(loaded, dict):
-                cfg.update(loaded)
+                for key, value in loaded.items():
+                    if isinstance(cfg.get(key), dict):
+                        if isinstance(value, dict):
+                            cfg[key] = {
+                                **cfg[key],
+                                **{k: v for k, v in value.items() if v is not None},
+                            }
+                    else:
+                        cfg[key] = value
             break
 
     resolved_paths: dict[str, Path] = {}

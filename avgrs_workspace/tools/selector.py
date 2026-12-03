@@ -83,7 +83,9 @@ def select_batch_seeds(
     if not math.isfinite(ucb_c) or ucb_c < 0:
         raise ValueError("ucb_c must be finite and nonnegative")
 
-    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+    with closing(
+        sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    ) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
         experiments = {
@@ -93,7 +95,9 @@ def select_batch_seeds(
                    FROM experiments ORDER BY exp_id"""
             )
         }
-        edges = conn.execute("SELECT src_exp_id, dst_exp_id, relation FROM edges").fetchall()
+        edges = conn.execute(
+            "SELECT src_exp_id, dst_exp_id, relation FROM edges"
+        ).fetchall()
         dead_ends = {
             row["exp_id"]
             for row in conn.execute(
@@ -116,7 +120,9 @@ def select_batch_seeds(
     quality = {}
     for exp_id, exp in experiments.items():
         if exp["status"] == "COMPLETED" and exp["primary_score"] is not None:
-            scores = verified_tier_scores(exp, load_telemetry(exp, workspace, artifacts))
+            scores = verified_tier_scores(
+                exp, load_telemetry(exp, workspace, artifacts)
+            )
             if scores:
                 tier = exp["tier_reached"]
                 quality[exp_id] = tier - 1 + scores[tier]
@@ -145,31 +151,47 @@ def select_batch_seeds(
             if seed is not None:
                 used.add(seed)
                 children_total[seed] += 1
-                hints.extend(_diagnostic_hints(load_telemetry(experiments[seed], workspace, artifacts)))
+                hints.extend(
+                    _diagnostic_hints(
+                        load_telemetry(experiments[seed], workspace, artifacts)
+                    )
+                )
         if lit is not None:
-            directive += f" Target literature {lit['lit_id']}, {lit['title']}. {lit['summary']}"
-        slots.append({
-            "slot_index": len(slots) + 1,
-            "strategy": strategy,
-            "primary_exp_id": primary,
-            "secondary_exp_id": secondary,
-            "target_lit_id": lit["lit_id"] if lit is not None else None,
-            "relation": relation,
-            "directive": directive,
-            "hints": list(dict.fromkeys(hints)),
-        })
+            directive += (
+                f" Target literature {lit['lit_id']}, {lit['title']}. {lit['summary']}"
+            )
+        slots.append(
+            {
+                "slot_index": len(slots) + 1,
+                "strategy": strategy,
+                "primary_exp_id": primary,
+                "secondary_exp_id": secondary,
+                "target_lit_id": lit["lit_id"] if lit is not None else None,
+                "relation": relation,
+                "directive": directive,
+                "hints": list(dict.fromkeys(hints)),
+            }
+        )
 
     if not quality:
         for index in range(batch_size):
             if index == 2 and prior_art is not None:
-                add_slot("COLD_START", lit=prior_art, directive="Ground a root proposal in prior art.")
+                add_slot(
+                    "COLD_START",
+                    lit=prior_art,
+                    directive="Ground a root proposal in prior art.",
+                )
             else:
                 add_slot("COLD_START", directive=_root_directive(index))
         return slots
 
     by_quality = sorted(
         quality,
-        key=lambda exp_id: (-quality[exp_id], -experiments[exp_id]["tier_reached"], exp_id),
+        key=lambda exp_id: (
+            -quality[exp_id],
+            -experiments[exp_id]["tier_reached"],
+            exp_id,
+        ),
     )
 
     def relation_for(seed: str) -> str:
@@ -178,11 +200,16 @@ def select_batch_seeds(
         return "EXTENDS"
 
     def frontier_seed() -> str | None:
-        exploration = ucb_c * math.sqrt(math.log1p(max(1, children_total.total() + active_count)))
+        exploration = ucb_c * math.sqrt(
+            math.log1p(max(1, children_total.total() + active_count))
+        )
         return min(
             (seed for seed in quality if seed not in used),
             key=lambda seed: (
-                -(quality[seed] / 3.0 + exploration / math.sqrt(1 + children_total[seed])),
+                -(
+                    quality[seed] / 3.0
+                    + exploration / math.sqrt(1 + children_total[seed])
+                ),
                 children_total[seed],
                 -experiments[seed]["tier_reached"],
                 seed,
@@ -194,14 +221,23 @@ def select_batch_seeds(
         strong_parents = by_quality[: (len(by_quality) + 1) // 2]
         for parent in strong_parents:
             for exp_id, exp in experiments.items():
-                if exp["status"] != "ABORTED" or exp_id in pivots or parent not in parents[exp_id]:
+                if (
+                    exp["status"] != "ABORTED"
+                    or exp_id in pivots
+                    or parent not in parents[exp_id]
+                ):
                     continue
                 telemetry = load_telemetry(exp, workspace, artifacts)
-                if (telemetry.get("benchmark_mode") != "real" or telemetry.get("status") != "ABORTED"
-                        or telemetry.get("experiment_id") != exp_id):
+                if (
+                    telemetry.get("benchmark_mode") != "real"
+                    or telemetry.get("status") != "ABORTED"
+                    or telemetry.get("experiment_id") != exp_id
+                ):
                     continue
                 reason = str(telemetry.get("abort_reason")).upper()
-                if any(token in reason for token in ("BENCHMARK_TIMEOUT", "VRAM", "OOM")):
+                if any(
+                    token in reason for token in ("BENCHMARK_TIMEOUT", "VRAM", "OOM")
+                ):
                     return exp_id
         return None
 
@@ -210,38 +246,77 @@ def select_batch_seeds(
 
     exploit = next((seed for seed in by_quality if seed not in dead_ends), None)
     if exploit is not None and len(slots) < branch_budget:
-        add_slot("EXPLOIT", exploit, relation=relation_for(exploit),
-                 directive="Use the strongest completed benchmark evidence to guide the proposal.")
+        add_slot(
+            "EXPLOIT",
+            exploit,
+            relation=relation_for(exploit),
+            directive="Use the strongest completed benchmark evidence to guide the proposal. Iterate the solution based on this branch.",
+        )
     if len(slots) < branch_budget and (seed := frontier_seed()) is not None:
-        add_slot("EXPLORE_UCB", seed, relation=relation_for(seed),
-                 directive="Explore this under-tested branch of the experiment graph.")
+        add_slot(
+            "EXPLORE_UCB",
+            seed,
+            relation=relation_for(seed),
+            directive="Explore this under-tested branch of the experiment graph.",
+        )
 
     if len(slots) < branch_budget:
         seed = frontier_seed()
         if seed is not None and prior_art is not None:
-            add_slot("DIVERSITY_OR_PRIOR_ART", seed, lit=prior_art, relation=relation_for(seed),
-                     directive="Adapt the assigned prior art to this branch.")
+            add_slot(
+                "DIVERSITY_OR_PRIOR_ART",
+                seed,
+                lit=prior_art,
+                relation=relation_for(seed),
+                directive="Adapt the assigned prior art to this branch.",
+            )
         else:
-            candidates = [exp_id for exp_id in by_quality if exp_id not in used and exp_id not in dead_ends]
+            candidates = [
+                exp_id
+                for exp_id in by_quality
+                if exp_id not in used and exp_id not in dead_ends
+            ]
             pair = next(
-                ((left, right) for index, left in enumerate(candidates) for right in candidates[index + 1:]
-                 if left not in parents[right] and right not in parents[left]
-                 and parents[left].isdisjoint(parents[right])),
+                (
+                    (left, right)
+                    for index, left in enumerate(candidates)
+                    for right in candidates[index + 1 :]
+                    if left not in parents[right]
+                    and right not in parents[left]
+                    and parents[left].isdisjoint(parents[right])
+                ),
                 None,
             )
             if pair is not None:
-                add_slot("DIVERSITY_OR_PRIOR_ART", pair[0], secondary=pair[1], relation="COMBINES",
-                         directive="Combine compatible mechanisms from the two assigned lineages.")
+                add_slot(
+                    "DIVERSITY_OR_PRIOR_ART",
+                    pair[0],
+                    secondary=pair[1],
+                    relation="COMBINES",
+                    directive="Combine compatible mechanisms from the two assigned lineages.",
+                )
             elif (recovery := recovery_seed()) is not None:
-                add_slot("DIVERSITY_OR_PRIOR_ART", recovery, relation="PIVOTS_FROM",
-                         directive="Recover this branch by reducing runtime or memory demand.")
+                add_slot(
+                    "DIVERSITY_OR_PRIOR_ART",
+                    recovery,
+                    relation="PIVOTS_FROM",
+                    directive="Recover this branch by reducing runtime or memory demand.",
+                )
             elif seed is not None:
-                add_slot("DIVERSITY_OR_PRIOR_ART", seed, relation=relation_for(seed),
-                         directive="Explore an additional frontier in the experiment graph.")
+                add_slot(
+                    "DIVERSITY_OR_PRIOR_ART",
+                    seed,
+                    relation=relation_for(seed),
+                    directive="Explore an additional frontier in the experiment graph.",
+                )
 
     while len(slots) < branch_budget and (seed := frontier_seed()) is not None:
-        add_slot("EXPLORE_UCB", seed, relation=relation_for(seed),
-                 directive="Explore this under-tested branch of the experiment graph.")
+        add_slot(
+            "EXPLORE_UCB",
+            seed,
+            relation=relation_for(seed),
+            directive="Explore this under-tested branch of the experiment graph.",
+        )
     if reserve_novel:
         root_count = sum(1 for exp_id in experiments if exp_id not in parents)
         add_slot(
@@ -257,11 +332,16 @@ def main() -> int:
     parser.add_argument("--workspace", help="Override the AVGRS workspace root")
     parser.add_argument("--db", help="Override the SQLite database path")
     parser.add_argument("--batch-size", type=int, default=3)
-    parser.add_argument("--ucb-c", type=float, help="Override the UCB exploration weight")
+    parser.add_argument(
+        "--ucb-c", type=float, help="Override the UCB exploration weight"
+    )
     args = parser.parse_args()
     try:
         slots = select_batch_seeds(
-            args.batch_size, db_path=args.db, workspace_root=args.workspace, ucb_c=args.ucb_c
+            args.batch_size,
+            db_path=args.db,
+            workspace_root=args.workspace,
+            ucb_c=args.ucb_c,
         )
     except (OSError, sqlite3.Error, ValueError) as exc:
         parser.error(str(exc))

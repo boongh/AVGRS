@@ -310,3 +310,186 @@ class DashboardTests(unittest.TestCase):
         for js_name in ("dashboard.js", "telemetry.js"):
             js_text = (asset_dir / js_name).read_text(encoding="utf-8")
             self.assertNotIn("innerHTML", js_text)
+
+    def _http_get(self, route, host="localhost:9999"):
+        with patch.object(dashboard, "ThreadingHTTPServer", side_effect=lambda address, handler: handler):
+            handler = dashboard.make_server(self.config, 0)
+
+        class RequestStream:
+            def __init__(self, target_route, target_host):
+                self.input = io.BytesIO(f"GET {target_route} HTTP/1.0\r\nHost: {target_host}\r\n\r\n".encode())
+                self.output = io.BytesIO()
+
+            def makefile(self, mode, *_args):
+                return self.input
+
+            def sendall(self, data):
+                return self.output.write(data)
+
+            def settimeout(self, _timeout):
+                pass
+
+        stream = RequestStream(route, host)
+        handler(stream, ("127.0.0.1", 1234), SimpleNamespace())
+        return stream.output.getvalue().split(b"\r\n\r\n", 1)
+
+    def test_literature_cache_resolution_external_links_and_lookup_routes(self):
+        db = self.paths["db_path"]
+        db.parent.mkdir(parents=True, exist_ok=True)
+        cache_dir = self.paths["html_cache_dir"]
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        lit_art_dir = self.paths["literature_artifacts_dir"]
+        lit_art_dir.mkdir(parents=True, exist_ok=True)
+
+        exact_html = cache_dir / "exact.html"
+        exact_html.write_text(
+            "<html><head><title>Exact Cached</title><style>body{}</style></head>"
+            "<body><h1>Exact Cached Paper</h1><p>Full cached body from URL.</p>"
+            "<script>alert(1)</script></body></html>",
+            encoding="utf-8",
+        )
+        arxiv_html = cache_dir / "ewc.html"
+        arxiv_html.write_text(
+            "<html><head><title>Overcoming Catastrophic Forgetting</title></head>"
+            "<body><p>Elastic Weight Consolidation full HTML text.</p></body></html>",
+            encoding="utf-8",
+        )
+        text_html = cache_dir / "gem.html"
+        text_html.write_text(
+            "<html><head><title>Gradient Episodic Memory for Continual Learning</title></head>"
+            "<body><p>GEM gradient projection full text.</p></body></html>",
+            encoding="utf-8",
+        )
+        art_file = lit_art_dir / "local_note.txt"
+        art_file.write_text("Direct artifact full text content.", encoding="utf-8")
+        outside_file = self.root / "outside_secret.txt"
+        outside_file.write_text("MUST NOT BE SERVED", encoding="utf-8")
+
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.executescript(db_cli.SCHEMA_SQL)
+            conn.executemany(
+                """INSERT INTO html_cache
+                   (url, normalized_url, final_url, title, content_type, html_path, text_length, sha256, fetched_at)
+                   VALUES (?, ?, ?, ?, 'text/html', ?, ?, ?, CURRENT_TIMESTAMP)""",
+                [
+                    (
+                        "https://example.org/papers/exact",
+                        "https://example.org/papers/exact",
+                        "https://example.org/papers/exact",
+                        "Exact Cached",
+                        "state/artifacts/html_cache/exact.html",
+                        24,
+                        "sha-exact",
+                    ),
+                    (
+                        "https://arxiv.org/html/1612.00796",
+                        "https://arxiv.org/html/1612.00796",
+                        "https://arxiv.org/html/1612.00796v2",
+                        "Overcoming Catastrophic Forgetting",
+                        "state/artifacts/html_cache/ewc.html",
+                        44,
+                        "sha-ewc",
+                    ),
+                    (
+                        "https://proceedings.example.org/gem-2017",
+                        "https://proceedings.example.org/gem-2017",
+                        "https://proceedings.example.org/gem-2017",
+                        "Gradient Episodic Memory for Continual Learning",
+                        "state/artifacts/html_cache/gem.html",
+                        31,
+                        "sha-gem",
+                    ),
+                ],
+            )
+            conn.executemany(
+                """INSERT INTO literature
+                   (lit_id, title, category, summary, source_ref, artifact_path, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)""",
+                [
+                    ("lit_exact", "Exact URL Paper", "RELATED_PRIOR_ART", "Short summary", "https://example.org/papers/exact", None),
+                    ("lit_arxiv_cached", "EWC Paper", "KNOWN_BASELINE", "EWC summary", "arXiv:1612.00796", None),
+                    ("lit_text_cached", "GEM Note", "KNOWN_BASELINE", "GEM summary", "Gradient Episodic Memory", None),
+                    ("lit_artifact", "Local Note", "RELATED_PRIOR_ART", "Artifact summary", None, "state/artifacts/literature/local_note.txt"),
+                    ("lit_traversal", "Blocked Traversal", "KNOWN_DEAD_END", "Bad path", "https://arxiv.org/abs/2401.12345", "../outside_secret.txt"),
+                    ("lit_arxiv_uncached", "Uncached arXiv", "RELATED_PRIOR_ART", "Uncached summary", "arXiv:2401.12345", None),
+                    ("lit_url_uncached", "Uncached URL", "RELATED_PRIOR_ART", "External summary", "https://docs.pytorch.org/docs/stable/nn.html", None),
+                ],
+            )
+
+        snap = self.snapshot()
+        by_lit = {item["lit_id"]: item for item in snap["literature"]["items"]}
+
+        self.assertTrue(by_lit["lit_exact"]["has_cached_text"])
+        self.assertEqual(by_lit["lit_exact"]["cache_source"], "html_cache")
+        self.assertEqual(by_lit["lit_exact"]["external_url"], "https://example.org/papers/exact")
+
+        self.assertTrue(by_lit["lit_arxiv_cached"]["has_cached_text"])
+        self.assertEqual(by_lit["lit_arxiv_cached"]["external_url"], "https://arxiv.org/pdf/1612.00796.pdf")
+        self.assertEqual(by_lit["lit_arxiv_cached"]["external_kind"], "pdf")
+
+        self.assertTrue(by_lit["lit_text_cached"]["has_cached_text"])
+        self.assertEqual(by_lit["lit_text_cached"]["external_url"], "https://proceedings.example.org/gem-2017")
+        self.assertEqual(by_lit["lit_text_cached"]["external_kind"], "source")
+
+        self.assertTrue(by_lit["lit_artifact"]["has_cached_text"])
+        self.assertEqual(by_lit["lit_artifact"]["cache_source"], "artifact")
+
+        self.assertFalse(by_lit["lit_traversal"]["has_cached_text"])
+        self.assertFalse(by_lit["lit_arxiv_uncached"]["has_cached_text"])
+        self.assertEqual(by_lit["lit_arxiv_uncached"]["external_url"], "https://arxiv.org/pdf/2401.12345.pdf")
+        self.assertEqual(by_lit["lit_arxiv_uncached"]["external_kind"], "pdf")
+
+        self.assertFalse(by_lit["lit_url_uncached"]["has_cached_text"])
+        self.assertEqual(by_lit["lit_url_uncached"]["external_url"], "https://docs.pytorch.org/docs/stable/nn.html")
+        self.assertEqual(by_lit["lit_url_uncached"]["external_kind"], "source")
+
+        hdr, body = self._http_get("/api/literature/lit_exact")
+        self.assertIn(b"200 OK", hdr)
+        exact_payload = json.loads(body)
+        self.assertTrue(exact_payload["cached"])
+        self.assertIn("Full cached body from URL.", exact_payload["text"])
+        self.assertNotIn("alert(1)", exact_payload["text"])
+        self.assertNotIn("<p>", exact_payload["text"])
+
+        _, arxiv_body = self._http_get("/api/literature/lit_arxiv_cached")
+        arxiv_payload = json.loads(arxiv_body)
+        self.assertTrue(arxiv_payload["cached"])
+        self.assertIn("Elastic Weight Consolidation full HTML text.", arxiv_payload["text"])
+
+        _, art_body = self._http_get("/api/literature/lit_artifact")
+        self.assertEqual(json.loads(art_body)["text"], "Direct artifact full text content.")
+
+        _, trav_body = self._http_get("/api/literature/lit_traversal")
+        trav_payload = json.loads(trav_body)
+        self.assertFalse(trav_payload["cached"])
+        self.assertIsNone(trav_payload["text"])
+        self.assertEqual(trav_payload["external_url"], "https://arxiv.org/pdf/2401.12345.pdf")
+
+        hdr_text, lookup_text_body = self._http_get("/api/cache/lookup?q=Gradient%20Episodic%20Memory")
+        self.assertIn(b"200 OK", hdr_text)
+        lookup_text = json.loads(lookup_text_body)
+        self.assertTrue(lookup_text["found"])
+        self.assertIn("GEM gradient projection full text.", lookup_text["text"])
+
+        _, lookup_url_body = self._http_get("/api/cache/lookup?q=https%3A%2F%2Fexample.org%2Fpapers%2Fexact")
+        self.assertTrue(json.loads(lookup_url_body)["found"])
+
+        _, lookup_miss_body = self._http_get("/api/cache/lookup?q=nonexistent%20source")
+        self.assertFalse(json.loads(lookup_miss_body)["found"])
+
+        self.assertIn(b"400", self._http_get("/api/cache/lookup?q=")[0])
+        self.assertIn(b"400", self._http_get("/api/literature/bad%2Fid")[0])
+        self.assertIn(b"404", self._http_get("/api/literature/lit_missing")[0])
+
+    def test_overview_dialog_markup_and_modal_scroll_css(self):
+        asset_dir = Path(dashboard.__file__).with_name("dashboard")
+        html_text = (asset_dir / "index.html").read_text(encoding="utf-8")
+        css_text = (asset_dir / "dashboard.css").read_text(encoding="utf-8")
+
+        self.assertIn('class="overview"', html_text)
+        self.assertRegex(html_text, r'<dialog\b[^>]*\bid="lit-reader"[^>]*\bclosedby="any"')
+        self.assertNotIn('role="dialog"', html_text)
+        self.assertNotIn("aria-modal", html_text)
+        self.assertIn("dialog:modal", css_text)
+        self.assertIn("dialog::backdrop", css_text)
+        self.assertIn("overscroll-behavior: contain", css_text)

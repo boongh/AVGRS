@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,9 @@ WRITE_TOOLS = {
     "edit",
     "write",
 }
+SHELL_TOOLS = {"run_command", "bash", "shell", "execute"}
+_SHELL_METACHARS = (";", "&&", "||", "|", "`", "$(", ">", "<", "\n", "\r", "&")
+_ALLOWED_HTML_FETCH_SCRIPTS = {"tools/html_fetch.py", "../tools/html_fetch.py"}
 
 PATH_KEYS = (
     "path",
@@ -56,6 +61,107 @@ def _extract_paths(tool_input: Any) -> list[str]:
             if isinstance(item, str) and item.strip():
                 found.append(item.strip())
     return found
+
+
+def _is_allowed_http_doc_url(url: str) -> tuple[bool, str]:
+    if not url or any(ch.isspace() for ch in url) or len(url) > 2000:
+        return False, "Worker html_fetch URL must be a non-empty string without whitespace"
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        _ = parsed.port
+    except ValueError:
+        return False, f"Malformed URL for worker html_fetch: {url!r}"
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False, f"Only http:// and https:// URLs are allowed for worker html_fetch: {url!r}"
+    if not parsed.netloc or not parsed.hostname:
+        return False, f"URL must include a host for worker html_fetch: {url!r}"
+    if parsed.username is not None or parsed.password is not None:
+        return False, "URLs with embedded credentials are forbidden for worker html_fetch"
+    path_lower = parsed.path.lower()
+    if path_lower.endswith(".pdf") or path_lower.rstrip("/").endswith(".pdf"):
+        return False, f"PDF URLs are forbidden for html_fetch (non-PDF HTML only): {url!r}"
+    host = parsed.hostname.lower()
+    if (host == "arxiv.org" or host.endswith(".arxiv.org")) and (
+        path_lower.startswith("/pdf/") or path_lower == "/pdf"
+    ):
+        return False, "arXiv /pdf/ URLs are forbidden; use https://arxiv.org/html/<id> instead"
+    return True, "Valid non-PDF HTTP(S) URL"
+
+
+def _parse_max_chars(raw: str) -> bool:
+    if not raw or not raw.isascii() or not raw.isdigit():
+        return False
+    return 100 <= int(raw) <= 100_000
+
+
+def _is_allowed_worker_html_fetch(tool_input: Any) -> tuple[bool, str]:
+    if not isinstance(tool_input, dict):
+        return False, "Shell tool input must be a JSON object"
+    cmd = None
+    for key in ("CommandLine", "command", "cmd", "command_line"):
+        if key in tool_input and tool_input[key] is not None:
+            val = tool_input[key]
+            if not isinstance(val, str):
+                return False, f"Shell command field {key!r} must be a string"
+            if cmd is not None and val.strip() != cmd.strip():
+                return False, "Conflicting shell command fields in tool_input"
+            cmd = val
+    cmd = (cmd or "").strip()
+    if not cmd:
+        return False, "Empty shell command is forbidden for worker"
+    if "\x00" in cmd or any(tok in cmd for tok in _SHELL_METACHARS):
+        return False, "Shell metacharacters are forbidden for worker"
+    try:
+        argv = shlex.split(cmd)
+    except ValueError:
+        return False, "Malformed shell command quoting"
+    if len(argv) < 3:
+        return False, "Worker shell command must invoke tools/html_fetch.py with at least one URL"
+    if argv[0] not in {"python", "python3"}:
+        return False, f"Executable {argv[0]!r} is forbidden for worker; only python/python3 tools/html_fetch.py is allowed"
+    script = argv[1].replace("\\", "/")
+    if script not in _ALLOWED_HTML_FETCH_SCRIPTS:
+        return False, f"Script {argv[1]!r} is forbidden for worker; only tools/html_fetch.py is allowed"
+
+    url_count = 0
+    idx = 2
+    while idx < len(argv):
+        arg = argv[idx]
+        if arg == "--url":
+            if idx + 1 >= len(argv):
+                return False, "--url requires a URL value"
+            ok, reason = _is_allowed_http_doc_url(argv[idx + 1])
+            if not ok:
+                return False, reason
+            url_count += 1
+            idx += 2
+        elif arg.startswith("--url="):
+            ok, reason = _is_allowed_http_doc_url(arg.split("=", 1)[1])
+            if not ok:
+                return False, reason
+            url_count += 1
+            idx += 1
+        elif arg == "--max-chars":
+            if idx + 1 >= len(argv):
+                return False, "--max-chars requires an integer value"
+            if not _parse_max_chars(argv[idx + 1]):
+                return False, "--max-chars must be an integer between 100 and 100000"
+            idx += 2
+        elif arg.startswith("--max-chars="):
+            if not _parse_max_chars(arg.split("=", 1)[1]):
+                return False, "--max-chars must be an integer between 100 and 100000"
+            idx += 1
+        elif arg.startswith("-"):
+            return False, f"Flag {arg!r} is forbidden for worker html_fetch"
+        else:
+            ok, reason = _is_allowed_http_doc_url(arg)
+            if not ok:
+                return False, reason
+            url_count += 1
+            idx += 1
+    if not 1 <= url_count <= 10:
+        return False, "Worker html_fetch requires 1 to 10 URLs"
+    return True, "Scoped worker HTML documentation fetch allowed"
 
 
 def evaluate_pre_tool(
@@ -91,6 +197,16 @@ def evaluate_pre_tool(
         return 0, {"decision": "allow", "exp_id": bound_exp_id, "reason": "Workflow result"}
     if exp["status"] != "IN_PROGRESS":
         return 2, {"decision": "deny", "reason": f"Worker experiment is {exp['status']}"}
+    if tool_lower in SHELL_TOOLS:
+        allowed, reason = _is_allowed_worker_html_fetch(tool_input)
+        if allowed:
+            return 0, {
+                "decision": "allow",
+                "exp_id": bound_exp_id,
+                "mode": "doc_fetch",
+                "reason": reason,
+            }
+        return 2, {"decision": "deny", "exp_id": bound_exp_id, "reason": reason}
     if tool_lower in READ_TOOLS:
         mode = "read"
     elif tool_lower in WRITE_TOOLS:

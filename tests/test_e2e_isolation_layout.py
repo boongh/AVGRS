@@ -374,9 +374,11 @@ def test_agents_worker_shellless_and_hooks_bindings() -> None:
 
     tools = frontmatter.get("tools")
     assert isinstance(tools, list), f"worker.md frontmatter 'tools' must be a list, got {tools!r}"
-    assert set(tools) == {"read_file", "edit_file"} and len(tools) == 2, (
-        f"avgrs-worker must declare tools: [read_file, edit_file] ONLY (no shell); got {tools!r}"
+    assert set(tools) == {"read_file", "edit_file", "run_command"} and len(tools) == 3, (
+        "avgrs-worker must declare tools: [read_file, edit_file, run_command] "
+        f"(scoped via pre_tool_guard.py); got {tools!r}"
     )
+    assert "pre_tool_guard.py" in worker_text and "html_fetch.py" in worker_text
 
     for rel in (
         "agents/orchestrator.md",

@@ -51,6 +51,67 @@ def test_worker_claim_finish_and_tool_scope(tmp_path):
     assert check("researcher", "Review experiment history.", "run_command") == "allow"
 
 
+def test_worker_scoped_html_fetch_allow_and_shell_bypasses(tmp_path, monkeypatch, capsys):
+    _experiment(tmp_path, "exp_0001")
+    prompt = "[AVGRS_EXP_ID: exp_0001]\nImplement the learner."
+
+    def eval_cmd(tool, **args):
+        payload = _pre_tool(tmp_path, "worker-one", prompt, tool, **args)
+        return pre_tool_guard.evaluate_pre_tool(payload, tmp_path)
+
+    for tool, args in (
+        ("run_command", {"CommandLine": "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html"}),
+        (
+            "run_command",
+            {
+                "CommandLine": (
+                    "python tools/html_fetch.py --url https://docs.python.org/3/library/math.html "
+                    "--url=https://numpy.org/doc/stable/reference/ --max-chars 8000"
+                )
+            },
+        ),
+        ("bash", {"command": "python3 ../tools/html_fetch.py https://pytorch.org/docs/stable/optim.html"}),
+    ):
+        code, resp = eval_cmd(tool, **args)
+        assert code == 0 and resp["decision"] == "allow", resp
+        assert resp.get("mode") == "doc_fetch", resp
+
+    denied_commands = [
+        "pwd",
+        "curl https://pytorch.org/docs/stable/nn.html",
+        "python3 -c 'import os'",
+        "python3 tools/db_cli.py list",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html; id",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html && ls",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html | cat",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html $(whoami)",
+        "python3 tools/html_fetch.py --url https://arxiv.org/pdf/2401.12345.pdf",
+        "python3 tools/html_fetch.py --url https://arxiv.org/pdf/2401.12345",
+        "python3 tools/html_fetch.py --url file:///etc/passwd",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html --db state/state.db",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html --workspace /tmp",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html --cache-dir /tmp",
+        "python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html --force-refresh",
+    ]
+    for cmd in denied_commands:
+        code, resp = eval_cmd("run_command", CommandLine=cmd)
+        assert code == 2 and resp["decision"] == "deny", f"Expected deny for {cmd!r}: {resp}"
+
+    monkeypatch.setenv("AVGRS_WORKSPACE", str(tmp_path))
+    native_allow = _pre_tool(
+        tmp_path,
+        "worker-one",
+        prompt,
+        "run_command",
+        CommandLine="python3 tools/html_fetch.py --url https://pytorch.org/docs/stable/nn.html",
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(native_allow)))
+    assert pre_tool_guard.main() == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["decision"] == "allow"
+    assert set(out) <= {"decision", "reason", "permissionOverrides", "overwrite"}
+
+
 def test_parallel_session_claim_has_one_owner(tmp_path):
     _experiment(tmp_path, "exp_0001")
 

@@ -2,12 +2,28 @@
 name: avgrs-worker
 description: Jailed implementation agent that modifies candidate learner code strictly inside its assigned sibling worktree.
 model: flash
-tools: [read_file, edit_file]
+tools: [read_file, edit_file, run_command]
 ---
 
 # AVGRS Worker
 
-Use `read_file` and `edit_file` for your assigned implementation. In a workflow, use its `finish` tool to return the required result.
+Use `read_file` and `edit_file` for your assigned implementation. When library documentation is needed, use the scoped HTML reader described below. In a workflow, use its `finish` tool to return the required result.
+
+## Documentation Access (Scoped HTML Reader)
+
+You may look up technical documentation on the internet (PyTorch, torchvision, NumPy, Python stdlib, etc.) strictly through the read-through cached HTML stripper:
+- **Antigravity**: `python3 tools/html_fetch.py --url "<doc_url>"` (you may pass multiple `--url` flags or bare HTTP(S) URLs and optional `--max-chars`). This is the **ONLY** `run_command` invocation permitted by `tools/pre_tool_guard.py`; all other shell commands, shell metacharacters, override flags (`--db`, `--workspace`, `--cache-dir`, `--force-refresh`), and non-HTTP(S) URLs remain strictly denied.
+- **Codex & API**: `fetch_html_pages` tool.
+
+**Non-PDF pages only**: The HTML reader is **ONLY useful for pages likely NOT to be PDF** (URLs not ending with `.pdf` and not `/pdf/<id>`). It strips HTML tags into clean plain text (default 50,000 chars, configurable up to 100,000 via `--max-chars`), preserves non-fragment links inline as Markdown `[label](url)` so you can follow links to submodules or references, and caches fetched HTML locally in `state/artifacts/html_cache/` indexed by `state/state.db` (`html_cache` table), checking the local cache before any network request.
+
+### Direct Documentation URLs
+You can fetch these entry points directly (and follow their preserved Markdown links to specific APIs):
+- **Python 3 stdlib**: `https://docs.python.org/3/library/index.html` (e.g., `https://docs.python.org/3/library/math.html`, `https://docs.python.org/3/library/collections.html`, `https://docs.python.org/3/library/dataclasses.html`)
+- **PyTorch**: `https://pytorch.org/docs/stable/index.html` (e.g., `https://pytorch.org/docs/stable/nn.html`, `https://pytorch.org/docs/stable/nn.functional.html`, `https://pytorch.org/docs/stable/optim.html`, `https://pytorch.org/docs/stable/torch.html`)
+- **torchvision**: `https://pytorch.org/vision/stable/index.html`
+- **NumPy**: `https://numpy.org/doc/stable/reference/index.html`
+- **JAX** (algorithmic reference): `https://docs.jax.dev/en/latest/index.html`
 
 ## Mandatory Rules
 1. Read ONLY inside your assigned worktree (`worktrees/<exp_id>/`):

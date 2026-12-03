@@ -14,12 +14,13 @@ from contextlib import closing
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import load_config
+from tools import db_cli, html_fetch  # noqa: E402
+from tools._common import load_config  # noqa: E402
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -30,6 +31,7 @@ ASSETS = {
     "/telemetry.js": ("telemetry.js", "text/javascript; charset=utf-8"),
 }
 EXP_ID = re.compile(r"exp_[0-9]+")
+LIT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RUN_FILE = re.compile(r"[0-9a-f]{32}\.json")
 ACTIVE = ("PROPOSED", "IN_PROGRESS", "IMPL_READY", "QUEUED", "RUNNING")
 HISTORY_LIMIT = 60
@@ -42,6 +44,26 @@ EVENT_LIMIT = 60
 CURVE_LIMIT = 64
 MATRIX_LIMIT = 16
 RUN_TTL = 120
+MAX_CACHED_HTML_BYTES = 5 * 1024 * 1024
+MAX_READER_TEXT_CHARS = 500_000
+
+_ARXIV_URL_RE = re.compile(
+    r"https?://(?:[a-z0-9-]+\.)?(?:arxiv\.org|ar5iv\.labs\.arxiv\.org)/"
+    r"(?:abs|pdf|html|e-print)/"
+    r"([a-z-]+(?:\.[a-z-]+)?/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?",
+    re.IGNORECASE,
+)
+_ARXIV_TEXT_RE = re.compile(
+    r"\barxiv\s*:\s*([a-z-]+(?:\.[a-z-]+)?/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?\b",
+    re.IGNORECASE,
+)
+_ARXIV_BARE_RE = re.compile(
+    r"^\s*(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?\s*$",
+    re.IGNORECASE,
+)
+_DOI_URL_RE = re.compile(r"https?://(?:dx\.)?doi\.org/(10\.\d{4,9}/[^\s?#]+)", re.IGNORECASE)
+_DOI_TEXT_RE = re.compile(r"\b(?:doi\s*:\s*)?(10\.\d{4,9}/[^\s,;)\]>\"']+)", re.IGNORECASE)
+_PMCID_RE = re.compile(r"\b(PMC\d+)\b", re.IGNORECASE)
 
 
 def number(value):
@@ -118,7 +140,276 @@ def _empty_literature():
     return {"total": 0, "by_category": {}, "items": []}
 
 
-def _query_literature(conn, now):
+def _allowed_cache_roots(config):
+    paths = config.get("paths", {}) if isinstance(config, dict) else {}
+    roots = []
+    for key in ("html_cache_dir", "literature_artifacts_dir"):
+        val = paths.get(key)
+        if val:
+            roots.append(Path(val))
+    return tuple(roots)
+
+
+def _safe_http_url(raw):
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or len(text) > 2000:
+        return None
+    try:
+        parsed = urlsplit(text)
+        _ = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    return text
+
+
+def _extract_ref_identifiers(source_ref):
+    if not isinstance(source_ref, str) or not source_ref.strip():
+        return None, None, None
+    text = source_ref.strip()
+    arxiv_id = None
+    for pattern in (_ARXIV_URL_RE, _ARXIV_TEXT_RE, _ARXIV_BARE_RE):
+        match = pattern.search(text)
+        if match:
+            arxiv_id = match.group(1).strip()
+            break
+
+    doi = None
+    doi_match = _DOI_URL_RE.search(text) or _DOI_TEXT_RE.search(text)
+    if doi_match:
+        doi = doi_match.group(1).rstrip(".,;:)]}>\"'")
+        if arxiv_id is None and doi.lower().startswith("10.48550/arxiv."):
+            arxiv_id = doi.split("10.48550/arxiv.", 1)[1].strip() or None
+
+    pmcid = None
+    pmc_match = _PMCID_RE.search(text)
+    if pmc_match:
+        pmcid = pmc_match.group(1).upper()
+
+    return arxiv_id, doi, pmcid
+
+
+def _resolve_external_url(source_ref, *, cached_url=None):
+    arxiv_id, doi, pmcid = _extract_ref_identifiers(source_ref)
+    if arxiv_id:
+        return f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+    direct = _safe_http_url(source_ref)
+    if direct:
+        return direct
+    if doi:
+        return f"https://doi.org/{doi}"
+    if pmcid:
+        return f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/"
+    cached_direct = _safe_http_url(cached_url)
+    if cached_direct:
+        return cached_direct
+    return None
+
+
+def _external_kind(url):
+    if not url:
+        return None
+    path = urlsplit(url).path.lower()
+    if path.endswith(".pdf") or "/pdf/" in path:
+        return "pdf"
+    return "source"
+
+
+def _safe_cache_file(raw_path, workspace_root, allowed_roots):
+    if not raw_path or not workspace_root or not allowed_roots:
+        return None
+    raw_text = str(raw_path).strip()
+    if not raw_text:
+        return None
+    try:
+        raw = Path(raw_text)
+        candidate = raw if raw.is_absolute() else (Path(workspace_root) / raw)
+        if not stat.S_ISREG(candidate.lstat().st_mode):
+            return None
+        resolved = candidate.resolve()
+        for root in allowed_roots:
+            if resolved.is_relative_to(Path(root).resolve()):
+                return resolved
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _load_html_cache_rows(conn):
+    try:
+        return [
+            dict(row)
+            for row in conn.execute(
+                """SELECT url, normalized_url, final_url, title, content_type,
+                          html_path, text_length, fetched_at
+                   FROM html_cache
+                   ORDER BY fetched_at DESC, rowid DESC"""
+            )
+        ]
+    except sqlite3.OperationalError:
+        return []
+
+
+def _normalize_lookup_text(value):
+    return re.sub(r"[^a-z0-9]+", " ", (value or "").lower()).strip()
+
+
+def _strip_arxiv_version(arxiv_id):
+    return re.sub(r"v\d+$", "", arxiv_id, flags=re.IGNORECASE)
+
+
+def _build_cache_match(row, file_path):
+    cached_url = _safe_http_url(row.get("final_url")) or _safe_http_url(row.get("url"))
+    return {
+        "file_path": file_path,
+        "cache_source": "html_cache",
+        "cached_url": cached_url,
+        "content_type": short_text(row.get("content_type"), 120) or "text/html",
+        "fetched_at": short_text(row.get("fetched_at"), 64) or None,
+        "cached_title": short_text(row.get("title"), 240) or None,
+    }
+
+
+def _match_html_cache_row(source_ref, title, cache_rows, workspace_root, allowed_roots):
+    if not cache_rows or not workspace_root or not allowed_roots:
+        return None
+
+    candidate_urls = set()
+    ref_url = _safe_http_url(source_ref)
+    if ref_url:
+        norm = db_cli.normalize_cache_url(ref_url)
+        if norm:
+            candidate_urls.add(norm)
+            candidate_urls.add(norm.rstrip("/"))
+
+    arxiv_id, doi, pmcid = _extract_ref_identifiers(source_ref)
+    base_arxiv = _strip_arxiv_version(arxiv_id).lower() if arxiv_id else None
+    if arxiv_id:
+        for aid in dict.fromkeys((arxiv_id, _strip_arxiv_version(arxiv_id))):
+            for tmpl in (
+                f"https://arxiv.org/html/{aid}",
+                f"https://arxiv.org/abs/{aid}",
+                f"https://ar5iv.labs.arxiv.org/html/{aid}",
+            ):
+                norm = db_cli.normalize_cache_url(tmpl)
+                candidate_urls.add(norm)
+                candidate_urls.add(norm.rstrip("/"))
+    if doi:
+        norm_doi = db_cli.normalize_cache_url(f"https://doi.org/{doi.lower()}")
+        candidate_urls.add(norm_doi)
+    if pmcid:
+        pmc_url = db_cli.normalize_cache_url(f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/")
+        candidate_urls.add(pmc_url)
+        candidate_urls.add(pmc_url.rstrip("/"))
+
+    if candidate_urls or base_arxiv or pmcid:
+        for row in cache_rows:
+            row_urls = set()
+            row_arxivs = set()
+            row_pmcids = set()
+            for col in ("url", "normalized_url", "final_url"):
+                raw_val = row.get(col)
+                if not raw_val:
+                    continue
+                norm_val = db_cli.normalize_cache_url(str(raw_val))
+                if norm_val:
+                    row_urls.add(norm_val)
+                    row_urls.add(norm_val.rstrip("/"))
+                r_ax, _, r_pmc = _extract_ref_identifiers(str(raw_val))
+                if r_ax:
+                    row_arxivs.add(_strip_arxiv_version(r_ax).lower())
+                if r_pmc:
+                    row_pmcids.add(r_pmc)
+            matched = bool(candidate_urls & row_urls)
+            if not matched and base_arxiv and base_arxiv in row_arxivs:
+                matched = True
+            if not matched and pmcid and pmcid in row_pmcids:
+                matched = True
+            if matched:
+                file_path = _safe_cache_file(row.get("html_path"), workspace_root, allowed_roots)
+                if file_path is not None:
+                    return _build_cache_match(row, file_path)
+
+    if isinstance(source_ref, str) and source_ref.strip() and not ref_url:
+        ref_norm = _normalize_lookup_text(source_ref)
+        if len(ref_norm) >= 4:
+            for row in cache_rows:
+                haystacks = (
+                    _normalize_lookup_text(row.get("title")),
+                    _normalize_lookup_text(row.get("url")),
+                    _normalize_lookup_text(row.get("final_url")),
+                )
+                if any(ref_norm in hay for hay in haystacks if hay):
+                    file_path = _safe_cache_file(row.get("html_path"), workspace_root, allowed_roots)
+                    if file_path is not None:
+                        return _build_cache_match(row, file_path)
+
+    title_norm = _normalize_lookup_text(title)
+    if len(title_norm) >= 8:
+        for row in cache_rows:
+            row_title_norm = _normalize_lookup_text(row.get("title"))
+            if not row_title_norm:
+                continue
+            matched = title_norm == row_title_norm
+            if not matched:
+                shorter, longer = (
+                    (title_norm, row_title_norm)
+                    if len(title_norm) <= len(row_title_norm)
+                    else (row_title_norm, title_norm)
+                )
+                if len(shorter) >= 12 and len(shorter.split()) >= 3 and shorter in longer:
+                    matched = True
+            if matched:
+                file_path = _safe_cache_file(row.get("html_path"), workspace_root, allowed_roots)
+                if file_path is not None:
+                    return _build_cache_match(row, file_path)
+
+    return None
+
+
+def _resolve_lit_cache(lit_row, cache_rows, workspace_root, allowed_roots):
+    art_path = _safe_cache_file(lit_row.get("artifact_path"), workspace_root, allowed_roots)
+    if art_path is not None:
+        return {
+            "file_path": art_path,
+            "cache_source": "artifact",
+            "cached_url": _safe_http_url(lit_row.get("source_ref")),
+            "content_type": "text/html" if art_path.suffix.lower() in (".html", ".htm") else "text/plain",
+            "fetched_at": short_text(lit_row.get("created_at"), 64) or None,
+            "cached_title": short_text(lit_row.get("title"), 240) or None,
+        }
+    return _match_html_cache_row(
+        lit_row.get("source_ref"),
+        lit_row.get("title"),
+        cache_rows,
+        workspace_root,
+        allowed_roots,
+    )
+
+
+def _read_cached_text(match):
+    raw_text = read_file(match["file_path"], MAX_CACHED_HTML_BYTES).decode("utf-8", errors="replace")
+    is_html = (
+        match.get("cache_source") == "html_cache"
+        or match["file_path"].suffix.lower() in (".html", ".htm")
+        or "html" in (match.get("content_type") or "").lower()
+    )
+    if is_html:
+        parsed_title, plain_text = html_fetch.strip_html_tags(raw_text)
+    else:
+        parsed_title, plain_text = "", raw_text.strip()
+    total_len = len(plain_text)
+    if total_len > MAX_READER_TEXT_CHARS:
+        return parsed_title, plain_text[:MAX_READER_TEXT_CHARS] + "\n[Truncated]", total_len, True
+    return parsed_title, plain_text, total_len, False
+
+
+def _query_literature(conn, now, *, workspace_root=None, allowed_roots=None):
     try:
         lit_total = conn.execute("SELECT COUNT(*) FROM literature").fetchone()[0]
         lit_by_cat = {
@@ -126,7 +417,7 @@ def _query_literature(conn, now):
             for r in conn.execute("SELECT category, COUNT(*) AS cnt FROM literature GROUP BY category")
         }
         lit_rows = conn.execute(
-            """SELECT lit_id, title, category, summary, source_ref, created_at
+            """SELECT lit_id, title, category, summary, source_ref, artifact_path, created_at
                FROM literature
                ORDER BY created_at DESC, lit_id DESC
                LIMIT ?""",
@@ -144,24 +435,144 @@ def _query_literature(conn, now):
         except sqlite3.OperationalError:
             links_by_lit = {}
 
+        cache_rows = _load_html_cache_rows(conn) if workspace_root and allowed_roots else []
+
         lit_items = []
         for r in lit_rows:
-            lid = short_text(r["lit_id"], 30)
+            row_dict = dict(r)
+            lid = short_text(row_dict["lit_id"], 30)
             linked_ids = links_by_lit.get(lid, [])
+            cached = _resolve_lit_cache(row_dict, cache_rows, workspace_root, allowed_roots)
+            source_ref = short_text(row_dict.get("source_ref"), 240) or None
+            ext_url = _resolve_external_url(
+                source_ref,
+                cached_url=cached["cached_url"] if cached else None,
+            )
             lit_items.append({
                 "lit_id": lid,
-                "title": short_text(r["title"], 240),
-                "category": short_text(r["category"], 30),
-                "summary": short_text(r["summary"], 2000),
-                "source_ref": short_text(r["source_ref"], 240) or None,
+                "title": short_text(row_dict["title"], 240),
+                "category": short_text(row_dict["category"], 30),
+                "summary": short_text(row_dict["summary"], 2000),
+                "source_ref": source_ref,
                 "linked_exp_ids": linked_ids,
                 "linked_count": len(linked_ids),
-                "age_sec": age(r["created_at"], now),
-                "created_at_epoch": timestamp(r["created_at"]),
+                "age_sec": age(row_dict["created_at"], now),
+                "created_at_epoch": timestamp(row_dict["created_at"]),
+                "has_cached_text": bool(cached is not None),
+                "cache_source": cached["cache_source"] if cached else None,
+                "cached_url": cached["cached_url"] if cached else None,
+                "external_url": ext_url,
+                "external_kind": _external_kind(ext_url),
             })
         return {"total": int(lit_total), "by_category": lit_by_cat, "items": lit_items}
     except sqlite3.OperationalError:
         return _empty_literature()
+
+
+def literature_content(config, lit_id):
+    if not isinstance(lit_id, str) or not LIT_ID.fullmatch(lit_id):
+        return None
+    paths = config["paths"]
+    db_path = paths["db_path"]
+    if not db_path.is_file():
+        return None
+    workspace_root = config.get("workspace_root")
+    allowed_roots = _allowed_cache_roots(config)
+    try:
+        with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.3)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
+            row = conn.execute(
+                """SELECT lit_id, title, category, summary, source_ref, artifact_path, created_at
+                   FROM literature WHERE lit_id = ?""",
+                (lit_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            row_dict = dict(row)
+            cache_rows = _load_html_cache_rows(conn) if workspace_root and allowed_roots else []
+    except (OSError, sqlite3.Error):
+        return None
+
+    cached = _resolve_lit_cache(row_dict, cache_rows, workspace_root, allowed_roots)
+    source_ref = short_text(row_dict.get("source_ref"), 240) or None
+    ext_url = _resolve_external_url(
+        source_ref,
+        cached_url=cached["cached_url"] if cached else None,
+    )
+    payload = {
+        "lit_id": short_text(row_dict["lit_id"], 30),
+        "title": short_text(row_dict["title"], 240),
+        "category": short_text(row_dict["category"], 30),
+        "summary": short_text(row_dict["summary"], 2000),
+        "source_ref": source_ref,
+        "cached": False,
+        "cache_source": None,
+        "cached_url": None,
+        "fetched_at": None,
+        "external_url": ext_url,
+        "external_kind": _external_kind(ext_url),
+        "text": None,
+        "text_length": 0,
+        "truncated": False,
+    }
+    if cached is not None:
+        try:
+            _, text_body, text_length, truncated = _read_cached_text(cached)
+            payload.update({
+                "cached": True,
+                "cache_source": cached["cache_source"],
+                "cached_url": cached["cached_url"],
+                "fetched_at": cached["fetched_at"],
+                "text": text_body,
+                "text_length": text_length,
+                "truncated": truncated,
+            })
+        except (OSError, ValueError):
+            pass
+    return payload
+
+
+def lookup_cache_text(config, query):
+    clean = query.strip() if isinstance(query, str) else ""
+    if not clean:
+        return {"found": False, "query": ""}
+    paths = config["paths"]
+    db_path = paths["db_path"]
+    if not db_path.is_file():
+        return {"found": False, "query": clean}
+    workspace_root = config.get("workspace_root")
+    allowed_roots = _allowed_cache_roots(config)
+    try:
+        with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.3)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
+            cache_rows = _load_html_cache_rows(conn)
+    except (OSError, sqlite3.Error):
+        return {"found": False, "query": clean}
+
+    match = _match_html_cache_row(clean, clean, cache_rows, workspace_root, allowed_roots)
+    if match is None:
+        return {"found": False, "query": clean}
+    try:
+        parsed_title, text_body, text_length, truncated = _read_cached_text(match)
+    except (OSError, ValueError):
+        return {"found": False, "query": clean}
+
+    ext_url = _resolve_external_url(clean, cached_url=match["cached_url"])
+    return {
+        "found": True,
+        "query": clean,
+        "title": parsed_title or match["cached_title"] or clean,
+        "url": match["cached_url"],
+        "final_url": match["cached_url"],
+        "fetched_at": match["fetched_at"],
+        "external_url": ext_url,
+        "external_kind": _external_kind(ext_url),
+        "text": text_body,
+        "text_length": text_length,
+        "truncated": truncated,
+    }
 
 
 def experiment_rows(path):
@@ -189,7 +600,7 @@ def experiment_rows(path):
         return "unavailable", [], None, None
 
 
-def _snapshot_db_state(path, now):
+def _snapshot_db_state(path, now, *, workspace_root=None, allowed_roots=None):
     values = ", ".join("?" for _ in ACTIVE)
     try:
         path.stat()
@@ -207,7 +618,12 @@ def _snapshot_db_state(path, now):
                     LIMIT ?""",
                 (*ACTIVE, HISTORY_LIMIT),
             )]
-            literature = _query_literature(conn, now)
+            literature = _query_literature(
+                conn,
+                now,
+                workspace_root=workspace_root,
+                allowed_roots=allowed_roots,
+            )
         return ("ready" if count else "empty"), rows, in_flight, count, literature
     except FileNotFoundError:
         return "missing", [], [], 0, _empty_literature()
@@ -524,7 +940,7 @@ def _worktree_status(worktrees_dir):
         return {"active_count": None, "ids": []}
 
 
-def _telemetry_db_snapshot(db_path, now):
+def _telemetry_db_snapshot(db_path, now, *, workspace_root=None, allowed_roots=None):
     values = ", ".join("?" for _ in ACTIVE)
     empty_db = {
         "health": "missing",
@@ -601,7 +1017,12 @@ def _telemetry_db_snapshot(db_path, now):
             except sqlite3.OperationalError:
                 edges = []
 
-            literature = _query_literature(conn, now)
+            literature = _query_literature(
+                conn,
+                now,
+                workspace_root=workspace_root,
+                allowed_roots=allowed_roots,
+            )
 
             synthesis = dict(empty_synth)
             try:
@@ -768,7 +1189,12 @@ def _build_events(experiments, workflows, edges, synthesis, literature, now):
 def telemetry_snapshot(config, now=None):
     now = time.time() if now is None else now
     paths = config["paths"]
-    db_summary, rows, in_flight, edges, literature, synthesis = _telemetry_db_snapshot(paths["db_path"], now)
+    db_summary, rows, in_flight, edges, literature, synthesis = _telemetry_db_snapshot(
+        paths["db_path"],
+        now,
+        workspace_root=config.get("workspace_root"),
+        allowed_roots=_allowed_cache_roots(config),
+    )
     artifacts_dir = paths["experiments_artifacts_dir"]
     best_real_score = None
     best_real_exp = None
@@ -848,7 +1274,12 @@ def telemetry_snapshot(config, now=None):
 def snapshot(config, now=None):
     now = time.time() if now is None else now
     paths = config["paths"]
-    database, rows, in_flight, count, literature = _snapshot_db_state(paths["db_path"], now)
+    database, rows, in_flight, count, literature = _snapshot_db_state(
+        paths["db_path"],
+        now,
+        workspace_root=config.get("workspace_root"),
+        allowed_roots=_allowed_cache_roots(config),
+    )
     for row in rows:
         row["benchmark_mode"] = benchmark_mode(row, paths["experiments_artifacts_dir"])
         row.pop("has_telemetry", None)
@@ -905,6 +1336,28 @@ def make_server(config, port):
                 self.respond(200, body, "application/json; charset=utf-8")
             elif request.path == "/api/telemetry":
                 body = json.dumps(telemetry_snapshot(config), allow_nan=False).encode("utf-8")
+                self.respond(200, body, "application/json; charset=utf-8")
+            elif request.path.startswith("/api/literature/"):
+                lit_id = unquote(request.path.removeprefix("/api/literature/"))
+                if not LIT_ID.fullmatch(lit_id):
+                    err = json.dumps({"error": "Invalid literature ID"}).encode("utf-8")
+                    self.respond(400, err, "application/json; charset=utf-8")
+                    return
+                payload = literature_content(config, lit_id)
+                if payload is None:
+                    err = json.dumps({"error": "Literature not found"}).encode("utf-8")
+                    self.respond(404, err, "application/json; charset=utf-8")
+                    return
+                body = json.dumps(payload, allow_nan=False).encode("utf-8")
+                self.respond(200, body, "application/json; charset=utf-8")
+            elif request.path == "/api/cache/lookup":
+                q_values = parse_qs(request.query, keep_blank_values=False).get("q", [])
+                query_text = q_values[0].strip() if q_values else ""
+                if not 1 <= len(query_text) <= 500:
+                    err = json.dumps({"error": "Missing or invalid query parameter 'q'"}).encode("utf-8")
+                    self.respond(400, err, "application/json; charset=utf-8")
+                    return
+                body = json.dumps(lookup_cache_text(config, query_text), allow_nan=False).encode("utf-8")
                 self.respond(200, body, "application/json; charset=utf-8")
             elif request.path in assets:
                 self.respond(200, *assets[request.path])

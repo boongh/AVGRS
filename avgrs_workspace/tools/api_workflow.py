@@ -75,8 +75,30 @@ async def run_api(options):
         result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
         return json.dumps(result)
 
-    async with ApiChat(options.base_url, key, search, zdr=options.zdr, max_tokens=options.max_tokens,
-                       timeout=options.request_timeout_sec) as client:
+    def external_search(query, sources=None, limit=5):
+        cmd = ["external_search", f"--query={query}", "--limit", str(limit)]
+        if sources:
+            cmd.append(f"--sources={','.join(sources)}")
+        result = batch.cli(*cmd)
+        return json.dumps(result)
+
+    def fetch_html(urls, max_chars=None):
+        cmd = ["html_fetch", *(f"--url={u}" for u in urls)]
+        if max_chars is not None:
+            cmd.extend(["--max-chars", str(max_chars)])
+        result = batch.cli(*cmd)
+        return json.dumps(result)
+
+    async with ApiChat(
+        options.base_url,
+        key,
+        search,
+        external_search=external_search,
+        fetch_html=fetch_html,
+        zdr=options.zdr,
+        max_tokens=options.max_tokens,
+        timeout=options.request_timeout_sec,
+    ) as client:
         async def check_models():
             log("Checking model capabilities with billable API requests")
             return await client.check_capabilities(options.pro_model, options.flash_model)
@@ -85,7 +107,19 @@ async def run_api(options):
             result = await check_models()
         else:
             root = options.workspace.resolve()
-            agent = AgentLoop(root, client, load_config(root), options, harness="api", child_env=child_env)
+            agent = AgentLoop(
+                root,
+                client,
+                load_config(root),
+                options,
+                harness="api",
+                researcher_tools=(
+                    "search_experiments, search_external_literature, and "
+                    "fetch_html_pages (non-PDF HTML only, read-through cached)"
+                ),
+                worker_tools="fetch_html_pages (non-PDF HTML documentation only, read-through cached)",
+                child_env=child_env,
+            )
             batch = create_role_batch(root, options, agent, harness="api",
                                       check_runtime=check_models, child_env=child_env)
             result = await batch.run()

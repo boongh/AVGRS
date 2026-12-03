@@ -30,20 +30,64 @@ from tools.workflow_cli import (  # noqa: E402
 )
 
 __all__ = [
-    "WORKER_SCHEMA", "CodexAgentLoop", "CodexError", "apply_worker_files", "main",
-    "parse_args", "read_snapshot", "run_codex", "strict_schema", "validate_answer",
+    "DEFAULT_CODEX_MODELS", "WORKER_SCHEMA", "CodexAgentLoop", "CodexError", "apply_worker_files",
+    "main", "parse_args", "read_snapshot", "resolve_codex_models", "run_codex", "strict_schema",
+    "validate_answer",
 ]
+
+DEFAULT_CODEX_MODELS = {
+    "pro": "gpt-6.2-sol",
+    "flash": "gpt-6.1-terra",
+}
+
+
+def _clean_model_name(value):
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned:
+            return cleaned
+    return None
+
+
+def resolve_codex_models(config, options):
+    """Resolve (pro_model, flash_model) from CLI overrides, config.yaml, and defaults."""
+    codex_models = (config or {}).get("codex_models")
+    if not isinstance(codex_models, dict):
+        codex_models = {}
+    cli_default = _clean_model_name(getattr(options, "model", None))
+    return tuple(
+        _clean_model_name(getattr(options, attr, None))
+        or cli_default
+        or _clean_model_name(codex_models.get(tier))
+        or DEFAULT_CODEX_MODELS[tier]
+        for tier, attr in (("pro", "pro_model"), ("flash", "flash_model"))
+    )
 
 
 class CodexAgentLoop(AgentLoop):
     def __init__(self, root, server, config, options):
-        super().__init__(root, server, config, options, harness="codex", pro_effort="high",
-                         flash_effort="low", researcher_tools="search_experiments and cached web search")
+        super().__init__(
+            root,
+            server,
+            config,
+            options,
+            harness="codex",
+            pro_effort="high",
+            flash_effort="low",
+            researcher_tools=(
+                "search_experiments, search_external_literature, "
+                "fetch_html_pages (non-PDF HTML only), and cached web search"
+            ),
+            worker_tools="fetch_html_pages (non-PDF HTML documentation only)",
+        )
+        pro_model, flash_model = resolve_codex_models(config, options)
+        self.models = {"pro": (pro_model, "high"), "flash": (flash_model, "low")}
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     add_batch_arguments(parser)
+    parser.add_argument("--model", help="Default Codex model for both tiers (overrides config.yaml)")
     parser.add_argument("--codex-bin", default="codex", help="Codex CLI executable")
     parser.add_argument("--check-auth", action="store_true", help="Verify ChatGPT login without a batch")
     options = parser.parse_args(argv)
@@ -61,10 +105,30 @@ async def run_codex(options):
         result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
         return json.dumps(result)
 
+    def external_search(query, sources=None, limit=5):
+        cmd = ["external_search", f"--query={query}", "--limit", str(limit)]
+        if sources:
+            cmd.append(f"--sources={','.join(sources)}")
+        result = batch.cli(*cmd)
+        return json.dumps(result)
+
+    def fetch_html(urls, max_chars=None):
+        cmd = ["html_fetch", *(f"--url={u}" for u in urls)]
+        if max_chars is not None:
+            cmd.extend(["--max-chars", str(max_chars)])
+        result = batch.cli(*cmd)
+        return json.dumps(result)
+
     # Keep Codex outside the research repository. It receives only scoped data through stdio.
     with tempfile.TemporaryDirectory(prefix="avgrs-codex-") as scratch:
         executable = str(Path(options.codex_bin).resolve()) if Path(options.codex_bin).is_file() else options.codex_bin
-        async with CodexAppServer(executable, scratch, search) as server:
+        async with CodexAppServer(
+            executable,
+            scratch,
+            search,
+            external_search=external_search,
+            fetch_html=fetch_html,
+        ) as server:
             if options.check_auth:
                 return {"auth": "chatgpt", "status": "ready"}
             agent = CodexAgentLoop(root, server, config, options)

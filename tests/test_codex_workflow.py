@@ -7,9 +7,10 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from avgrs_workspace.tools import codex_workflow as workflow
+from tools import _common
 from tools.codex_app_server import CodexAppServer, CodexError
 
 
@@ -170,6 +171,193 @@ class WorkerLoopTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(CodexError, "wrong JSON type"):
             workflow.validate_answer(json.loads('{"approved":"true","reason":"test"}'),
                                      workflow.strict_schema(VERIFY_SCHEMA))
+
+
+class CodexModelConfigTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.avgrs_ws = Path(__file__).resolve().parents[1] / "avgrs_workspace"
+        self.paths = {
+            "workspace_dir": self.root / "workspace",
+            "worktrees_dir": self.root / "worktrees",
+            "experiments_artifacts_dir": self.root / "state" / "artifacts" / "experiments",
+            "db_path": self.root / "state" / "state.db",
+        }
+
+    def test_load_config_merges_codex_models_with_fallback_and_pyyaml(self):
+        self.assertEqual(
+            _common.DEFAULT_CONFIG["codex_models"],
+            {"pro": "gpt-6.2-sol", "flash": "gpt-6.1-terra"},
+        )
+        loaders = [("fallback", patch.object(_common, "yaml", None))]
+        if _common.yaml is not None:
+            loaders.append(("pyyaml", patch.object(_common, "yaml", _common.yaml)))
+
+        for label, ctx in loaders:
+            with self.subTest(loader=label), ctx:
+                cfg = _common.load_config(self.avgrs_ws)
+                self.assertEqual(cfg["codex_models"], {"pro": "gpt-6.2-sol", "flash": "gpt-6.1-terra"})
+
+                only_pro = self.root / f"{label}_pro.yaml"
+                only_pro.write_text("codex_models:\n  pro: custom-pro\n", encoding="utf-8")
+                self.assertEqual(
+                    _common.load_config(self.root, config_path=only_pro)["codex_models"],
+                    {"pro": "custom-pro", "flash": "gpt-6.1-terra"},
+                )
+
+                only_flash = self.root / f"{label}_flash.yaml"
+                only_flash.write_text("codex_models:\n  flash: \"custom-flash\"\n", encoding="utf-8")
+                self.assertEqual(
+                    _common.load_config(self.root, config_path=only_flash)["codex_models"],
+                    {"pro": "gpt-6.2-sol", "flash": "custom-flash"},
+                )
+
+                empty_map = self.root / f"{label}_empty.yaml"
+                empty_map.write_text("codex_models:\nmax_worker_attempts: 3\n", encoding="utf-8")
+                loaded_empty = _common.load_config(self.root, config_path=empty_map)
+                self.assertEqual(loaded_empty["codex_models"], {"pro": "gpt-6.2-sol", "flash": "gpt-6.1-terra"})
+                self.assertEqual(loaded_empty["max_worker_attempts"], 3)
+
+    def test_codex_agent_loop_model_resolution_and_cli_precedence(self):
+        default_cfg = _common.load_config(self.avgrs_ws)
+        unset_options = workflow.parse_args(["--goal", "Test defaults"])
+        runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), default_cfg, unset_options)
+        self.assertEqual(runtime.models, {"pro": ("gpt-6.2-sol", "high"), "flash": ("gpt-6.1-terra", "low")})
+
+        minimal_options = SimpleNamespace(pro_model=None, flash_model=None, agent_timeout_sec=60)
+        minimal_runtime = workflow.CodexAgentLoop(
+            self.root, SimpleNamespace(), {"max_worker_attempts": 2, "paths": self.paths}, minimal_options,
+        )
+        self.assertEqual(minimal_runtime.models, {"pro": ("gpt-6.2-sol", "high"), "flash": ("gpt-6.1-terra", "low")})
+
+        partial_cfg_path = self.root / "partial.yaml"
+        partial_cfg_path.write_text("codex_models:\n  pro: cfg-pro\n", encoding="utf-8")
+        partial_cfg = _common.load_config(self.root, config_path=partial_cfg_path)
+        partial_runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), partial_cfg, unset_options)
+        self.assertEqual(partial_runtime.models, {"pro": ("cfg-pro", "high"), "flash": ("gpt-6.1-terra", "low")})
+
+        both_cli = workflow.parse_args(["--goal", "Test --model", "--model", "  cli-both  "])
+        both_runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), partial_cfg, both_cli)
+        self.assertEqual(both_runtime.models, {"pro": ("cli-both", "high"), "flash": ("cli-both", "low")})
+
+        tier_cli = workflow.parse_args([
+            "--goal", "Test tier flags",
+            "--model", "cli-both",
+            "--pro-model", "  cli-pro  ",
+            "--flash-model", "   ",
+        ])
+        tier_runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), partial_cfg, tier_cli)
+        self.assertEqual(tier_runtime.models, {"pro": ("cli-pro", "high"), "flash": ("cli-both", "low")})
+
+        flash_cli = workflow.parse_args([
+            "--goal", "Test flash flag",
+            "--flash-model", "cli-flash",
+        ])
+        flash_runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), partial_cfg, flash_cli)
+        self.assertEqual(flash_runtime.models, {"pro": ("cfg-pro", "high"), "flash": ("cli-flash", "low")})
+
+        whitespace_cfg = {"max_worker_attempts": 2, "paths": self.paths, "codex_models": {"pro": "  ", "flash": ""}}
+        self.assertEqual(workflow.resolve_codex_models(whitespace_cfg, minimal_options), ("gpt-6.2-sol", "gpt-6.1-terra"))
+
+
+class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.avgrs_ws = Path(__file__).resolve().parents[1] / "avgrs_workspace"
+        self.paths = {
+            "workspace_dir": self.root / "workspace",
+            "worktrees_dir": self.root / "worktrees",
+            "experiments_artifacts_dir": self.root / "state" / "artifacts" / "experiments",
+            "db_path": self.root / "state" / "state.db",
+        }
+
+    def _write_role_workspace(self):
+        for role in ("researcher", "worker", "verifier", "synthesizer"):
+            role_path = self.root / ".agents" / "agents" / f"{role}.md"
+            role_path.parent.mkdir(parents=True, exist_ok=True)
+            role_path.write_text(f"---\nname: avgrs-{role}\n---\nRole instructions for {role}.", encoding="utf-8")
+        src_dir = self.paths["workspace_dir"] / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        (src_dir / "interface.py").write_text("# fixed interface\n", encoding="utf-8")
+        (src_dir / "candidate.py").write_text("# baseline candidate\n", encoding="utf-8")
+        art_dir = self.paths["experiments_artifacts_dir"] / "exp_0001"
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (art_dir / "HYPOTHESIS.md").write_text("# Hypothesis\n", encoding="utf-8")
+        (art_dir / "candidate.diff").write_text("+value = 1\n", encoding="utf-8")
+        tree = self.paths["worktrees_dir"] / "exp_0001"
+        for rel, content in (
+            ("HYPOTHESIS.md", "# Hypothesis\n"),
+            ("src/interface.py", "# fixed interface\n"),
+            ("src/candidate.py", "# baseline candidate\n"),
+            ("tests/smoke_test.py", "# fixed smoke test\n"),
+        ):
+            target = tree / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+
+    async def test_codex_agent_loop_passes_resolved_tier_models_to_start_thread(self):
+        self._write_role_workspace()
+        cfg = _common.load_config(self.avgrs_ws)
+        cfg["paths"] = self.paths
+
+        async def exercise(options, expected_pro, expected_flash):
+            started = []
+            thread_seq = 0
+
+            async def start_thread(instructions, model, *, researcher=False, worker=False):
+                nonlocal thread_seq
+                thread_seq += 1
+                thread_id = f"thread-{thread_seq}"
+                started.append((thread_id, model, researcher, worker))
+                return thread_id
+
+            async def run_turn(thread_id, prompt, schema, effort):
+                if "files" in schema["properties"]:
+                    return {"summary": "Implemented edit", "files": [{"path": "src/candidate.py", "content": "n = 1\n"}]}
+                return {"ok": True}
+
+            server = SimpleNamespace(
+                start_thread=AsyncMock(side_effect=start_thread),
+                run_turn=AsyncMock(side_effect=run_turn),
+                release_thread=Mock(),
+            )
+            runtime = workflow.CodexAgentLoop(self.root, server, cfg, options)
+            runtime.stop_gate = AsyncMock(return_value={"status": "IMPL_READY"})
+            answer_schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+
+            with patch("tools.agent_loop.resolve_worker", return_value={"status": "IN_PROGRESS"}):
+                await runtime("Propose", type_name="avgrs-researcher", role="Researcher", model="pro",
+                              schema=answer_schema, context={"seed_ids": []})
+                await runtime("[AVGRS_EXP_ID: exp_0001]\nBuild", type_name="avgrs-worker", role="Worker",
+                              model="flash", schema={"type": "string"}, context={"exp_id": "exp_0001"})
+                await runtime("Verify", type_name="avgrs-verifier", role="Verifier", model="pro",
+                              schema=answer_schema, context={"exp_id": "exp_0001", "review_file": "candidate.diff"})
+                await runtime("Synthesize", type_name="avgrs-synthesizer", role="Synthesizer", model="pro",
+                              schema=answer_schema, context={"exp_id": "exp_0001"})
+
+            self.assertEqual(started, [
+                ("thread-1", expected_pro, True, False),
+                ("thread-2", expected_flash, False, True),
+                ("thread-3", expected_pro, False, False),
+                ("thread-4", expected_pro, False, False),
+            ])
+            self.assertEqual([call.args[3] for call in server.run_turn.call_args_list], ["high", "low", "high", "high"])
+
+        await exercise(workflow.parse_args(["--goal", "Default tiers"]), "gpt-6.2-sol", "gpt-6.1-terra")
+        await exercise(
+            workflow.parse_args(["--goal", "CLI overrides", "--model", "cli-pro", "--flash-model", "cli-flash"]),
+            "cli-pro",
+            "cli-flash",
+        )
+
+        app_server = CodexAppServer("codex", str(self.root), lambda query: "")
+        app_server.request = AsyncMock(return_value={"thread": {"id": "t-1"}})
+        await app_server.start_thread("instructions", "gpt-6.2-sol", researcher=True)
+        self.assertEqual(app_server.request.call_args.args[1]["model"], "gpt-6.2-sol")
 
 
 if __name__ == "__main__":

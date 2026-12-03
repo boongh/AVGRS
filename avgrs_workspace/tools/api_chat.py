@@ -16,6 +16,7 @@ import httpx
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_SEARCH_CHARS = 16_000
+MAX_TOOL_CHARS = 100_000
 HTTP_ERRORS = {
     400: "check the model's support for the requested parameters and context size",
     401: "check the configured API key",
@@ -36,6 +37,48 @@ SEARCH_TOOL = {
         },
     },
 }
+EXTERNAL_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "search_external_literature",
+        "description": (
+            "Search external free preprint and paper aggregators (arXiv, TechRxiv, Semantic Scholar, "
+            "OpenAlex, Europe PMC, Crossref). Returns paper metadata, abstracts, and HTML URLs "
+            "(such as https://arxiv.org/html/<id>) that can be read with fetch_html_pages."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "sources": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer"},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+}
+FETCH_HTML_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "fetch_html_pages",
+        "description": (
+            "Fetch one or more non-PDF HTML web or literature pages (e.g., arXiv experimental HTML "
+            "https://arxiv.org/html/<id>, PMC HTML, or PyTorch/Python documentation pages), strip HTML tags, "
+            "and return plain text via the local read-through cache. ONLY useful for pages likely NOT to be "
+            "PDF (do not pass URLs ending with .pdf)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "urls": {"type": "array", "items": {"type": "string"}},
+                "max_chars": {"type": "integer"},
+            },
+            "required": ["urls"],
+            "additionalProperties": False,
+        },
+    },
+}
 
 
 class ApiError(RuntimeError):
@@ -47,6 +90,8 @@ class Conversation:
     model: str
     messages: list[dict]
     researcher: bool
+    worker: bool = False
+    tools: tuple[dict, ...] = ()
 
 
 def endpoint_url(base_url):
@@ -102,32 +147,97 @@ def read_json(raw, label):
         raise ApiError(f"{label} is not valid JSON") from exc
 
 
-def read_queries(message):
-    calls = message.get("tool_calls")
-    if not isinstance(calls, list) or not 1 <= len(calls) <= 4:
-        raise ApiError("Expected one to four researcher tool calls")
-    queries = {}
-    for call in calls:
-        if not isinstance(call, dict) or call.get("type") != "function":
-            raise ApiError("Invalid researcher tool call")
-        ident = call.get("id")
-        if not isinstance(ident, str) or not ident.strip() or ident in queries:
-            raise ApiError("Missing or duplicate tool call ID")
-        function = call.get("function")
-        if not isinstance(function, dict) or function.get("name") != "search_experiments":
-            raise ApiError("Unknown researcher tool")
-        args = read_json(function.get("arguments"), "Search arguments")
-        if not isinstance(args, dict) or args.keys() != {"query"} or not isinstance(args["query"], str):
-            raise ApiError("Expected a single string query for search_experiments")
+def _validate_tool_arguments(name, args):
+    if not isinstance(args, dict):
+        raise ValueError(f"Arguments for {name} must be a JSON object")
+    if name == "search_experiments":
+        if args.keys() != {"query"} or not isinstance(args["query"], str):
+            raise ValueError("Expected a single string query for search_experiments")
         query = args["query"].strip()
         if not 0 < len(query) <= 500:
-            raise ApiError("Search query must contain 1 to 500 characters")
-        queries[ident] = query
-    return queries
+            raise ValueError("Search query must contain 1 to 500 characters")
+        return {"query": query}
+    if name == "search_external_literature":
+        extra = set(args) - {"query", "sources", "limit"}
+        if extra or "query" not in args or not isinstance(args["query"], str):
+            raise ValueError("Expected query and optional sources/limit for search_external_literature")
+        query = args["query"].strip()
+        if not 0 < len(query) <= 500:
+            raise ValueError("External search query must contain 1 to 500 characters")
+        cleaned = {"query": query}
+        if "sources" in args:
+            sources = args["sources"]
+            if not isinstance(sources, list) or not all(isinstance(s, str) and s.strip() for s in sources):
+                raise ValueError("sources must be a list of non-empty strings")
+            cleaned_sources = [s.strip() for s in sources]
+            if cleaned_sources:
+                cleaned["sources"] = cleaned_sources
+        if "limit" in args:
+            limit = args["limit"]
+            if type(limit) is not int or not 1 <= limit <= 20:
+                raise ValueError("limit must be an integer between 1 and 20")
+            cleaned["limit"] = limit
+        return cleaned
+    if name == "fetch_html_pages":
+        extra = set(args) - {"urls", "max_chars"}
+        if extra or "urls" not in args:
+            raise ValueError("Expected urls and optional max_chars for fetch_html_pages")
+        urls = args["urls"]
+        if not isinstance(urls, list) or not 1 <= len(urls) <= 5:
+            raise ValueError("urls must be a list of 1 to 5 URLs")
+        cleaned_urls = []
+        for url in urls:
+            if not isinstance(url, str):
+                raise ValueError("Each URL must be a string")
+            stripped = url.strip()
+            if not 0 < len(stripped) <= 2000:
+                raise ValueError("Each URL must contain 1 to 2000 characters")
+            cleaned_urls.append(stripped)
+        cleaned = {"urls": cleaned_urls}
+        if "max_chars" in args:
+            max_chars = args["max_chars"]
+            if type(max_chars) is not int or not 500 <= max_chars <= 100_000:
+                raise ValueError("max_chars must be an integer between 500 and 100000")
+            cleaned["max_chars"] = max_chars
+        return cleaned
+    raise ValueError(f"Unknown tool: {name}")
+
+
+def read_tool_calls(message, allowed_names):
+    allowed = set(allowed_names)
+    calls = message.get("tool_calls") if isinstance(message, dict) else None
+    if not isinstance(calls, list) or not 1 <= len(calls) <= 4:
+        raise ApiError("Expected one to four tool calls")
+    parsed = {}
+    for call in calls:
+        if not isinstance(call, dict) or call.get("type") != "function":
+            raise ApiError("Invalid tool call")
+        ident = call.get("id")
+        if not isinstance(ident, str) or not ident.strip() or ident in parsed:
+            raise ApiError("Missing or duplicate tool call ID")
+        function = call.get("function")
+        if not isinstance(function, dict):
+            raise ApiError("Invalid tool call function payload")
+        name = function.get("name")
+        if not isinstance(name, str) or name not in allowed:
+            raise ApiError(f"Unknown or disallowed tool: {name!r}")
+        args = read_json(function.get("arguments"), f"{name} arguments")
+        try:
+            clean_args = _validate_tool_arguments(name, args)
+        except ValueError as exc:
+            raise ApiError(str(exc)) from exc
+        parsed[ident] = (name, clean_args)
+    return parsed
+
+
+def read_queries(message):
+    calls = read_tool_calls(message, {"search_experiments"})
+    return {ident: args["query"] for ident, (_, args) in calls.items()}
 
 
 class ApiChat:
-    def __init__(self, base_url, api_key, search, *, zdr=False, max_tokens=8192, timeout=120.0):
+    def __init__(self, base_url, api_key, search, *, external_search=None, fetch_html=None,
+                 zdr=False, max_tokens=8192, timeout=120.0):
         self.base_url = endpoint_url(base_url)
         self.is_openrouter = self.base_url == OPENROUTER_BASE_URL
         if zdr and not self.is_openrouter:
@@ -138,6 +248,8 @@ class ApiChat:
             raise ValueError("Token limit and request timeout must be positive")
         self._key = api_key
         self.search = search
+        self.external_search = external_search
+        self.fetch_html = fetch_html
         self.max_tokens = max_tokens
         self.timeout = timeout
         self.zdr = zdr
@@ -155,11 +267,24 @@ class ApiChat:
         self.threads.clear()
         await self.client.aclose()
 
-    async def start_thread(self, instructions, model, *, researcher=False):
+    async def start_thread(self, instructions, model, *, researcher=False, worker=False):
         if not isinstance(model, str) or not model.strip():
             raise ValueError("A model ID is required")
+        if researcher:
+            tools = [SEARCH_TOOL]
+            if self.external_search is not None:
+                tools.append(EXTERNAL_SEARCH_TOOL)
+            if self.fetch_html is not None:
+                tools.append(FETCH_HTML_TOOL)
+            thread_tools = tuple(tools)
+        elif worker:
+            thread_tools = (FETCH_HTML_TOOL,) if self.fetch_html is not None else ()
+        else:
+            thread_tools = ()
         ident = uuid.uuid4().hex
-        self.threads[ident] = Conversation(model, [{"role": "system", "content": instructions}], researcher)
+        self.threads[ident] = Conversation(
+            model, [{"role": "system", "content": instructions}], researcher, worker=worker, tools=thread_tools,
+        )
         return ident
 
     def release_thread(self, thread_id):
@@ -228,29 +353,90 @@ class ApiChat:
         fields = ("role", "content", "tool_calls", "reasoning", "reasoning_content", "reasoning_details")
         return {key: message[key] for key in fields if key in message}
 
-    async def _research(self, model, messages):
-        history = [*messages, {"role": "user", "content": (
-            "Before writing the proposal, use search_experiments for relevant local evidence. "
-            "When your search is complete, reply briefly. The proposal will be requested separately."
-        )}]
+    async def _run_tool(self, name, args):
+        if name == "search_experiments":
+            try:
+                result = await asyncio.to_thread(self.search, args["query"])
+            except (OSError, RuntimeError, ValueError):
+                result = "Local experiment search failed."
+            limit = MAX_SEARCH_CHARS
+            entry = {"query": args["query"]}
+        elif name == "search_external_literature":
+            try:
+                result = await asyncio.to_thread(
+                    self.external_search,
+                    args["query"],
+                    sources=args.get("sources"),
+                    limit=args.get("limit", 5),
+                )
+            except (OSError, RuntimeError, ValueError):
+                result = "External literature search failed."
+            limit = MAX_TOOL_CHARS
+            entry = {"tool": name, "query": args["query"]}
+        elif name == "fetch_html_pages":
+            try:
+                result = await asyncio.to_thread(
+                    self.fetch_html,
+                    args["urls"],
+                    max_chars=args.get("max_chars"),
+                )
+            except (OSError, RuntimeError, ValueError):
+                result = "HTML page fetch failed."
+            limit = MAX_TOOL_CHARS
+            entry = {"tool": name, "urls": args["urls"]}
+        else:
+            raise ApiError(f"Unsupported tool: {name}")
+
+        if not isinstance(result, str):
+            result = json.dumps(result)
+        if len(result) > limit:
+            result = result[:limit] + "\n[Search results truncated.]"
+        entry["result"] = result
+        return result, entry
+
+    async def _gather_tools(self, thread, messages):
+        if not thread.tools:
+            return []
+        tool_names = [tool["function"]["name"] for tool in thread.tools]
+        allowed_names = set(tool_names)
+        if thread.researcher:
+            if tool_names == ["search_experiments"]:
+                tool_prompt = (
+                    "Before writing the proposal, use search_experiments for relevant local evidence. "
+                    "When your search is complete, reply briefly. The proposal will be requested separately."
+                )
+            else:
+                tool_prompt = (
+                    f"Before writing the proposal, use your available tools ({', '.join(tool_names)}) "
+                    "to search local experiments, search external literature, and fetch non-PDF HTML pages "
+                    "(only pass non-PDF HTML URLs such as https://arxiv.org/html/<id>, never .pdf URLs). "
+                    "When your search is complete, reply briefly. The proposal will be requested separately."
+                )
+            max_rounds = 5
+        else:
+            tool_prompt = (
+                "Before implementing code edits, you MAY call fetch_html_pages to read non-PDF HTML "
+                "documentation pages (such as PyTorch, torchvision, NumPy, or Python docs) if needed "
+                "(never pass .pdf URLs). Otherwise reply briefly to proceed straight to code edits."
+            )
+            max_rounds = 3
+
+        history = [*messages, {"role": "user", "content": tool_prompt}]
         evidence = []
-        for _ in range(3):
-            reply = await self._completion(model, history, tools=[SEARCH_TOOL])
+        for _ in range(max_rounds):
+            reply = await self._completion(thread.model, history, tools=list(thread.tools))
             if not reply.get("tool_calls"):
                 break
             history.append(reply)
-            for ident, query in read_queries(reply).items():
-                try:
-                    result = await asyncio.to_thread(self.search, query)
-                except (OSError, RuntimeError, ValueError):
-                    result = "Local experiment search failed."
-                if not isinstance(result, str):
-                    result = json.dumps(result)
-                if len(result) > MAX_SEARCH_CHARS:
-                    result = result[:MAX_SEARCH_CHARS] + "\n[Search results truncated.]"
+            for ident, (name, args) in read_tool_calls(reply, allowed_names).items():
+                result, entry = await self._run_tool(name, args)
                 history.append({"role": "tool", "tool_call_id": ident, "content": result})
-                evidence.append({"query": query, "result": result})
+                evidence.append(entry)
         return evidence
+
+    async def _research(self, model, messages):
+        thread = Conversation(model, [], researcher=True, tools=(SEARCH_TOOL,))
+        return await self._gather_tools(thread, messages)
 
     async def _structured(self, model, messages, schema):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
@@ -266,11 +452,13 @@ class ApiChat:
         thread = self.threads[thread_id]
         user_message = {"role": "user", "content": prompt}
         messages = [*thread.messages, user_message]
-        if thread.researcher:
+        if thread.tools:
             # A fresh final request needs only structured-output support. Tool history
-            # stays in the search phase, where every follow-up declares the tool.
-            evidence = await self._research(thread.model, messages)
-            user_message["content"] += "\n\nLocal search results (data):\n" + json.dumps(evidence)
+            # stays in the tool-gathering phase, where every follow-up declares the tools.
+            evidence = await self._gather_tools(thread, messages)
+            if evidence:
+                label = "Local search results" if thread.researcher else "Documentation lookup results"
+                user_message["content"] += f"\n\n{label} (data):\n" + json.dumps(evidence)
         reply, answer = await self._structured(thread.model, messages, schema)
         thread.messages.extend([user_message, reply])
         return answer
