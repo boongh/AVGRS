@@ -30,6 +30,10 @@ For a queue and container smoke test, start the daemon with `--synthetic` in pla
 
 Set `api_models.pro` and `api_models.flash` in `avgrs_workspace/tools/config.yaml` using IDs from the [OpenRouter model directory](https://openrouter.ai/models). Pro handles research, verification, and synthesis. Flash handles implementation. The launcher reads this file on each invocation. Per-tier CLI flags take precedence over `--model`, followed by the saved values, then `OPENROUTER_MODEL`.
 
+Set `api_max_tokens` in the same file to cap output tokens per API request. Use `--max-tokens` to override it for one invocation. Older configurations without the setting use 8192.
+
+Set `api_reasoning_effort.pro` and `api_reasoning_effort.flash` to choose the thinking level for each tier, including tool calls and capability checks. Use an effort your model supports, such as `medium` or `low`. Omit the entries or set them to `null` to use the endpoint defaults. The launcher sends `reasoning.effort` to OpenRouter and `reasoning_effort` to custom endpoints.
+
 In a Bash terminal inside the agent container, set your key. Rebuild an existing dev container or install the HTTP client there with `python3 -m pip install 'httpx>=0.27,<1'`.
 
 ```bash

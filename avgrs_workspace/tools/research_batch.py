@@ -235,6 +235,7 @@ class ResearchBatch:
         self.agent = runtime["agent"]
         self.parallel = runtime["parallel"]
         self.check_runtime = runtime.get("check_runtime")
+        self.harness = runtime.get("harness", "unknown")
         self.child_env = runtime.get("child_env")
         if self.child_env is None:
             self.child_env = os.environ
@@ -243,7 +244,7 @@ class ResearchBatch:
         self.db_path = self.paths["db_path"]
         self.live = RunStatus(
             self.paths["state_dir"],
-            runtime.get("harness", "unknown"),
+            self.harness,
             self.mode,
             self.log,
         )
@@ -374,13 +375,14 @@ class ResearchBatch:
                     )
                 ]
                 orthogonal_line = f"Existing experiments to stay orthogonal to: {json.dumps(existing)}\n"
-            prompt = (
-                f"Research goal: {self.options.get('goal', 'Improve continual learning.')}\n"
+            goal_line = f"Research goal: {self.options.get('goal', 'Improve continual learning.')}\n"
+            dead_ends_line = f"Recent known dead ends: {json.dumps(dead_ends)}\n"
+            assignment = (
                 f"Assigned slot: {json.dumps(slot)}\n"
                 f"Two-hop lineage: {json.dumps(contexts)}\n"
                 f"Assigned literature: {json.dumps(target_lit)}\n"
-                f"Recent known dead ends: {json.dumps(dead_ends)}\n"
-                f"{orthogonal_line}"
+            )
+            instructions = (
                 f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and any "
                 "available parent candidate.diff. Search for related experiments and prior art; "
                 "you can also search external literature (arXiv, TechRxiv, Semantic Scholar, "
@@ -397,13 +399,19 @@ class ResearchBatch:
                 "include enough implementation detail in hypothesis_markdown to reproduce any needed "
                 "parent mechanisms. Use read-only tools and return one proposal via finish. The script registers it."
             )
+            context = {"seed_ids": [seed for seed in seeds if seed]}
+            if self.harness == "api":
+                context["shared_research_prompt"] = f"{goal_line}{dead_ends_line}{instructions}"
+                prompt = f"{assignment}{orthogonal_line}".rstrip("\n")
+            else:
+                prompt = f"{goal_line}{assignment}{dead_ends_line}{orthogonal_line}{instructions}"
             proposal, _ = await self.call_agent(
                 "avgrs-researcher",
                 role,
                 "pro",
                 PROPOSAL_SCHEMA,
                 prompt,
-                seed_ids=[seed for seed in seeds if seed],
+                **context,
             )
             return slot, proposal
         except Exception as exc:

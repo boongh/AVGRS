@@ -177,7 +177,9 @@ class AgentLoop:
     async def __call__(self, prompt, *, type_name, role, model, schema, context):
         model_name, effort = self.models[model]
         instructions = self.role_instructions(type_name)
-        if type_name == "avgrs-worker":
+        researcher = type_name == "avgrs-researcher"
+        worker = type_name == "avgrs-worker"
+        if worker:
             instructions += (
                 " Return files changed in this turn as complete UTF-8 Python source, "
                 "with forward-slash paths under src/. Leave src/interface.py and tests untouched. "
@@ -185,19 +187,26 @@ class AgentLoop:
             )
         try:
             async with asyncio.timeout(self.timeout):
+                thread_options = {}
+                if not worker:
+                    files = self.files_for_role(type_name, context)
+                    shared = context.get("shared_research_prompt")
+                    if researcher and shared is not None:
+                        parent_diffs = files.pop("parent_diffs")
+                        thread_options["opening_prompt"] = f"{shared}\n\nBaseline file snapshots:\n{json.dumps(files)}"
+                        files = {"parent_diffs": parent_diffs}
+                    prompt = f"{prompt}\n\nLocal file snapshots:\n{json.dumps(files)}"
                 thread_id = await self.server.start_thread(
                     instructions,
                     model_name,
-                    researcher=type_name == "avgrs-researcher",
-                    worker=type_name == "avgrs-worker",
+                    researcher=researcher,
+                    worker=worker,
+                    **thread_options,
                 )
                 try:
-                    if type_name == "avgrs-worker":
+                    if worker:
                         return await self.implement(thread_id, context["exp_id"], prompt, effort)
-                    files = self.files_for_role(type_name, context)
-                    return await self.turn(
-                        thread_id, f"{prompt}\n\nLocal file snapshots:\n{json.dumps(files)}", schema, effort,
-                    )
+                    return await self.turn(thread_id, prompt, schema, effort)
                 finally:
                     self.server.release_thread(thread_id)
         except TimeoutError as exc:

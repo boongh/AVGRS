@@ -106,10 +106,17 @@ def workspace(tmp_path):
 def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, monkeypatch, capsys):
     requests = []
     errors = []
+    openrouter = mode == "pipelined"
+    base_url = api_workflow.OPENROUTER_BASE_URL if openrouter else "http://127.0.0.1/v1"
+    config_path = workspace / "tools" / "config.yaml"
+    config_path.write_text(
+        config_path.read_text(encoding="utf-8").replace("pro: null", "pro: medium").replace("flash: null", "flash: low"),
+        encoding="utf-8",
+    )
 
     def handle(request):
         try:
-            assert request.url == "http://127.0.0.1/v1/chat/completions"
+            assert request.url == base_url + "/chat/completions"
             assert request.headers["Authorization"] == f"Bearer {KEY}"
             payload = json.loads(request.content)
             requests.append(payload)
@@ -146,7 +153,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
         try:
             status = api_workflow.main([
                 "--workspace", str(workspace), "--goal", "Exercise both branches", "--model", "mock/learner",
-                "--mode", mode, "--base-url", "http://127.0.0.1/v1", "--api-key-env", KEY_NAME,
+                "--mode", mode, "--base-url", base_url, "--api-key-env", KEY_NAME,
                 "--batch-size", "2", "--require-daemon", "--poll-sec", ".05", "--poll-timeout-sec", "20",
             ])
         finally:
@@ -162,6 +169,25 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
     assert set(summary["issues"]) == {"exp_0002"} and not summary["deferred"]
     assert summary["usage"]["prompt_tokens"] == len(requests) * 10
     assert summary["usage"]["completion_tokens"] == len(requests) * 5
+    efforts = []
+    for request in requests:
+        if openrouter:
+            assert "reasoning_effort" not in request
+            efforts.append(request["reasoning"]["effort"])
+        else:
+            assert "reasoning" not in request
+            efforts.append(request["reasoning_effort"])
+    # Both tiers share a model ID but still need separate capability probes.
+    assert efforts[:4] == ["medium", "medium", "medium", "low"]
+    proposals = []
+    for request, effort in zip(requests[4:], efforts[4:]):
+        tools = {tool["function"]["name"] for tool in request.get("tools", [])}
+        schema = request.get("response_format", {}).get("json_schema", {}).get("schema", {})
+        properties = schema.get("properties", {})
+        worker = tools == {"fetch_html_pages"} or "files" in properties
+        assert effort == ("low" if worker else "medium")
+        if "hypothesis_markdown" in properties:
+            proposals.append(request["messages"])
     ticket = json.loads(first_ticket.read_text())
     approved = json.loads((artifacts / "exp_0001/verification.json").read_text())
     assert approved["approved"] is True and ticket["commit_hash"] == approved["commit_hash"]
@@ -174,6 +200,16 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
                for request in requests)
     assert any(message["role"] == "tool" and "replay" in message["content"]
                for request in requests for message in request["messages"])
+    first_proposal, second_proposal = proposals
+    assert first_proposal[:2] == second_proposal[:2]
+    system, shared, first_slot, evidence = first_proposal
+    assert system["role"] == "system" and shared["role"] == "user"
+    assert "Research goal: Exercise both branches" in shared["content"]
+    assert "class BaseLearner" in shared["content"] and "class Candidate" in shared["content"]
+    assert "Assigned slot:" not in shared["content"] and "parent_diffs" not in shared["content"]
+    assert "Assigned slot:" in first_slot["content"] and "parent_diffs" in first_slot["content"]
+    assert first_slot != second_proposal[2]
+    assert "Local search results" in evidence["content"]
     snapshot, = (state / "runs").glob("*.json")
     dashboard = json.loads(snapshot.read_text())
     assert dashboard["harness"] == "api" and dashboard["mode"] == mode and dashboard["state"] == "finished"
@@ -186,6 +222,7 @@ def test_model_defaults_and_custom_endpoint_credentials(monkeypatch):
     assert (options.api_key_env, options.pro_model, options.flash_model) == (
         "OPENROUTER_API_KEY", "fixture/default", "fixture/worker",
     )
+    assert options.pro_effort is None and options.flash_effort is None
     with pytest.raises(SystemExit):
         api_workflow.parse_args(["--check-models", "--base-url", "https://example.com/v1", "--model", "fixture/model"])
 

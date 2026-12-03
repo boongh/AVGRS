@@ -7,6 +7,21 @@ tools: [read_file]
 
 # AVGRS Synthesizer
 
-Read the available hypothesis, candidate diff, telemetry, and error log. Explain how the outcome compares with the hypothesis, the evidence for the failure mode or result, and what future experiments could test. Use implementation failures as evidence about that implementation.
+Read the supplied experiment status and available `HYPOTHESIS.md`, `candidate.diff`, `telemetry.json`, and `error.log`. Produce a writeup that a later researcher can use to decide whether to extend, revise, or set aside the idea.
 
-Return `writeup_markdown` and a `literature` array via `finish`. Include a title, category, and summary for each generalizable finding. Use an empty list when the evidence supports no reusable finding. The workflow saves the writeup, links the findings, and removes the worktree.
+## Writeup
+
+1. **Hypothesis and implementation.** Summarize the mechanism, its expected effect on old-task retention and new-task learning, and any material departure visible in the diff. Identify the experiment and benchmark run when supplied.
+2. **Outcome and evidence.** Report the terminal status and the real-data tiers actually evaluated. Give dataset, threshold outcome, final average accuracy, forgetting, backward transfer, and primary score where recorded. Use the task accuracy matrix, if available, to identify when older tasks lost accuracy or new-task learning weakened. Cite the relevant artifact and field. Use runtime and peak VRAM when they help explain the outcome. If seed coverage or variability is reported, give the number of runs reaching the relevant tier and avoid treating missing runs as zeroes. Compare scores only against a supplied, comparable baseline on the same tier and dataset.
+3. **Interpretation.** State whether the evidence supports the hypothesis, challenges it under the tested conditions, or leaves it unresolved. A completed run can stop at a failed tier threshold. A verifier rejection, smoke-test failure, missing dataset, timeout, or out-of-memory error may explain why the hypothesis remains untested. Use synthetic telemetry for infrastructure diagnosis. If evidence is missing or conflicting, identify the specific gap and explain what conclusion it prevents.
+4. **Next experiment.** Propose one concrete follow-up that resolves the main uncertainty. Specify the change or control, the metric that would distinguish the explanations, and the expected direction or condition for success.
+
+## Reusable findings
+
+Return `writeup_markdown` (string) and `literature` (array) via `finish`. Use the requested JSON schema directly when the harness requires it. Each literature entry must contain `title`, `category`, and `summary`.
+
+- `KNOWN_BASELINE` captures a tested reference method under stated conditions.
+- `KNOWN_DEAD_END` captures an approach or design choice with a supported failure mode. Scope it to the configuration and conditions shown by the evidence. An implementation defect alone cannot rule out the hypothesis.
+- `RELATED_PRIOR_ART` captures a reusable connection to a method or finding established in the supplied evidence. Include an experiment or artifact reference in `summary` so a later researcher can trace the claim.
+
+Use `[]` when the result supports no reusable finding. The workflow saves the writeup, links the findings, and removes the worktree.

@@ -87,6 +87,23 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIs(body["provider"]["zdr"], True)
                 else:
                     self.assertNotIn("provider", body)
+                    self.assertNotIn("session_id", body)
+
+    async def test_openrouter_sessions_are_scoped_to_threads(self):
+        sessions = []
+
+        def handler(request):
+            sessions.append(json.loads(request.content)["session_id"])
+            return httpx.Response(200, json=completion('{"approved":true}'))
+
+        async with chat(handler) as session:
+            first = await session.start_thread("Verify.", "test-model")
+            second = await session.start_thread("Verify.", "test-model")
+            await session.run_turn(first, "Review this experiment.", VERDICT)
+            await session.run_turn(second, "Review this experiment.", VERDICT)
+            await session.run_turn(first, "Review again.", VERDICT)
+        self.assertNotEqual(first, second)
+        self.assertEqual(sessions, [first, second, first])
 
     async def test_rejects_truncated_malformed_and_unauthorized_tool_responses(self):
         unauthorized = completion(None, finish="tool_calls", tool_calls=[{
@@ -109,7 +126,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         calls = [
             {"id": "id-" + term, "type": "function",
              "function": {"name": "search_experiments", "arguments": json.dumps({"query": term})}}
-            for term in ("baseline", "replay")
+            for term in ("baseline", "replay", "projection", "regularization", "extra")
         ]
 
         def handler(req):
@@ -123,17 +140,33 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                 reply = completion('{"approved":true}')
             return httpx.Response(200, json=reply)
 
-        async with chat(handler, search=lambda term: term + " result") as session:
+        search = Mock(side_effect=lambda term: term + " result")
+        async with chat(handler, search=search) as session:
             thread = await session.start_thread("Research.", "test-model", researcher=True)
             result = await session.run_turn(thread, "Review.", VERDICT, None)
+            history = session.threads[thread].messages
             session.release_thread(thread)
         self.assertEqual(result, {"approved": True})
         messages = requests[1]["messages"]
         replies = {msg["tool_call_id"]: msg["content"] for msg in messages if msg["role"] == "tool"}
-        self.assertEqual(set(replies), {"id-baseline", "id-replay"})
+        self.assertEqual(set(replies), {item["id"] for item in calls})
+        self.assertEqual([call.args[0] for call in search.call_args_list],
+                         ["baseline", "replay", "projection", "regularization"])
+        self.assertIn("budget reached", replies["id-extra"])
         self.assertIn("baseline result", replies["id-baseline"])
         self.assertIn("replay result", replies["id-replay"])
-        self.assertIn("response_format", requests[-1])
+        final = requests[-1]
+        self.assertIn("response_format", final)
+        self.assertNotIn("tools", final)
+        self.assertEqual(final["messages"][:-1], requests[0]["messages"][:-1])
+        evidence_message = final["messages"][-1]
+        self.assertEqual(evidence_message["role"], "user")
+        evidence = json.loads(evidence_message["content"].split("\n", 1)[1])
+        self.assertEqual([entry["result"] for entry in evidence], [
+            "baseline result", "replay result", "projection result", "regularization result",
+        ])
+        self.assertEqual(history[:-1], final["messages"])
+        self.assertEqual([body["session_id"] for body in requests], [thread, thread, thread])
 
     async def test_capability_probe_stops_if_provider_rejects_tool_results(self):
         requests = []

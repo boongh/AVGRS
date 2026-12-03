@@ -34,7 +34,7 @@ def parse_args(argv=None):
     parser.add_argument("--model", help="Override the configured model for both tiers")
     parser.add_argument("--zdr", action="store_true", help="Request OpenRouter zero-data-retention routing")
     parser.add_argument("--check-models", action="store_true", help="Only run the billable model capability checks")
-    parser.add_argument("--max-tokens", type=int, default=8192, help="Maximum output tokens per model request")
+    parser.add_argument("--max-tokens", type=int, help="Maximum output tokens per request (overrides api_max_tokens in config.yaml)")
     parser.add_argument("--request-timeout-sec", type=float, default=120, help="Timeout per HTTP request")
     options = parser.parse_args(argv)
     validate_batch_arguments(parser, options)
@@ -51,11 +51,24 @@ def parse_args(argv=None):
         options.api_key_env = "OPENROUTER_API_KEY"
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", options.api_key_env):
         parser.error("--api-key-env takes an environment variable name")
-    api_models = load_config(options.workspace).get("api_models", {})
+    config = load_config(options.workspace)
+    if options.max_tokens is None:
+        options.max_tokens = config.get("api_max_tokens", 8192)
+        if type(options.max_tokens) is not int or options.max_tokens <= 0:
+            parser.error("config.yaml: api_max_tokens must be a positive integer")
+    api_models = config.get("api_models", {})
     if not isinstance(api_models, dict):
         parser.error("config.yaml: api_models must be a mapping")
+    reasoning_effort = config.get("api_reasoning_effort", {})
+    if not isinstance(reasoning_effort, dict) or reasoning_effort.keys() - {"pro", "flash"}:
+        parser.error("config.yaml: api_reasoning_effort must be a mapping with pro and/or flash keys")
+    effort_levels = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
     env_model = os.environ.get("OPENROUTER_MODEL", "").strip() if is_openrouter else ""
     for tier in ("pro", "flash"):
+        effort = reasoning_effort.get(tier)
+        if effort is not None and effort not in effort_levels:
+            parser.error(f"config.yaml: api_reasoning_effort.{tier} must be null or one of {', '.join(effort_levels)}")
+        setattr(options, f"{tier}_effort", effort)
         configured_model = api_models.get(tier)
         if configured_model is not None and not isinstance(configured_model, str):
             parser.error(f"config.yaml: api_models.{tier} must be a string")
@@ -109,7 +122,10 @@ async def run_api(options):
     ) as client:
         async def check_models():
             log("Checking model capabilities with billable API requests")
-            return await client.check_capabilities(options.pro_model, options.flash_model)
+            return await client.check_capabilities(
+                options.pro_model, options.flash_model,
+                pro_effort=options.pro_effort, flash_effort=options.flash_effort,
+            )
 
         if options.check_models:
             result = await check_models()
@@ -121,6 +137,8 @@ async def run_api(options):
                 load_config(root),
                 options,
                 harness="api",
+                pro_effort=options.pro_effort,
+                flash_effort=options.flash_effort,
                 researcher_tools=(
                     "search_experiments, search_external_literature, and "
                     "fetch_html_pages (non-PDF HTML only, read-through cached)"

@@ -29,5 +29,13 @@ codex_models:
   flash: gpt-6.1-terra
 
 api_models:
-  pro: "amazon/ergo-1.0-20261201"
-  flash: "deepseek/deepseek-v4.1-flash-10171"
+  pro: "deepseek/deepseek-v4.1-flash-1017"
+  flash: "deepseek/deepseek-v4.1-flash-1017"
+
+# Per-tier reasoning effort. Null uses the endpoint default.
+api_reasoning_effort:
+  pro: null
+  flash: null
+
+# Maximum output tokens per API request. Override with --max-tokens.
+api_max_tokens: 16384
