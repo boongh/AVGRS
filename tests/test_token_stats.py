@@ -42,8 +42,10 @@ class TokenStatsTests(unittest.TestCase):
             self.assertEqual([item["batch_id"] for item in live["batches"]], ["first"])
             self.assertEqual(len(live["events"]), 3)
             self.assertEqual(live["events"][0]["workflow_id"], "later")
+            self.assertIsNone(live["roles"][0]["cached_tokens"])
             self.assertEqual(live["roles"][1], {
-                "role": "worker", "events": 2, "input_tokens": 100, "output_tokens": 21, "incomplete": 1,
+                "role": "worker", "events": 2, "input_tokens": 100, "output_tokens": 21,
+                "cached_tokens": 50, "incomplete": 1,
             })
 
     def test_codex_cumulative_updates_only_record_increments(self):
@@ -73,7 +75,12 @@ class TokenStatsTests(unittest.TestCase):
             handler.do_GET()
             status, body, _ = handler.respond.call_args.args
             self.assertEqual(status, 200)
-            self.assertEqual(len(json.loads(body)["events"]), 44)
+            payload = json.loads(body)
+            self.assertEqual(len(payload["events"]), 44)
+            self.assertEqual(
+                sum(role["cached_tokens"] for role in payload["roles"]),
+                sum(event["cached_tokens"] for event in payload["events"]),
+            )
             handler.path = "/api/token-stats?before=-10"
             handler.do_GET()
             self.assertEqual(handler.respond.call_args.args[0], 400)

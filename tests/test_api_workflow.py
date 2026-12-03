@@ -180,6 +180,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
 
 
 def test_model_defaults_and_custom_endpoint_credentials(monkeypatch):
+    monkeypatch.setattr(api_workflow, "load_config", lambda root: {})
     monkeypatch.setenv("OPENROUTER_MODEL", "fixture/default")
     options = api_workflow.parse_args(["--check-models", "--flash-model", "fixture/worker"])
     assert (options.api_key_env, options.pro_model, options.flash_model) == (

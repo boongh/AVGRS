@@ -37,6 +37,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 TOTALS = """COUNT(*) AS events, COALESCE(SUM(input_tokens), 0) AS input_tokens,
     COALESCE(SUM(output_tokens), 0) AS output_tokens,
+    SUM(cached_tokens) AS cached_tokens,
     SUM(input_tokens IS NULL OR output_tokens IS NULL) AS incomplete"""
 PAGE_SIZE = 50
 current_recorder = ContextVar("token_recorder", default=None)

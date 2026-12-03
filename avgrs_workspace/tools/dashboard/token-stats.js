@@ -54,10 +54,13 @@ function render(data, batch) {
   byId("sample").hidden = data.source !== "sample" || !data.batches.length;
 
   const input = data.roles.reduce((sum, item) => sum + item.input_tokens, 0);
+  const cachedInput = data.roles.reduce((sum, item) =>
+    item.cached_tokens == null ? sum : (sum ?? 0) + item.cached_tokens, null);
   const output = data.roles.reduce((sum, item) => sum + item.output_tokens, 0);
   const events = data.roles.reduce((sum, item) => sum + item.events, 0);
   const incomplete = data.roles.reduce((sum, item) => sum + item.incomplete, 0);
   byId("input").textContent = number(events ? input : null);
+  byId("cached-input").textContent = number(cachedInput);
   byId("output").textContent = number(events ? output : null);
   byId("total").textContent = number(events ? input + output : null);
   byId("event-count").textContent = number(events);
@@ -68,9 +71,9 @@ function render(data, batch) {
   const roles = data.roles.map((item) => {
     const total = item.input_tokens + item.output_tokens;
     return row(cell(roleName(item.role)), share(total, input + output), cell(number(item.input_tokens)),
-      cell(number(item.output_tokens)), cell(number(total)), cell(number(item.events)));
+      cell(number(item.cached_tokens)), cell(number(item.output_tokens)), cell(number(total)), cell(number(item.events)));
   });
-  byId("roles").replaceChildren(...(roles.length ? roles : [emptyRow("No role totals available.", 6)]));
+  byId("roles").replaceChildren(...(roles.length ? roles : [emptyRow("No role totals available.", 7)]));
 
   const rows = data.events.map((item) => {
     const batchCell = cell(item.batch_id.slice(0, 15),
@@ -81,6 +84,7 @@ function render(data, batch) {
       cell(number(item.input_tokens)), cell(number(item.output_tokens)), cell(number(item.cached_tokens)));
   });
   byId("events").replaceChildren(...(rows.length ? rows : [emptyRow("No usage events to show.", 8)]));
+  byId("event-list").scrollTop = 0;
   next = data.next;
   byId("older").disabled = next === null;
   byId("newest").disabled = before === null;

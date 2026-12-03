@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/dashboard.css">
   <script src="/dashboard.js" defer></script>
 </head>
-<body>
+<body class="viewport-shell">
   <header class="masthead">
     <div class="wrap mast-inner">
       <div class="brand-nav">
@@ -24,7 +24,7 @@
       </div>
     </div>
   </header>
-  <main class="wrap">
+  <main class="wrap viewport-main overview-page">
     <section class="overview" aria-labelledby="overview-title">
       <h1 id="overview-title">Research overview</h1>
       <noscript><p class="notice">Enable JavaScript to load the live dashboard.</p></noscript>
@@ -47,34 +47,42 @@
         </div>
       </section>
     </section>
-    <section class="section" aria-labelledby="swarm-title">
-      <div class="section-head"><h2 id="swarm-title">Research swarms</h2><span id="swarm-count" class="count"></span></div>
-      <div id="swarm-empty" class="empty"><strong id="swarm-empty-title">Loading workflows…</strong><span id="swarm-empty-detail"></span></div>
-      <div id="swarms" class="runs"></div>
-    </section>
-    <section class="section" aria-labelledby="exp-title">
-      <div class="section-head">
-        <div class="title-group"><h2 id="exp-title">Experiments</h2><span id="experiment-count" class="count"></span></div>
-        <label id="filter-wrap" hidden><span class="sr-only">Filter displayed experiments by status</span><select id="status-filter"><option value="">All statuses</option></select></label>
-      </div>
-      <div id="exp-empty" class="empty"><strong id="exp-empty-title">Loading experiments…</strong><span id="exp-empty-detail"></span></div>
-      <div id="experiment-panel" class="table-scroll" tabindex="0" role="region" aria-label="Experiment results" hidden>
-        <table>
-          <thead>
-            <tr><th scope="col">Experiment</th><th scope="col">Status</th><th scope="col">Gate failures</th><th scope="col">Benchmark</th><th scope="col" class="numeric">Score</th><th scope="col" class="numeric">Updated</th></tr>
-          </thead>
-          <tbody id="experiments"></tbody>
-        </table>
-      </div>
-    </section>
-    <section class="section" aria-labelledby="lit-title">
-      <div class="section-head">
-        <div class="title-group"><h2 id="lit-title">Literature reviews</h2><span id="literature-count" class="count"></span></div>
-        <label id="lit-filter-wrap" hidden><span class="sr-only">Filter literature reviews by category</span><select id="literature-filter"><option value="">All categories</option></select></label>
-      </div>
-      <div id="lit-empty" class="empty"><strong id="lit-empty-title">Loading literature…</strong><span id="lit-empty-detail"></span></div>
-      <div id="literature" class="runs"></div>
-    </section>
+    <div class="overview-columns">
+      <section class="data-panel" aria-labelledby="swarm-title">
+        <div class="section-head">
+          <div class="title-group"><h2 id="swarm-title">Research swarms</h2><span id="swarm-count" class="count"></span></div>
+        </div>
+        <div class="panel-scroll card-list" tabindex="0" role="region" aria-label="Swarm workflows">
+          <div id="swarm-empty" class="empty"><strong id="swarm-empty-title">Loading workflows…</strong><span id="swarm-empty-detail"></span></div>
+          <div id="swarms" class="runs"></div>
+        </div>
+      </section>
+      <section class="data-panel" aria-labelledby="exp-title">
+        <div class="section-head">
+          <div class="title-group"><h2 id="exp-title">Experiments</h2><span id="experiment-count" class="count"></span></div>
+          <label id="filter-wrap" hidden><span class="sr-only">Filter displayed experiments by status</span><select id="status-filter"><option value="">All statuses</option></select></label>
+        </div>
+        <div id="exp-empty" class="empty"><strong id="exp-empty-title">Loading experiments…</strong><span id="exp-empty-detail"></span></div>
+        <div id="experiment-panel" class="panel-scroll" tabindex="0" role="region" aria-label="Experiment results" hidden>
+          <table>
+            <thead>
+              <tr><th scope="col">Experiment</th><th scope="col">Status</th><th scope="col">Gate failures</th><th scope="col">Benchmark</th><th scope="col" class="numeric">Score</th><th scope="col" class="numeric">Updated</th></tr>
+            </thead>
+            <tbody id="experiments"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="data-panel" aria-labelledby="lit-title">
+        <div class="section-head">
+          <div class="title-group"><h2 id="lit-title">Literature reviews</h2><span id="literature-count" class="count"></span></div>
+          <label id="lit-filter-wrap" hidden><span class="sr-only">Filter literature reviews by category</span><select id="literature-filter"><option value="">All categories</option></select></label>
+        </div>
+        <div class="panel-scroll card-list" tabindex="0" role="region" aria-label="Literature review list">
+          <div id="lit-empty" class="empty"><strong id="lit-empty-title">Loading literature…</strong><span id="lit-empty-detail"></span></div>
+          <div id="literature" class="runs"></div>
+        </div>
+      </section>
+    </div>
   </main>
   <dialog id="lit-reader" class="lit-reader" closedby="any" aria-labelledby="lit-reader-title">
     <header class="lit-reader-head">

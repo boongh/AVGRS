@@ -28,13 +28,13 @@ For a queue and container smoke test, start the daemon with `--synthetic` in pla
 
 ## Run with an OpenRouter API key
 
-In a Bash terminal inside the agent container, set your key and choose a model ID from the [OpenRouter model directory](https://openrouter.ai/models). Rebuild an existing dev container or install the HTTP client there with `python3 -m pip install 'httpx>=0.27,<1'`.
+Set `api_models.pro` and `api_models.flash` in `avgrs_workspace/tools/config.yaml` using IDs from the [OpenRouter model directory](https://openrouter.ai/models). Pro handles research, verification, and synthesis. Flash handles implementation. The launcher reads this file on each invocation. Per-tier CLI flags take precedence over `--model`, followed by the saved values, then `OPENROUTER_MODEL`.
+
+In a Bash terminal inside the agent container, set your key. Rebuild an existing dev container or install the HTTP client there with `python3 -m pip install 'httpx>=0.27,<1'`.
 
 ```bash
 read -rs -p 'OpenRouter API key: ' OPENROUTER_API_KEY && echo
 export OPENROUTER_API_KEY
-read -rp 'OpenRouter model ID (provider/model): ' OPENROUTER_MODEL
-export OPENROUTER_MODEL
 python3 tools/api_workflow.py --goal "Test bounded replay" --batch-size 1 --require-daemon
 ```
 
@@ -42,7 +42,7 @@ The launcher sends role instructions, scoped source and experiment snapshots to 
 
 | Option                                | Use                                                                                                                                                                                                   |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--model` or `OPENROUTER_MODEL`       | Choose a model for all four roles. Override either tier with `--pro-model` (research, verification, and synthesis) or `--flash-model` (implementation).                                             |
+| `--model`, `--pro-model`, `--flash-model` | Override saved model IDs for one run. `OPENROUTER_MODEL` supplies a fallback for any unset tier. |
 | `--mode pipelined --max-parallel 3`   | Let each registered experiment advance as soon as it is ready, with up to three agent roles active.                                                                                                   |
 | `--zdr`                               | Send OpenRouter's `provider.zdr` preference on every request, including probes. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
 | `--base-url` and `--api-key-env NAME` | Use another compatible Chat Completions endpoint. Specify its base URL, model ID and the name of its credential environment variable. The launcher appends `/chat/completions`.                       |

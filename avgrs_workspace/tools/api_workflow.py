@@ -31,7 +31,7 @@ def parse_args(argv=None):
     add_batch_arguments(parser)
     parser.add_argument("--base-url", default=OPENROUTER_BASE_URL, help="API base URL (default: OpenRouter)")
     parser.add_argument("--api-key-env", metavar="NAME", help="Environment variable holding the key (OpenRouter default: OPENROUTER_API_KEY)")
-    parser.add_argument("--model", help="Default model for both tiers (OpenRouter default: OPENROUTER_MODEL)")
+    parser.add_argument("--model", help="Override the configured model for both tiers")
     parser.add_argument("--zdr", action="store_true", help="Request OpenRouter zero-data-retention routing")
     parser.add_argument("--check-models", action="store_true", help="Only run the billable model capability checks")
     parser.add_argument("--max-tokens", type=int, default=8192, help="Maximum output tokens per model request")
@@ -51,11 +51,19 @@ def parse_args(argv=None):
         options.api_key_env = "OPENROUTER_API_KEY"
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", options.api_key_env):
         parser.error("--api-key-env takes an environment variable name")
-    default_model = options.model or (os.environ.get("OPENROUTER_MODEL") if is_openrouter else None)
-    options.pro_model = (options.pro_model or default_model or "").strip()
-    options.flash_model = (options.flash_model or default_model or "").strip()
+    api_models = load_config(options.workspace).get("api_models", {})
+    if not isinstance(api_models, dict):
+        parser.error("config.yaml: api_models must be a mapping")
+    env_model = os.environ.get("OPENROUTER_MODEL", "").strip() if is_openrouter else ""
+    for tier in ("pro", "flash"):
+        configured_model = api_models.get(tier)
+        if configured_model is not None and not isinstance(configured_model, str):
+            parser.error(f"config.yaml: api_models.{tier} must be a string")
+        override = getattr(options, f"{tier}_model")
+        model = override or options.model or (configured_model or "").strip() or env_model
+        setattr(options, f"{tier}_model", model.strip())
     if not options.pro_model or not options.flash_model:
-        parser.error("Set --model, or supply both --pro-model and --flash-model")
+        parser.error("Set api_models.pro and api_models.flash in config.yaml, or pass model flags")
     if options.max_tokens <= 0 or not math.isfinite(options.request_timeout_sec) or options.request_timeout_sec <= 0:
         parser.error("--max-tokens and --request-timeout-sec must be finite and positive")
     return options

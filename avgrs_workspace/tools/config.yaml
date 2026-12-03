@@ -27,3 +27,7 @@ default_max_tier: 3
 codex_models:
   pro: gpt-6.2-sol
   flash: gpt-6.1-terra
+
+api_models:
+  pro: "amazon/ergo-1.0-20261201"
+  flash: "deepseek/deepseek-v4.1-flash-10171"
