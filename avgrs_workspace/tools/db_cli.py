@@ -639,6 +639,23 @@ def increment_attempt(
     return int(row["worker_attempts"])
 
 
+def reopen_for_revision(
+    exp_id: str,
+    commit_hash: str,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> bool:
+    """Reopen the reviewed revision and allow a fresh worker session to claim it."""
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn, conn:
+        updated = conn.execute(
+            """UPDATE experiments
+               SET status = 'IN_PROGRESS', worker_session_id = NULL, updated_at = ?
+               WHERE exp_id = ? AND status = 'IMPL_READY' AND commit_hash = ?""",
+            (utc_now_iso(), exp_id, commit_hash),
+        )
+        return updated.rowcount == 1
+
+
 def set_status(
     exp_id: str,
     status: str,
@@ -924,6 +941,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inc = sub.add_parser("inc-attempt", help="Increment worker_attempts")
     p_inc.add_argument("--exp-id", required=True)
 
+    p_reopen = sub.add_parser("reopen-for-revision", help="Reopen a reviewed worktree for repair")
+    p_reopen.add_argument("--exp-id", required=True)
+    p_reopen.add_argument("--commit-hash", required=True)
+
     p_stat = sub.add_parser("set-status", help="Set experiment status and artifact paths")
     p_stat.add_argument("--exp-id", required=True)
     p_stat.add_argument("--status", required=True, choices=VALID_STATUSES)
@@ -1023,6 +1044,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "inc-attempt":
             attempts = increment_attempt(exp_id=args.exp_id, **kwargs)
             result = {"exp_id": args.exp_id, "worker_attempts": attempts}
+        elif args.command == "reopen-for-revision":
+            result = {"reopened": reopen_for_revision(args.exp_id, args.commit_hash, **kwargs)}
         elif args.command == "set-status":
             result = set_status(
                 exp_id=args.exp_id,

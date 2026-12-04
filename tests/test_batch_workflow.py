@@ -102,6 +102,8 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     def finish_worker(self, prompt, status):
         exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+        self.assertIn("read src/interface.py, tests/smoke_test.py, src/candidate.py, and HYPOTHESIS.md in that order",
+                      prompt)
         candidate_path = self.root / "worktrees" / exp_id / "src" / "candidate.py"
         candidate_path.write_text("value = 42\n", encoding="utf-8")
         self.db("set-status", "--exp-id", exp_id, "--status", status)
@@ -158,7 +160,11 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "exp_0001": "COMPLETED", "exp_0002": "IMPL_FAILED", "exp_0003": "FAILED",
         })
         self.assertEqual(workflow["deferred"], {})
-        self.assertEqual(self.agent_calls.count("avgrs-verifier"), 2)
+        self.assertEqual(self.agent_calls.count("avgrs-verifier"), 4)
+        rejected = json.loads((self.artifact_dir("exp_0003") / "verification.json").read_text())
+        self.assertEqual(rejected["iteration"], 3)
+        self.assertIn("rejected iteration 3/3", workflow["issues"]["exp_0003"][0])
+        self.assertFalse((self.heartbeat.parent / "pending" / "exp_0003.json").exists())
         self.assertTrue(any("Simulated researcher failure" in message for message in self.logs))
         self.assertTrue(any("overlaps" in message for message in self.logs))
         self.assertEqual(self.rows("SELECT tier_reached, primary_score FROM experiments "
@@ -249,6 +255,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         shutil.copytree(source, self.root / ".agents" / "agents")
         test = self
         threads = []
+        reviewed_commits = []
 
         class FakeAppServer:
             def __init__(self, *_, **__):
@@ -268,35 +275,53 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             async def run_turn(self, thread, prompt, schema, effort):
                 fields = schema["properties"]
                 if "hypothesis_markdown" in fields:
+                    test.assertLess(prompt.index("Baseline file snapshots:"), prompt.index("Assigned slot:"))
                     return test.proposal(prompt, "Bounded replay")
                 if "files" in fields:
                     test.assertIn("# fixed learner API", prompt)
-                    return {"summary": "Use replay", "files": [{"path": "src/candidate.py", "content": "value = 1\n"}]}
+                    iteration = len(reviewed_commits) + 1
+                    test.assertIn(f"value = {iteration - 1}", prompt)
+                    files = [{"path": "src/candidate.py", "content": f"value = {iteration}\n"}]
+                    if iteration > 1:
+                        test.assertIn(f"Mock rejection {iteration - 1}", prompt)
+                        test.assertIn("+scale = 2", prompt)
+                    else:
+                        files.append({"path": "src/helper.py", "content": "scale = 2\n"})
+                    return {"summary": "Use replay", "files": files}
                 if "approved" in fields:
-                    test.assertIn("+value = 1", prompt)
-                    return {"approved": False, "reason": "Mock verifier rejection"}
-                test.assertIn("Mock verifier rejection", prompt)
-                return {"writeup_markdown": "# Synthesis", "literature": []}
+                    iteration = len(reviewed_commits) + 1
+                    test.assertIn(f"+value = {iteration}", prompt)
+                    reviewed_commits.append(re.search(r"for commit ([0-9a-f]{40}) against", prompt)[1])
+                    test.assertFalse((test.heartbeat.parent / "pending" / "exp_0001.json").exists())
+                    return {"approved": iteration == 3, "reason": f"Mock rejection {iteration}" if iteration < 3 else "Ready"}
+                test.fail("Detached benchmark must not run synthesis")
 
             def release_thread(self, thread):
                 pass
 
         async def stop_gate(agent, session_id, exp_id):
-            self.assertEqual(session_id, "codex:2")
-            self.assertEqual(self.rows("SELECT worker_session_id FROM experiments"), [("codex:2",)])
+            self.assertEqual(session_id, f"codex:{2 * len(reviewed_commits) + 2}")
+            self.assertEqual(self.rows("SELECT status, worker_session_id FROM experiments"),
+                             [("IN_PROGRESS", session_id)])
             self.db("set-status", "--exp-id", exp_id, "--status", "IMPL_READY")
             return {"status": "IMPL_READY"}
 
         options = codex.parse_args([
             "--workspace", str(self.root), "--batch-size", "1", "--goal", "Test replay", "--require-daemon",
+            "--mode", "pipelined", "--detach-benchmark",
         ])
         with patch.object(codex, "CodexAppServer", FakeAppServer), patch.object(codex.CodexAgentLoop, "stop_gate", stop_gate):
             summary = await codex.run_codex(options)
-        self.assertEqual(threads, ["1", "2", "3", "4"])
-        self.assertEqual(summary["experiments"], {"exp_0001": "FAILED"})
-        self.assertFalse((self.root / "state" / "queue" / "pending" / "exp_0001.json").exists())
-        self.assertFalse((self.root / "worktrees" / "exp_0001").exists())
-        self.assertEqual((self.artifact_dir("exp_0001") / "writeup.md").read_text().strip(), "# Synthesis")
+        self.assertEqual(len(threads), 7)
+        self.assertEqual(len(set(reviewed_commits)), 3)
+        self.assertEqual(summary["experiments"], {"exp_0001": "QUEUED"})
+        self.assertEqual(summary["issues"], {})
+        ticket = json.loads((self.heartbeat.parent / "pending" / "exp_0001.json").read_text())
+        approval = json.loads((self.artifact_dir("exp_0001") / "verification.json").read_text())
+        self.assertTrue(approval["approved"])
+        self.assertEqual(approval["iteration"], 3)
+        self.assertEqual(ticket["commit_hash"], reviewed_commits[-1])
+        self.assertEqual(ticket["commit_hash"], approval["commit_hash"])
 
     async def test_detached_antigravity_result_is_synthesized_once_by_codex(self):
         from avgrs_workspace.tools import codex_workflow as codex

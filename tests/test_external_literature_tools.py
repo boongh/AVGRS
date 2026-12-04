@@ -1358,15 +1358,11 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                 })
 
             if tools == [api_chat.FETCH_HTML_TOOL]:
-                if any(m["role"] == "tool" for m in messages):
+                assert body["response_format"]["type"] == "json_schema"
+                if any(m["role"] == "tool" for m in messages) or messages[-1]["content"] == "skip-docs":
                     return httpx_mod.Response(200, json={
                         "model": "m",
-                        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Docs read."}}],
-                    })
-                if any("skip-docs" in (m.get("content") or "") for m in messages):
-                    return httpx_mod.Response(200, json={
-                        "model": "m",
-                        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "No docs needed."}}],
+                        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": '{"ok":true}'}}],
                     })
                 return httpx_mod.Response(200, json={
                     "model": "m",
@@ -1416,6 +1412,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
 
             t_res = await chat.start_thread("R", "pro-m", researcher=True)
             t_wrk = await chat.start_thread("W", "flash-m", worker=True)
+            t_wrk_skip = await chat.start_thread("W", "flash-m", worker=True)
             t_ver = await chat.start_thread("V", "pro-m")
 
             self.assertEqual(
@@ -1426,15 +1423,21 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(chat.threads[t_ver].tools, ())
 
             await chat.run_turn(t_res, "Propose", schema)
-            await chat.run_turn(t_wrk, "Implement with docs", schema)
-            await chat.run_turn(t_wrk, "skip-docs", schema)
+            self.assertEqual(await chat.run_turn(t_wrk, "Implement with docs", schema), {"ok": True})
+            self.assertEqual(await chat.run_turn(t_wrk_skip, "skip-docs", schema), {"ok": True})
             await chat.run_turn(t_ver, "Verify", schema)
 
         self.assertEqual(ext_calls, [("continual learning", None, 2)])
         self.assertEqual(html_calls, [(["https://pytorch.org/docs/stable/nn.html"], 2000)])
-        # Verify worker skips appending "Documentation lookup results" when no tools were called.
-        skip_turn_req = [r for r in requests if not r.get("tools") and any("skip-docs" in (m.get("content") or "") for m in r["messages"])][-1]
-        self.assertNotIn("Documentation lookup results", skip_turn_req["messages"][-1]["content"])
+        worker_requests = [r for r in requests if r.get("tools") == [api_chat.FETCH_HTML_TOOL]]
+        self.assertEqual(len(worker_requests), 3)
+        first, follow_up, skipped = [r["messages"] for r in worker_requests]
+        self.assertEqual(first, [{"role": "system", "content": "W"}, {"role": "user", "content": "Implement with docs"}])
+        self.assertEqual(follow_up[:2], first)
+        self.assertEqual(len(follow_up), 4)
+        self.assertEqual(follow_up[2]["tool_calls"][0]["id"], "doc-1")
+        self.assertEqual(follow_up[3], {"role": "tool", "tool_call_id": "doc-1", "content": '{"count": 1}'})
+        self.assertEqual(skipped, [{"role": "system", "content": "W"}, {"role": "user", "content": "skip-docs"}])
 
     async def test_api_workflow_wires_external_search_and_fetch_html(self) -> None:
         api_workflow = self.api_workflow

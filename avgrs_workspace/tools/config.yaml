@@ -28,6 +28,16 @@ codex_models:
   pro: gpt-6.2-sol
   flash: gpt-6.1-terra
 
+# ACP model IDs or advertised labels. Null uses the Antigravity agent's tier.
+agy_models:
+  pro: null
+  flash: null
+
+# Set only when the selected model advertises a separate ACP effort option.
+agy_reasoning_effort:
+  pro: null
+  flash: null
+
 api_models:
   pro: "openai/gpt-6.2-sol"
   flash: "deepseek/deepseek-v4.1-flash-1017"

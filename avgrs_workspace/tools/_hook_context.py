@@ -28,7 +28,8 @@ def is_native_payload(payload: dict[str, Any]) -> bool:
     return any(key in payload for key in ("conversationId", "hookEventName", "toolCall"))
 
 
-def _claim_experiment(db_path: Path, exp_id: str, session_id: str) -> None:
+def claim_worker_session(db_path: Path, exp_id: str, session_id: str) -> dict[str, Any] | None:
+    """Claim an in-progress experiment without replacing another worker's assignment."""
     with closing(get_connection(db_path=db_path)) as conn, conn:
         conn.execute(
             """
@@ -39,6 +40,11 @@ def _claim_experiment(db_path: Path, exp_id: str, session_id: str) -> None:
             """,
             (session_id, utc_now_iso(), exp_id, session_id),
         )
+        row = conn.execute(
+            "SELECT * FROM experiments WHERE exp_id = ? AND worker_session_id = ? AND status = 'IN_PROGRESS'",
+            (exp_id, session_id),
+        ).fetchone()
+        return dict(row) if row is not None else None
 
 
 def resolve_worker(
@@ -79,8 +85,7 @@ def resolve_worker(
     if not db_exists:
         raise ValueError(f"State database not found: {db_path}")
     if exp is None and assigned:
-        _claim_experiment(db_path, assigned, session_id)
-        exp = get_experiment_by_session(session_id, db_path=db_path)
+        exp = claim_worker_session(db_path, assigned, session_id)
     if exp is None:
         suffix = f" for experiment {assigned!r}" if assigned else ""
         raise ValueError(f"Unbound session_id {session_id!r}{suffix}")

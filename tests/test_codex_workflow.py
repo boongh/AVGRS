@@ -153,10 +153,10 @@ class WorkerLoopTests(unittest.IsolatedAsyncioTestCase):
             {"decision": "block", "reason": "Smoke test rejected n = 1"},
             {"status": "IMPL_READY"},
         ])
-        with patch("tools.agent_loop.resolve_worker", return_value={"status": "IN_PROGRESS"}) as claim:
+        with patch("tools.agent_loop.claim_worker_session", return_value={"status": "IN_PROGRESS"}) as claim:
             result = await runtime.implement("thread1", "exp_0001", "Work on this experiment", "low")
         self.assertEqual(result, "Repair")
-        self.assertEqual(claim.call_args.args[0]["conversationId"], "codex:thread1")
+        claim.assert_called_once_with(self.root / "state.db", "exp_0001", "codex:thread1")
         self.assertIn("Smoke test rejected n = 1", turns.call_args_list[1].args[1])
         self.assertEqual([call.args[0] for call in turns.call_args_list], ["thread1", "thread1"])
         self.assertEqual((self.tree / "src/helper.py").read_text(), "n = 3\n")
@@ -329,7 +329,7 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
             runtime.stop_gate = AsyncMock(return_value={"status": "IMPL_READY"})
             answer_schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
 
-            with patch("tools.agent_loop.resolve_worker", return_value={"status": "IN_PROGRESS"}):
+            with patch("tools.agent_loop.claim_worker_session", return_value={"status": "IN_PROGRESS"}):
                 await runtime("Propose", type_name="avgrs-researcher", role="Researcher", model="pro",
                               schema=answer_schema, context={"seed_ids": []})
                 await runtime("[AVGRS_EXP_ID: exp_0001]\nBuild", type_name="avgrs-worker", role="Worker",

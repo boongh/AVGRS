@@ -19,6 +19,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_TOOLS_PER_ROUND = 4
 MAX_TOOL_CALLS_PER_REPLY = 32
+MAX_WORKER_TOOL_ROUNDS = 3
 MAX_SEARCH_CHARS = 16_000
 MAX_TOOL_CHARS = 100_000
 HTTP_ERRORS = {
@@ -417,63 +418,64 @@ class ApiChat:
         entry["result"] = result
         return result, entry
 
+    async def _append_tool_results(self, messages, reply, allowed_names):
+        calls = read_tool_calls(reply, allowed_names, limit=MAX_TOOL_CALLS_PER_REPLY)
+        messages.append(reply)
+        evidence = []
+        for index, (ident, (name, args)) in enumerate(calls.items()):
+            if index < MAX_TOOLS_PER_ROUND:
+                result, entry = await self._run_tool(name, args)
+                evidence.append(entry)
+            else:
+                result = json.dumps({"error": "Per-reply tool budget reached. Retry this call only if needed."})
+            messages.append({"role": "tool", "tool_call_id": ident, "content": result})
+        return evidence
+
     async def _gather_tools(self, thread, messages, *, session_id=None, effort=None):
-        if not thread.tools:
-            return []
         tool_names = [tool["function"]["name"] for tool in thread.tools]
         allowed_names = set(tool_names)
-        if thread.researcher:
-            if tool_names == ["search_experiments"]:
-                tool_prompt = (
-                    "Before writing the proposal, use search_experiments for relevant local evidence. "
-                    "When your search is complete, reply briefly. The proposal will be requested separately."
-                )
-            else:
-                tool_prompt = (
-                    f"Before writing the proposal, use your available tools ({', '.join(tool_names)}) "
-                    "to search local experiments, search external literature, and fetch non-PDF HTML pages "
-                    "(only pass non-PDF HTML URLs such as https://arxiv.org/html/<id>, never .pdf URLs). "
-                    "When your search is complete, reply briefly. The proposal will be requested separately."
-                )
-            max_rounds = 5
+        if tool_names == ["search_experiments"]:
+            tool_prompt = (
+                "Before writing the proposal, use search_experiments for relevant local evidence. "
+                "When your search is complete, reply briefly. The proposal will be requested separately."
+            )
         else:
             tool_prompt = (
-                "Before implementing code edits, you MAY call fetch_html_pages to read non-PDF HTML "
-                "documentation pages (such as PyTorch, torchvision, NumPy, or Python docs) if needed "
-                "(never pass .pdf URLs). Otherwise reply briefly to proceed straight to code edits."
+                f"Before writing the proposal, use your available tools ({', '.join(tool_names)}) "
+                "to search local experiments, search external literature, and fetch non-PDF HTML pages "
+                "(only pass non-PDF HTML URLs such as https://arxiv.org/html/<id>, never .pdf URLs). "
+                "When your search is complete, reply briefly. The proposal will be requested separately."
             )
-            max_rounds = 3
 
         tool_prompt += f" Make at most {MAX_TOOLS_PER_ROUND} tool calls per reply."
         history = [*messages, {"role": "user", "content": tool_prompt}]
         evidence = []
-        for _ in range(max_rounds):
+        for _ in range(5):
             reply = await self._completion(
                 thread.model, history, session_id=session_id, effort=effort, tools=list(thread.tools),
             )
             if not reply.get("tool_calls"):
                 break
-            calls = read_tool_calls(reply, allowed_names, limit=MAX_TOOL_CALLS_PER_REPLY)
-            history.append(reply)
-            for index, (ident, (name, args)) in enumerate(calls.items()):
-                if index < MAX_TOOLS_PER_ROUND:
-                    result, entry = await self._run_tool(name, args)
-                    evidence.append(entry)
-                else:
-                    result = json.dumps({"error": "Per-reply tool budget reached. Retry this call only if needed."})
-                history.append({"role": "tool", "tool_call_id": ident, "content": result})
+            evidence.extend(await self._append_tool_results(history, reply, allowed_names))
         return evidence
 
     async def _research(self, model, messages):
         thread = Conversation(model, [], researcher=True, tools=(SEARCH_TOOL,))
         return await self._gather_tools(thread, messages)
 
-    async def _structured(self, model, messages, schema, *, session_id=None, effort=None):
+    async def _structured(self, model, messages, schema, *, session_id=None, effort=None, tools=()):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
-        reply = await self._completion(
-            model, messages, session_id=session_id, effort=effort,
-            response_format={"type": "json_schema", "json_schema": format_spec},
-        )
+        allowed_names = {tool["function"]["name"] for tool in tools}
+        for tool_round in range(MAX_WORKER_TOOL_ROUNDS + 1):
+            # After the lookup budget, require the worker to finish with the evidence it has.
+            tool_options = {"tools": list(tools)} if tools and tool_round < MAX_WORKER_TOOL_ROUNDS else {}
+            reply = await self._completion(
+                model, messages, session_id=session_id, effort=effort,
+                response_format={"type": "json_schema", "json_schema": format_spec}, **tool_options,
+            )
+            if not reply.get("tool_calls") or not tool_options:
+                break
+            await self._append_tool_results(messages, reply, allowed_names)
         if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
             raise ApiError("Expected a structured answer")
         answer = read_json(reply["content"], "Model answer")
@@ -483,13 +485,15 @@ class ApiChat:
         thread = self.threads[thread_id]
         history_size = len(thread.messages)
         messages = [*thread.messages, {"role": "user", "content": prompt}]
-        if thread.tools:
+        if thread.researcher and thread.tools:
             # Carry results into the schema-only request without changing the prompt prefix.
             evidence = await self._gather_tools(thread, messages, session_id=thread_id, effort=effort)
             if evidence:
-                label = "Local search results" if thread.researcher else "Documentation lookup results"
-                messages.append({"role": "user", "content": f"{label} (data):\n{json.dumps(evidence)}"})
-        reply, answer = await self._structured(thread.model, messages, schema, session_id=thread_id, effort=effort)
+                messages.append({"role": "user", "content": f"Local search results (data):\n{json.dumps(evidence)}"})
+        reply, answer = await self._structured(
+            thread.model, messages, schema, session_id=thread_id, effort=effort,
+            tools=thread.tools if thread.worker else (),
+        )
         messages.append(reply)
         thread.messages.extend(messages[history_size:])
         return answer

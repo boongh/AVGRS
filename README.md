@@ -12,7 +12,7 @@ AVGRS (Autonomous Verifier-Gated Research Swarm) runs continual-learning experim
    python3 -m hidden_benchmark.daemon --workspace avgrs_workspace --data-dir /path/to/datasets
    ```
 
-3. Use `/run-research-batch` in Antigravity or one of the standalone launchers below. Run `python3 tools/report.py` from the agent workspace to generate an HTML report.
+3. Run one of the standalone launchers below. Run `python3 tools/report.py` from the agent workspace to generate an HTML report.
 
 ## Benchmark and report behavior
 
@@ -75,11 +75,26 @@ All three entry points share `research_batch.py` and the same database, seed sel
 
 All three routes report deferred worktree IDs on submission failure or polling timeout. Codex writes phase logs to stderr and the batch summary as JSON to stdout. See `--help` for the batch and timeout options.
 
+## Run with Antigravity over ACP
+
+Install a current Antigravity CLI inside the dev container. Sign in once with `agy acp --login` and run these commands from `avgrs_workspace/`.
+
+```sh
+python3 tools/agy_workflow.py --check-auth
+python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined
+```
+
+The launcher starts `agy acp` itself. Set `--agy-bin` if it is outside your PATH. Set `agy_models.pro` and `agy_models.flash` in `tools/config.yaml` to ACP model IDs or advertised model names. With no override, Antigravity chooses the model for the agent tier. Use `agy_reasoning_effort` only for models that advertise a separate ACP effort selector.
+
+AVGRS binds each worker's ACP session to its experiment in SQLite. The worker sees scoped snapshots and the HTML documentation tool. AVGRS validates the response, writes Python files inside the assigned worktree, and runs the Stop checks. Researchers also get the experiment and literature search tools. If your Antigravity permission settings prompt for one of these tools under a different name, use the scoped `mcp(avgrs/<tool>)` permission rule for that tool. The launcher needs the existing workspace mount and uses Antigravity's terminal sandbox.
+
 ## Scheduling modes
 
 Both modes select and register a single batch together. Choose `staged` (the default) to run shared phases or `pipelined` to let each experiment advance through implementation, verification, benchmark submission, and synthesis as soon as it is ready. The host daemon runs one benchmark at a time in either mode. Each pipeline stops after its assigned experiment, and `--batch-size` caps the experiments in the batch.
 
-- **Antigravity:** Use `/run-research-batch` and request pipelined mode. The workflow passes `"mode": "pipelined"` in `run_workflow`'s `Args`.
+When the semantic verifier rejects a candidate, a worker receives the feedback and revises the same worktree. Each revision passes the Stop checks before review. An experiment gets up to three implementation and review rounds, including the initial attempt. A third rejection marks it `FAILED`.
+
+- **Antigravity:** Run `python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined` from `avgrs_workspace/`.
 - **Codex:** Run `python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined` from `avgrs_workspace/`. Waiting for a GPU result leaves `--max-parallel` capacity available for other roles.
 
 The benchmark polling timeout starts after all submissions in staged mode and after each experiment's submission in pipelined mode. If a benchmark is still pending at the deadline, the workflow reports it as deferred and retains the worktree.
@@ -95,7 +110,7 @@ python3 tools/codex_workflow.py --goal "Test bounded replay" --detach-benchmark
 python3 tools/codex_workflow.py --watch-synthesis
 ```
 
-Use `--synthesis-only` to process currently ready jobs and exit. The OpenRouter launcher accepts the same flags. In Antigravity, pass `"detach_benchmark": true` in the normal `run_workflow` arguments to submit and return. Invoke the same script with `"Args": {"synthesis_only": true}` to process ready results. Synthesis-only runs can start with the GPU daemon offline.
+Use `--synthesis-only` to process currently ready jobs and exit. The OpenRouter and Antigravity ACP launchers accept the same flags. Synthesis-only runs can start with the GPU daemon offline.
 
 Writeups and their telemetry are archived per run under `state/artifacts/experiments/<id>/runs/<run_id>/`. The latest writeup remains at `writeup.md` in the experiment directory. A transient synthesis or cleanup failure leaves the job open for retry, and a failed cleanup can reuse the saved synthesis. Resubmission of the same experiment waits for its open synthesis job to finish so the benchmark artifacts stay available. Synthetic benchmark jobs only need cleanup. Older verifier-approved results with matching telemetry and no writeup can be recovered in synthesis-only mode.
 
@@ -120,7 +135,8 @@ The dashboard uses only Python's standard library. It reads the shared SQLite da
 | Path                                       | Role                                                                                    |
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
 | `avgrs_workspace/tools/research_batch.py`  | Shared batch state machine.                                                             |
-| `avgrs_workspace/tools/batch_workflow.py`  | Antigravity `run_workflow` entry point.                                                 |
+| `avgrs_workspace/tools/agy_workflow.py`    | Standalone Antigravity ACP entry point.                                                |
+| `avgrs_workspace/tools/batch_workflow.py`  | Legacy Antigravity Dynamic Workflow entry point.                                      |
 | `avgrs_workspace/tools/codex_workflow.py`  | Codex App Server entry point.                                                           |
 | `avgrs_workspace/tools/api_workflow.py`    | OpenRouter and compatible Chat Completions entry point.                                 |
 | `avgrs_workspace/tools/synthesis_queue.py` | Claims finished benchmark work and publishes synthesis and cleanup.                     |

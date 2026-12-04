@@ -83,6 +83,7 @@ BENCHMARK_TERMINAL = {"COMPLETED", "ABORTED", "FAILED", "SYNTHETIC"}
 SYNTHESIS_STATUSES = (BENCHMARK_TERMINAL - {"SYNTHETIC"}) | {"IMPL_FAILED"}
 FINISHED_STATUSES = BENCHMARK_TERMINAL | {"IMPL_FAILED"}
 SCHEDULING_MODES = ("staged", "pipelined")
+MAX_VERIFICATION_ITERATIONS = 3
 
 
 def positive_number(options, name, default):
@@ -400,8 +401,8 @@ class ResearchBatch:
                 "parent mechanisms. Use read-only tools and return one proposal via finish. The script registers it."
             )
             context = {"seed_ids": [seed for seed in seeds if seed]}
-            if self.harness == "api":
-                context["shared_research_prompt"] = f"{goal_line}{dead_ends_line}{instructions}"
+            if self.harness in {"api", "codex", "agy-acp"}:
+                context["shared_research_prompt"] = f"{instructions}\n\n{goal_line}{dead_ends_line}".rstrip()
                 prompt = f"{assignment}{orthogonal_line}".rstrip("\n")
             else:
                 prompt = f"{goal_line}{assignment}{dead_ends_line}{orthogonal_line}{instructions}"
@@ -543,21 +544,42 @@ class ResearchBatch:
                     self.fail(exp_id, "IMPL_FAILED", f"Worktree setup failed: {exc}")
         return registered
 
-    async def implement(self, exp_id):
+    async def implement(self, exp_id, *, revision=None):
         self.live.experiment(exp_id, "implementing")
         worktree = self.paths["worktrees_dir"] / exp_id
+        assignment = f"[AVGRS_EXP_ID: {exp_id}]"
+        if self.harness == "agy-acp":
+            prompt = "Implement the supplied hypothesis using the assigned source snapshots."
+        elif self.harness in {"api", "codex"}:
+            prompt = (
+                f"Assigned worktree: {worktree}\n"
+                f"Hypothesis path: {worktree / 'HYPOTHESIS.md'}\n"
+                f"{assignment}"
+            )
+        else:
+            # Antigravity's native hooks bind the worker using the first line.
+            prompt = (
+                f"{assignment}\n"
+                f"Within {worktree}, read src/interface.py, tests/smoke_test.py, "
+                "src/candidate.py, and HYPOTHESIS.md in that order, then implement the hypothesis. "
+                "Call finish with a short account of the changes to trigger the Stop checks."
+            )
+        revision_prompt = ""
+        context = {"exp_id": exp_id}
+        if revision is not None:
+            context["revision_file"] = revision["review_file"]
+            revision_prompt = (
+                "\n\nThe semantic verifier rejected the previous implementation. "
+                "Revise the existing code in this worktree to address its feedback while "
+                f"preserving the hypothesis.\n\nVerifier feedback:\n{revision['reason']}"
+            )
         _, error = await self.call_agent(
             "avgrs-worker",
             f"Worker {exp_id}",
             "flash",
             {"type": "string"},
-            f"[AVGRS_EXP_ID: {exp_id}]\n"
-            f"Implement the hypothesis in {worktree / 'HYPOTHESIS.md'} within {worktree}. "
-            "If documentation is needed, you may fetch non-PDF HTML documentation pages via "
-            "python3 tools/html_fetch.py --url <url> (Antigravity) or fetch_html_pages "
-            "(Codex/API). "
-            "Call finish with a short account of the changes to trigger the Stop checks.",
-            exp_id=exp_id,
+            f"{prompt}{revision_prompt}",
+            **context,
         )
         status = self.statuses([exp_id]).get(exp_id)
         if status == "IN_PROGRESS":
@@ -570,9 +592,9 @@ class ResearchBatch:
             exp_id,
             "verifier_pending" if status == "IMPL_READY" else "implementation_failed",
         )
-        return exp_id
 
-    async def verify_and_queue(self, exp_id):
+    async def verify_and_queue(self, exp_id, iteration):
+        """Return whether a benchmark was queued and any feedback for a worker retry."""
         self.live.experiment(exp_id, "verifying")
         try:
             diff = self.cli(
@@ -587,31 +609,51 @@ class ResearchBatch:
                 f"Verifier {exp_id}",
                 "pro",
                 VERIFY_SCHEMA,
-                f"Review {review_path} for commit {commit_hash} against {self.artifact(exp_id, 'HYPOTHESIS.md')}. "
                 "Return approval and concrete reasoning via finish. The script submits "
-                "approved candidates to the host daemon.",
+                "approved candidates to the host daemon. "
+                f"Review {review_path} for commit {commit_hash} against {self.artifact(exp_id, 'HYPOTHESIS.md')}.",
                 exp_id=exp_id,
                 review_file=review_path.name,
             )
+            review = review if isinstance(review, dict) else {}
+            approved = review.get("approved")
+            reason = review.get("reason")
+            if not error and (type(approved) is not bool or not isinstance(reason, str)):
+                error = "Verifier did not return a valid decision"
             decision = {
                 "exp_id": exp_id,
                 "commit_hash": commit_hash,
                 "source_entry": "src/candidate.py",
                 "review_file": review_path.name,
-                "approved": (review or {}).get("approved") is True,
-                "reason": error or (review or {}).get("reason") or "",
+                "approved": not error and approved is True,
+                "reason": error or reason,
+                "iteration": iteration,
             }
             record = self.artifact(exp_id, "verification.json")
             with tempfile.TemporaryDirectory(dir=record.parent) as staging:
                 temp_record = Path(staging) / "verification.json"
                 temp_record.write_text(json.dumps(decision, indent=2), encoding="utf-8")
                 temp_record.replace(record)
-            if not decision["approved"]:
-                raise ValueError(decision["reason"] or "Verifier did not approve")
+            if error:
+                raise ValueError(error)
+            if not approved:
+                feedback = reason.strip() or "Verifier did not provide a reason for rejection"
+                rejection = f"Semantic verifier rejected iteration {iteration}/{MAX_VERIFICATION_ITERATIONS}: {feedback}"
+                if iteration >= MAX_VERIFICATION_ITERATIONS:
+                    raise ValueError(rejection)
+                reopened = self.cli(
+                    "db_cli", "reopen-for-revision", "--exp-id", exp_id, "--commit-hash", commit_hash,
+                )["reopened"]
+                if not reopened:
+                    self.record_issue(exp_id, "Could not reopen for revision because the reviewed experiment changed")
+                    return False, None
+                self.log(f"{exp_id}: {rejection}. Returning to the worker.")
+                self.live.experiment(exp_id, "worker_pending")
+                return False, {"reason": feedback, "review_file": review_path.name}
         except Exception as exc:
             self.fail(exp_id, "FAILED", f"Verification failed: {exc}")
             self.live.experiment(exp_id, "verification_failed")
-            return False
+            return False, None
 
         self.live.experiment(exp_id, "submitting")
         try:
@@ -625,9 +667,9 @@ class ResearchBatch:
                 self.deferred[exp_id] = str(exc)
                 self.live.experiment(exp_id, "submission_deferred")
                 self.log(f"{exp_id}: submission deferred; worktree retained. {exc}")
-                return False
+                return False, None
         self.live.experiment(exp_id, "waiting_for_benchmark")
-        return True
+        return True, None
 
     async def await_daemon(self, queued, poll_sec, timeout_sec):
         if self.options.get("detach_benchmark"):
@@ -683,11 +725,11 @@ class ResearchBatch:
             f"Synthesizer {exp_id}",
             "pro",
             SYNTH_SCHEMA,
-            f"Experiment {exp_id} ended with {status}.{run_context} Read the available HYPOTHESIS.md, "
-            f"candidate.diff, telemetry.json, and error.log in {directory}. Return a Markdown "
-            "writeup and any generalizable literature or dead ends via finish. Distinguish "
+            "Return a Markdown writeup and any generalizable literature or dead ends via finish. Distinguish "
             "implementation errors from benchmark evidence. Treat any synthetic telemetry as "
-            "an infrastructure diagnostic. The script persists the analysis.",
+            "an infrastructure diagnostic. The script persists the analysis. "
+            f"Experiment {exp_id} ended with {status}.{run_context} Read the available HYPOTHESIS.md, "
+            f"candidate.diff, telemetry.json, and error.log in {directory}.",
             exp_id=exp_id,
             origin_batch_id=origin_batch_id,
         )
@@ -876,13 +918,19 @@ class ResearchBatch:
     async def run_experiment(self, exp_id, poll_sec, timeout_sec):
         try:
             status = self.statuses([exp_id]).get(exp_id)
-            if status == "IN_PROGRESS":
-                await self.implement(exp_id)
-                status = self.statuses([exp_id]).get(exp_id)
-            if status == "IMPL_READY":
-                if await self.verify_and_queue(exp_id):
+            revision = None
+            for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
+                if status == "IN_PROGRESS":
+                    await self.implement(exp_id, revision=revision)
+                    status = self.statuses([exp_id]).get(exp_id)
+                if status != "IMPL_READY":
+                    break
+                queued, revision = await self.verify_and_queue(exp_id, iteration)
+                if queued:
                     await self.await_daemon([exp_id], poll_sec, timeout_sec)
                 status = self.statuses([exp_id]).get(exp_id)
+                if revision is None:
+                    break
             if status not in FINISHED_STATUSES:
                 return
 
@@ -982,25 +1030,36 @@ class ResearchBatch:
             exp_id for exp_id in registered if prepared.get(exp_id) == "IN_PROGRESS"
         ]
 
+        revisions = {}
+
         async def implement(exp_id):
             try:
-                return await self.implement(exp_id)
+                await self.implement(exp_id, revision=revisions.get(exp_id))
             except Exception as exc:
                 self.live.experiment(exp_id, "implementation_failed")
                 self.record_issue(exp_id, f"Worker processing failed: {exc}")
-                return exp_id
 
         if workers:
             await self.parallel(workers, implement)
 
         self.phase("Verify & Queue")
-        statuses = self.statuses(registered)
         queued = []
-        for exp_id in registered:
-            if statuses.get(exp_id) == "IMPL_READY" and await self.verify_and_queue(
-                exp_id
-            ):
-                queued.append(exp_id)
+        candidates = registered
+        for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
+            statuses = self.statuses(candidates)
+            revisions = {}
+            for exp_id in candidates:
+                if statuses.get(exp_id) != "IMPL_READY":
+                    continue
+                submitted, revision = await self.verify_and_queue(exp_id, iteration)
+                if submitted:
+                    queued.append(exp_id)
+                if revision is not None:
+                    revisions[exp_id] = revision
+            if not revisions:
+                break
+            candidates = list(revisions)
+            await self.parallel(candidates, implement)
 
         self.phase("Await Host GPU Daemon")
         await self.await_daemon(queued, poll_sec, timeout_sec)

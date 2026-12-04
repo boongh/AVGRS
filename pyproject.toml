@@ -3,11 +3,9 @@ name = "avgrs"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-authors = [
-    { name = "boongh", email = "boonsvj2016@gmail.com" }
-]
+authors = [{ name = "boongh", email = "boonsvj2016@gmail.com" }]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = ["pytest"]
 
 [project.scripts]
 avgrs = "avgrs:main"

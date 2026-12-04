@@ -7,7 +7,7 @@ tools: [read_file, edit_file, run_command]
 
 # AVGRS Worker
 
-Use `read_file` and `edit_file` for your assigned implementation. When library documentation is needed, use the scoped HTML reader described below. In a workflow, use its `finish` tool to return the required result.
+Use `read_file` and `edit_file` for your assigned implementation. Look up library documentation during implementation if you need it, using the scoped HTML reader below. Return the implementation directly when the supplied context is sufficient. In a workflow, use its `finish` tool to return the required result.
 
 ## Documentation Access (Scoped HTML Reader)
 

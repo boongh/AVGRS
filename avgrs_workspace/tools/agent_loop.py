@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import re
@@ -11,7 +12,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from tools._common import AgentError
-from tools._hook_context import resolve_worker
+from tools._hook_context import claim_worker_session
 
 
 WORKER_SCHEMA = {
@@ -181,7 +182,8 @@ class AgentLoop:
         worker = type_name == "avgrs-worker"
         if worker:
             instructions += (
-                " Return files changed in this turn as complete UTF-8 Python source, "
+                " Implement the supplied hypothesis within the assigned worktree. "
+                "Return files changed in this turn as complete UTF-8 Python source, "
                 "with forward-slash paths under src/. Leave src/interface.py and tests untouched. "
                 "AVGRS applies those edits and returns test feedback."
             )
@@ -193,9 +195,17 @@ class AgentLoop:
                     shared = context.get("shared_research_prompt")
                     if researcher and shared is not None:
                         parent_diffs = files.pop("parent_diffs")
-                        thread_options["opening_prompt"] = f"{shared}\n\nBaseline file snapshots:\n{json.dumps(files)}"
+                        opening = f"Baseline file snapshots:\n{json.dumps(files)}\n\n{shared}"
+                        if self.harness == "api":
+                            thread_options["opening_prompt"] = opening
+                        else:
+                            prompt = f"{opening}\n\n{prompt}"
                         files = {"parent_diffs": parent_diffs}
                     prompt = f"{prompt}\n\nLocal file snapshots:\n{json.dumps(files)}"
+                elif revision_file := context.get("revision_file"):
+                    names = (revision_file,)
+                    files = self.experiment_artifacts(context["exp_id"], names, require=names)
+                    prompt = f"{prompt}\n\nPreviously reviewed diff:\n{json.dumps(files)}"
                 thread_id = await self.server.start_thread(
                     instructions,
                     model_name,
@@ -208,7 +218,9 @@ class AgentLoop:
                         return await self.implement(thread_id, context["exp_id"], prompt, effort)
                     return await self.turn(thread_id, prompt, schema, effort)
                 finally:
-                    self.server.release_thread(thread_id)
+                    closing = self.server.release_thread(thread_id)
+                    if inspect.isawaitable(closing):
+                        await closing
         except TimeoutError as exc:
             raise AgentError(f"{role} exceeded its {self.timeout:g}s time budget") from exc
 
@@ -242,21 +254,20 @@ class AgentLoop:
 
     async def implement(self, thread_id, exp_id, prompt, effort):
         session_id = f"{self.harness}:{thread_id}"
-        payload = {
-            "conversationId": session_id,
-            "lastUserInput": f"[AVGRS_EXP_ID: {exp_id}]",
-            "role": "avgrs-worker",
-        }
-        assignment = resolve_worker(payload, self.paths["db_path"])
-        if assignment is None or assignment["status"] != "IN_PROGRESS":
+        if claim_worker_session(self.paths["db_path"], exp_id, session_id) is None:
             raise AgentError("Worker session could not bind to its in-progress experiment")
         worktrees = self.paths["worktrees_dir"].resolve()
         worktree = worktrees / exp_id
         if worktree.resolve() != worktree or not worktree.is_dir():
             raise AgentError("Worker worktree is missing or linked")
-        files = ("HYPOTHESIS.md", "src/interface.py", "src/candidate.py", "tests/smoke_test.py")
+        files = ("src/interface.py", "tests/smoke_test.py", "src/candidate.py")
         snapshot = {name: read_snapshot(worktree / name, worktree) for name in files}
-        prompt = f"{prompt}\n\nAssigned worktree snapshots:\n{json.dumps(snapshot)}"
+        hypothesis = read_snapshot(worktree / "HYPOTHESIS.md", worktree)
+        prompt = (
+            f"Assigned worktree snapshots:\n{json.dumps(snapshot)}\n\n"
+            f"{prompt}\n\n"
+            f"Hypothesis snapshot:\n{json.dumps({'HYPOTHESIS.md': hypothesis})}"
+        )
         for _ in range(self.max_attempts):
             proposal = await self.turn(thread_id, prompt, WORKER_SCHEMA, effort)
             apply_worker_files(worktree, proposal["files"])

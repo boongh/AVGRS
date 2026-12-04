@@ -33,11 +33,8 @@ def provider_reply(payload, mode):
     messages = payload["messages"]
     transcript = "\n".join(message.get("content") or "" for message in messages)
     assert KEY not in transcript
-    if payload.get("tools"):
-        tool_names = {tool["function"]["name"] for tool in payload["tools"]}
-        if "search_experiments" not in tool_names:
-            assert tool_names == {"fetch_html_pages"}
-            return model_choice("Proceeding without documentation lookup.")
+    tool_names = {tool["function"]["name"] for tool in payload.get("tools", [])}
+    if "search_experiments" in tool_names:
         query = "AVGRS_PROBE" if "AVGRS_PROBE" in transcript else "replay"
         if any(message["role"] == "tool" for message in messages):
             return model_choice("Search complete.")
@@ -59,6 +56,7 @@ def provider_reply(payload, mode):
             "lit_ids": [], "new_literature": [], "mechanism_tags": [],
         }
     elif "files" in fields:
+        assert tool_names == {"fetch_html_pages"}
         ids = set(re.findall(r"\[AVGRS_EXP_ID: (exp_\d+)\]", transcript))
         assert len(ids) == 1, "worker conversations must be isolated"
         first = ids == {"exp_0001"}
@@ -110,7 +108,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
     base_url = api_workflow.OPENROUTER_BASE_URL if openrouter else "http://127.0.0.1/v1"
     config_path = workspace / "tools" / "config.yaml"
     config_path.write_text(
-        config_path.read_text(encoding="utf-8").replace("pro: null", "pro: medium").replace("flash: null", "flash: low"),
+        "api_reasoning_effort:\n  pro: medium\n  flash: low\n",
         encoding="utf-8",
     )
 
@@ -180,19 +178,38 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
     # Both tiers share a model ID but still need separate capability probes.
     assert efforts[:4] == ["medium", "medium", "medium", "low"]
     proposals = []
+    initial_worker_prefixes = {}
     for request, effort in zip(requests[4:], efforts[4:]):
         tools = {tool["function"]["name"] for tool in request.get("tools", [])}
         schema = request.get("response_format", {}).get("json_schema", {}).get("schema", {})
         properties = schema.get("properties", {})
-        worker = tools == {"fetch_html_pages"} or "files" in properties
+        worker = "files" in properties
+        assert (tools == {"fetch_html_pages"}) == worker
         assert effort == ("low" if worker else "medium")
         if "hypothesis_markdown" in properties:
             proposals.append(request["messages"])
+        if "files" in properties and len(request["messages"]) == 2:
+            instructions, assignment = request["messages"]
+            assert instructions["role"] == "system" and assignment["role"] == "user"
+            prompt = assignment["content"]
+            snapshots, paths, hypothesis = prompt.split("\n\n", 2)
+            assert list(json.loads(snapshots.split("\n", 1)[1])) == [
+                "src/interface.py", "tests/smoke_test.py", "src/candidate.py",
+            ]
+            assert paths.startswith("Assigned worktree: ")
+            assert paths.splitlines()[1].startswith("Hypothesis path: ")
+            exp_id = re.fullmatch(r"\[AVGRS_EXP_ID: (exp_\d+)\]", paths.splitlines()[2])[1]
+            assert hypothesis.rsplit("\n\n", 1)[-1].startswith('Hypothesis snapshot:\n{"HYPOTHESIS.md": ')
+            initial_worker_prefixes.setdefault(exp_id, (instructions, snapshots))
+    assert set(initial_worker_prefixes) == {"exp_0001", "exp_0002"}
+    assert initial_worker_prefixes["exp_0001"] == initial_worker_prefixes["exp_0002"]
     ticket = json.loads(first_ticket.read_text())
     approved = json.loads((artifacts / "exp_0001/verification.json").read_text())
     assert approved["approved"] is True and ticket["commit_hash"] == approved["commit_hash"]
     assert not (pending / "exp_0002.json").exists()
-    assert json.loads((artifacts / "exp_0002/verification.json").read_text())["approved"] is False
+    rejected = json.loads((artifacts / "exp_0002/verification.json").read_text())
+    assert rejected["approved"] is False
+    assert rejected["iteration"] == (3 if mode == "staged" else 1)
     for exp_id in summary["experiments"]:
         assert (artifacts / exp_id / "writeup.md").read_text().strip() == "# Observations"
         assert not (workspace / "worktrees" / exp_id).exists()
@@ -204,6 +221,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
     assert first_proposal[:2] == second_proposal[:2]
     system, shared, first_slot, evidence = first_proposal
     assert system["role"] == "system" and shared["role"] == "user"
+    assert shared["content"].startswith("Baseline file snapshots:\n")
     assert "Research goal: Exercise both branches" in shared["content"]
     assert "class BaseLearner" in shared["content"] and "class Candidate" in shared["content"]
     assert "Assigned slot:" not in shared["content"] and "parent_diffs" not in shared["content"]
