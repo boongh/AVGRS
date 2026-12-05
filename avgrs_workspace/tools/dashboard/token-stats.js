@@ -5,11 +5,11 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const PAGE_SIZE = 50;            // matches token_stats.PAGE_SIZE on the server
 const AUTO_REFRESH_MS = 15000;   // only while the newest page is shown and the tab is visible
 
-const ROLE_COLORS = { preflight: "#8b9bb0", researcher: "#a78bfa", worker: "#2dd4bf", verifier: "#60a5fa", synthesizer: "#f5c451" };
+const ROLE_COLORS = { preflight: "#9ba1a9", researcher: "#ad9fdb", worker: "#6fbfae", verifier: "#86a9d8", synthesizer: "#e5bb55" };
 const ROLE_ORDER = ["preflight", "researcher", "worker", "verifier", "synthesizer"];
-const EXTRA_COLORS = ["#f472b6", "#fb923c", "#34d399", "#c084fc", "#38bdf8"];
-const SEG = { cached: "rgba(96,165,250,.35)", fresh: "#60a5fa", output: "#f5c451" };
-const HARNESS = { api: "#2dd4bf", codex: "#a78bfa", agy: "#fbbf24", antigravity: "#fbbf24" };
+const EXTRA_COLORS = ["#d48fb0", "#d89a6a", "#8fcf8f", "#b9a3d6", "#7fb8cf"];
+const SEG = { cached: "rgba(134,169,216,.35)", fresh: "#86a9d8", output: "#e5bb55" };
+const HARNESS = { api: "#6fbfae", codex: "#ad9fdb", agy: "#d8a75c", antigravity: "#d8a75c" };
 
 const intFormat = new Intl.NumberFormat();
 const pctFormat = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
@@ -24,6 +24,23 @@ let next = null;            // cursor for "Older"
 let activeRequest;
 let latest = null;
 let refreshTimer;
+
+/* ---------- view transitions for filter changes ---------- */
+const MOTION = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: no-preference)").matches : false;
+const SUPPORTS_SCOPED_VT = typeof Element !== "undefined" && "startViewTransition" in Element.prototype;
+const vtName = (prefix, id) => `${prefix}-${String(id).replace(/[^A-Za-z0-9_-]/g, "_")}`;
+/* Scoped view transitions keep the header interactive; browsers with only document-level ones use those
+   (this page has no fixed or popover layers they could cover); others update without animation. */
+function withTransition(scopeEl, update) {
+  if (!MOTION) { update(); return; }
+  try {
+    if (SUPPORTS_SCOPED_VT && scopeEl) { scopeEl.startViewTransition(update).ready.catch(() => {}); return; }
+    if (document.startViewTransition) { document.startViewTransition(update).ready.catch(() => {}); return; }
+  } catch { /* fall through */ }
+  update();
+}
+document.querySelectorAll(".tk-card").forEach((card, i) => { card.style.viewTransitionName = `tk-card-${i}`; });
+document.querySelectorAll(".tk-kpi").forEach((kpi, i) => { kpi.style.viewTransitionName = `tk-kpi-${i}`; });
 
 /* ---------- small helpers ---------- */
 const int = (v) => (v == null ? "—" : intFormat.format(v));
@@ -185,7 +202,7 @@ function renderTimeline(data) {
 
   const root = svg("svg", { width: W, height: H, role: "img", "aria-label": `Tokens per time slice, stacked by role, ${data2.length} slices.` });
   for (let v = 0; v <= yMax + 1e-9; v += yStep) {
-    root.append(svg("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v === 0 ? "#26364a" : "rgba(255,255,255,.05)" }));
+    root.append(svg("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v === 0 ? "#2c323b" : "rgba(255,255,255,.045)" }));
     const label = svg("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end", class: "tk-axis" });
     label.textContent = big(v);
     root.append(label);
@@ -249,6 +266,7 @@ function renderRoles(data, all) {
   box.replaceChildren(...rows.map((r) => {
     const t = totals([r]);
     const item = el("div");
+    item.style.viewTransitionName = vtName("role", r.role);
     const top = el("div", "tk-role-top");
     const name = el("span", "tk-role-name"); const dot = el("i"); dot.style.background = roleColor(r.role);
     name.append(dot, roleName(r.role));
@@ -277,6 +295,7 @@ function barList(box, items, { emptyText, name, small, color, isOn, onClick }) {
   const max = Math.max(...items.map((d) => d.total), 1);
   box.replaceChildren(...items.map((d) => {
     const row = el("div", `tk-bar${onClick ? " is-click" : ""}${isOn && isOn(d) ? " is-on" : ""}`);
+    row.style.viewTransitionName = vtName(box.id, name(d));
     const label = el("span", "tk-bar-name", name(d));
     if (small) label.append(el("small", null, small(d)));
     label.title = name(d);
@@ -347,6 +366,7 @@ function renderEvents(data, all) {
     const maxTokens = Math.max(...data.events.map((e) => (e.input_tokens || 0) + (e.output_tokens || 0)), 1);
     body.replaceChildren(...data.events.map((e) => {
       const tr = el("tr");
+      tr.style.viewTransitionName = vtName("ev", e.id ?? `${e.recorded_at}-${e.role}`);
       const when = cell(clock.format(e.recorded_at * 1000), dayOnly.format(e.recorded_at * 1000), "mono");
       when.title = new Date(e.recorded_at * 1000).toLocaleString();
       const role = el("td"); const rc = el("span", "tk-rolecell"); const dot = el("i"); dot.style.background = roleColor(e.role);
@@ -411,7 +431,7 @@ function schedule() {
   if (!document.hidden && before === null) refreshTimer = setTimeout(refresh, AUTO_REFRESH_MS);
 }
 
-async function refresh() {
+async function refresh(animate = false) {
   clearTimeout(refreshTimer);
   activeRequest?.abort();
   const request = new AbortController();
@@ -424,7 +444,8 @@ async function refresh() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (request.signal.aborted) return;
-    render(data, batch);
+    if (animate === true) withTransition(document.querySelector("main"), () => render(data, batch));
+    else render(data, batch);
   } catch {
     if (request.signal.aborted) return;
     const status = byId("status");
@@ -447,16 +468,16 @@ function chooseBatch(batchId) {
     byId("batch").value = batchId;
   }
   resetPaging();
-  refresh();
+  refresh(true);
 }
 
-byId("source").addEventListener("change", () => { byId("batch").value = ""; resetPaging(); refresh(); });
-byId("batch").addEventListener("change", () => { resetPaging(); refresh(); });
+byId("source").addEventListener("change", () => { byId("batch").value = ""; resetPaging(); refresh(true); });
+byId("batch").addEventListener("change", () => { resetPaging(); refresh(true); });
 byId("clear-batch").addEventListener("click", () => chooseBatch(""));
-byId("refresh").addEventListener("click", refresh);
-byId("newest").addEventListener("click", () => { resetPaging(); refresh(); });
-byId("newer").addEventListener("click", () => { before = cursors.pop() ?? null; refresh(); });
-byId("older").addEventListener("click", () => { if (next === null) return; cursors.push(before); before = next; refresh(); });
+byId("refresh").addEventListener("click", () => refresh());
+byId("newest").addEventListener("click", () => { resetPaging(); refresh(true); });
+byId("newer").addEventListener("click", () => { before = cursors.pop() ?? null; refresh(true); });
+byId("older").addEventListener("click", () => { if (next === null) return; cursors.push(before); before = next; refresh(true); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(refreshTimer); else if (before === null) refresh(); });
 if (typeof ResizeObserver === "function") {
   let lastWidth = 0;

@@ -78,10 +78,24 @@ function pill(status) {
   p.dataset.tone = tone(status);
   return p;
 }
-const REL = { EXTENDS: "#2dd4bf", COMBINES: "#60a5fa", PIVOTS_FROM: "#fbbf24", CONTRADICTS: "#f87171" };
-const relColor = (r) => REL[String(r || "").toUpperCase()] || "#2dd4bf";
-const CAT = { KNOWN_DEAD_END: "#f87171", KNOWN_BASELINE: "#2dd4bf", RELATED_PRIOR_ART: "#60a5fa" };
-const catColor = (c) => CAT[String(c || "").toUpperCase()] || "#a78bfa";
+const REL = { EXTENDS: "#6fbfae", COMBINES: "#86a9d8", PIVOTS_FROM: "#d8a75c", CONTRADICTS: "#d98579" };
+const relColor = (r) => REL[String(r || "").toUpperCase()] || "#6fbfae";
+const CAT = { KNOWN_DEAD_END: "#d98579", KNOWN_BASELINE: "#6fbfae", RELATED_PRIOR_ART: "#86a9d8" };
+const catColor = (c) => CAT[String(c || "").toUpperCase()] || "#ad9fdb";
+const COL = { gold: "#e5bb55", fg: "#ebe7df", muted: "#9ba1a9", faint: "#6b727c", violet: "#ad9fdb", violetText: "#cbc1ee",
+  blue: "#86a9d8", red: "#d98579", amber: "#d8a75c", teal: "#6fbfae", tealDim: "2b4743", tealHi: "6fbfae", ink: "#171b20", edge: "#363d47" };
+const SUPPORTS_SCOPED_VT = typeof Element !== "undefined" && "startViewTransition" in Element.prototype;
+const vtName = (prefix, id) => `${prefix}-${String(id).replace(/[^A-Za-z0-9_-]/g, "_")}`;
+/* Animate a filter change. Scoped view transitions keep the rest of the page interactive; browsers with only
+   document-level view transitions use those (this page has no fixed or popover layers they could cover). */
+function withTransition(scopeEl, update) {
+  if (!motion) { update(); return; }
+  try {
+    if (SUPPORTS_SCOPED_VT && scopeEl) { scopeEl.startViewTransition(update).ready.catch(() => {}); return; }
+    if (document.startViewTransition) { document.startViewTransition(update).ready.catch(() => {}); return; }
+  } catch { /* fall through to a plain update */ }
+  update();
+}
 function mix(a, b, t) {
   const pa = a.match(/\w\w/g).map((h) => parseInt(h, 16));
   const pb = b.match(/\w\w/g).map((h) => parseInt(h, 16));
@@ -337,37 +351,44 @@ function buildGraph(box, m, sig) {
 
   const root = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img" });
   const defs = svgEl("defs");
-  const glow = svgEl("filter", { id: "av-glow", x: "-80%", y: "-80%", width: "260%", height: "260%" });
+  const glow = svgEl("filter", { id: "av-glow", x: "-100%", y: "-100%", width: "300%", height: "300%" });
   const merge = svgEl("feMerge");
   merge.append(svgEl("feMergeNode", { in: "b" }), svgEl("feMergeNode", { in: "SourceGraphic" }));
-  glow.append(svgEl("feGaussianBlur", { stdDeviation: 5, result: "b" }), merge);
+  glow.append(svgEl("feGaussianBlur", { stdDeviation: 4, result: "b" }), merge);
   defs.append(glow);
   root.append(defs);
   const guides = svgEl("g");
   for (let i = 0; i <= maxG; i++) {
     const x = maxG ? padX + i * colW : W / 2;
-    guides.append(svgEl("line", { x1: x, x2: x, y1: top - 16, y2: H - 10, stroke: "rgba(255,255,255,0.045)", "stroke-dasharray": "2 5" }));
-    const t = svgEl("text", { x, y: top - 24, "text-anchor": "middle", fill: "#4f5f72", "font-size": 10, "font-family": "ui-monospace, Menlo, monospace", "letter-spacing": "0.12em" });
-    t.textContent = `GEN ${i}`;
+    guides.append(svgEl("line", { x1: x, x2: x, y1: top - 14, y2: H - 10, stroke: "rgba(255,255,255,0.04)" }));
+    const t = svgEl("text", { x, y: top - 22, "text-anchor": "middle", fill: COL.faint, "font-size": 11.5 });
+    t.textContent = `Gen ${i}`;
     guides.append(t);
   }
   root.append(guides);
 
-  const edgeLayer = svgEl("g");
+  // Two fixed layers: a quiet base drawing of every link, and a highlight copy above it whose colour,
+  // width and opacity transition on focus. Nothing is reordered in the DOM, because moving an element
+  // cancels its running CSS transitions and makes the change snap.
+  const baseLayer = svgEl("g");
+  const hiLayer = svgEl("g");
   const link = (a, b) => { const mx = (a.x + b.x) / 2; return `M${a.x},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x},${b.y}`; };
   G.edges = m.edges.filter((e) => pos.has(e.src_exp_id) && pos.has(e.dst_exp_id)).map((e) => {
     const rel = String(e.relation || "").toUpperCase();
-    const path = svgEl("path", { class: "av-edge", d: link(pos.get(e.src_exp_id), pos.get(e.dst_exp_id)), fill: "none",
-      "stroke-dasharray": rel === "CONTRADICTS" ? "3 4" : rel === "PIVOTS_FROM" ? "8 4" : null });
-    edgeLayer.append(path);
+    const d = link(pos.get(e.src_exp_id), pos.get(e.dst_exp_id));
+    const dash = rel === "CONTRADICTS" ? "3 4" : rel === "PIVOTS_FROM" ? "8 4" : null;
+    baseLayer.append(svgEl("path", { d, fill: "none", stroke: COL.edge, "stroke-width": 1.2, "stroke-dasharray": dash }));
+    const path = svgEl("path", { class: "av-edge-hi", d, fill: "none", stroke: relColor(rel), "stroke-width": 1.2, "stroke-dasharray": dash, opacity: 0 });
+    hiLayer.append(path);
     return { path, e };
   });
-  root.append(edgeLayer);
+  root.append(baseLayer, hiLayer);
 
   const nodeLayer = svgEl("g");
-  const lerpFill = (e) => mix("0f3b39", "5eead4", (e.primary_score - m.scoreMin) / span);
+  const lerpFill = (e) => mix(COL.tealDim, COL.tealHi, (e.primary_score - m.scoreMin) / span);
   G.nodes = new Map();
-  for (const id of ids) {
+  const drawOrder = ids.filter((id) => id !== m.bestId).concat(ids.includes(m.bestId) ? [m.bestId] : []);
+  for (const id of drawOrder) {
     const p = pos.get(id);
     const e = m.expById.get(id);
     const rad = radius(id);
@@ -377,40 +398,40 @@ function buildGraph(box, m, sig) {
     g.setAttribute("aria-label", e ? `${id}, ${e.title || ""}${e.real ? `, score ${fmt4(e.primary_score)}` : `, ${label(e.status)}`}` : `${id}, not in the latest experiments loaded`);
     const refs = { g, rad, isBest, e };
     if (isBest && e) {
-      g.append(svgEl("circle", { r: rad + 14, fill: "rgba(245,196,81,0.10)" }));
-      if (motion) g.append(svgEl("circle", { class: "av-pulse", r: rad + 8, fill: "none", stroke: "#f5c451", "stroke-width": 1.5 }));
-      g.append(svgEl("circle", { r: rad + 6, fill: "none", stroke: "#f5c451", "stroke-width": 1.6, "stroke-dasharray": "3 3" }));
+      g.append(svgEl("circle", { r: rad + 13, fill: "rgba(229,187,85,0.08)" }));
+      if (motion) g.append(svgEl("circle", { class: "av-pulse", r: rad + 7, fill: "none", stroke: COL.gold, "stroke-width": 1.2 }));
+      g.append(svgEl("circle", { r: rad + 6, fill: "none", stroke: COL.gold, "stroke-width": 1.2, "stroke-opacity": 0.6 }));
     }
-    refs.sring = svgEl("circle", { r: rad + 1, fill: "rgba(167,139,250,0.12)", stroke: "#a78bfa", "stroke-width": 1.6, opacity: 0 });
-    refs.fring = svgEl("circle", { r: rad + 1, fill: "none", stroke: "#ffffff", "stroke-width": 2, opacity: 0 });
+    refs.sring = svgEl("circle", { r: rad + 1, fill: "rgba(173,159,219,0.12)", stroke: COL.violet, "stroke-width": 1.5, opacity: 0 });
+    refs.fring = svgEl("circle", { r: rad + 1, fill: "none", stroke: COL.fg, "stroke-width": 1.8, opacity: 0 });
     g.append(refs.sring, refs.fring);
     if (!e) {
-      refs.core = svgEl("circle", { class: "av-core", r: rad, fill: "#0b1118", stroke: "#4f5f72", "stroke-width": 1.5, "stroke-dasharray": "2 3" });
+      refs.core = svgEl("circle", { class: "av-core", r: rad, fill: COL.ink, stroke: COL.faint, "stroke-width": 1.4, "stroke-dasharray": "2 3" });
       g.append(refs.core);
     } else if (e.real) {
-      refs.core = svgEl("circle", { class: "av-core", r: rad, fill: isBest ? "#f5c451" : lerpFill(e) });
+      refs.core = svgEl("circle", { class: "av-core", r: rad, fill: isBest ? COL.gold : lerpFill(e) });
       if (isBest) refs.core.setAttribute("filter", "url(#av-glow)");
       g.append(refs.core);
     } else {
       const st = String(e.status || "").toUpperCase();
-      const c = { RUNNING: "#60a5fa", QUEUED: "#60a5fa", IN_PROGRESS: "#60a5fa", FAILED: "#f87171", IMPL_FAILED: "#f87171", ABORTED: "#f87171", IMPL_READY: "#fbbf24" }[st] || "#8b9bb0";
-      refs.core = svgEl("circle", { class: "av-core", r: rad, fill: "#0b1118", stroke: c, "stroke-width": 2,
+      const c = { RUNNING: COL.blue, QUEUED: COL.blue, IN_PROGRESS: COL.blue, FAILED: COL.red, IMPL_FAILED: COL.red, ABORTED: COL.red, IMPL_READY: COL.amber }[st] || COL.muted;
+      refs.core = svgEl("circle", { class: "av-core", r: rad, fill: COL.ink, stroke: c, "stroke-width": 1.8,
         "stroke-dasharray": st === "PROPOSED" || st === "IMPL_READY" ? "3 3" : null });
       g.append(refs.core);
-      if (c === "#f87171") g.append(svgEl("path", { d: "M-3,-3 L3,3 M3,-3 L-3,3", stroke: c, "stroke-width": 1.6 }));
-      if (c === "#60a5fa") g.append(svgEl("circle", { r: 2.6, fill: c, class: motion ? "av-pulse" : null }));
+      if (c === COL.red) g.append(svgEl("path", { d: "M-3,-3 L3,3 M3,-3 L-3,3", stroke: c, "stroke-width": 1.6 }));
+      if (c === COL.blue) g.append(svgEl("circle", { r: 2.6, fill: c, class: motion ? "av-pulse" : null }));
     }
-    refs.lid = svgEl("text", { y: rad + 15, "text-anchor": "middle", "font-size": 10.5, "font-family": "ui-monospace, Menlo, monospace" });
+    refs.lid = svgEl("text", { y: rad + 15, "text-anchor": "middle", "font-size": 11, "font-family": "ui-monospace, SF Mono, Cascadia Mono, Menlo, Consolas, monospace" });
     refs.lid.textContent = id;
     g.append(refs.lid);
     if (e?.real) {
-      refs.lsc = svgEl("text", { y: isBest ? -rad - 17 : -rad - 7, "text-anchor": "middle", "font-size": 9.5, "font-family": "ui-monospace, Menlo, monospace", fill: isBest ? "#f5c451" : "#8b9bb0", opacity: 0 });
+      refs.lsc = svgEl("text", { y: isBest ? -rad - 17 : -rad - 7, "text-anchor": "middle", "font-size": 10.5, "font-variant-numeric": "tabular-nums", fill: isBest ? COL.gold : COL.muted, opacity: 0 });
       refs.lsc.textContent = fmt4(e.primary_score);
       g.append(refs.lsc);
     }
     if (isBest && e) {
-      const t = svgEl("text", { y: -rad - 30, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700, "letter-spacing": "0.12em", "font-family": "ui-monospace, Menlo, monospace", fill: "#f5c451" });
-      t.textContent = "★ BEST";
+      const t = svgEl("text", { y: -rad - 30, "text-anchor": "middle", "font-size": 11, "font-weight": 600, fill: COL.gold });
+      t.textContent = "Best";
       g.append(t);
     }
     if (e) {
@@ -465,43 +486,34 @@ function applyGraphFocus() {
   const eRole = (e) => (inPath(e.src_exp_id) && inPath(e.dst_exp_id)) ? "path"
     : (fam.sib.has(e.dst_exp_id) && fParents.includes(e.src_exp_id)) ? "sib"
     : e.src_exp_id === fid ? "kid" : "dim";
-  const style = { path: [2.8, 1], sib: [2, 0.85], kid: [1.8, 0.75], dim: [1.2, 0.16] };
-  const ranked = { dim: [], kid: [], sib: [], path: [] };
+  const style = { path: [2.6, 1], sib: [1.8, 0.9], kid: [1.6, 0.7], dim: [1.2, 0] };
   for (const { path, e } of G.edges) {
     const r = eRole(e);
-    path.style.stroke = r === "sib" ? "#a78bfa" : relColor(e.relation);
+    path.style.stroke = r === "sib" ? COL.violet : relColor(e.relation);
     path.style.strokeWidth = `${style[r][0]}px`;
-    path.style.strokeOpacity = style[r][1];
-    path.setAttribute("filter", r === "path" ? "url(#av-glow)" : "none");
+    path.style.opacity = style[r][1];
     const dst = m.expById.get(e.dst_exp_id);
     path.classList.toggle("av-flow", r !== "dim" && ["RUNNING", "QUEUED", "IN_PROGRESS"].includes(String(dst?.status).toUpperCase()));
-    ranked[r].push(path);
   }
-  const edgeLayer = G.edges[0]?.path.parentNode;
-  if (edgeLayer) ["dim", "kid", "sib", "path"].forEach((r) => ranked[r].forEach((p) => edgeLayer.append(p)));
 
-  const order = { dim: [], kid: [], sib: [], anc: [], focus: [] };
   for (const [id, n] of G.nodes) {
     const r = role(id);
     const hi = r !== "dim" || n.isBest;
-    n.g.style.opacity = r === "dim" && !n.isBest ? (n.e ? 0.38 : 0.25) : 1;
+    n.g.style.opacity = r === "dim" && !n.isBest ? (n.e ? 0.4 : 0.3) : 1;
+    const sr = n.rad + (r === "sib" ? 5 : 1);
     n.sring.style.opacity = r === "sib" ? 1 : 0;
-    n.sring.style.r = `${n.rad + (r === "sib" ? 5 : 1)}px`;
-    n.sring.setAttribute("r", n.rad + (r === "sib" ? 5 : 1));
-    n.fring.style.opacity = r === "focus" ? 0.9 : 0;
-    const fr = n.rad + (r === "focus" ? (n.isBest ? 11 : 6) : 1);
+    n.sring.style.r = `${sr}px`;
+    const fr = n.rad + (r === "focus" ? (n.isBest ? 10 : 5) : 1);
+    n.fring.style.opacity = r === "focus" ? 1 : 0;
     n.fring.style.r = `${fr}px`;
-    n.fring.setAttribute("r", fr);
     if (n.e?.real) {
-      n.core.style.stroke = n.isBest ? "#fff6d6" : r === "anc" ? "#e6edf3" : "rgba(0,0,0,0.4)";
-      n.core.style.strokeWidth = `${r === "anc" ? 1.5 : 1}px`;
+      n.core.style.stroke = r === "anc" || (r === "focus" && !n.isBest) ? COL.fg : "rgba(0,0,0,0.35)";
+      n.core.style.strokeWidth = `${r === "anc" ? 1.4 : 1}px`;
     }
-    n.lid.style.fill = n.isBest ? "#f5c451" : r === "focus" ? "#ffffff" : r === "sib" ? "#c4b5fd" : hi ? "#e6edf3" : "#8b9bb0";
+    n.lid.style.fill = n.isBest ? COL.gold : r === "focus" ? COL.fg : r === "sib" ? COL.violetText : hi ? COL.fg : COL.muted;
     n.lid.style.fontWeight = hi ? 600 : 400;
     if (n.lsc) n.lsc.style.opacity = hi ? 1 : 0;
-    order[r].push(n.g);
   }
-  ["dim", "kid", "sib", "anc", "focus"].forEach((r) => order[r].forEach((g) => G.nodeLayer.append(g)));
   G.root.setAttribute("aria-label", `Lineage graph of ${G.nodes.size} experiments. Focused: ${fid}. Best: ${m.bestId || "none"}.`);
   // Bring the focused node into view when it changes (matters when the graph scrolls on narrow screens).
   const p = G.pos.get(fid);
@@ -563,12 +575,12 @@ function renderInspector() {
   const out = [];
   const top = el("div", "av-insp-top");
   top.append(el("span", "av-insp-id", e.exp_id), pill(e.status));
-  if (e.exp_id === m.bestId) top.append(el("span", "av-best-tag", "★ BEST"));
+  if (e.exp_id === m.bestId) top.append(el("span", "av-best-tag", "Best"));
   out.push(top, el("div", "av-insp-title", e.title || "Untitled"));
 
   const score = el("div", "av-insp-score");
   const big = el("span", "av-insp-big", e.real ? fmt4(e.primary_score) : e.benchmark_mode === "synthetic" ? "Synthetic" : "—");
-  big.style.color = e.exp_id === m.bestId ? "#f5c451" : e.real ? "#e6edf3" : "#8b9bb0";
+  big.style.color = e.exp_id === m.bestId ? COL.gold : e.real ? COL.fg : COL.muted;
   score.append(big);
   const gain = gainOverParent(m, fid);
   if (gain) score.append(el("span", `av-delta ${gain.delta >= 0 ? "up" : "down"}`, signed4(gain.delta)), el("span", "av-muted", `vs ${gain.parent}`));
@@ -690,14 +702,14 @@ function renderProgress() {
     const y = (v) => H - m.b - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * (H - m.b - m.t);
     const root = svgEl("svg", { width: W, height: H, role: "img", "aria-label": "Score of each scored experiment over time, with the best score so far as a step line." });
     const area = svgEl("linearGradient", { id: "av-area", x1: 0, x2: 0, y1: 0, y2: 1 });
-    area.append(svgEl("stop", { offset: "0%", "stop-color": "#f5c451", "stop-opacity": 0.22 }),
-      svgEl("stop", { offset: "100%", "stop-color": "#f5c451", "stop-opacity": 0 }));
+    area.append(svgEl("stop", { offset: "0%", "stop-color": COL.gold, "stop-opacity": 0.14 }),
+      svgEl("stop", { offset: "100%", "stop-color": COL.gold, "stop-opacity": 0 }));
     const areaDefs = svgEl("defs");
     areaDefs.append(area);
     root.append(areaDefs);
     for (let i = 0; i <= 4; i++) {
       const v = (lo - pad) + (((hi + pad) - (lo - pad)) * i) / 4;
-      root.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "rgba(255,255,255,0.05)" }));
+      root.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "rgba(255,255,255,0.045)" }));
       const t = svgEl("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end", class: "ax" }); t.textContent = v.toFixed(3); root.append(t);
     }
     const long = (t1 - t0) > 86400;
@@ -713,10 +725,10 @@ function renderProgress() {
     rows.slice(1).forEach((r, i) => { step += ` H${x(r.created_at_epoch)} V${y(r._best)}`; void i; });
     step += ` H${W - m.r}`;
     root.append(svgEl("path", { d: `${step} V${H - m.b} H${x(rows[0].created_at_epoch)} Z`, fill: "url(#av-area)" }));
-    root.append(svgEl("path", { d: step, fill: "none", stroke: "#f5c451", "stroke-width": 2 }));
+    root.append(svgEl("path", { d: step, fill: "none", stroke: COL.gold, "stroke-width": 1.6 }));
     const tip = el("div", "av-tip"); tip.hidden = true;
     C.dots = rows.map((r) => {
-      const dot = svgEl("circle", { class: "dot", cx: x(r.created_at_epoch), cy: y(r.primary_score), r: 4, stroke: "#070b10", "stroke-width": 1.5 });
+      const dot = svgEl("circle", { class: "dot", cx: x(r.created_at_epoch), cy: y(r.primary_score), r: 4, stroke: COL.ink, "stroke-width": 1.5 });
       dot.addEventListener("mouseenter", () => {
         const head = el("div", "av-tip-id"); head.append(el("span", null, r.exp_id), el("span", null, fmt4(r.primary_score)));
         const row = el("div", "av-tip-row"); row.append(el("span", null, "Best so far"), el("span", null, fmt4(r._best)));
@@ -737,16 +749,16 @@ function renderProgress() {
 }
 function applyChartFocus() {
   if (!C.sig || !model) return;
+  const m = model;
   const fid = focusId(model);
   const fam = family(model, fid);
   for (const { dot, id } of C.dots) {
     const isBest = id === model.bestId;
-    const fill = isBest ? "#f5c451" : id === fid ? "#ffffff" : fam.sib.has(id) ? "#a78bfa" : fam.anc.has(id) ? "#5eead4" : "#3b4b5e";
+    const fill = isBest ? COL.gold : id === fid ? COL.fg : fam.sib.has(id) ? COL.violet : fam.anc.has(id) ? COL.teal : "#3f4650";
     const r = isBest || id === fid ? 6 : fam.sib.has(id) ? 5 : 4;
     dot.style.fill = fill;
     dot.style.r = `${r}px`;
-    dot.setAttribute("r", r);
-    if (id === fid || isBest || fam.sib.has(id)) dot.parentNode.append(dot);
+    // No DOM reordering here: moving the dot would cancel its transition and make it jump.
   }
 }
 
@@ -848,6 +860,7 @@ function renderExperiments() {
   } else {
     body.replaceChildren(...rows.map((e) => {
       const tr = el("tr");
+      tr.style.viewTransitionName = vtName("exp", e.exp_id);
       if (e.exp_id === fid) tr.classList.add("is-focus");
       if (e.exp_id === m.bestId) tr.classList.add("is-best");
       else if (fam.sib.has(e.exp_id)) tr.classList.add("is-sib");
@@ -858,7 +871,7 @@ function renderExperiments() {
       if (e.real) {
         const wrap = el("span", "av-score"); const bar = el("i"); const s = el("s");
         s.style.width = `${Math.max(4, ((e.primary_score - m.scoreMin) / span) * 100)}%`;
-        if (e.exp_id === m.bestId) { s.style.background = "#f5c451"; score.style.color = "#f5c451"; }
+        if (e.exp_id === m.bestId) { s.style.background = COL.gold; score.style.color = COL.gold; }
         bar.append(s); wrap.append(bar, el("span", null, fmt4(e.primary_score))); score.append(wrap);
       } else score.textContent = "—";
       tr.append(el("td", "mono", e.exp_id), el("td", "tt", e.title || ""), el("td", "mono", primaryParent(m, e.exp_id) || "—"), st, bench, score,
@@ -909,6 +922,7 @@ function renderLiterature() {
       const ids = item.linked_exp_ids || [];
       const isHot = ids.some((id) => hot.has(id));
       const card = el("div", `av-lit ${isHot ? "is-hot" : "is-dim"}`);
+      card.style.viewTransitionName = vtName("lit", item.lit_id);
       const head = el("div", "av-lit-head");
       const cat = el("span", "av-cat", label(item.category));
       cat.style.color = catColor(item.category);
@@ -1170,8 +1184,8 @@ if (litDialog) {
 byId("refresh").addEventListener("click", refresh);
 byId("focus-best").addEventListener("click", () => setFocus(null));
 byId("focus-select").addEventListener("change", (event) => setFocus(event.target.value));
-byId("status-filter").addEventListener("change", () => { if (model) renderExperiments(); });
-byId("literature-filter").addEventListener("change", () => { if (model) renderLiterature(); });
+byId("status-filter").addEventListener("change", () => { if (model) withTransition(document.querySelector(".av-tablewrap"), renderExperiments); });
+byId("literature-filter").addEventListener("change", () => { if (model) withTransition(byId("literature"), renderLiterature); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(refreshTimer); else refresh(); });
 if (typeof ResizeObserver === "function") {
   let widths = "";
