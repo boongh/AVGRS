@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVGRS · Token Stats</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/token-stats.css">
+  <script src="/token-stats.js" defer></script>
+</head>
+<body class="viewport-shell">
+  <header class="masthead">
+    <div class="wrap mast-inner">
+      <div class="brand-nav">
+        <a class="wordmark" href="/" aria-label="AVGRS dashboard home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>AVGRS</a>
+        <nav class="mast-tabs" aria-label="Dashboard views">
+          <a class="mast-tab" href="/">Overview</a>
+          <a class="mast-tab" href="/telemetry"><span class="tab-pulse" aria-hidden="true"></span>Telemetry</a>
+          <a class="mast-tab" href="/token-stats" aria-current="page">Token Stats</a>
+        </nav>
+      </div>
+      <button type="button" id="refresh">Refresh</button>
+    </div>
+  </header>
+  <main class="wrap viewport-main token-page">
+    <div class="token-summary">
+      <div class="token-heading">
+        <div>
+          <h1>Token Stats</h1>
+          <p class="caption">Reported usage from API and Codex runs. Antigravity token counts are unavailable.</p>
+        </div>
+        <div class="token-filters">
+          <label for="source">Data <select id="source"><option value="auto">Automatic</option><option value="live">Live records</option><option value="sample">Synthetic preview</option></select></label>
+          <label for="batch">Batch <select id="batch"><option value="">All batches</option></select></label>
+        </div>
+      </div>
+      <p id="sample" class="notice" hidden>Synthetic preview. These generated examples are excluded from live totals.</p>
+      <p id="status" class="caption" role="status">Loading token usage.</p>
+      <section class="bench token-metrics" aria-label="Token totals">
+        <div class="metric"><h2>Total reported</h2><p class="metric-value" id="total">-</p></div>
+        <div class="metric">
+          <h2>Input tokens</h2><p class="metric-value" id="input">-</p>
+          <p class="caption"><span id="cached-input">-</span> cached input</p>
+        </div>
+        <div class="metric"><h2>Output tokens</h2><p class="metric-value" id="output">-</p></div>
+        <div class="metric"><h2>Usage events</h2><p class="metric-value" id="event-count">-</p></div>
+      </section>
+    </div>
+    <section class="data-panel" aria-labelledby="roles-title">
+      <div class="section-head"><h2 id="roles-title">Usage by role</h2></div>
+      <div class="panel-scroll" tabindex="0" role="region" aria-labelledby="roles-title">
+        <table><thead><tr><th scope="col">Role</th><th scope="col">Share of tokens</th><th scope="col">Input</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Total</th><th scope="col">Events</th></tr></thead><tbody id="roles"></tbody></table>
+      </div>
+    </section>
+    <section class="data-panel" aria-labelledby="events-title">
+      <div class="section-head">
+        <h2 id="events-title">Usage events</h2>
+        <div class="token-pager"><button id="newest" type="button" disabled>Newest events</button><button id="older" type="button" disabled>Older events</button></div>
+      </div>
+      <div id="event-list" class="panel-scroll" tabindex="0" role="region" aria-label="Token usage event details">
+        <table><thead><tr><th scope="col">Recorded</th><th scope="col">Role / assignment</th><th scope="col">Batch / workflow</th><th scope="col">Experiment</th><th scope="col">Model / provider</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cached input</th></tr></thead><tbody id="events"></tbody></table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

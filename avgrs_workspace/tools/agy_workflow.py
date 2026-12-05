@@ -18,30 +18,33 @@ from tools._common import load_config  # noqa: E402
 from tools.agent_loop import AgentLoop  # noqa: E402
 from tools.agy_acp import AgyAcp  # noqa: E402
 from tools.agy_mcp import helper_environment  # noqa: E402
-from tools.workflow_cli import add_batch_arguments, create_role_batch, validate_batch_arguments  # noqa: E402
+from tools.workflow_cli import (  # noqa: E402
+    add_batch_arguments,
+    create_role_batch,
+    resolve_reasoning_effort,
+    resolve_role_models,
+    validate_batch_arguments,
+)
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     add_batch_arguments(parser)
     parser.add_argument("--agy-bin", default="agy", help="Antigravity CLI executable")
-    parser.add_argument("--model", help="Override the configured ACP model for both tiers")
+    parser.add_argument("--model", help="Override the configured ACP model for all roles")
     parser.add_argument("--check-auth", action="store_true", help="Open an ACP session without running a batch")
     options = parser.parse_args(argv)
     validate_batch_arguments(parser, options)
     if not (options.check_auth or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
         parser.error("--goal is required for a batch")
     config = load_config(options.workspace)
-    models = config.get("agy_models", {})
-    effort = config.get("agy_reasoning_effort", {})
-    for key, values in (("agy_models", models), ("agy_reasoning_effort", effort)):
-        if (not isinstance(values, dict) or values.keys() - {"pro", "flash"}
-                or any(value is not None and not isinstance(value, str) for value in values.values())):
-            parser.error(f"config.yaml: {key} must map pro/flash to a string or null")
-    for tier in ("pro", "flash"):
-        model = getattr(options, f"{tier}_model") or options.model or models.get(tier)
-        setattr(options, f"{tier}_model", model.strip() if model else None)
-        setattr(options, f"{tier}_effort", (effort.get(tier) or "").strip() or None)
+    try:
+        options.role_models = resolve_role_models(config, options, "agy_models")
+        options.role_efforts = resolve_reasoning_effort(config, legacy_key="agy_reasoning_effort")
+    except ValueError as exc:
+        parser.error(str(exc))
+    options.pro_model, options.flash_model = (options.role_models[role] for role in ("researcher", "worker"))
+    options.pro_effort, options.flash_effort = (options.role_efforts[role] for role in ("researcher", "worker"))
     return options
 
 
@@ -58,7 +61,9 @@ async def run_agy(options):
         async def check_session():
             try:
                 async with asyncio.timeout(min(30, options.agent_timeout_sec)):
-                    session = await server.start_thread("Answer in the requested format.", options.pro_model)
+                    synthesis_mode = options.synthesis_only or options.watch_synthesis
+                    role = "synthesizer" if synthesis_mode else "researcher"
+                    session = await server.start_thread("Answer in the requested format.", options.role_models[role])
                     await server.release_thread(session)
             except TimeoutError as exc:
                 raise RuntimeError("Antigravity ACP session setup timed out") from exc

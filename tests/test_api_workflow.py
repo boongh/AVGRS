@@ -20,6 +20,8 @@ WORKSPACE = Path(__file__).resolve().parents[1] / "avgrs_workspace"
 CANDIDATE = "from src.interface import BaseLearner\n\n\nclass Candidate(BaseLearner):\n    value = {}\n"
 KEY_NAME = "AVGRS_TEST_PROVIDER_KEY"
 KEY = "fixture-secret-for-http-only"
+SECOND_KEY_NAME = "AVGRS_TEST_SECOND_PROVIDER_KEY"
+SECOND_KEY = "fixture-second-secret-for-http-only"
 
 
 def model_choice(content, *, calls=None):
@@ -89,7 +91,9 @@ def workspace(tmp_path):
     (baseline / "tests/smoke_test.py").write_text(
         "import os\nfrom src.candidate import Candidate\n\n"
         "def test_candidate():\n    assert Candidate.value in (1, 2)\n"
-        f"    assert {KEY_NAME!r} not in os.environ\n", encoding="utf-8",
+        f"    assert {KEY_NAME!r} not in os.environ\n"
+        f"    assert {SECOND_KEY_NAME!r} not in os.environ\n"
+        "    assert 'AVGRS_TEST_SECOND_KEY_ALIAS' not in os.environ\n", encoding="utf-8",
     )
     for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture", "-c",
                  "user.email=test@local", "commit", "-qm", "baseline"]):
@@ -100,23 +104,42 @@ def workspace(tmp_path):
     return root
 
 
-@pytest.mark.parametrize("mode", ["staged", "pipelined"])
-def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, monkeypatch, capsys):
+@pytest.mark.parametrize(("mode", "mixed"), [("staged", False), ("pipelined", False), ("pipelined", True)])
+def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mixed, monkeypatch, capsys):
     requests = []
     errors = []
     openrouter = mode == "pipelined"
     base_url = api_workflow.OPENROUTER_BASE_URL if openrouter else "http://127.0.0.1/v1"
     config_path = workspace / "tools" / "config.yaml"
-    config_path.write_text(
-        "api_reasoning_effort:\n  pro: medium\n  flash: low\n",
-        encoding="utf-8",
-    )
+    custom_url = "http://127.0.0.1/v1"
+    mixed_routes = {
+        "researcher": (custom_url, SECOND_KEY, "medium"), "worker": (base_url, KEY, "low"),
+        "verifier": (base_url, KEY, "high"), "synthesizer": (custom_url, SECOND_KEY, "minimal"),
+    }
+    config = "reasoning_effort:\n  pro: medium\n  flash: low\n"
+    if mixed:
+        config = "".join((
+            "api_models:\n", *(f"  {role}: {role}\n" for role in mixed_routes),
+            "api_base_urls:\n", *(f"  {role}: {url}\n" for role, (url, _, _) in mixed_routes.items()),
+            "api_key_envs:\n", *(f"  {role}: {SECOND_KEY_NAME if url == custom_url else KEY_NAME}\n"
+                                for role, (url, _, _) in mixed_routes.items()),
+            "reasoning_effort:\n", *(f"  {role}: {effort}\n" for role, (_, _, effort) in mixed_routes.items()),
+        ))
+    config_path.write_text(config, encoding="utf-8")
 
     def handle(request):
         try:
-            assert request.url == base_url + "/chat/completions"
-            assert request.headers["Authorization"] == f"Bearer {KEY}"
             payload = json.loads(request.content)
+            url, key, effort = mixed_routes[payload["model"]] if mixed else (base_url, KEY, None)
+            assert request.url == url + "/chat/completions"
+            assert request.headers["Authorization"] == f"Bearer {key}"
+            if mixed:
+                if url == api_workflow.OPENROUTER_BASE_URL:
+                    assert payload["reasoning"] == {"effort": effort} and "reasoning_effort" not in payload
+                else:
+                    assert payload["reasoning_effort"] == effort and "reasoning" not in payload
+                    assert "session_id" not in payload and "provider" not in payload
+            assert SECOND_KEY.encode() not in request.content
             requests.append(payload)
             reply = provider_reply(payload, mode)
             return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
@@ -128,6 +151,9 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
     client = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(transport=httpx.MockTransport(handle), **kwargs))
     monkeypatch.setenv(KEY_NAME, KEY)
+    if mixed:
+        monkeypatch.setenv(SECOND_KEY_NAME, SECOND_KEY)
+        monkeypatch.setenv("AVGRS_TEST_SECOND_KEY_ALIAS", SECOND_KEY)
     monkeypatch.setenv("AVGRS_WORKSPACE", str(workspace))
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
@@ -149,9 +175,9 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
     with ThreadPoolExecutor(max_workers=1) as pool:
         daemon = pool.submit(simulate_result)
         try:
+            overrides = [] if mixed else ["--model", "mock/learner", "--base-url", base_url, "--api-key-env", KEY_NAME]
             status = api_workflow.main([
-                "--workspace", str(workspace), "--goal", "Exercise both branches", "--model", "mock/learner",
-                "--mode", mode, "--base-url", base_url, "--api-key-env", KEY_NAME,
+                "--workspace", str(workspace), "--goal", "Exercise both branches", "--mode", mode, *overrides,
                 "--batch-size", "2", "--require-daemon", "--poll-sec", ".05", "--poll-timeout-sec", "20",
             ])
         finally:
@@ -160,32 +186,41 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mo
 
     out, err = capsys.readouterr()
     assert not errors, errors
-    assert KEY not in out + err
+    assert KEY not in out + err and SECOND_KEY not in out + err
     assert status == 0, err
     summary = json.loads(out)
-    assert summary["experiments"] == {"exp_0001": "COMPLETED", "exp_0002": "FAILED"}, err
+    assert summary["experiments"] == {"exp_0001": "COMPLETED", "exp_0002": "FAILED"}, summary["issues"]
     assert set(summary["issues"]) == {"exp_0002"} and not summary["deferred"]
     assert summary["usage"]["prompt_tokens"] == len(requests) * 10
     assert summary["usage"]["completion_tokens"] == len(requests) * 5
     efforts = []
     for request in requests:
-        if openrouter:
+        uses_openrouter = mixed_routes[request["model"]][0] == api_workflow.OPENROUTER_BASE_URL if mixed else openrouter
+        if uses_openrouter:
             assert "reasoning_effort" not in request
             efforts.append(request["reasoning"]["effort"])
         else:
             assert "reasoning" not in request
             efforts.append(request["reasoning_effort"])
-    # Both tiers share a model ID but still need separate capability probes.
-    assert efforts[:4] == ["medium", "medium", "medium", "low"]
+    probe_count = 6 if mixed else 4
+    assert efforts[:probe_count] == (["medium", "medium", "medium", "low", "high", "minimal"]
+                                     if mixed else ["medium", "medium", "medium", "low"])
+    assert requests[3]["tools"][0]["function"]["name"] == "fetch_html_pages"
+    assert requests[3]["response_format"]["type"] == "json_schema"
     proposals = []
     initial_worker_prefixes = {}
-    for request, effort in zip(requests[4:], efforts[4:]):
+    for request, effort in zip(requests[probe_count:], efforts[probe_count:]):
         tools = {tool["function"]["name"] for tool in request.get("tools", [])}
         schema = request.get("response_format", {}).get("json_schema", {}).get("schema", {})
         properties = schema.get("properties", {})
         worker = "files" in properties
         assert (tools == {"fetch_html_pages"}) == worker
-        assert effort == ("low" if worker else "medium")
+        if mixed:
+            role = ("worker" if worker else "verifier" if "approved" in properties else
+                    "synthesizer" if "writeup_markdown" in properties else "researcher")
+            assert request["model"] == role
+        else:
+            assert effort == ("low" if worker else "medium")
         if "hypothesis_markdown" in properties:
             proposals.append(request["messages"])
         if "files" in properties and len(request["messages"]) == 2:
@@ -243,6 +278,20 @@ def test_model_defaults_and_custom_endpoint_credentials(monkeypatch):
     assert options.pro_effort is None and options.flash_effort is None
     with pytest.raises(SystemExit):
         api_workflow.parse_args(["--check-models", "--base-url", "https://example.com/v1", "--model", "fixture/model"])
+
+
+def test_synthesis_only_resolves_its_own_route(monkeypatch):
+    config = {
+        "api_models": {"synthesizer": "fixture/synth"},
+        "api_base_urls": {"researcher": "https://research.example/v1", "synthesizer": "https://synth.example/v1/"},
+        "api_key_envs": {"synthesizer": SECOND_KEY_NAME},
+        "reasoning_effort": {"synthesizer": "low"},
+    }
+    monkeypatch.setattr(api_workflow, "load_config", lambda root: config)
+    options = api_workflow.parse_args(["--synthesis-only"])
+    assert options.role_routes == {"synthesizer": ("https://synth.example/v1", SECOND_KEY_NAME)}
+    assert options.role_models["synthesizer"] == "fixture/synth"
+    assert options.role_efforts["synthesizer"] == "low"
 
 
 def test_provider_preflight_failure_prevents_experiments(workspace, monkeypatch, capsys):

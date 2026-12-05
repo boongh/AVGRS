@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from avgrs_workspace.tools import agy_workflow
@@ -33,6 +32,9 @@ assert "mcp_avgrs_fetch_html_pages" in agent
 config = json.loads(Path(".agents/mcp_config.json").read_text())
 assert config["mcpServers"]["avgrs"]["enabledTools"] == ["fetch_html_pages"]
 turn = 0
+effort_set = False
+effort_config = {"id": "thinking", "category": "thought_level", "type": "select", "currentValue": "low",
+                 "options": [{"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"}]}
 for line in sys.stdin:
     message = json.loads(line)
     method = message.get("method")
@@ -42,11 +44,18 @@ for line in sys.stdin:
     elif method == "session/new":
         result = {"sessionId": "worker-thread", "models": {
             "currentModelId": "default", "availableModels": [{"modelId": "test-model", "name": "Test Model"}],
-        }}
+        }, "configOptions": [effort_config]}
     elif method == "session/set_model":
         assert message["params"]["modelId"] == "test-model"
         result = {}
+    elif method == "session/set_config_option":
+        assert not effort_set and message["params"]["configId"] == "thinking"
+        assert message["params"]["value"] == "medium"
+        effort_config["currentValue"] = "medium"
+        effort_set = True
+        result = {"configOptions": [effort_config]}
     elif method == "session/prompt":
+        assert effort_set
         turn += 1
         prompt = message["params"]["prompt"][0]["text"]
         assert "[AVGRS_EXP_ID" not in prompt and "exp_0001" not in prompt
@@ -85,6 +94,13 @@ class AntigravityWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_acp_worker_binds_without_prompt_metadata_and_reuses_session_for_repair(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
+            config_path = root / "tools" / "config.yaml"
+            config_path.parent.mkdir()
+            config_path.write_text(
+                "agy_models:\n  worker: Test Model\n  verifier: Verifier Model\n"
+                "reasoning_effort:\n  researcher: null\n  worker: medium\n  verifier: high\n  synthesizer: low\n"
+                "agy_reasoning_effort:\n  pro: high\n  flash: low\n", encoding="utf-8",
+            )
             config = load_config(root)
             db = config["paths"]["db_path"]
             cli = [sys.executable, str(Path(agy_workflow.__file__).with_name("db_cli.py")), "--workspace", str(root)]
@@ -108,8 +124,15 @@ class AntigravityWorkflowTests(unittest.IsolatedAsyncioTestCase):
             server_file = root / "fake_agy.py"
             server_file.write_text(FAKE_AGY, encoding="utf-8")
             server = AgyAcp("fake-agy", root, root)
-            options = SimpleNamespace(pro_model=None, flash_model="Test Model", agent_timeout_sec=10)
-            agent = AgentLoop(root, server, config, options, harness="agy-acp")
+            options = agy_workflow.parse_args([
+                "--workspace", str(root), "--goal", "Test worker",
+                "--agent-timeout-sec", "10",
+            ])
+            self.assertEqual((options.pro_effort, options.flash_effort), (None, "medium"))
+            self.assertEqual(options.role_models["verifier"], "Verifier Model")
+            self.assertEqual(options.role_efforts["synthesizer"], "low")
+            agent = AgentLoop(root, server, config, options, harness="agy-acp",
+                              pro_effort=options.pro_effort, flash_effort=options.flash_effort)
             launch = asyncio.create_subprocess_exec
             gated = []
 

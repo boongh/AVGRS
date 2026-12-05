@@ -463,7 +463,7 @@ class ApiChat:
         thread = Conversation(model, [], researcher=True, tools=(SEARCH_TOOL,))
         return await self._gather_tools(thread, messages)
 
-    async def _structured(self, model, messages, schema, *, session_id=None, effort=None, tools=()):
+    async def _structured(self, model, messages, schema, *, session_id=None, effort=None, tools=(), execute_tools=True):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
         allowed_names = {tool["function"]["name"] for tool in tools}
         for tool_round in range(MAX_WORKER_TOOL_ROUNDS + 1):
@@ -473,7 +473,7 @@ class ApiChat:
                 model, messages, session_id=session_id, effort=effort,
                 response_format={"type": "json_schema", "json_schema": format_spec}, **tool_options,
             )
-            if not reply.get("tool_calls") or not tool_options:
+            if not reply.get("tool_calls") or not tool_options or not execute_tools:
                 break
             await self._append_tool_results(messages, reply, allowed_names)
         if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
@@ -498,27 +498,35 @@ class ApiChat:
         thread.messages.extend(messages[history_size:])
         return answer
 
-    async def check_capabilities(self, pro_model, flash_model, *, pro_effort=None, flash_effort=None):
-        """Billable probe using synthetic inputs. Never reads from the local database."""
+    async def check_research_tools(self, model, *, effort=None):
+        """Check a synthetic tool round trip without reading the local database."""
         messages = [{"role": "user", "content": (
             "Call search_experiments once with the query AVGRS_PROBE. "
             "After receiving the result, acknowledge it in a short reply."
         )}]
-        reply = await self._completion(pro_model, messages, effort=pro_effort, tools=[SEARCH_TOOL])
+        reply = await self._completion(model, messages, effort=effort, tools=[SEARCH_TOOL])
         queries = read_queries(reply)
         if list(queries.values()) != ["AVGRS_PROBE"]:
             raise ApiError("Research model failed the search tool probe")
         messages.extend([reply, {"role": "tool", "tool_call_id": next(iter(queries)),
                                  "content": '{"query":"AVGRS_PROBE","experiments":[],"literature":[]}'}])
-        follow_up = await self._completion(pro_model, messages, effort=pro_effort, tools=[SEARCH_TOOL])
+        follow_up = await self._completion(model, messages, effort=effort, tools=[SEARCH_TOOL])
         if follow_up.get("tool_calls") or not isinstance(follow_up.get("content"), str):
             raise ApiError("Research model failed to complete the search tool round trip")
+    async def check_structured_output(self, model, *, effort=None, worker=False):
         schema = {"type": "object", "properties": {"ok": {"type": "boolean"}},
                   "required": ["ok"], "additionalProperties": False}
+        tools = (FETCH_HTML_TOOL,) if worker else ()
+        _, answer = await self._structured(
+            model, [{"role": "user", "content": "Return ok as true without calling a tool."}],
+            schema, effort=effort, tools=tools, execute_tools=False,
+        )
+        if not isinstance(answer, dict) or answer.keys() != {"ok"} or answer["ok"] is not True:
+            raise ApiError("Model failed the structured output probe")
+
+    async def check_capabilities(self, pro_model, flash_model, *, pro_effort=None, flash_effort=None):
+        """Check the two legacy model tiers."""
+        await self.check_research_tools(pro_model, effort=pro_effort)
         for model, effort in dict.fromkeys(((pro_model, pro_effort), (flash_model, flash_effort))):
-            _, answer = await self._structured(
-                model, [{"role": "user", "content": "Return ok as true."}], schema, effort=effort,
-            )
-            if not isinstance(answer, dict) or answer.keys() != {"ok"} or answer["ok"] is not True:
-                raise ApiError("Model failed the structured output probe")
+            await self.check_structured_output(model, effort=effort)
         return {"status": "ready", "pro_model": pro_model, "flash_model": flash_model}

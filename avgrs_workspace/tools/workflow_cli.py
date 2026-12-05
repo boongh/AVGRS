@@ -9,6 +9,54 @@ from tools.research_batch import SCHEDULING_MODES, ResearchBatch
 from tools.token_stats import record_for
 
 
+ROLE_TIERS = {"researcher": "pro", "worker": "flash", "verifier": "pro", "synthesizer": "pro"}
+
+
+def role_config(config, key, *, allow_tiers=False):
+    values = config.get(key, {})
+    keys = set(ROLE_TIERS) | ({"pro", "flash"} if allow_tiers else set())
+    if not isinstance(values, dict) or values.keys() - keys:
+        raise ValueError(f"config.yaml: {key} must be a mapping with keys from {', '.join(sorted(keys))}")
+    return values
+
+
+def resolve_role_models(config, options, key, *, defaults=None):
+    configured = role_config(config, key, allow_tiers=True)
+    defaults = defaults or {}
+    for name, value in configured.items():
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"config.yaml: {key}.{name} must be a string or null")
+    models = {}
+    for role, tier in ROLE_TIERS.items():
+        candidates = (
+            getattr(options, f"{role}_model", None), getattr(options, f"{tier}_model", None),
+            getattr(options, "model", None), configured.get(role, configured.get(tier)),
+            defaults.get(role, defaults.get(tier)),
+        )
+        models[role] = next((value.strip() for value in candidates if value and value.strip()), None)
+    return models
+
+
+def resolve_reasoning_effort(config, *, legacy_key=None, legacy_defaults=(None, None)):
+    """Resolve shared role settings, including older tier-based configurations."""
+    key = "reasoning_effort" if "reasoning_effort" in config else legacy_key
+    if key is None or key not in config:
+        legacy = dict(zip(("pro", "flash"), legacy_defaults))
+        return {role: legacy[tier] for role, tier in ROLE_TIERS.items()}
+
+    values = role_config(config, key, allow_tiers=True)
+    supported = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+    efforts = {}
+    for name, value in values.items():
+        if key == "agy_reasoning_effort" and isinstance(value, str):
+            # Older AGY configs also accepted exact ACP display labels.
+            value = value.strip() or None
+        elif value is not None and value not in supported:
+            raise ValueError(f"config.yaml: {key}.{name} must be null or one of {', '.join(supported)}")
+        efforts[name] = value
+    return {role: efforts.get(role, efforts.get(tier)) for role, tier in ROLE_TIERS.items()}
+
+
 def add_batch_arguments(parser):
     parser.add_argument("--workspace", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--goal")
@@ -21,6 +69,8 @@ def add_batch_arguments(parser):
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--pro-model", help="Model for research, verification, and synthesis")
     parser.add_argument("--flash-model", help="Model for implementation")
+    for role in ROLE_TIERS:
+        parser.add_argument(f"--{role}-model", help=f"Override the model for the {role}")
     parser.add_argument("--max-parallel", type=int, default=3, help="Maximum concurrent agent roles")
     parser.add_argument("--agent-timeout-sec", type=float, default=1800, help="Time budget per role")
     handoff = parser.add_mutually_exclusive_group()

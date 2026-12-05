@@ -118,15 +118,18 @@ class AgentLoop:
 
     def __init__(self, root, server, config, options, *, harness="api", pro_effort=None,
                  flash_effort=None, researcher_tools="search_experiments", worker_tools="none",
-                 child_env=None):
+                 child_env=None, role_servers=None):
         self.harness = harness
         self.researcher_tools = researcher_tools
         self.worker_tools = worker_tools
         self.child_env = os.environ if child_env is None else child_env
         self.root = root
         self.server = server
+        self.role_servers = role_servers
         self.paths = config["paths"]
         self.models = {"pro": (options.pro_model, pro_effort), "flash": (options.flash_model, flash_effort)}
+        self.role_models = getattr(options, "role_models", {})
+        self.role_efforts = getattr(options, "role_efforts", {})
         self.max_attempts = int(config["max_worker_attempts"])
         self.timeout = options.agent_timeout_sec
 
@@ -176,7 +179,11 @@ class AgentLoop:
         )
 
     async def __call__(self, prompt, *, type_name, role, model, schema, context):
+        role_name = type_name.removeprefix("avgrs-")
         model_name, effort = self.models[model]
+        model_name = self.role_models.get(role_name, model_name)
+        effort = self.role_efforts.get(role_name, effort)
+        server = self.server if self.role_servers is None else self.role_servers[role_name]
         instructions = self.role_instructions(type_name)
         researcher = type_name == "avgrs-researcher"
         worker = type_name == "avgrs-worker"
@@ -206,7 +213,7 @@ class AgentLoop:
                     names = (revision_file,)
                     files = self.experiment_artifacts(context["exp_id"], names, require=names)
                     prompt = f"{prompt}\n\nPreviously reviewed diff:\n{json.dumps(files)}"
-                thread_id = await self.server.start_thread(
+                thread_id = await server.start_thread(
                     instructions,
                     model_name,
                     researcher=researcher,
@@ -215,18 +222,19 @@ class AgentLoop:
                 )
                 try:
                     if worker:
-                        return await self.implement(thread_id, context["exp_id"], prompt, effort)
-                    return await self.turn(thread_id, prompt, schema, effort)
+                        return await self.implement(thread_id, context["exp_id"], prompt, effort, server=server)
+                    return await self.turn(thread_id, prompt, schema, effort, server=server)
                 finally:
-                    closing = self.server.release_thread(thread_id)
+                    closing = server.release_thread(thread_id)
                     if inspect.isawaitable(closing):
                         await closing
         except TimeoutError as exc:
             raise AgentError(f"{role} exceeded its {self.timeout:g}s time budget") from exc
 
-    async def turn(self, thread_id, prompt, schema, effort):
+    async def turn(self, thread_id, prompt, schema, effort, *, server=None):
         schema = strict_schema(schema)
-        result = await self.server.run_turn(thread_id, prompt, schema, effort)
+        server = self.server if server is None else server
+        result = await server.run_turn(thread_id, prompt, schema, effort)
         validate_answer(result, schema)
         return result
 
@@ -252,7 +260,7 @@ class AgentLoop:
         except ValueError as exc:
             raise AgentError("Worker Stop gate did not return a JSON result") from exc
 
-    async def implement(self, thread_id, exp_id, prompt, effort):
+    async def implement(self, thread_id, exp_id, prompt, effort, *, server=None):
         session_id = f"{self.harness}:{thread_id}"
         if claim_worker_session(self.paths["db_path"], exp_id, session_id) is None:
             raise AgentError("Worker session could not bind to its in-progress experiment")
@@ -269,7 +277,7 @@ class AgentLoop:
             f"Hypothesis snapshot:\n{json.dumps({'HYPOTHESIS.md': hypothesis})}"
         )
         for _ in range(self.max_attempts):
-            proposal = await self.turn(thread_id, prompt, WORKER_SCHEMA, effort)
+            proposal = await self.turn(thread_id, prompt, WORKER_SCHEMA, effort, server=server)
             apply_worker_files(worktree, proposal["files"])
             result = await self.stop_gate(session_id, exp_id)
             if result.get("status") in {"IMPL_READY", "IMPL_FAILED"}:

@@ -4,63 +4,110 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AVGRS · Token Stats</title>
-  <link rel="stylesheet" href="/dashboard.css">
   <link rel="stylesheet" href="/token-stats.css">
   <script src="/token-stats.js" defer></script>
 </head>
-<body class="viewport-shell">
-  <header class="masthead">
-    <div class="wrap mast-inner">
-      <div class="brand-nav">
-        <a class="wordmark" href="/" aria-label="AVGRS dashboard home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>AVGRS</a>
-        <nav class="mast-tabs" aria-label="Dashboard views">
-          <a class="mast-tab" href="/">Overview</a>
-          <a class="mast-tab" href="/telemetry"><span class="tab-pulse" aria-hidden="true"></span>Telemetry</a>
-          <a class="mast-tab" href="/token-stats" aria-current="page">Token Stats</a>
+<body class="tk">
+  <div class="tk-wrap">
+    <header class="tk-top">
+      <div class="tk-brand">
+        <a class="tk-home" href="/" aria-label="AVGRS dashboard home">
+          <svg class="tk-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="10" fill="#0d131a" stroke="#26364a"/><path d="M10 20 C16 20 16 12 22 12 M10 20 C16 20 16 28 22 28 M22 12 C26 12 26 20 30 20 M22 28 C26 28 26 20 30 20" fill="none" stroke="#2dd4bf" stroke-width="1.6"/><circle cx="10" cy="20" r="3" fill="#5eead4"/><circle cx="22" cy="12" r="2.6" fill="#a78bfa"/><circle cx="22" cy="28" r="2.6" fill="#a78bfa"/><circle cx="30" cy="20" r="3.4" fill="#f5c451"/></svg>
+          <span class="tk-word">AVGRS</span>
+        </a>
+        <nav class="tk-nav" aria-label="Dashboard views">
+          <a href="/">Overview</a>
+          <a href="/telemetry">Telemetry</a>
+          <a href="/token-stats" aria-current="page">Token stats</a>
         </nav>
       </div>
-      <button type="button" id="refresh">Refresh</button>
-    </div>
-  </header>
-  <main class="wrap viewport-main token-page">
-    <div class="token-summary">
-      <div class="token-heading">
+      <div class="tk-sync">
+        <span id="connection" class="tk-chip" aria-live="polite">Loading…</span>
+        <button type="button" id="refresh" class="tk-btn">Refresh</button>
+      </div>
+    </header>
+
+    <main>
+      <div class="tk-head">
         <div>
-          <h1>Token Stats</h1>
-          <p class="caption">Reported usage from API and Codex runs. Antigravity token counts are unavailable.</p>
+          <div class="tk-kicker">Token usage</div>
+          <h1 class="tk-title">Where the tokens go</h1>
         </div>
-        <div class="token-filters">
-          <label for="source">Data <select id="source"><option value="auto">Automatic</option><option value="live">Live records</option><option value="sample">Synthetic preview</option></select></label>
-          <label for="batch">Batch <select id="batch"><option value="">All batches</option></select></label>
+        <div class="tk-controls">
+          <div class="tk-ctl">
+            <label class="tk-ctl-label" for="source">Data</label>
+            <select id="source" class="tk-select"><option value="auto">Automatic</option><option value="live">Live records</option><option value="sample">Synthetic preview</option></select>
+          </div>
+          <div class="tk-ctl">
+            <label class="tk-ctl-label" for="batch">Batch</label>
+            <select id="batch" class="tk-select"><option value="">All batches</option></select>
+          </div>
         </div>
       </div>
-      <p id="sample" class="notice" hidden>Synthetic preview. These generated examples are excluded from live totals.</p>
-      <p id="status" class="caption" role="status">Loading token usage.</p>
-      <section class="bench token-metrics" aria-label="Token totals">
-        <div class="metric"><h2>Total reported</h2><p class="metric-value" id="total">-</p></div>
-        <div class="metric">
-          <h2>Input tokens</h2><p class="metric-value" id="input">-</p>
-          <p class="caption"><span id="cached-input">-</span> cached input</p>
+
+      <p class="tk-take" id="takeaway" aria-live="polite"></p>
+      <p class="tk-notice" id="sample" hidden>Synthetic preview. These generated examples are excluded from live totals.</p>
+      <p class="tk-notice" id="status" role="status" hidden></p>
+
+      <section class="tk-kpis" aria-label="Token totals">
+        <div class="tk-kpi tk-kpi-hero" style="--k:#60a5fa"><div class="tk-kpi-label">Total reported</div><div class="tk-kpi-value tk-loading" id="total">—</div><div class="tk-kpi-sub">input + output tokens</div></div>
+        <div class="tk-kpi" style="--k:#60a5fa"><div class="tk-kpi-label">Input</div><div class="tk-kpi-value tk-loading" id="input">—</div><div class="tk-kpi-sub"><span id="cached-input">—</span> cached</div></div>
+        <div class="tk-kpi" style="--k:#f5c451"><div class="tk-kpi-label">Output</div><div class="tk-kpi-value tk-loading" id="output">—</div><div class="tk-kpi-sub">generated tokens</div></div>
+        <div class="tk-kpi" style="--k:#2dd4bf"><div class="tk-kpi-label">Cache hit rate</div>
+          <div class="tk-kpi-ring">
+            <svg class="tk-ring" viewBox="0 0 52 52" role="img" aria-labelledby="hit"><circle cx="26" cy="26" r="21" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="6"/><circle id="hit-arc" cx="26" cy="26" r="21" fill="none" stroke="#2dd4bf" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 132" transform="rotate(-90 26 26)"/></svg>
+            <div class="tk-kpi-value tk-loading" id="hit">—</div>
+          </div>
         </div>
-        <div class="metric"><h2>Output tokens</h2><p class="metric-value" id="output">-</p></div>
-        <div class="metric"><h2>Usage events</h2><p class="metric-value" id="event-count">-</p></div>
+        <div class="tk-kpi" style="--k:#a78bfa"><div class="tk-kpi-label">Calls</div><div class="tk-kpi-value tk-loading" id="event-count">—</div><div class="tk-kpi-sub"><span id="incomplete">—</span> with incomplete counts</div></div>
+        <div class="tk-kpi" style="--k:#8b9bb0"><div class="tk-kpi-label">Per call</div><div class="tk-kpi-value tk-loading" id="avg">—</div><div class="tk-kpi-sub">average tokens</div></div>
       </section>
-    </div>
-    <section class="data-panel" aria-labelledby="roles-title">
-      <div class="section-head"><h2 id="roles-title">Usage by role</h2></div>
-      <div class="panel-scroll" tabindex="0" role="region" aria-labelledby="roles-title">
-        <table><thead><tr><th scope="col">Role</th><th scope="col">Share of tokens</th><th scope="col">Input</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Total</th><th scope="col">Events</th></tr></thead><tbody id="roles"></tbody></table>
-      </div>
-    </section>
-    <section class="data-panel" aria-labelledby="events-title">
-      <div class="section-head">
-        <h2 id="events-title">Usage events</h2>
-        <div class="token-pager"><button id="newest" type="button" disabled>Newest events</button><button id="older" type="button" disabled>Older events</button></div>
-      </div>
-      <div id="event-list" class="panel-scroll" tabindex="0" role="region" aria-label="Token usage event details">
-        <table><thead><tr><th scope="col">Recorded</th><th scope="col">Role / assignment</th><th scope="col">Batch / workflow</th><th scope="col">Experiment</th><th scope="col">Model / provider</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Cached input</th></tr></thead><tbody id="events"></tbody></table>
-      </div>
-    </section>
-  </main>
+
+      <section class="tk-grid">
+        <article class="tk-card" aria-labelledby="timeline-title">
+          <div class="tk-card-head">
+            <div><h2 class="tk-h2" id="timeline-title">Tokens over time</h2><p class="tk-sub" id="timeline-sub">Input + output per time slice, stacked by role. Point at a bar for the breakdown.</p></div>
+            <div class="tk-legend" id="role-legend"></div>
+          </div>
+          <div class="tk-chart tk-loading" id="timeline"></div>
+        </article>
+        <article class="tk-card" aria-labelledby="roles-title">
+          <div class="tk-card-head">
+            <div><h2 class="tk-h2" id="roles-title">By role</h2><p class="tk-sub">Bar length is tokens, split into cached input, fresh input and output.</p></div>
+            <div class="tk-legend"><span><i class="tk-sw" style="background:rgba(96,165,250,.35)"></i>Cached</span><span><i class="tk-sw" style="background:#60a5fa"></i>Fresh input</span><span><i class="tk-sw" style="background:#f5c451"></i>Output</span></div>
+          </div>
+          <div class="tk-roles tk-loading" id="roles"></div>
+        </article>
+      </section>
+
+      <section class="tk-grid3">
+        <article class="tk-card" aria-labelledby="models-title">
+          <div class="tk-card-head"><div><h2 class="tk-h2" id="models-title">By model</h2><p class="tk-sub">Coloured by harness: teal API, violet Codex, amber Antigravity.</p></div></div>
+          <div class="tk-bars tk-loading" id="models"></div>
+        </article>
+        <article class="tk-card" aria-labelledby="exps-title">
+          <div class="tk-card-head"><div><h2 class="tk-h2" id="exps-title">Costliest experiments</h2><p class="tk-sub">Tokens spent on calls tied to each experiment.</p></div></div>
+          <div class="tk-bars tk-loading" id="experiments"></div>
+        </article>
+        <article class="tk-card" aria-labelledby="batches-title">
+          <div class="tk-card-head"><div><h2 class="tk-h2" id="batches-title">Batches</h2><p class="tk-sub">Click a batch to filter the whole page.</p></div><button type="button" class="tk-btn" id="clear-batch">All</button></div>
+          <div class="tk-bars tk-loading" id="batches"></div>
+        </article>
+      </section>
+
+      <article class="tk-card tk-full" aria-labelledby="events-title">
+        <div class="tk-card-head">
+          <div><h2 class="tk-h2" id="events-title">Usage events</h2><p class="tk-sub">Newest first. Missing counts are shown in amber and left out of totals.</p></div>
+          <div class="tk-pager"><span class="tk-pageinfo" id="page-info"></span><button id="newest" class="tk-btn" type="button" disabled>⇤ Newest</button><button id="newer" class="tk-btn" type="button" disabled>← Newer</button><button id="older" class="tk-btn" type="button" disabled>Older →</button></div>
+        </div>
+        <div id="event-list" class="tk-tablewrap" tabindex="0" role="region" aria-label="Token usage event details">
+          <table class="tk-table">
+            <thead><tr><th scope="col">Recorded</th><th scope="col">Role / assignment</th><th scope="col">Batch / workflow</th><th scope="col">Experiment</th><th scope="col">Model / provider</th><th scope="col" class="num">Input</th><th scope="col" class="num">Output</th><th scope="col" class="num">Cached</th></tr></thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+      </article>
+    </main>
+  </div>
 </body>
 </html>

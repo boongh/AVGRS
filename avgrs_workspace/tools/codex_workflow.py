@@ -7,6 +7,7 @@ import asyncio
 import json
 import sys
 import tempfile
+from copy import copy
 from pathlib import Path
 
 TOOL_ROOT = str(Path(__file__).resolve().parent.parent)
@@ -26,6 +27,8 @@ from tools.codex_app_server import CodexAppServer, CodexError  # noqa: E402
 from tools.workflow_cli import (  # noqa: E402
     add_batch_arguments,
     create_role_batch,
+    resolve_reasoning_effort,
+    resolve_role_models,
     validate_batch_arguments,
 )
 
@@ -41,53 +44,38 @@ DEFAULT_CODEX_MODELS = {
 }
 
 
-def _clean_model_name(value):
-    if isinstance(value, str):
-        cleaned = value.strip()
-        if cleaned:
-            return cleaned
-    return None
-
-
 def resolve_codex_models(config, options):
     """Resolve (pro_model, flash_model) from CLI overrides, config.yaml, and defaults."""
-    codex_models = (config or {}).get("codex_models")
-    if not isinstance(codex_models, dict):
-        codex_models = {}
-    cli_default = _clean_model_name(getattr(options, "model", None))
-    return tuple(
-        _clean_model_name(getattr(options, attr, None))
-        or cli_default
-        or _clean_model_name(codex_models.get(tier))
-        or DEFAULT_CODEX_MODELS[tier]
-        for tier, attr in (("pro", "pro_model"), ("flash", "flash_model"))
-    )
+    roles = resolve_role_models(config or {}, options, "codex_models", defaults=DEFAULT_CODEX_MODELS)
+    return roles["researcher"], roles["worker"]
 
 
 class CodexAgentLoop(AgentLoop):
     def __init__(self, root, server, config, options):
+        options = copy(options)
+        options.role_models = resolve_role_models(config, options, "codex_models", defaults=DEFAULT_CODEX_MODELS)
+        options.role_efforts = resolve_reasoning_effort(config, legacy_defaults=("high", "low"))
+        options.pro_model, options.flash_model = options.role_models["researcher"], options.role_models["worker"]
         super().__init__(
             root,
             server,
             config,
             options,
             harness="codex",
-            pro_effort="high",
-            flash_effort="low",
+            pro_effort=options.role_efforts["researcher"],
+            flash_effort=options.role_efforts["worker"],
             researcher_tools=(
                 "search_experiments, search_external_literature, "
                 "fetch_html_pages (non-PDF HTML only), and cached web search"
             ),
             worker_tools="fetch_html_pages (non-PDF HTML documentation only)",
         )
-        pro_model, flash_model = resolve_codex_models(config, options)
-        self.models = {"pro": (pro_model, "high"), "flash": (flash_model, "low")}
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     add_batch_arguments(parser)
-    parser.add_argument("--model", help="Default Codex model for both tiers (overrides config.yaml)")
+    parser.add_argument("--model", help="Override the configured Codex model for all roles")
     parser.add_argument("--codex-bin", default="codex", help="Codex CLI executable")
     parser.add_argument("--check-auth", action="store_true", help="Verify ChatGPT login without a batch")
     options = parser.parse_args(argv)

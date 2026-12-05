@@ -38,7 +38,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 TOTALS = """COUNT(*) AS events, COALESCE(SUM(input_tokens), 0) AS input_tokens,
     COALESCE(SUM(output_tokens), 0) AS output_tokens,
     SUM(cached_tokens) AS cached_tokens,
+    COALESCE(SUM(CASE WHEN cached_tokens IS NOT NULL THEN input_tokens END), 0) AS cached_base,
     SUM(input_tokens IS NULL OR output_tokens IS NULL) AS incomplete"""
+TIMELINE_STEPS_MIN = (2, 5, 10, 15, 30, 60, 120, 240, 480, 1440)
+TIMELINE_MAX_BUCKETS = 48
+EXPERIMENT_LIMIT = 12
 PAGE_SIZE = 50
 current_recorder = ContextVar("token_recorder", default=None)
 
@@ -69,7 +73,8 @@ def record_for(state_dir, log, *, batch_id, workflow_id, harness, role, assignme
 
 def snapshot(state_dir, *, source="auto", batch="", before=None):
     result = {"source": "sample" if source == "sample" else "live", "batches": [], "roles": [],
-              "events": [], "next": None}
+              "events": [], "next": None,
+              "models": [], "experiments": [], "timeline": None}
     path = state_dir / "token_stats.db"
     if not path.is_file():
         return result
@@ -84,13 +89,29 @@ def snapshot(state_dir, *, source="auto", batch="", before=None):
         args = [int(source == "sample")]
         where = " WHERE synthetic = ?"
         result["batches"] = [dict(row) for row in conn.execute(
-            "SELECT batch_id, MAX(recorded_at) AS latest FROM token_events" + where
-            + " GROUP BY batch_id ORDER BY latest DESC, batch_id", args)]
+            f"SELECT batch_id, MAX(recorded_at) AS latest, MIN(recorded_at) AS earliest, MIN(harness) AS harness, {TOTALS}"
+            " FROM token_events" + where + " GROUP BY batch_id ORDER BY latest DESC, batch_id", args)]
         if batch:
             where += " AND batch_id = ?"
             args.append(batch)
         result["roles"] = [dict(row) for row in conn.execute(
             f"SELECT role, {TOTALS} FROM token_events{where} GROUP BY role ORDER BY role", args)]
+        tokens = lambda row: row["input_tokens"] + row["output_tokens"]
+        result["models"] = sorted((dict(row) for row in conn.execute(
+            f"SELECT model, provider, harness, {TOTALS} FROM token_events{where}"
+            " GROUP BY model, provider, harness", args)), key=tokens, reverse=True)
+        result["experiments"] = sorted((dict(row) for row in conn.execute(
+            f"SELECT experiment, {TOTALS} FROM token_events{where}"
+            " AND experiment IS NOT NULL AND experiment != '' GROUP BY experiment", args)),
+            key=tokens, reverse=True)[:EXPERIMENT_LIMIT]
+        first, last = conn.execute(f"SELECT MIN(recorded_at), MAX(recorded_at) FROM token_events{where}", args).fetchone()
+        if first is not None:
+            minutes = (last - first) / 60
+            step = 60 * next((s for s in TIMELINE_STEPS_MIN if minutes / s <= TIMELINE_MAX_BUCKETS), 2880)
+            result["timeline"] = {"step_sec": step, "buckets": [dict(row) for row in conn.execute(
+                "SELECT CAST(recorded_at / ? AS INTEGER) * ? AS t, role, COUNT(*) AS events,"
+                " COALESCE(SUM(input_tokens), 0) + COALESCE(SUM(output_tokens), 0) AS tokens"
+                f" FROM token_events{where} GROUP BY t, role ORDER BY t, role", (step, step, *args))]}
         if before is not None:
             where += " AND id < ?"
             args.append(before)

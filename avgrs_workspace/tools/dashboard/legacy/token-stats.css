@@ -1,0 +1,46 @@
+.token-page { grid-template-rows: auto auto minmax(130px, 1fr); }
+.token-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.token-heading .caption, .token-summary > .caption { text-align: left; }
+.token-filters, .token-pager { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.token-filters { min-width: 0; }
+.token-filters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: .82rem;
+  color: var(--muted);
+}
+.token-filters select { min-width: 0; max-width: min(18rem, 65vw); }
+.token-summary .notice { margin-top: 6px; padding-block: 4px; }
+.token-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.token-metrics .metric:first-child .metric-value { color: var(--green); }
+.token-page > [aria-labelledby="roles-title"] { max-height: clamp(112px, 31dvh, 250px); }
+.token-page td small { margin-top: 1px; }
+.token-page td { font-variant-numeric: tabular-nums; }
+.token-page meter { width: 6rem; vertical-align: middle; margin-right: .45rem; accent-color: var(--green); }
+.token-pager button {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  background: var(--paper);
+  font-size: .78rem;
+}
+.token-pager button:enabled { cursor: pointer; }
+.token-pager button:enabled:hover { background: var(--soft); }
+.token-pager button:disabled { opacity: .5; }
+
+@media (max-width: 640px) {
+  .token-metrics { padding: 6px 0; }
+  .token-metrics .metric { display: block; padding: 0 6px; }
+  .token-metrics .metric + .metric { border-top: 0; border-left: 1px solid var(--line); }
+  .token-metrics .metric h2 { min-height: 2.6em; overflow-wrap: anywhere; }
+  .token-metrics .metric-value, .token-metrics .caption { text-align: left; }
+}

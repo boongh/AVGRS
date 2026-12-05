@@ -25,28 +25,44 @@ gpu_image: avgrs-gpu-bench:latest
 default_max_tier: 3
 
 codex_models:
-  pro: gpt-6.2-sol
-  flash: gpt-6.1-terra
+  researcher: gpt-6.2-sol
+  worker: gpt-6.1-terra
+  verifier: gpt-6.2-sol
+  synthesizer: gpt-6.2-sol
 
 # ACP model IDs or advertised labels. Null uses the Antigravity agent's tier.
 agy_models:
-  pro: null
-  flash: null
-
-# Set only when the selected model advertises a separate ACP effort option.
-agy_reasoning_effort:
-  pro: null
-  flash: null
+  researcher: null
+  worker: null
+  verifier: null
+  synthesizer: null
 
 api_models:
-  pro: "openai/gpt-6.2-sol"
-  flash: "deepseek/deepseek-v4.1-flash-1017"
+  researcher: "openai/gpt-6.2-sol"
+  worker: "deepseek/deepseek-v4.1-flash-1017"
+  verifier: "openai/gpt-6.2-sol"
+  synthesizer: "openai/gpt-6.2-sol"
 
-# Per-tier reasoning effort. Null uses the endpoint default.
-# Options: none, minimal (~10%), low (~20%), medium (~50%), high (~80%), xhigh (~95%), max (~95%)
-api_reasoning_effort:
-  pro: medium
-  flash: high
+api_base_urls:
+  researcher: https://openrouter.ai/api/v1
+  worker: https://openrouter.ai/api/v1
+  verifier: https://openrouter.ai/api/v1
+  synthesizer: https://openrouter.ai/api/v1
+
+# Environment variable names. OpenRouter defaults to OPENROUTER_API_KEY.
+api_key_envs:
+  researcher: null
+  worker: null
+  verifier: null
+  synthesizer: null
+
+# Shared by Codex, Antigravity, and the API. Null uses the backend default.
+# Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
+reasoning_effort:
+  researcher: medium
+  worker: high
+  verifier: medium
+  synthesizer: medium
 
 # Maximum output tokens per API request. Override with --max-tokens.
 api_max_tokens: 16384

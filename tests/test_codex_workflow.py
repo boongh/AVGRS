@@ -198,7 +198,11 @@ class CodexModelConfigTests(unittest.TestCase):
         for label, ctx in loaders:
             with self.subTest(loader=label), ctx:
                 cfg = _common.load_config(self.avgrs_ws)
-                self.assertEqual(cfg["codex_models"], {"pro": "gpt-6.2-sol", "flash": "gpt-6.1-terra"})
+                self.assertEqual(cfg["codex_models"], {
+                    **_common.DEFAULT_CONFIG["codex_models"],
+                    "researcher": "gpt-6.2-sol", "worker": "gpt-6.1-terra",
+                    "verifier": "gpt-6.2-sol", "synthesizer": "gpt-6.2-sol",
+                })
 
                 only_pro = self.root / f"{label}_pro.yaml"
                 only_pro.write_text("codex_models:\n  pro: custom-pro\n", encoding="utf-8")
@@ -224,7 +228,17 @@ class CodexModelConfigTests(unittest.TestCase):
         default_cfg = _common.load_config(self.avgrs_ws)
         unset_options = workflow.parse_args(["--goal", "Test defaults"])
         runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), default_cfg, unset_options)
-        self.assertEqual(runtime.models, {"pro": ("gpt-6.2-sol", "high"), "flash": ("gpt-6.1-terra", "low")})
+        self.assertEqual(runtime.models, {"pro": ("gpt-6.2-sol", "medium"), "flash": ("gpt-6.1-terra", "high")})
+
+        role_options = workflow.parse_args(["--goal", "Test roles", "--verifier-model", "cli-verifier"])
+        role_cfg = {**default_cfg, "codex_models": {"verifier": "saved-verifier", "synthesizer": "saved-synth"},
+                    "reasoning_effort": {"pro": "low", "verifier": "high", "synthesizer": None}}
+        role_runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), role_cfg, role_options)
+        self.assertEqual(role_runtime.role_models["verifier"], "cli-verifier")
+        self.assertEqual(role_runtime.role_models["synthesizer"], "saved-synth")
+        self.assertEqual(role_runtime.role_efforts, {
+            "researcher": "low", "worker": None, "verifier": "high", "synthesizer": None,
+        })
 
         minimal_options = SimpleNamespace(pro_model=None, flash_model=None, agent_timeout_sec=60)
         minimal_runtime = workflow.CodexAgentLoop(
@@ -303,6 +317,7 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
         self._write_role_workspace()
         cfg = _common.load_config(self.avgrs_ws)
         cfg["paths"] = self.paths
+        cfg["reasoning_effort"] = {"pro": "medium", "flash": None}
 
         async def exercise(options, expected_pro, expected_flash):
             started = []
@@ -345,7 +360,7 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
                 ("thread-3", expected_pro, False, False),
                 ("thread-4", expected_pro, False, False),
             ])
-            self.assertEqual([call.args[3] for call in server.run_turn.call_args_list], ["high", "low", "high", "high"])
+            self.assertEqual([call.args[3] for call in server.run_turn.call_args_list], ["medium", None, "medium", "medium"])
 
         await exercise(workflow.parse_args(["--goal", "Default tiers"]), "gpt-6.2-sol", "gpt-6.1-terra")
         await exercise(

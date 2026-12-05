@@ -28,11 +28,11 @@ For a queue and container smoke test, start the daemon with `--synthetic` in pla
 
 ## Run with an OpenRouter API key
 
-Set `api_models.pro` and `api_models.flash` in `avgrs_workspace/tools/config.yaml` using IDs from the [OpenRouter model directory](https://openrouter.ai/models). Pro handles research, verification, and synthesis. Flash handles implementation. The launcher reads this file on each invocation. Per-tier CLI flags take precedence over `--model`, followed by the saved values, then `OPENROUTER_MODEL`.
+In `avgrs_workspace/tools/config.yaml`, set `api_models`, `api_base_urls`, and `api_key_envs` for `researcher`, `worker`, `verifier`, and `synthesizer`. OpenRouter roles default to `OPENROUTER_API_KEY`. For a custom endpoint, set the model ID it accepts and the name of the environment variable holding its API key. Each role uses its assigned endpoint throughout its conversation. An API process running `--synthesis-only` or `--watch-synthesis` only needs the synthesizer's API key.
 
 Set `api_max_tokens` in the same file to cap output tokens per API request. Use `--max-tokens` to override it for one invocation. Older configurations without the setting use 8192.
 
-Set `api_reasoning_effort.pro` and `api_reasoning_effort.flash` to choose the thinking level for each tier, including tool calls and capability checks. Use an effort your model supports, such as `medium` or `low`. Omit the entries or set them to `null` to use the endpoint defaults. The launcher sends `reasoning.effort` to OpenRouter and `reasoning_effort` to custom endpoints.
+All three launchers share `reasoning_effort` in `tools/config.yaml`, with separate `researcher`, `worker`, `verifier`, and `synthesizer` settings. Use levels supported by the models selected for that role. Set a role to `null` to use its backend default. Existing Pro/Flash configurations still work. Pro supplies research, verification, and synthesis settings, while Flash supplies the worker's settings. The API launcher sends `reasoning.effort` to OpenRouter and `reasoning_effort` to custom endpoints.
 
 In a Bash terminal inside the agent container, set your key. Rebuild an existing dev container or install the HTTP client there with `python3 -m pip install 'httpx>=0.27,<1'`.
 
@@ -42,14 +42,14 @@ export OPENROUTER_API_KEY
 python3 tools/api_workflow.py --goal "Test bounded replay" --batch-size 1 --require-daemon
 ```
 
-The launcher sends role instructions, scoped source and experiment snapshots to the selected endpoint. Before registering experiments, each batch makes billable requests to check a simulated search-tool round trip and strict JSON Schema output for both model tiers. To run just those checks, use `python3 tools/api_workflow.py --check-models`. In a batch, the research model can search local experiments and literature, query external paper aggregators (`search_external_literature`), and read read-through cached non-PDF HTML pages (`fetch_html_pages`); workers can also look up non-PDF HTML documentation via `fetch_html_pages`. Each worker receives its own test feedback, and only an approved commit can enter the benchmark queue.
+The launcher sends role instructions, scoped source, and experiment snapshots to each role's endpoint. Before registering experiments, each batch makes billable capability checks for the configured routes. These cover a simulated research tool round trip, strict JSON Schema output, and the worker's combined tools and schema request. To run just those checks, use `python3 tools/api_workflow.py --check-models`. The researcher can search local experiments, query external paper aggregators, and fetch non-PDF HTML pages. Workers can fetch non-PDF HTML documentation and receive their own test feedback. Only approved commits enter the benchmark queue.
 
 | Option                                | Use                                                                                                                                                                                                   |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--model`, `--pro-model`, `--flash-model` | Override saved model IDs for one run. `OPENROUTER_MODEL` supplies a fallback for any unset tier. |
+| `--researcher-model`, `--worker-model`, `--verifier-model`, `--synthesizer-model` | Override one role's saved model ID for this run. Role flags take precedence over `--pro-model` or `--flash-model`, followed by `--model` and then saved settings. `OPENROUTER_MODEL` supplies the last fallback for OpenRouter roles. |
 | `--mode pipelined --max-parallel 3`   | Let each registered experiment advance as soon as it is ready, with up to three agent roles active.                                                                                                   |
-| `--zdr`                               | Send OpenRouter's `provider.zdr` preference on every request, including probes. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
-| `--base-url` and `--api-key-env NAME` | Use another compatible Chat Completions endpoint. Specify its base URL, model ID and the name of its credential environment variable. The launcher appends `/chat/completions`.                       |
+| `--zdr`                               | Send OpenRouter's `provider.zdr` preference on every request, including probes. Every active role must use OpenRouter. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
+| `--base-url` and `--api-key-env NAME` | Point the run at one compatible endpoint. The launcher appends `/chat/completions`. Use `api_base_urls` and `api_key_envs` in the config to mix endpoints in one run. |
 
 The API launcher writes progress to stderr and a JSON summary to stdout, including request attempts, reported token counts, and returned model IDs. API keys are excluded from workspace-helper and smoke-test environments.
 
@@ -64,7 +64,7 @@ python3 tools/codex_workflow.py --check-auth
 python3 tools/codex_workflow.py --goal "Test bounded replay for class-incremental learning" --require-daemon
 ```
 
-All three entry points share `research_batch.py` and the same database, seed selector, verifier gate, queue, synthesis, and cleanup. Codex uses a fresh thread per role and runs parallel roles up to `--max-parallel` (default 3). By default it reads `codex_models` from `tools/config.yaml`, using `gpt-6.2-sol` with high effort for the `pro` tier (research, verification, and synthesis) and `gpt-6.1-terra` with low effort for the `flash` tier (implementation). Override both tiers with `--model` or each tier individually with `--pro-model` and `--flash-model`.
+All three entry points share `research_batch.py` and the same database, seed selector, verifier gate, queue, synthesis, and cleanup. Codex uses a fresh thread per role and runs parallel roles up to `--max-parallel` (default 3). It reads the four model IDs from `codex_models` in `tools/config.yaml` and sends the role's shared `reasoning_effort` value with each turn. The same role and tier model flags described above also work for Codex.
 
 | Role        | Codex behavior                                                                                                                                                                                                 |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -84,7 +84,7 @@ python3 tools/agy_workflow.py --check-auth
 python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined
 ```
 
-The launcher starts `agy acp` itself. Set `--agy-bin` if it is outside your PATH. Set `agy_models.pro` and `agy_models.flash` in `tools/config.yaml` to ACP model IDs or advertised model names. With no override, Antigravity chooses the model for the agent tier. Use `agy_reasoning_effort` only for models that advertise a separate ACP effort selector.
+The launcher starts `agy acp` itself. Set `--agy-bin` if it is outside your PATH. Set `agy_models` in `tools/config.yaml` to ACP model IDs or advertised model names for each role. With a null model, Antigravity chooses the session default. A configured effort requires the selected model to advertise that value through ACP. Set the role's effort to `null` to use the model's default or selected variant. The same role and tier model flags also work for Antigravity.
 
 AVGRS binds each worker's ACP session to its experiment in SQLite. The worker sees scoped snapshots and the HTML documentation tool. AVGRS validates the response, writes Python files inside the assigned worktree, and runs the Stop checks. Researchers also get the experiment and literature search tools. If your Antigravity permission settings prompt for one of these tools under a different name, use the scoped `mcp(avgrs/<tool>)` permission rule for that tool. The launcher needs the existing workspace mount and uses Antigravity's terminal sandbox.
 

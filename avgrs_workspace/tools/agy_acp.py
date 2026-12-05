@@ -238,7 +238,10 @@ class AgyAcp:
         session, started = self.sessions[thread_id]
         if not started:
             if effort and not await session.select_config({"thought_level", "effort", "thinking"}, effort):
-                raise AgentError("Antigravity did not expose a separate effort setting. Select a model variant instead.")
+                raise AgentError(
+                    f"Antigravity did not expose a selector for reasoning effort {effort!r}. "
+                    "Set this tier's effort to null in config.yaml to use the model's default or selected variant."
+                )
             self.sessions[thread_id] = (session, True)
             contract = (
                 "Return one JSON value enclosed in <avgrs_result> and </avgrs_result>. "
