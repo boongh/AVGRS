@@ -1308,35 +1308,35 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             tools = body.get("tools")
             tool_names = [t["function"]["name"] for t in tools] if tools else []
             messages = body["messages"]
-
-            if tool_names == ["search_experiments"]:
-                # Capability probe
-                if any(m["role"] == "tool" for m in messages):
-                    return httpx_mod.Response(200, json={
-                        "model": "m",
-                        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Probe ok."}}],
-                    })
-                return httpx_mod.Response(200, json={
-                    "model": "m",
-                    "choices": [{
-                        "finish_reason": "tool_calls",
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [{
-                                "id": "probe-1",
-                                "type": "function",
-                                "function": {"name": "search_experiments", "arguments": '{"query":"AVGRS_PROBE"}'},
-                            }],
-                        },
-                    }],
-                })
+            transcript = "\n".join(m.get("content") or "" for m in messages)
 
             if tools and "search_external_literature" in tool_names:
-                if any(m["role"] == "tool" for m in messages):
+                assert body["response_format"]["type"] == "json_schema"
+                if "AVGRS_PROBE" in transcript:
+                    if any(m["role"] == "tool" for m in messages):
+                        return httpx_mod.Response(200, json={
+                            "model": "m",
+                            "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": '{"ok":true}'}}],
+                        })
                     return httpx_mod.Response(200, json={
                         "model": "m",
-                        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Done researching."}}],
+                        "choices": [{
+                            "finish_reason": "tool_calls",
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [{
+                                    "id": "probe-1",
+                                    "type": "function",
+                                    "function": {"name": "search_experiments", "arguments": '{"query":"AVGRS_PROBE"}'},
+                                }],
+                            },
+                        }],
+                    })
+                if "Return ok as true without calling a tool." in transcript or any(m["role"] == "tool" for m in messages):
+                    return httpx_mod.Response(200, json={
+                        "model": "m",
+                        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": '{"ok":true}'}}],
                     })
                 return httpx_mod.Response(200, json={
                     "model": "m",
@@ -1359,7 +1359,10 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
 
             if tools == [api_chat.FETCH_HTML_TOOL]:
                 assert body["response_format"]["type"] == "json_schema"
-                if any(m["role"] == "tool" for m in messages) or messages[-1]["content"] == "skip-docs":
+                if (
+                    any(m["role"] == "tool" for m in messages)
+                    or messages[-1]["content"] in {"skip-docs", "Return ok as true without calling a tool."}
+                ):
                     return httpx_mod.Response(200, json={
                         "model": "m",
                         "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": '{"ok":true}'}}],
@@ -1429,7 +1432,11 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(ext_calls, [("continual learning", None, 2)])
         self.assertEqual(html_calls, [(["https://pytorch.org/docs/stable/nn.html"], 2000)])
-        worker_requests = [r for r in requests if r.get("tools") == [api_chat.FETCH_HTML_TOOL]]
+        worker_requests = [
+            r for r in requests
+            if r.get("tools") == [api_chat.FETCH_HTML_TOOL]
+            and r["messages"][0]["role"] == "system"
+        ]
         self.assertEqual(len(worker_requests), 3)
         first, follow_up, skipped = [r["messages"] for r in worker_requests]
         self.assertEqual(first, [{"role": "system", "content": "W"}, {"role": "user", "content": "Implement with docs"}])
@@ -1476,7 +1483,10 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             ws = _make_temp_workspace(tmp_dir)
-            options = api_workflow.parse_args(["--workspace", str(ws), "--goal", "Wire test", "--model", "m/p"])
+            options = api_workflow.parse_args([
+                "--workspace", str(ws), "--goal", "Wire test", "--model", "m/p",
+                "--api-key-env", "OPENROUTER_API_KEY",
+            ])
             with (
                 patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}),
                 patch.object(api_workflow, "ApiChat", StubApiChat),

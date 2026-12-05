@@ -154,16 +154,22 @@ async def run_api(options):
             checked = set()
             for role, client in role_clients.items():
                 model, effort = options.role_models[role], options.role_efforts[role]
+                researcher = role == "researcher"
                 worker = role == "worker"
-                check = (options.role_routes[role], model, effort, worker)
+                mode = "researcher" if researcher else "worker" if worker else "structured"
+                check = (options.role_routes[role], model, effort, mode)
                 try:
-                    if role == "researcher":
+                    if researcher:
                         await client.check_research_tools(model, effort=effort)
                     if check not in checked:
-                        await client.check_structured_output(model, effort=effort, worker=worker)
+                        await client.check_structured_output(
+                            model, effort=effort, worker=worker, researcher=researcher,
+                        )
                         checked.add(check)
                 except ApiError as exc:
-                    raise ApiError(f"{role.capitalize()} capability check failed ({model}): {exc}") from exc
+                    message = f"{role.capitalize()} capability check failed ({model}): {exc}"
+                    log(f"Preflight failed: {message}")
+                    raise ApiError(message) from exc
             return {"status": "ready", "pro_model": options.pro_model, "flash_model": options.flash_model,
                     "models": options.role_models}
 

@@ -278,19 +278,27 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     test.assertLess(prompt.index("Baseline file snapshots:"), prompt.index("Assigned slot:"))
                     return test.proposal(prompt, "Bounded replay")
                 if "files" in fields:
-                    test.assertIn("# fixed learner API", prompt)
                     iteration = len(reviewed_commits) + 1
-                    test.assertIn(f"value = {iteration - 1}", prompt)
                     files = [{"path": "src/candidate.py", "content": f"value = {iteration}\n"}]
                     if iteration > 1:
+                        test.assertNotIn("# fixed learner API", prompt)
+                        test.assertNotIn("Hypothesis snapshot:", prompt)
                         test.assertIn(f"Mock rejection {iteration - 1}", prompt)
-                        test.assertIn("+scale = 2", prompt)
                     else:
+                        test.assertIn("# fixed learner API", prompt)
+                        test.assertIn("value = 0", prompt)
                         files.append({"path": "src/helper.py", "content": "scale = 2\n"})
                     return {"summary": "Use replay", "files": files}
                 if "approved" in fields:
                     iteration = len(reviewed_commits) + 1
                     test.assertIn(f"+value = {iteration}", prompt)
+                    if iteration == 1:
+                        test.assertIn("HYPOTHESIS.md", prompt)
+                        test.assertIn("baseline/interface.py", prompt)
+                    else:
+                        test.assertNotIn("HYPOTHESIS.md", prompt)
+                        test.assertNotIn("baseline/interface.py", prompt)
+                        test.assertIn("Revised diff snapshot:", prompt)
                     reviewed_commits.append(re.search(r"for commit ([0-9a-f]{40}) against", prompt)[1])
                     test.assertFalse((test.heartbeat.parent / "pending" / "exp_0001.json").exists())
                     return {"approved": iteration == 3, "reason": f"Mock rejection {iteration}" if iteration < 3 else "Ready"}
@@ -300,7 +308,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 pass
 
         async def stop_gate(agent, session_id, exp_id):
-            self.assertEqual(session_id, f"codex:{2 * len(reviewed_commits) + 2}")
+            self.assertEqual(session_id, "codex:2")
             self.assertEqual(self.rows("SELECT status, worker_session_id FROM experiments"),
                              [("IN_PROGRESS", session_id)])
             self.db("set-status", "--exp-id", exp_id, "--status", "IMPL_READY")
@@ -312,7 +320,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         ])
         with patch.object(codex, "CodexAppServer", FakeAppServer), patch.object(codex.CodexAgentLoop, "stop_gate", stop_gate):
             summary = await codex.run_codex(options)
-        self.assertEqual(len(threads), 7)
+        self.assertEqual(len(threads), 3)
         self.assertEqual(len(set(reviewed_commits)), 3)
         self.assertEqual(summary["experiments"], {"exp_0001": "QUEUED"})
         self.assertEqual(summary["issues"], {})

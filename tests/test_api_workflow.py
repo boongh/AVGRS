@@ -36,19 +36,21 @@ def provider_reply(payload, mode):
     transcript = "\n".join(message.get("content") or "" for message in messages)
     assert KEY not in transcript
     tool_names = {tool["function"]["name"] for tool in payload.get("tools", [])}
-    if "search_experiments" in tool_names:
-        query = "AVGRS_PROBE" if "AVGRS_PROBE" in transcript else "replay"
-        if any(message["role"] == "tool" for message in messages):
-            return model_choice("Search complete.")
-        return model_choice(None, calls=[{
-            "id": "lookup-1", "type": "function",
-            "function": {"name": "search_experiments", "arguments": json.dumps({"query": query})},
-        }])
-
     fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    if "search_experiments" in tool_names:
+        if "Return ok as true without calling a tool." not in transcript and not any(
+            message["role"] == "tool" for message in messages
+        ):
+            query = "AVGRS_PROBE" if "AVGRS_PROBE" in transcript else "replay"
+            return model_choice(None, calls=[{
+                "id": "lookup-1", "type": "function",
+                "function": {"name": "search_experiments", "arguments": json.dumps({"query": query})},
+            }])
+
     if "ok" in fields:
         answer = {"ok": True}
     elif "hypothesis_markdown" in fields:
+        assert tool_names == {"search_experiments", "search_external_literature", "fetch_html_pages"}
         slot = json.loads(re.search(r"^Assigned slot: (.+)$", transcript, re.MULTILINE)[1])
         title = "Memory replay" if slot["slot_index"] == 1 else "Gradient projection"
         answer = {
@@ -202,28 +204,46 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         else:
             assert "reasoning" not in request
             efforts.append(request["reasoning_effort"])
-    probe_count = 6 if mixed else 4
+    probe_count = 6 if mixed else 5
     assert efforts[:probe_count] == (["medium", "medium", "medium", "low", "high", "minimal"]
-                                     if mixed else ["medium", "medium", "medium", "low"])
-    assert requests[3]["tools"][0]["function"]["name"] == "fetch_html_pages"
+                                     if mixed else ["medium", "medium", "medium", "low", "medium"])
+    researcher_tool_names = ["search_experiments", "search_external_literature", "fetch_html_pages"]
+    for idx in range(3):
+        assert [tool["function"]["name"] for tool in requests[idx]["tools"]] == researcher_tool_names
+        assert requests[idx]["response_format"]["type"] == "json_schema"
+    assert [tool["function"]["name"] for tool in requests[3]["tools"]] == ["fetch_html_pages"]
     assert requests[3]["response_format"]["type"] == "json_schema"
+    assert "tools" not in requests[4]
+    assert requests[4]["response_format"]["type"] == "json_schema"
     proposals = []
     initial_worker_prefixes = {}
+    verifier_requests = {}
+    worker_requests = {}
     for request, effort in zip(requests[probe_count:], efforts[probe_count:]):
         tools = {tool["function"]["name"] for tool in request.get("tools", [])}
         schema = request.get("response_format", {}).get("json_schema", {}).get("schema", {})
         properties = schema.get("properties", {})
         worker = "files" in properties
+        researcher = "hypothesis_markdown" in properties
         assert (tools == {"fetch_html_pages"}) == worker
+        assert (tools == set(researcher_tool_names)) == researcher
         if mixed:
             role = ("worker" if worker else "verifier" if "approved" in properties else
                     "synthesizer" if "writeup_markdown" in properties else "researcher")
             assert request["model"] == role
         else:
             assert effort == ("low" if worker else "medium")
-        if "hypothesis_markdown" in properties:
+        if researcher and any(message["role"] == "tool" for message in request["messages"]):
             proposals.append(request["messages"])
-        if "files" in properties and len(request["messages"]) == 2:
+        if "approved" in properties:
+            transcript = "\n".join(message.get("content") or "" for message in request["messages"])
+            exp_id = "exp_0001" if "exp_0001" in transcript else "exp_0002"
+            verifier_requests.setdefault(exp_id, []).append(request)
+        if worker:
+            transcript = "\n".join(message.get("content") or "" for message in request["messages"])
+            exp_id = re.search(r"\[AVGRS_EXP_ID: (exp_\d+)\]", transcript)[1]
+            worker_requests.setdefault(exp_id, []).append(request)
+        if worker and len(request["messages"]) == 2:
             instructions, assignment = request["messages"]
             assert instructions["role"] == "system" and assignment["role"] == "user"
             prompt = assignment["content"]
@@ -238,6 +258,25 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
             initial_worker_prefixes.setdefault(exp_id, (instructions, snapshots))
     assert set(initial_worker_prefixes) == {"exp_0001", "exp_0002"}
     assert initial_worker_prefixes["exp_0001"] == initial_worker_prefixes["exp_0002"]
+    if mode == "staged":
+        # exp_0002 goes through 3 verification iterations and reuses both verifier and worker conversations.
+        exp2_ver = verifier_requests["exp_0002"]
+        assert len(exp2_ver) == 3
+        assert [len(req["messages"]) for req in exp2_ver] == [2, 4, 6]
+        assert exp2_ver[1]["messages"][:2] == exp2_ver[0]["messages"]
+        assert exp2_ver[2]["messages"][:4] == exp2_ver[1]["messages"]
+        assert "HYPOTHESIS.md" in exp2_ver[0]["messages"][1]["content"]
+        assert "baseline/interface.py" in exp2_ver[0]["messages"][1]["content"]
+        assert "HYPOTHESIS.md" not in exp2_ver[1]["messages"][-1]["content"]
+        assert "baseline/interface.py" not in exp2_ver[1]["messages"][-1]["content"]
+        assert "Revised diff snapshot:" in exp2_ver[1]["messages"][-1]["content"]
+        exp2_wrk = worker_requests["exp_0002"]
+        assert len(exp2_wrk) == 3
+        assert [len(req["messages"]) for req in exp2_wrk] == [2, 4, 6]
+        assert exp2_wrk[1]["messages"][:2] == exp2_wrk[0]["messages"]
+        assert "Assigned worktree snapshots:" not in exp2_wrk[1]["messages"][-1]["content"]
+        assert "Hypothesis snapshot:" not in exp2_wrk[1]["messages"][-1]["content"]
+        assert "Verifier feedback:" in exp2_wrk[1]["messages"][-1]["content"]
     ticket = json.loads(first_ticket.read_text())
     approved = json.loads((artifacts / "exp_0001/verification.json").read_text())
     assert approved["approved"] is True and ticket["commit_hash"] == approved["commit_hash"]
@@ -254,7 +293,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
                for request in requests for message in request["messages"])
     first_proposal, second_proposal = proposals
     assert first_proposal[:2] == second_proposal[:2]
-    system, shared, first_slot, evidence = first_proposal
+    system, shared, first_slot, tool_call, tool_result = first_proposal
     assert system["role"] == "system" and shared["role"] == "user"
     assert shared["content"].startswith("Baseline file snapshots:\n")
     assert "Research goal: Exercise both branches" in shared["content"]
@@ -262,7 +301,8 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     assert "Assigned slot:" not in shared["content"] and "parent_diffs" not in shared["content"]
     assert "Assigned slot:" in first_slot["content"] and "parent_diffs" in first_slot["content"]
     assert first_slot != second_proposal[2]
-    assert "Local search results" in evidence["content"]
+    assert tool_call["role"] == "assistant" and tool_call["tool_calls"][0]["function"]["name"] == "search_experiments"
+    assert tool_result["role"] == "tool" and "replay" in tool_result["content"]
     snapshot, = (state / "runs").glob("*.json")
     dashboard = json.loads(snapshot.read_text())
     assert dashboard["harness"] == "api" and dashboard["mode"] == mode and dashboard["state"] == "finished"
@@ -302,6 +342,7 @@ def test_provider_preflight_failure_prevents_experiments(workspace, monkeypatch,
         requests.append(request.url.path)
         return httpx.Response(401, text=f"Rejected {KEY}")
 
+    (workspace / "tools" / "config.yaml").write_text("", encoding="utf-8")
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(transport=httpx.MockTransport(deny), **kwargs))
     status = api_workflow.main(["--workspace", str(workspace), "--goal", "Fail preflight", "--model", "fixture/model"])
@@ -313,3 +354,123 @@ def test_provider_preflight_failure_prevents_experiments(workspace, monkeypatch,
         assert db.execute("SELECT COUNT(*) FROM experiments").fetchone() == (0,)
     finally:
         db.close()
+
+
+def test_verifier_only_preflight_failure_aborts_before_starting(workspace, monkeypatch, capsys):
+    client_type = httpx.AsyncClient
+    probed_models = []
+
+    def handle(request):
+        payload = json.loads(request.content)
+        probed_models.append(payload["model"])
+        if payload["model"] == "bad/verifier":
+            return httpx.Response(400, json={"error": {"message": "json_schema unsupported"}})
+        reply = provider_reply(payload, "staged")
+        return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
+                                         "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+
+    (workspace / "tools" / "config.yaml").write_text(
+        "api_models:\n"
+        "  researcher: ok/researcher\n"
+        "  worker: ok/worker\n"
+        "  verifier: bad/verifier\n"
+        "  synthesizer: ok/synthesizer\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(transport=httpx.MockTransport(handle), **kwargs))
+    status = api_workflow.main(["--workspace", str(workspace), "--goal", "Fail verifier preflight"])
+    out, err = capsys.readouterr()
+    assert status == 1
+    assert not out
+    assert "Verifier capability check failed (bad/verifier)" in err
+    assert "HTTP 400" in err
+    assert probed_models == ["ok/researcher", "ok/researcher", "ok/researcher", "ok/worker", "bad/verifier"]
+    db = sqlite3.connect(workspace / "state/state.db")
+    try:
+        assert db.execute("SELECT COUNT(*) FROM experiments").fetchone() == (0,)
+    finally:
+        db.close()
+
+
+def test_openrouter_verification_loop_reuses_session_id_across_rounds(workspace, monkeypatch, capsys):
+    client_type = httpx.AsyncClient
+    requests = []
+
+    def handle(request):
+        payload = json.loads(request.content)
+        requests.append(payload)
+        reply = provider_reply(payload, "staged")
+        return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
+                                         "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
+
+    (workspace / "tools" / "config.yaml").write_text(
+        "api_models:\n"
+        "  researcher: mock/learner\n"
+        "  worker: mock/worker\n"
+        "  verifier: mock/verifier\n"
+        "  synthesizer: mock/learner\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    monkeypatch.setenv("AVGRS_WORKSPACE", str(workspace))
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(transport=httpx.MockTransport(handle), **kwargs))
+
+    state = workspace / "state"
+    pending = state / "queue" / "pending"
+    first_ticket = pending / "exp_0001.json"
+    artifacts = state / "artifacts" / "experiments"
+    batch_finished = Event()
+
+    def simulate_result():
+        while not first_ticket.exists():
+            if batch_finished.wait(.05):
+                return
+        (artifacts / "exp_0001/telemetry.json").write_text('{"status":"COMPLETED"}', encoding="utf-8")
+        subprocess.run([sys.executable, str(workspace / "tools/db_cli.py"), "finalize", "--exp-id",
+                        "exp_0001", "--status", "COMPLETED"], cwd=workspace, capture_output=True,
+                       env={k: v for k, v in os.environ.items() if k != "OPENROUTER_API_KEY"}, check=True, timeout=30)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        daemon = pool.submit(simulate_result)
+        try:
+            status = api_workflow.main([
+                "--workspace", str(workspace), "--goal", "Verify session reuse",
+                "--mode", "pipelined", "--batch-size", "2", "--require-daemon",
+                "--poll-sec", ".05", "--poll-timeout-sec", "20",
+            ])
+        finally:
+            batch_finished.set()
+        daemon.result()
+
+    out, err = capsys.readouterr()
+    assert status == 0, err
+    exp2_verifier = [
+        req for req in requests
+        if req["model"] == "mock/verifier"
+        and "approved" in req.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("properties", {})
+        and "exp_0002" in "\n".join(m.get("content") or "" for m in req["messages"])
+    ]
+    assert len(exp2_verifier) == 3
+    assert len({req["session_id"] for req in exp2_verifier}) == 1
+    assert [len(req["messages"]) for req in exp2_verifier] == [2, 4, 6]
+    assert exp2_verifier[1]["messages"][:2] == exp2_verifier[0]["messages"]
+    assert exp2_verifier[2]["messages"][:4] == exp2_verifier[1]["messages"]
+    assert "HYPOTHESIS.md" in exp2_verifier[0]["messages"][1]["content"]
+    assert "baseline/interface.py" in exp2_verifier[0]["messages"][1]["content"]
+    assert "HYPOTHESIS.md" not in exp2_verifier[1]["messages"][-1]["content"]
+    assert "baseline/interface.py" not in exp2_verifier[1]["messages"][-1]["content"]
+
+    exp2_worker = [
+        req for req in requests
+        if req["model"] == "mock/worker"
+        and "files" in req.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("properties", {})
+        and "exp_0002" in "\n".join(m.get("content") or "" for m in req["messages"])
+    ]
+    assert len(exp2_worker) == 3
+    assert len({req["session_id"] for req in exp2_worker}) == 1
+    assert [len(req["messages"]) for req in exp2_worker] == [2, 4, 6]
+    assert "Assigned worktree snapshots:" not in exp2_worker[1]["messages"][-1]["content"]
+    assert "Hypothesis snapshot:" not in exp2_worker[1]["messages"][-1]["content"]
