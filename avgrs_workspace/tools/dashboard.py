@@ -27,6 +27,7 @@ ASSETS = {
     "/telemetry": ("telemetry.html", "text/html; charset=utf-8"),
     "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
     "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
+    "/overview.css": ("overview.css", "text/css; charset=utf-8"),
     "/telemetry.css": ("telemetry.css", "text/css; charset=utf-8"),
     "/telemetry.js": ("telemetry.js", "text/javascript; charset=utf-8"),
     "/token-stats": ("token-stats.html", "text/html; charset=utf-8"),

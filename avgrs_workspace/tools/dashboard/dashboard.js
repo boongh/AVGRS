@@ -337,7 +337,11 @@ function buildGraph(box, m, sig) {
 
   const root = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img" });
   const defs = svgEl("defs");
-  defs.innerHTML = '<filter id="av-glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+  const glow = svgEl("filter", { id: "av-glow", x: "-80%", y: "-80%", width: "260%", height: "260%" });
+  const merge = svgEl("feMerge");
+  merge.append(svgEl("feMergeNode", { in: "b" }), svgEl("feMergeNode", { in: "SourceGraphic" }));
+  glow.append(svgEl("feGaussianBlur", { stdDeviation: 5, result: "b" }), merge);
+  defs.append(glow);
   root.append(defs);
   const guides = svgEl("g");
   for (let i = 0; i <= maxG; i++) {
@@ -685,7 +689,12 @@ function renderProgress() {
     const pad = (hi - lo) * 0.12 || 0.01;
     const y = (v) => H - m.b - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * (H - m.b - m.t);
     const root = svgEl("svg", { width: W, height: H, role: "img", "aria-label": "Score of each scored experiment over time, with the best score so far as a step line." });
-    root.append(Object.assign(svgEl("defs"), { innerHTML: '<linearGradient id="av-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#f5c451" stop-opacity="0.22"/><stop offset="100%" stop-color="#f5c451" stop-opacity="0"/></linearGradient>' }));
+    const area = svgEl("linearGradient", { id: "av-area", x1: 0, x2: 0, y1: 0, y2: 1 });
+    area.append(svgEl("stop", { offset: "0%", "stop-color": "#f5c451", "stop-opacity": 0.22 }),
+      svgEl("stop", { offset: "100%", "stop-color": "#f5c451", "stop-opacity": 0 }));
+    const areaDefs = svgEl("defs");
+    areaDefs.append(area);
+    root.append(areaDefs);
     for (let i = 0; i <= 4; i++) {
       const v = (lo - pad) + (((hi + pad) - (lo - pad)) * i) / 4;
       root.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "rgba(255,255,255,0.05)" }));

@@ -149,3 +149,13 @@ button, select { font: inherit; }
   .tk-kpi-value { font-size: 26px; }
   .tk-kpi-hero .tk-kpi-value { font-size: 30px; }
 }
+
+/* Accent and legend classes (CSP forbids inline style attributes) */
+.tk-kpi-blue { --k: #60a5fa; }
+.tk-kpi-gold { --k: #f5c451; }
+.tk-kpi-teal { --k: #2dd4bf; }
+.tk-kpi-violet { --k: #a78bfa; }
+.tk-kpi-slate { --k: #8b9bb0; }
+.tk-sw-cached { background: rgba(96, 165, 250, .35); }
+.tk-sw-fresh { background: #60a5fa; }
+.tk-sw-output { background: #f5c451; }

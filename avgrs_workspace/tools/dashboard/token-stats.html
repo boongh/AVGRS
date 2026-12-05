@@ -50,17 +50,17 @@
       <p class="tk-notice" id="status" role="status" hidden></p>
 
       <section class="tk-kpis" aria-label="Token totals">
-        <div class="tk-kpi tk-kpi-hero" style="--k:#60a5fa"><div class="tk-kpi-label">Total reported</div><div class="tk-kpi-value tk-loading" id="total">—</div><div class="tk-kpi-sub">input + output tokens</div></div>
-        <div class="tk-kpi" style="--k:#60a5fa"><div class="tk-kpi-label">Input</div><div class="tk-kpi-value tk-loading" id="input">—</div><div class="tk-kpi-sub"><span id="cached-input">—</span> cached</div></div>
-        <div class="tk-kpi" style="--k:#f5c451"><div class="tk-kpi-label">Output</div><div class="tk-kpi-value tk-loading" id="output">—</div><div class="tk-kpi-sub">generated tokens</div></div>
-        <div class="tk-kpi" style="--k:#2dd4bf"><div class="tk-kpi-label">Cache hit rate</div>
+        <div class="tk-kpi tk-kpi-hero tk-kpi-blue"><div class="tk-kpi-label">Total reported</div><div class="tk-kpi-value tk-loading" id="total">—</div><div class="tk-kpi-sub">input + output tokens</div></div>
+        <div class="tk-kpi tk-kpi-blue"><div class="tk-kpi-label">Input</div><div class="tk-kpi-value tk-loading" id="input">—</div><div class="tk-kpi-sub"><span id="cached-input">—</span> cached</div></div>
+        <div class="tk-kpi tk-kpi-gold"><div class="tk-kpi-label">Output</div><div class="tk-kpi-value tk-loading" id="output">—</div><div class="tk-kpi-sub">generated tokens</div></div>
+        <div class="tk-kpi tk-kpi-teal"><div class="tk-kpi-label">Cache hit rate</div>
           <div class="tk-kpi-ring">
             <svg class="tk-ring" viewBox="0 0 52 52" role="img" aria-labelledby="hit"><circle cx="26" cy="26" r="21" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="6"/><circle id="hit-arc" cx="26" cy="26" r="21" fill="none" stroke="#2dd4bf" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 132" transform="rotate(-90 26 26)"/></svg>
             <div class="tk-kpi-value tk-loading" id="hit">—</div>
           </div>
         </div>
-        <div class="tk-kpi" style="--k:#a78bfa"><div class="tk-kpi-label">Calls</div><div class="tk-kpi-value tk-loading" id="event-count">—</div><div class="tk-kpi-sub"><span id="incomplete">—</span> with incomplete counts</div></div>
-        <div class="tk-kpi" style="--k:#8b9bb0"><div class="tk-kpi-label">Per call</div><div class="tk-kpi-value tk-loading" id="avg">—</div><div class="tk-kpi-sub">average tokens</div></div>
+        <div class="tk-kpi tk-kpi-violet"><div class="tk-kpi-label">Calls</div><div class="tk-kpi-value tk-loading" id="event-count">—</div><div class="tk-kpi-sub"><span id="incomplete">—</span> with incomplete counts</div></div>
+        <div class="tk-kpi tk-kpi-slate"><div class="tk-kpi-label">Per call</div><div class="tk-kpi-value tk-loading" id="avg">—</div><div class="tk-kpi-sub">average tokens</div></div>
       </section>
 
       <section class="tk-grid">
@@ -74,7 +74,7 @@
         <article class="tk-card" aria-labelledby="roles-title">
           <div class="tk-card-head">
             <div><h2 class="tk-h2" id="roles-title">By role</h2><p class="tk-sub">Bar length is tokens, split into cached input, fresh input and output.</p></div>
-            <div class="tk-legend"><span><i class="tk-sw" style="background:rgba(96,165,250,.35)"></i>Cached</span><span><i class="tk-sw" style="background:#60a5fa"></i>Fresh input</span><span><i class="tk-sw" style="background:#f5c451"></i>Output</span></div>
+            <div class="tk-legend"><span><i class="tk-sw tk-sw-cached"></i>Cached</span><span><i class="tk-sw tk-sw-fresh"></i>Fresh input</span><span><i class="tk-sw tk-sw-output"></i>Output</span></div>
           </div>
           <div class="tk-roles tk-loading" id="roles"></div>
         </article>

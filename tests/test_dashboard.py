@@ -298,7 +298,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_telemetry_html_csp_compliance(self):
         asset_dir = Path(dashboard.__file__).with_name("dashboard")
-        for html_name in ("index.html", "telemetry.html"):
+        for html_name in ("index.html", "telemetry.html", "token-stats.html"):
             html_text = (asset_dir / html_name).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"<style\b", html_text, re.IGNORECASE))
             self.assertIsNone(re.search(r"\sstyle\s*=", html_text, re.IGNORECASE))
@@ -307,7 +307,7 @@ class DashboardTests(unittest.TestCase):
                 for match in re.finditer(r"<script\b[^>]*>(.*?)</script>", html_text, re.IGNORECASE | re.DOTALL)
             ]
             self.assertTrue(all(body == "" for body in inline_scripts))
-        for js_name in ("dashboard.js", "telemetry.js"):
+        for js_name in ("dashboard.js", "telemetry.js", "token-stats.js"):
             js_text = (asset_dir / js_name).read_text(encoding="utf-8")
             self.assertNotIn("innerHTML", js_text)
 
@@ -484,9 +484,11 @@ class DashboardTests(unittest.TestCase):
     def test_overview_dialog_markup_and_modal_scroll_css(self):
         asset_dir = Path(dashboard.__file__).with_name("dashboard")
         html_text = (asset_dir / "index.html").read_text(encoding="utf-8")
-        css_text = (asset_dir / "dashboard.css").read_text(encoding="utf-8")
+        css_text = (asset_dir / "overview.css").read_text(encoding="utf-8")
 
-        self.assertIn('class="overview"', html_text)
+        self.assertIn('<body class="av">', html_text)
+        self.assertIn('href="/overview.css"', html_text)
+        self.assertIn("/overview.css", dashboard.ASSETS)
         self.assertRegex(html_text, r'<dialog\b[^>]*\bid="lit-reader"[^>]*\bclosedby="any"')
         self.assertNotIn('role="dialog"', html_text)
         self.assertNotIn("aria-modal", html_text)
