@@ -195,7 +195,8 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         def handler(req):
             body = json.loads(req.content)
             requests.append(body)
-            if body.get("tools") and body.get("tool_choice") != "none":
+            last_text = body["messages"][-1].get("content") or ""
+            if "Tool lookup budget reached" not in last_text:
                 call_id = f"call-{len(requests)}"
                 reply = completion(None, finish="tool_calls", tool_calls=[{
                     "id": call_id, "type": "function",
@@ -213,8 +214,9 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"approved": True})
         self.assertEqual(len(requests), 6)
         self.assertTrue(all(req["tools"] == requests[0]["tools"] for req in requests))
-        self.assertTrue(all("tool_choice" not in req for req in requests[:-1]))
-        self.assertEqual(requests[-1]["tool_choice"], "none")
+        self.assertTrue(all("tool_choice" not in req for req in requests))
+        self.assertEqual(requests[-1]["messages"][-1]["role"], "tool")
+        self.assertIn("Tool lookup budget reached", requests[-1]["messages"][-1]["content"])
         self.assertTrue(all(req["response_format"]["json_schema"]["schema"] == VERDICT for req in requests))
         self.assertEqual(search.call_count, 5)
 
@@ -224,7 +226,12 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         def handler(req):
             body = json.loads(req.content)
             requests.append(body)
-            if body.get("tools") and body.get("tool_choice") != "none":
+            last_text = body["messages"][-1].get("content") or ""
+            if (
+                body.get("tools")
+                and body.get("tool_choice") != "none"
+                and "Tool lookup budget reached" not in last_text
+            ):
                 call_id = f"doc-{len(requests)}"
                 reply = completion(None, finish="tool_calls", tool_calls=[{
                     "id": call_id, "type": "function",
@@ -255,9 +262,39 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("tools", verifier_probe)
         self.assertEqual(len(worker_turns), 4)
         self.assertTrue(all(req["tools"] == worker_turns[0]["tools"] for req in worker_turns))
-        self.assertTrue(all("tool_choice" not in req for req in worker_turns[:-1]))
-        self.assertEqual(worker_turns[-1]["tool_choice"], "none")
+        self.assertTrue(all("tool_choice" not in req for req in worker_turns))
+        self.assertEqual(worker_turns[-1]["messages"][-1]["role"], "tool")
+        self.assertIn("Tool lookup budget reached", worker_turns[-1]["messages"][-1]["content"])
         self.assertEqual(fetch_html.call_count, 3)
+
+        # If a model ignores the budget nudge and emits a tool call, fall back to tool_choice="none".
+        fallback_requests = []
+        fetch_html.reset_mock()
+
+        def stubborn_handler(req):
+            body = json.loads(req.content)
+            fallback_requests.append(body)
+            if body.get("tool_choice") != "none":
+                call_id = f"stubborn-{len(fallback_requests)}"
+                reply = completion(None, finish="tool_calls", tool_calls=[{
+                    "id": call_id, "type": "function",
+                    "function": {"name": "fetch_html_pages", "arguments": '{"urls":["https://example.org/doc"]}'},
+                }])
+            else:
+                reply = completion('{"approved":true}')
+            return httpx.Response(200, json=reply)
+
+        async with chat(stubborn_handler, fetch_html=fetch_html) as session:
+            thread = await session.start_thread("Work.", "worker-model", worker=True)
+            result = await session.run_turn(thread, "Implement.", VERDICT, None)
+            session.release_thread(thread)
+        self.assertEqual(result, {"approved": True})
+        self.assertEqual(fetch_html.call_count, 3)
+        self.assertEqual(len(fallback_requests), 5)
+        self.assertTrue(all(req["tools"] == fallback_requests[0]["tools"] for req in fallback_requests))
+        self.assertTrue(all("tool_choice" not in req for req in fallback_requests[:-1]))
+        self.assertEqual(fallback_requests[-1]["tool_choice"], "none")
+        self.assertEqual(fallback_requests[-1]["messages"], fallback_requests[-2]["messages"])
 
         def reject_tool_choice(req):
             body = json.loads(req.content)
@@ -395,6 +432,52 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
         self.assertEqual(len(requests), 1)
+
+    async def test_incomplete_completion_reports_finish_reason_and_token_counts(self):
+        cases = [
+            (
+                {
+                    "choices": [{
+                        "finish_reason": "length",
+                        "native_finish_reason": "MAX_TOKENS",
+                        "message": {"role": "assistant", "content": '{"approved":'},
+                    }],
+                    "usage": {
+                        "prompt_tokens": 50000,
+                        "completion_tokens": 8192,
+                        "completion_tokens_details": {"reasoning_tokens": 7900},
+                    },
+                },
+                "Incomplete chat completion (finish_reason=length, native_finish_reason=MAX_TOKENS, "
+                "completion_tokens=8192/8192, reasoning_tokens=7900)",
+            ),
+            (
+                {
+                    "choices": [{
+                        "finish_reason": "content_filter",
+                        "native_finish_reason": "SAFETY",
+                        "message": {"role": "assistant", "content": ""},
+                    }],
+                },
+                "Incomplete chat completion (finish_reason=content_filter, native_finish_reason=SAFETY)",
+            ),
+            (
+                {
+                    "choices": [{
+                        "finish_reason": None,
+                        "native_finish_reason": "unsafe secret echo with spaces",
+                        "message": {"role": "assistant", "content": ""},
+                    }],
+                },
+                "Incomplete chat completion (finish_reason=none)",
+            ),
+        ]
+        for payload, expected in cases:
+            with self.subTest(expected=expected):
+                async with chat(lambda req, body=payload: httpx.Response(200, json=body)) as session:
+                    with self.assertRaises(ApiError) as failure:
+                        await review(session)
+                self.assertEqual(str(failure.exception), expected)
 
 
 if __name__ == "__main__":

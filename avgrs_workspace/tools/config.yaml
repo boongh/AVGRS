@@ -46,10 +46,10 @@ api_models:
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
-    researcher: high
+    researcher: medium
     worker: high
-    verifier: medium
-    synthesizer: high
+    verifier: low
+    synthesizer: medium
 
 api_base_urls:
     researcher: https://openrouter.ai/api/v1
@@ -155,3 +155,6 @@ api_provider_order:
 
 # Maximum output tokens per API request. Override with --max-tokens.
 api_max_tokens: 16384
+
+# HTTP timeout per API request in seconds. Override with --request-timeout-sec.
+api_request_timeout_sec: 300

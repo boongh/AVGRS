@@ -590,3 +590,36 @@ def test_provider_config_validation_and_default_workspace_config():
     assert "azure" in options.role_providers["researcher"][0]
     assert "google-vertex/global" in options.role_providers["researcher"][0]
     assert "amazon-bedrock/global" in options.role_providers["researcher"][0]
+    assert options.request_timeout_sec == 300.0
+
+
+def test_api_request_timeout_sec_config_and_cli_override(workspace):
+    config_path = workspace / "tools" / "config.yaml"
+    base_cfg = (
+        "api_models:\n"
+        "  researcher: ok/researcher\n"
+        "  worker: ok/worker\n"
+        "  verifier: ok/verifier\n"
+        "  synthesizer: ok/synthesizer\n"
+    )
+    # Missing from config -> falls back to 300.0
+    config_path.write_text(base_cfg, encoding="utf-8")
+    opts = api_workflow.parse_args(["--workspace", str(workspace), "--check-models"])
+    assert opts.request_timeout_sec == 300.0
+
+    # Configured value is respected
+    config_path.write_text(base_cfg + "api_request_timeout_sec: 450\n", encoding="utf-8")
+    opts = api_workflow.parse_args(["--workspace", str(workspace), "--check-models"])
+    assert opts.request_timeout_sec == 450.0
+
+    # CLI flag overrides config value
+    opts = api_workflow.parse_args([
+        "--workspace", str(workspace), "--check-models", "--request-timeout-sec", "180.5",
+    ])
+    assert opts.request_timeout_sec == 180.5
+
+    # Invalid config values are rejected
+    for bad in ("0", "-10", "true", '"fast"'):
+        config_path.write_text(base_cfg + f"api_request_timeout_sec: {bad}\n", encoding="utf-8")
+        with pytest.raises(SystemExit):
+            api_workflow.parse_args(["--workspace", str(workspace), "--check-models"])

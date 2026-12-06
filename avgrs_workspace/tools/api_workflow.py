@@ -111,7 +111,8 @@ def parse_args(argv=None):
     parser.add_argument("--zdr", action="store_true", help="Request OpenRouter zero-data-retention routing")
     parser.add_argument("--check-models", action="store_true", help="Only run the billable model capability checks")
     parser.add_argument("--max-tokens", type=int, help="Maximum output tokens per request (overrides api_max_tokens in config.yaml)")
-    parser.add_argument("--request-timeout-sec", type=float, default=120, help="Timeout per HTTP request")
+    parser.add_argument("--request-timeout-sec", type=float,
+                        help="Timeout per HTTP request in seconds (overrides api_request_timeout_sec in config.yaml)")
     options = parser.parse_args(argv)
     validate_batch_arguments(parser, options)
     if not (options.check_models or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
@@ -121,6 +122,16 @@ def parse_args(argv=None):
         options.max_tokens = config.get("api_max_tokens", 8192)
         if type(options.max_tokens) is not int or options.max_tokens <= 0:
             parser.error("config.yaml: api_max_tokens must be a positive integer")
+    if options.request_timeout_sec is None:
+        options.request_timeout_sec = config.get("api_request_timeout_sec", 300)
+        if (
+            isinstance(options.request_timeout_sec, bool)
+            or not isinstance(options.request_timeout_sec, (int, float))
+            or not math.isfinite(options.request_timeout_sec)
+            or options.request_timeout_sec <= 0
+        ):
+            parser.error("config.yaml: api_request_timeout_sec must be a positive finite number")
+        options.request_timeout_sec = float(options.request_timeout_sec)
     try:
         options.role_routes, options.role_models, options.role_efforts, options.configured_keys = resolve_api_routes(config, options)
         options.role_providers = resolve_api_providers(config, options.role_routes)

@@ -305,7 +305,7 @@ def normalize_provider_slugs(values, label):
 
 class ApiChat:
     def __init__(self, base_url, api_key, search, *, external_search=None, fetch_html=None,
-                 lit_context=None, zdr=False, max_tokens=8192, timeout=120.0,
+                 lit_context=None, zdr=False, max_tokens=8192, timeout=300.0,
                  provider_order=(), provider_ignore=(), allow_fallbacks=False):
         self.base_url = endpoint_url(base_url)
         self.is_openrouter = self.base_url == OPENROUTER_BASE_URL
@@ -453,7 +453,29 @@ class ApiChat:
             raise ApiError("Missing assistant message or model refused the request")
         reason = choice.get("finish_reason")
         if reason not in ("stop", "tool_calls"):
-            raise ApiError("Incomplete chat completion (token limit, filtering or provider error)")
+            details = []
+            reason_label = (
+                reason if isinstance(reason, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", reason)
+                else ("none" if reason is None else type(reason).__name__)
+            )
+            details.append(f"finish_reason={reason_label}")
+            native = choice.get("native_finish_reason")
+            if (
+                isinstance(native, str)
+                and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", native)
+                and native != reason_label
+            ):
+                details.append(f"native_finish_reason={native}")
+            if isinstance(usage, dict):
+                comp = usage.get("completion_tokens")
+                if type(comp) is int and comp >= 0:
+                    details.append(f"completion_tokens={comp}/{self.max_tokens}")
+                comp_details = usage.get("completion_tokens_details")
+                if isinstance(comp_details, dict):
+                    reasoning_toks = comp_details.get("reasoning_tokens")
+                    if type(reasoning_toks) is int and reasoning_toks >= 0:
+                        details.append(f"reasoning_tokens={reasoning_toks}")
+            raise ApiError(f"Incomplete chat completion ({', '.join(details)})")
         if bool(message.get("tool_calls")) != (reason == "tool_calls"):
             raise ApiError("Inconsistent tool call finish reason")
         # Preserve provider-specific reasoning state needed across assistant/tool turns.
@@ -513,7 +535,7 @@ class ApiChat:
         entry["result"] = result
         return result, entry
 
-    async def _append_tool_results(self, messages, reply, allowed_names):
+    async def _append_tool_results(self, messages, reply, allowed_names, *, final_round=False):
         calls = read_tool_calls(reply, allowed_names, limit=MAX_TOOL_CALLS_PER_REPLY)
         messages.append(reply)
         evidence = []
@@ -524,6 +546,13 @@ class ApiChat:
             else:
                 result = json.dumps({"error": "Per-reply tool budget reached. Retry this call only if needed."})
             messages.append({"role": "tool", "tool_call_id": ident, "content": result})
+        if final_round:
+            # Attach the budget notice to the final tool response instead of adding a new user turn,
+            # so thinking models (e.g. Gemini) keep prior thought signatures and KV-cache intact.
+            messages[-1]["content"] += (
+                "\n\n[AVGRS] Tool lookup budget reached. Do not call any more tools; "
+                "return your final answer directly in the requested JSON schema now."
+            )
         return evidence
 
     async def _structured(self, model, messages, schema, *, session_id=None, effort=None,
@@ -532,24 +561,27 @@ class ApiChat:
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
         allowed_names = {tool["function"]["name"] for tool in tools}
         rounds = max_tool_rounds if tools and execute_tools else 0
+        tool_options = {"tools": list(tools)} if tools else {}
+        if tools and tool_choice is not None:
+            tool_options["tool_choice"] = tool_choice
         for tool_round in range(rounds + 1):
-            # After the lookup budget, keep tools in the payload (preserving the KV-cache prefix)
-            # and force a direct structured answer via tool_choice="none".
-            if tools:
-                tool_options = {"tools": list(tools)}
-                if tool_choice is not None:
-                    tool_options["tool_choice"] = tool_choice
-                elif execute_tools and tool_round >= max_tool_rounds:
-                    tool_options["tool_choice"] = "none"
-            else:
-                tool_options = {}
             reply = await self._completion(
                 model, messages, session_id=session_id, effort=effort,
                 response_format={"type": "json_schema", "json_schema": format_spec}, **tool_options,
             )
             if not reply.get("tool_calls") or not tools or not execute_tools or tool_options.get("tool_choice") == "none":
                 break
-            await self._append_tool_results(messages, reply, allowed_names)
+            if tool_round == max_tool_rounds:
+                # Model ignored the budget nudge; enforce termination with tool_choice="none".
+                reply = await self._completion(
+                    model, messages, session_id=session_id, effort=effort,
+                    response_format={"type": "json_schema", "json_schema": format_spec},
+                    tools=list(tools), tool_choice="none",
+                )
+                break
+            await self._append_tool_results(
+                messages, reply, allowed_names, final_round=tool_round == max_tool_rounds - 1,
+            )
         if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
             raise ApiError("Expected a structured answer")
         answer = read_json(reply["content"], "Model answer")

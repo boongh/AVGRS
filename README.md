@@ -30,7 +30,7 @@ For a queue and container smoke test, start the daemon with `--synthetic` in pla
 
 In `avgrs_workspace/tools/config.yaml`, set `api_models`, `api_base_urls`, and `api_key_envs` for `researcher`, `worker`, `verifier`, and `synthesizer`. OpenRouter roles default to `OPENROUTER_API_KEY`. For a custom endpoint, set the model ID it accepts and the name of the environment variable holding its API key. Each role uses its assigned endpoint throughout its conversation. An API process running `--synthesis-only` or `--watch-synthesis` only needs the synthesizer's API key.
 
-Set `api_max_tokens` in the same file to cap output tokens per API request. Use `--max-tokens` to override it for one invocation. Older configurations without the setting use 8192.
+Set `api_max_tokens` in the same file to cap output tokens per API request (overridden by `--max-tokens`; defaults to 8192), and `api_request_timeout_sec` to set the per-request HTTP timeout in seconds (overridden by `--request-timeout-sec`; defaults to 300).
 
 All three launchers share `reasoning_effort` in `tools/config.yaml`, with separate `researcher`, `worker`, `verifier`, and `synthesizer` settings. Use levels supported by the models selected for that role. Set a role to `null` to use its backend default. Existing Pro/Flash configurations still work. Pro supplies research, verification, and synthesis settings, while Flash supplies the worker's settings. The API launcher sends `reasoning.effort` to OpenRouter and `reasoning_effort` to custom endpoints.
 

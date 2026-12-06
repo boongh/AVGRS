@@ -218,7 +218,8 @@ if flt in ("all", "api"):
     print_roles("api_models", cfg.get("api_models"))
     print_roles("api_base_urls", cfg.get("api_base_urls"))
     print_roles("api_key_envs", cfg.get("api_key_envs"))
-    print(f"  {'api_max_tokens':<18}: {cfg.get('api_max_tokens', 8192)}")
+    print(f"  {'api_max_tokens':<24}: {cfg.get('api_max_tokens', 8192)}")
+    print(f"  {'api_request_timeout_sec':<24}: {cfg.get('api_request_timeout_sec', 300)}")
 if flt in ("all", "codex"):
     print_roles("codex_models", cfg.get("codex_models"), drop_legacy_tiers=True)
 if flt in ("all", "agy"):
@@ -319,7 +320,7 @@ section_api() {
   opt_line "--api-key-env NAME" "Override env var name holding key (OpenRouter: OPENROUTER_API_KEY)"
   opt_line "--zdr" "Request OpenRouter zero-data-retention routing (OpenRouter only)"
   opt_line "--max-tokens N" "Max output tokens/request (overrides config api_max_tokens)"
-  opt_line "--request-timeout-sec FLOAT" "HTTP timeout per API call in seconds (default: 120)"
+  opt_line "--request-timeout-sec FLOAT" "HTTP timeout per API call in sec (overrides api_request_timeout_sec; default: 300)"
 
   subhdr "Environment Variables"
   opt_line "OPENROUTER_API_KEY" "Default key for roles routed to https://openrouter.ai/api/v1"
@@ -457,6 +458,7 @@ section_config() {
   opt_line "api_base_urls.<role>" "Base URL per role (default: https://openrouter.ai/api/v1)"
   opt_line "api_key_envs.<role>" "Env var name for key; null = OPENROUTER_API_KEY on OpenRouter"
   opt_line "api_max_tokens" "Max output tokens per API request (overridden by --max-tokens)"
+  opt_line "api_request_timeout_sec" "HTTP timeout per API request in seconds (overridden by --request-timeout-sec)"
 
   subhdr "Reasoning Effort (reasoning_effort.<role>)"
   printf "  Shared across Codex, Antigravity ACP, and API. Set %snull%s for backend default.\n" "${C_BOLD}" "${C_RESET}"
