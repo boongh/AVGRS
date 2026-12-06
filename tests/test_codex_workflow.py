@@ -2,10 +2,14 @@
 
 import asyncio
 import json
-from pathlib import Path
+import os
+import sqlite3
+import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -46,13 +50,15 @@ for line in sys.stdin:
         send(id=call, result={'account': {'type': sys.argv[1]}})
     elif method == 'thread/start':
         assert params['approvalPolicy'] == 'never' and params['ephemeral']
+        assert params['environments'] == []
         assert params['dynamicTools'][0]['name'] == 'search_experiments'
         next_thread += 1
         send(id=call, result={'thread': {'id': str(next_thread)}})
     elif method == 'turn/start':
         thread = params['threadId']
         assert params['outputSchema']['additionalProperties'] is False
-        assert params['sandboxPolicy']['access']['type'] == 'restricted'
+        assert params['permissions'] == 'avgrs_read_only'
+        assert 'sandboxPolicy' not in params
         # Events may arrive before the reply to turn/start.
         send(method='item/completed', params={'threadId': thread, 'turnId': thread,
              'item': {'type': 'agentMessage', 'text': 'thinking', 'phase': 'commentary'}})
@@ -76,6 +82,12 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('forced_login_method="chatgpt"', args)
             self.assertIn("features.shell_tool=false", args)
             self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
+            profile_arg = next(arg for arg in args if arg.startswith("permissions.avgrs_read_only="))
+            profile = tomllib.loads(profile_arg)["permissions"]["avgrs_read_only"]
+            self.assertEqual(profile, {
+                "filesystem": {":minimal": "read", str(Path(kwargs["cwd"]).resolve()): "read"},
+                "network": {"enabled": False},
+            })
             return await start_process(sys.executable, "-u", "-c", FAKE_SERVER, auth_type, **kwargs)
 
         return patch.object(asyncio, "create_subprocess_exec", side_effect=subprocess_override)
@@ -106,6 +118,61 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(CodexError, "requires ChatGPT OAuth"):
                 async with CodexAppServer("fake-codex", scratch, lambda query: ""):
                     self.fail("API-key authentication must not start a batch")
+
+    async def test_close_terminates_process_group_when_grandchild_holds_stdout_open(self):
+        hanging_server = (
+            "import json, subprocess, sys, time\n"
+            "from pathlib import Path\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "Path(sys.argv[1]).write_text(str(child.pid), encoding='utf-8')\n"
+            "for line in sys.stdin:\n"
+            "    msg = json.loads(line)\n"
+            "    method = msg.get('method')\n"
+            "    if method == 'initialize':\n"
+            "        print(json.dumps({'id': msg['id'], 'result': {}}), flush=True)\n"
+            "    elif method == 'account/read':\n"
+            "        print(json.dumps({'id': msg['id'], 'result': {'account': {'type': 'chatgpt'}}}), flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        start_process = asyncio.create_subprocess_exec
+
+        with tempfile.TemporaryDirectory() as scratch:
+            pid_file = Path(scratch) / "grandchild.pid"
+
+            async def subprocess_override(*_args, **kwargs):
+                return await start_process(
+                    sys.executable, "-u", "-c", hanging_server, str(pid_file), **kwargs,
+                )
+
+            with patch.object(asyncio, "create_subprocess_exec", side_effect=subprocess_override):
+                async def enter_and_exit():
+                    async with CodexAppServer("fake-codex", scratch, lambda query: ""):
+                        pass
+
+                await asyncio.wait_for(enter_and_exit(), 6)
+
+            grandchild_pid = int(pid_file.read_text(encoding="utf-8"))
+            if os.name == "posix":
+                def is_alive(pid):
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return False
+                    stat_path = Path(f"/proc/{pid}/stat")
+                    if stat_path.is_file():
+                        try:
+                            state = stat_path.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+                            return state not in {"Z", "X"}
+                        except (OSError, IndexError):
+                            return False
+                    return True
+
+                for _ in range(20):
+                    if not is_alive(grandchild_pid):
+                        break
+                    await asyncio.sleep(0.05)
+                else:
+                    self.fail(f"Grandchild process {grandchild_pid} survived CodexAppServer.close()")
 
 
 class WorkerLoopTests(unittest.IsolatedAsyncioTestCase):
@@ -373,6 +440,99 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
         app_server.request = AsyncMock(return_value={"thread": {"id": "t-1"}})
         await app_server.start_thread("instructions", "gpt-6.2-sol", researcher=True)
         self.assertEqual(app_server.request.call_args.args[1]["model"], "gpt-6.2-sol")
+
+    async def test_worker_rejects_empty_files_turn_and_includes_parent_context(self):
+        self._write_role_workspace()
+        cfg = _common.load_config(self.avgrs_ws)
+        cfg["paths"] = self.paths
+        cfg["reasoning_effort"] = {"pro": "medium", "flash": None}
+        options = workflow.parse_args(["--goal", "Parent context and empty-diff guard"])
+
+        # Seed a real git workspace with a primary parent commit and a secondary parent diff.
+        ws_dir = self.paths["workspace_dir"]
+        for rel, content in (
+            ("src/interface.py", "# fixed interface\n"),
+            ("src/candidate.py", "VERSION = 'baseline'\n"),
+            ("tests/smoke_test.py", "# fixed smoke test\n"),
+        ):
+            target = ws_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        subprocess.run(["git", "-C", str(ws_dir), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(ws_dir), "add", "."], check=True)
+        subprocess.run(
+            ["git", "-C", str(ws_dir), "-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "base"],
+            check=True,
+        )
+        (ws_dir / "src" / "candidate.py").write_text("VERSION = 'parent_1'\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(ws_dir), "add", "src/candidate.py"], check=True)
+        subprocess.run(
+            ["git", "-C", str(ws_dir), "-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "parent"],
+            check=True,
+        )
+        parent_commit = subprocess.run(
+            ["git", "-C", str(ws_dir), "rev-parse", "HEAD"], check=True, text=True, capture_output=True
+        ).stdout.strip()
+
+        # Register parent_1, parent_2, and child exp_0003 in state.db with edges.
+        db_path = self.paths["db_path"]
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(str(db_path)) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE experiments (exp_id TEXT PRIMARY KEY, commit_hash TEXT);
+                CREATE TABLE edges (id INTEGER PRIMARY KEY AUTOINCREMENT, src_exp_id TEXT, dst_exp_id TEXT);
+                """
+            )
+            conn.execute("INSERT INTO experiments VALUES ('exp_0001', ?)", (parent_commit,))
+            conn.execute("INSERT INTO experiments VALUES ('exp_0002', NULL)")
+            conn.execute("INSERT INTO experiments VALUES ('exp_0003', NULL)")
+            conn.execute("INSERT INTO edges (src_exp_id, dst_exp_id) VALUES ('exp_0001', 'exp_0003')")
+            conn.execute("INSERT INTO edges (src_exp_id, dst_exp_id) VALUES ('exp_0002', 'exp_0003')")
+
+        sec_art = self.paths["experiments_artifacts_dir"] / "exp_0002"
+        sec_art.mkdir(parents=True, exist_ok=True)
+        (sec_art / "candidate.diff").write_text("+SECONDARY_FEATURE = True\n", encoding="utf-8")
+
+        wt_dir = self.paths["worktrees_dir"] / "exp_0003"
+        subprocess.run(["git", "-C", str(ws_dir), "worktree", "add", "-q", "-b", "exp/exp_0003", str(wt_dir), parent_commit], check=True)
+        (wt_dir / "HYPOTHESIS.md").write_text("# Combine parent_1 and parent_2\n", encoding="utf-8")
+
+        prompts = []
+        turns = iter([
+            {"summary": "No-op turn", "files": []},
+            {"summary": "Real edit", "files": [{"path": "src/candidate.py", "content": "VERSION = 'child'\n"}]},
+        ])
+
+        async def run_turn(thread_id, prompt, schema, effort):
+            prompts.append(prompt)
+            return next(turns)
+
+        server = SimpleNamespace(
+            start_thread=AsyncMock(return_value="thread-1"),
+            run_turn=AsyncMock(side_effect=run_turn),
+            release_thread=Mock(),
+        )
+        runtime = workflow.CodexAgentLoop(self.root, server, cfg, options)
+        runtime.stop_gate = AsyncMock(return_value={"status": "IMPL_READY"})
+
+        with patch("tools.agent_loop.claim_worker_session", return_value={"status": "IN_PROGRESS"}):
+            summary = await runtime(
+                "[AVGRS_EXP_ID: exp_0003]\nImplement",
+                type_name="avgrs-worker",
+                role="Worker",
+                model="flash",
+                schema={"type": "string"},
+                context={"exp_id": "exp_0003"},
+            )
+
+        self.assertEqual(summary, "Real edit")
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("Worktree base: branched directly from parent exp_0001", prompts[0])
+        self.assertIn("SECONDARY_FEATURE = True", prompts[0])
+        self.assertIn("No files under src/ changed in this turn", prompts[1])
+        runtime.stop_gate.assert_awaited_once()
+        self.assertEqual((wt_dir / "src" / "candidate.py").read_text(encoding="utf-8"), "VERSION = 'child'\n")
 
 
 if __name__ == "__main__":

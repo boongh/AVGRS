@@ -676,7 +676,9 @@ function drawPhasePortrait(data, timeMs) {
     let ny;
     if (useScoreSpace && exp.primary_score != null && exp.benchmark_mode !== "synthetic") {
       nx = ((exp.wall_clock_sec || 1) / maxWall) * 1.4 - 0.7;
-      ny = (exp.primary_score * 1.5) - 0.75;
+      const tier = exp.tier_reached != null && exp.tier_reached > 0 ? exp.tier_reached : 1;
+      const composite = exp.composite_score != null ? exp.composite_score : (tier - 1) + exp.primary_score;
+      ny = ((composite / 3.0) * 1.5) - 0.75;
     } else if (useScoreSpace) {
       const angle = Math.PI * 0.75 + unscoredIdx * 0.68;
       nx = Math.cos(angle) * 0.86;

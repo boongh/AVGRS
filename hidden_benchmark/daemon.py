@@ -422,6 +422,7 @@ def process_ticket(
             "abort_reason": abort_reason,
             "tier_reached": 0,
             "primary_score": None,
+            "composite_score": None,
             "wall_clock_sec": round(time.monotonic() - t0, 4),
             "peak_vram_mb": 0.0,
             "tiers": {},

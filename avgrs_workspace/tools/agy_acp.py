@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import signal
 import sys
 from pathlib import Path
@@ -18,6 +19,43 @@ from tools.agy_mcp import role_tools
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 RESULT_START = "<avgrs_result>"
 RESULT_END = "</avgrs_result>"
+_FENCE_RE = re.compile(r"```(?:json)?\s*\n(.*?)\n```", re.DOTALL | re.IGNORECASE)
+
+
+def _strip_code_fence(text: str) -> str:
+    stripped = text.strip()
+    if stripped.startswith("```") and stripped.endswith("```"):
+        lines = stripped.splitlines()
+        if len(lines) >= 2 and lines[-1].strip() == "```":
+            return "\n".join(lines[1:-1]).strip()
+    return stripped
+
+
+def _extract_acp_json(text: str):
+    """Extract a JSON value from raw text, <avgrs_result> tags, or markdown code fences."""
+    stripped = text.strip()
+    if not stripped:
+        raise AgentError("Antigravity returned an empty response")
+    for candidate in (stripped, _strip_code_fence(stripped)):
+        try:
+            return json.loads(candidate)
+        except ValueError:
+            pass
+    before_end, ending, _ = text.rpartition(RESULT_END)
+    if ending:
+        _, opening, body = before_end.rpartition(RESULT_START)
+        if opening:
+            try:
+                return json.loads(_strip_code_fence(body))
+            except ValueError as exc:
+                raise AgentError(f"Invalid JSON inside {RESULT_START}...{RESULT_END}: {exc}") from exc
+    matches = _FENCE_RE.findall(text)
+    for block in reversed(matches):
+        try:
+            return json.loads(block.strip())
+        except ValueError:
+            continue
+    raise AgentError(f"Expected valid JSON inside {RESULT_START}...{RESULT_END} tags")
 
 
 class AcpSession:
@@ -244,27 +282,27 @@ class AgyAcp:
                 )
             self.sessions[thread_id] = (session, True)
             contract = (
-                "Return one JSON value enclosed in <avgrs_result> and </avgrs_result>. "
+                "Return one raw JSON value enclosed in <avgrs_result> and </avgrs_result> "
+                "(no markdown code fences inside the tags, and include every required key, using null for nullable fields). "
                 f"Use this JSON Schema throughout the conversation:\n{json.dumps(schema)}"
             )
             prompt = f"{contract}\n\n{prompt}"
         for attempt in range(2):
             text = await session.prompt(prompt)
             try:
-                try:
-                    value = json.loads(text)
-                except ValueError:
-                    _, opening, body = text.partition(RESULT_START)
-                    body, ending, trailing = body.rpartition(RESULT_END)
-                    if not opening or not ending or trailing.strip():
-                        raise AgentError("Expected one framed ACP result")
-                    value = json.loads(body)
+                value = _extract_acp_json(text)
                 validate_answer(value, schema)
                 return value
-            except (ValueError, AgentError):
+            except (ValueError, AgentError) as exc:
                 if attempt:
-                    raise AgentError("Antigravity returned an invalid structured answer after a repair turn") from None
-                prompt = "Return only the complete result in the required JSON schema and <avgrs_result> tags."
+                    raise AgentError(
+                        f"Antigravity returned an invalid structured answer after a repair turn: {exc}"
+                    ) from None
+                prompt = (
+                    f"Your previous response could not be accepted: {exc}. "
+                    "Return only the complete result matching the required JSON schema "
+                    "in <avgrs_result> and </avgrs_result> tags with no markdown code fences."
+                )
 
     async def release_thread(self, thread_id):
         session, _ = self.sessions.pop(thread_id)

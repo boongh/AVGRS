@@ -24,6 +24,12 @@ container_runtime: docker
 gpu_image: avgrs-gpu-bench:latest
 default_max_tier: 3
 
+# Maximum output tokens per API request. Override with --max-tokens.
+api_max_tokens: 32768
+
+# HTTP timeout per API request in seconds. Override with --request-timeout-sec.
+api_request_timeout_sec: 300
+
 codex_models:
   researcher: gpt-6.2-sol
   worker: gpt-6.1-terra
@@ -43,19 +49,6 @@ api_models:
   verifier: "openai/gpt-6.2-sol"
   synthesizer: "openai/gpt-6.2-sol"
 
-api_base_urls:
-  researcher: https://openrouter.ai/api/v1
-  worker: https://openrouter.ai/api/v1
-  verifier: https://openrouter.ai/api/v1
-  synthesizer: https://openrouter.ai/api/v1
-
-# Environment variable names. OpenRouter defaults to OPENROUTER_API_KEY.
-api_key_envs:
-  researcher: null
-  worker: null
-  verifier: null
-  synthesizer: null
-
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
@@ -64,5 +57,104 @@ reasoning_effort:
   verifier: medium
   synthesizer: medium
 
-# Maximum output tokens per API request. Override with --max-tokens.
-api_max_tokens: 16384
+api_base_urls:
+  researcher: https://openrouter.ai/api/v1
+  worker: https://openrouter.ai/api/v1
+  verifier: https://openrouter.ai/api/v1
+  synthesizer: https://openrouter.ai/api/v1
+
+# Environment variable names. OpenRouter defaults to OPENROUTER_API_KEY.
+api_key_envs:
+  researcher: OPENROUTER_API_KEY
+  worker: OPENROUTER_API_KEY
+  verifier: OPENROUTER_API_KEY
+  synthesizer: OPENROUTER_API_KEY
+
+# OpenRouter provider routing (allow_fallbacks is enforced false).
+# Shared ignore list: poor-caching hosts, quantized (fp4/mxfp4/nvfp4) providers,
+# tools+json_schema-incompatible hosts, and premium fast/priority tiers.
+api_provider_ignore:
+    - relace
+    - wafer
+    - reka
+    - sail-research
+    - ambient
+    - pearl-research
+    - chutes
+    - io-net
+    - darkbloom
+    - akashml
+    - morph
+    - inceptron/fp4
+    - nebius/fp4
+    - deepinfra/fp4
+    - modal/fp4
+    - crusoe/fp4
+    - makora/fp4
+    - pareto-inference/mxfp4
+    - pareto-inference/nvfp4
+    - cohere/fp4
+    - cohere/nvfp4
+    - particle-ai/nvfp4
+    - coreweave/nvfp4
+    - inference-net/fp4
+    - inference-net/mxfp4
+    - featherless
+    - baseten
+    - openai/fast
+    - openai/ultrafast
+    - google-vertex/global/priority
+    - google-ai-studio/priority
+
+# Per-role OpenRouter provider priority order (cheap cache first, native precision only,
+# flex tiers allowed, hyperscalers included).
+api_provider_order:
+    researcher:
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - google-vertex/global
+        - google-ai-studio
+        - openai
+        - amazon-bedrock/global
+        - amazon-bedrock
+        - anthropic
+    worker:
+        - deepinfra/fp8/flex
+        - tenstorrent/fp8
+        - cohere/fp8
+        - fireworks/flex
+        - pareto-inference/fp8
+        - streamlake/fp8
+        - deepinfra/fp8
+        - near-ai/fp8
+        - deepseek
+        - digitalocean
+        - google-vertex/global
+        - z-ai/fp8
+        - primeintellect/flex
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - amazon-bedrock/global
+        - openai
+    verifier:
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - google-vertex/global
+        - google-ai-studio
+        - openai
+        - amazon-bedrock/global
+        - amazon-bedrock
+        - anthropic
+    synthesizer:
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - google-vertex/global
+        - google-ai-studio
+        - openai
+        - amazon-bedrock/global
+        - amazon-bedrock
+        - anthropic

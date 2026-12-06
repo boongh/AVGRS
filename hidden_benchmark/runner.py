@@ -284,6 +284,12 @@ def run_benchmark(
         status = "FAILED"
         abort_reason = f"{type(exc).__name__}: {exc}"
 
+    composite_score = (
+        round((tier_reached - 1) + last_primary_score, 6)
+        if not synthetic and tier_reached >= 1 and last_primary_score is not None
+        else None
+    )
+
     telemetry = {
         "experiment_id": exp_id,
         "commit_hash": commit_hash,
@@ -292,6 +298,7 @@ def run_benchmark(
         "abort_reason": abort_reason,
         "tier_reached": tier_reached,
         "primary_score": last_primary_score,
+        "composite_score": composite_score,
         "wall_clock_sec": round(time.monotonic() - overall_start, 4),
         "peak_vram_mb": guardrails.get_peak_vram_mb(),
         "tiers": tiers_out,

@@ -17,6 +17,20 @@ from contextlib import closing, suppress
 from pathlib import Path
 
 LIT_CATEGORIES = ("KNOWN_BASELINE", "KNOWN_DEAD_END", "RELATED_PRIOR_ART")
+LIT_RELATIONS = ("EXTENDS", "CITES", "CONTRADICTS", "COMPLEMENTS")
+LITERATURE_LINK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "src": {"type": "string"},
+        "dst": {"type": "string"},
+        "relation": {
+            "type": "string",
+            "enum": list(LIT_RELATIONS),
+        },
+        "rationale": {"type": ["string", "null"]},
+    },
+    "required": ["src", "dst", "relation", "rationale"],
+}
 RESEARCH_LITERATURE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -43,6 +57,7 @@ PROPOSAL_PROPERTIES = {
     "rationale": {"type": "string"},
     "lit_ids": {"type": "array", "items": {"type": "string"}},
     "new_literature": {"type": "array", "items": RESEARCH_LITERATURE_SCHEMA},
+    "literature_links": {"type": "array", "items": LITERATURE_LINK_SCHEMA},
     "mechanism_tags": {"type": "array", "items": {"type": "string"}},
 }
 PROPOSAL_SCHEMA = {
@@ -76,8 +91,9 @@ SYNTH_SCHEMA = {
     "properties": {
         "writeup_markdown": {"type": "string"},
         "literature": {"type": "array", "items": LITERATURE_SCHEMA},
+        "literature_links": {"type": "array", "items": LITERATURE_LINK_SCHEMA},
     },
-    "required": ["writeup_markdown", "literature"],
+    "required": ["writeup_markdown", "literature", "literature_links"],
 }
 BENCHMARK_TERMINAL = {"COMPLETED", "ABORTED", "FAILED", "SYNTHETIC"}
 SYNTHESIS_STATUSES = (BENCHMARK_TERMINAL - {"SYNTHETIC"}) | {"IMPL_FAILED"}
@@ -126,6 +142,45 @@ def _parse_new_literature(raw_entries):
             raise ValueError(f"Invalid new_literature category {category!r}")
         parsed.append((item_title, category, item_summary, source_ref or None))
     return parsed
+
+
+def _parse_literature_links(raw_links):
+    if raw_links is None:
+        return []
+    if not isinstance(raw_links, list):
+        raise ValueError("literature_links must be a list")
+    parsed = []
+    for entry in raw_links:
+        if not isinstance(entry, dict):
+            raise ValueError("Each literature_links entry must be an object")
+        raw_src = entry.get("src")
+        raw_dst = entry.get("dst")
+        raw_rel = entry.get("relation")
+        raw_rat = entry.get("rationale")
+        if raw_rat is not None and not isinstance(raw_rat, str):
+            raise ValueError("literature_links rationale must be a string or null")
+        src = raw_src.strip() if isinstance(raw_src, str) else ""
+        dst = raw_dst.strip() if isinstance(raw_dst, str) else ""
+        relation = raw_rel.strip() if isinstance(raw_rel, str) else ""
+        rationale = raw_rat.strip() if isinstance(raw_rat, str) else ""
+        if not src or not dst:
+            raise ValueError("literature_links entries require non-empty src and dst")
+        if relation not in LIT_RELATIONS:
+            raise ValueError(f"Invalid literature_links relation {relation!r}")
+        parsed.append((src, dst, relation, rationale or None))
+    return parsed
+
+
+def _resolve_lit_ref(ref, literature, lit_by_source_ref, lit_by_title):
+    if ref in literature:
+        return ref
+    ref_key = _normalize_source_ref(ref)
+    if ref_key and ref_key in lit_by_source_ref:
+        return lit_by_source_ref[ref_key]
+    title_key = _normalize_lit_title(ref)
+    if title_key and title_key in lit_by_title:
+        return lit_by_title[title_key]
+    return None
 
 
 class RunStatus:
@@ -367,6 +422,19 @@ class ResearchBatch:
                 if exp_id
             ]
             target_lit = literature.get(slot["target_lit_id"])
+            target_lit_context = None
+            if slot["target_lit_id"]:
+                try:
+                    target_lit_context = self.cli(
+                        "db_cli",
+                        "lit-context",
+                        "--lit-id",
+                        slot["target_lit_id"],
+                        "--hops",
+                        "1",
+                    )
+                except Exception:
+                    target_lit_context = None
             baseline = self.paths["workspace_dir"] / "src"
             orthogonal_line = ""
             if slot["strategy"] == "NOVEL_ROOT":
@@ -383,11 +451,17 @@ class ResearchBatch:
                 f"Assigned slot: {json.dumps(slot)}\n"
                 f"Two-hop lineage: {json.dumps(contexts)}\n"
                 f"Assigned literature: {json.dumps(target_lit)}\n"
+                + (
+                    f"Assigned literature graph context: {json.dumps(target_lit_context)}\n"
+                    if target_lit_context is not None
+                    else ""
+                )
             )
             instructions = (
                 f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and any "
                 "available parent candidate.diff. Search for related experiments and prior art; "
-                "you can also search external literature (arXiv, TechRxiv, Semantic Scholar, "
+                "you can traverse the literature graph via tools/db_cli.py lit-context (or "
+                "get_literature_context), search external literature (arXiv, TechRxiv, Semantic Scholar, "
                 "OpenAlex, Europe PMC) via tools/external_search.py (or search_external_literature) "
                 "and read non-PDF HTML paper URLs (e.g., https://arxiv.org/html/<id>, never .pdf) "
                 "via tools/html_fetch.py (or fetch_html_pages). "
@@ -397,7 +471,11 @@ class ResearchBatch:
                 "you reviewed, emit concise reusable summaries in new_literature (title, category, "
                 "summary, source_ref such as an arXiv ID, DOI, URL, or null) so AVGRS saves them to "
                 "the literature bank via add-lit for future agents to reuse without re-summarizing "
-                "(use [] if no new literature was reviewed). The worker begins at the baseline, so "
+                "(use [] if no new literature was reviewed). When papers build on, cite, contradict, "
+                "or complement each other, emit edges in literature_links (src, dst, relation in "
+                "EXTENDS|CITES|CONTRADICTS|COMPLEMENTS, rationale or null; src/dst may be an existing "
+                "lit_id or the title/source_ref of a new_literature entry; use [] if none). "
+                "The worker begins at the baseline, so "
                 "include enough implementation detail in hypothesis_markdown to reproduce any needed "
                 "parent mechanisms. Use read-only tools and return one proposal via finish. The script registers it."
             )
@@ -450,6 +528,64 @@ class ResearchBatch:
             added_ids.append(new_lit_id)
         return added_ids
 
+    def _record_literature_links(
+        self, links, literature, lit_by_source_ref, lit_by_title
+    ):
+        recorded = []
+        for src_ref, dst_ref, relation, rationale in links:
+            src_id = _resolve_lit_ref(src_ref, literature, lit_by_source_ref, lit_by_title)
+            dst_id = _resolve_lit_ref(dst_ref, literature, lit_by_source_ref, lit_by_title)
+            if not src_id or not dst_id:
+                self.log(
+                    f"Skipping unresolved literature link {src_ref!r} -[{relation}]-> {dst_ref!r}"
+                )
+                continue
+            if src_id == dst_id:
+                self.log(f"Skipping self-referential literature link on {src_id}")
+                continue
+            try:
+                edge = self.cli(
+                    "db_cli",
+                    "add-lit-edge",
+                    "--src",
+                    src_id,
+                    "--dst",
+                    dst_id,
+                    "--relation",
+                    relation,
+                    *([f"--rationale={rationale}"] if rationale else []),
+                )
+                recorded.append(edge)
+            except Exception as exc:
+                self.log(f"Could not save literature link {src_id}->{dst_id}: {exc}")
+        return recorded
+
+    def _resolve_parent_commit(self, primary_exp_id):
+        if not primary_exp_id:
+            return None
+        try:
+            record = self.cli("db_cli", "get", "--exp-id", primary_exp_id)["experiment"]
+        except Exception:
+            return None
+        commit_hash = record.get("commit_hash")
+        if not isinstance(commit_hash, str) or not commit_hash.strip():
+            return None
+        commit_hash = commit_hash.strip()
+        proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.paths["workspace_dir"]),
+                "rev-parse",
+                "--verify",
+                f"{commit_hash}^{{commit}}",
+            ],
+            check=False,
+            text=True,
+            capture_output=True,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
     def register(self, results, literature):
         registered = []
         accepted_tokens = []
@@ -501,11 +637,22 @@ class ResearchBatch:
                         "Proposal overlaps an earlier proposal in this batch"
                     )
                 parsed_new_lit = _parse_new_literature(proposal.get("new_literature"))
+                try:
+                    parsed_lit_links = _parse_literature_links(
+                        proposal.get("literature_links")
+                    )
+                except ValueError as exc:
+                    self.log(f"Ignoring invalid literature_links on slot {slot_index}: {exc}")
+                    parsed_lit_links = []
                 lit_ids.update(
                     self._record_new_literature(
                         parsed_new_lit, literature, lit_by_source_ref, lit_by_title
                     )
                 )
+                if parsed_lit_links:
+                    self._record_literature_links(
+                        parsed_lit_links, literature, lit_by_source_ref, lit_by_title
+                    )
                 options = [
                     "propose",
                     f"--title={title}",
@@ -527,14 +674,18 @@ class ResearchBatch:
                 path = self.artifact(exp_id, "HYPOTHESIS.md")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(markdown + "\n", encoding="utf-8")
-                self.cli(
+                create_args = [
                     "worktree_cli",
                     "create",
                     "--exp-id",
                     exp_id,
                     "--hypothesis-file",
                     str(path),
-                )
+                ]
+                parent_commit = self._resolve_parent_commit(primary)
+                if parent_commit:
+                    create_args += ["--base-ref", parent_commit]
+                self.cli(*create_args)
                 self.live.experiment(exp_id, "worker_pending")
             except Exception as exc:
                 if exp_id is None:
@@ -623,6 +774,24 @@ class ResearchBatch:
                     f"Review the revised diff {review_path} for commit {commit_hash} against "
                     f"the hypothesis and prior feedback (iteration {iteration}/{MAX_VERIFICATION_ITERATIONS})."
                 )
+            parent_review = diff.get("parent_review")
+            parent_diff_path = None
+            if parent_review:
+                parent_id = parent_review["exp_id"]
+                parent_sha = parent_review["commit_hash"]
+                if parent_sha:
+                    parent_diff_path = Path(parent_review["diff_path"])
+                    verify_prompt += (
+                        f"\nPrimary experiment parent {parent_id} is pinned at Git commit {parent_sha}. "
+                        f"Use {parent_diff_path} to identify the source changes from that parent "
+                        f"to {commit_hash}. The candidate diff is the cumulative export against "
+                        "the workspace baseline."
+                    )
+                else:
+                    verify_prompt += (
+                        f"\nPrimary experiment parent {parent_id} has no resolvable Git revision "
+                        "for this review. The candidate diff is against the workspace baseline."
+                    )
             review, error = await self.call_agent(
                 "avgrs-verifier",
                 f"Verifier {exp_id}",
@@ -631,6 +800,7 @@ class ResearchBatch:
                 verify_prompt,
                 exp_id=exp_id,
                 review_file=review_path.name,
+                parent_review_file=parent_diff_path.name if parent_diff_path else None,
                 iteration=iteration,
                 keep_session=keep_session,
             )
@@ -648,6 +818,12 @@ class ResearchBatch:
                 "reason": error or reason,
                 "iteration": iteration,
             }
+            if parent_review:
+                decision["parent_review"] = {
+                    "exp_id": parent_review["exp_id"],
+                    "commit_hash": parent_review["commit_hash"],
+                    "review_file": parent_diff_path.name if parent_diff_path else None,
+                }
             record = self.artifact(exp_id, "verification.json")
             with tempfile.TemporaryDirectory(dir=record.parent) as staging:
                 temp_record = Path(staging) / "verification.json"
@@ -793,6 +969,7 @@ class ResearchBatch:
                     "summary": f"Specific to this implementation: {summary}",
                 },
             ]
+        added_by_title = {}
         for item in literature:
             lit = self.cli(
                 "db_cli",
@@ -802,9 +979,30 @@ class ResearchBatch:
                 item["category"],
                 f"--summary={item['summary']}",
             )
+            added_by_title[_normalize_lit_title(item["title"])] = lit["lit_id"]
             self.cli(
                 "db_cli", "link-lit", "--exp-id", exp_id, "--lit-id", lit["lit_id"]
             )
+        raw_links = result.get("literature_links")
+        if raw_links:
+            try:
+                parsed_links = _parse_literature_links(raw_links)
+            except ValueError as exc:
+                self.log(f"Ignoring invalid synthesis literature_links for {exp_id}: {exc}")
+                parsed_links = []
+            if parsed_links:
+                all_lit = {
+                    row["lit_id"]: row
+                    for row in self.rows("SELECT lit_id, title, source_ref FROM literature")
+                }
+                lit_by_ref = {}
+                lit_by_title = dict(added_by_title)
+                for lid, record in all_lit.items():
+                    if rk := _normalize_source_ref(record.get("source_ref")):
+                        lit_by_ref.setdefault(rk, lid)
+                    if tk := _normalize_lit_title(record.get("title")):
+                        lit_by_title.setdefault(tk, lid)
+                self._record_literature_links(parsed_links, all_lit, lit_by_ref, lit_by_title)
 
     def persist_synthesis(self, synthesis):
         try:

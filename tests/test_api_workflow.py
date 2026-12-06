@@ -50,14 +50,19 @@ def provider_reply(payload, mode):
     if "ok" in fields:
         answer = {"ok": True}
     elif "hypothesis_markdown" in fields:
-        assert tool_names == {"search_experiments", "search_external_literature", "fetch_html_pages"}
+        assert tool_names == {
+            "search_experiments",
+            "get_literature_context",
+            "search_external_literature",
+            "fetch_html_pages",
+        }
         slot = json.loads(re.search(r"^Assigned slot: (.+)$", transcript, re.MULTILINE)[1])
         title = "Memory replay" if slot["slot_index"] == 1 else "Gradient projection"
         answer = {
             "title": title, "hypothesis": title, "hypothesis_markdown": "# " + title,
             "rationale": "Test the assigned direction", "parent_exp_id": slot["primary_exp_id"],
             "secondary_parent_exp_id": slot["secondary_exp_id"], "relation": slot["relation"],
-            "lit_ids": [], "new_literature": [], "mechanism_tags": [],
+            "lit_ids": [], "new_literature": [], "literature_links": [], "mechanism_tags": [],
         }
     elif "files" in fields:
         assert tool_names == {"fetch_html_pages"}
@@ -75,7 +80,7 @@ def provider_reply(payload, mode):
         answer = {"approved": decision, "reason": "Fixture verifier decision"}
     else:
         assert "writeup_markdown" in fields
-        answer = {"writeup_markdown": "# Observations", "literature": []}
+        answer = {"writeup_markdown": "# Observations", "literature": [], "literature_links": []}
     return model_choice(json.dumps(answer))
 
 
@@ -207,13 +212,21 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     probe_count = 6 if mixed else 5
     assert efforts[:probe_count] == (["medium", "medium", "medium", "low", "high", "minimal"]
                                      if mixed else ["medium", "medium", "medium", "low", "medium"])
-    researcher_tool_names = ["search_experiments", "search_external_literature", "fetch_html_pages"]
+    researcher_tool_names = [
+        "search_experiments",
+        "get_literature_context",
+        "search_external_literature",
+        "fetch_html_pages",
+    ]
     for idx in range(3):
         assert [tool["function"]["name"] for tool in requests[idx]["tools"]] == researcher_tool_names
         assert requests[idx]["response_format"]["type"] == "json_schema"
+    assert requests[2]["tool_choice"] == "none"
     assert [tool["function"]["name"] for tool in requests[3]["tools"]] == ["fetch_html_pages"]
     assert requests[3]["response_format"]["type"] == "json_schema"
+    assert requests[3]["tool_choice"] == "none"
     assert "tools" not in requests[4]
+    assert "tool_choice" not in requests[4]
     assert requests[4]["response_format"]["type"] == "json_schema"
     proposals = []
     initial_worker_prefixes = {}
@@ -474,3 +487,139 @@ def test_openrouter_verification_loop_reuses_session_id_across_rounds(workspace,
     assert [len(req["messages"]) for req in exp2_worker] == [2, 4, 6]
     assert "Assigned worktree snapshots:" not in exp2_worker[1]["messages"][-1]["content"]
     assert "Hypothesis snapshot:" not in exp2_worker[1]["messages"][-1]["content"]
+
+
+def test_provider_order_shared_ignore_and_no_fallbacks_in_preflight(workspace, monkeypatch, capsys):
+    client_type = httpx.AsyncClient
+    captured = []
+
+    def handle(request):
+        payload = json.loads(request.content)
+        captured.append((str(request.url), payload))
+        reply = provider_reply(payload, "staged")
+        return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
+                                         "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+
+    (workspace / "tools" / "config.yaml").write_text(
+        "api_models:\n"
+        "  researcher: ok/researcher\n"
+        "  worker: ok/worker\n"
+        "  verifier: ok/verifier\n"
+        "  synthesizer: ok/synthesizer\n"
+        "api_base_urls:\n"
+        "  researcher: https://openrouter.ai/api/v1\n"
+        "  worker: https://openrouter.ai/api/v1\n"
+        "  verifier: https://openrouter.ai/api/v1\n"
+        "  synthesizer: http://127.0.0.1/v1\n"
+        "api_key_envs:\n"
+        f"  researcher: {KEY_NAME}\n"
+        f"  worker: {KEY_NAME}\n"
+        f"  verifier: {KEY_NAME}\n"
+        f"  synthesizer: {SECOND_KEY_NAME}\n"
+        "api_provider_ignore:\n"
+        "  - relace\n"
+        "  - wafer\n"
+        "api_provider_order:\n"
+        "  researcher:\n"
+        "    - azure\n"
+        "    - google-vertex/global\n"
+        "  worker:\n"
+        "    - pareto-inference/fp8\n"
+        "    - deepinfra/fp8/flex\n"
+        "  verifier:\n"
+        "    - google-ai-studio/flex\n"
+        "    - azure\n"
+        "  synthesizer:\n"
+        "    - azure\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(KEY_NAME, KEY)
+    monkeypatch.setenv(SECOND_KEY_NAME, SECOND_KEY)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(transport=httpx.MockTransport(handle), **kwargs))
+    status = api_workflow.main(["--workspace", str(workspace), "--check-models"])
+    out, err = capsys.readouterr()
+    assert status == 0, err
+    assert json.loads(out)["status"] == "ready"
+    by_model = {}
+    for url, payload in captured:
+        by_model.setdefault(payload["model"], []).append((url, payload))
+    for _, payload in by_model["ok/researcher"]:
+        assert payload["provider"] == {
+            "require_parameters": True,
+            "allow_fallbacks": False,
+            "order": ["azure", "google-vertex/global"],
+            "ignore": ["relace", "wafer"],
+        }
+    assert by_model["ok/worker"][0][1]["provider"] == {
+        "require_parameters": True,
+        "allow_fallbacks": False,
+        "order": ["pareto-inference/fp8", "deepinfra/fp8/flex"],
+        "ignore": ["relace", "wafer"],
+    }
+    assert by_model["ok/verifier"][0][1]["provider"] == {
+        "require_parameters": True,
+        "allow_fallbacks": False,
+        "order": ["google-ai-studio/flex", "azure"],
+        "ignore": ["relace", "wafer"],
+    }
+    assert "provider" not in by_model["ok/synthesizer"][0][1]
+
+
+def test_provider_config_validation_and_default_workspace_config():
+    # Overlapping order/ignore is rejected immediately during config resolution.
+    bad_config = {
+        "api_models": {"researcher": "m", "worker": "m", "verifier": "m", "synthesizer": "m"},
+        "api_provider_ignore": ["relace"],
+        "api_provider_order": {"worker": ["digitalocean", "relace"]},
+    }
+    routes = {role: (api_workflow.OPENROUTER_BASE_URL, "OPENROUTER_API_KEY") for role in api_workflow.ROLE_TIERS}
+    with pytest.raises(ValueError, match="overlaps api_provider_ignore"):
+        api_workflow.resolve_api_providers(bad_config, routes)
+
+    # Real workspace config.yaml parses cleanly, ignores relace, and has non-empty per-role orders.
+    options = api_workflow.parse_args(["--workspace", str(WORKSPACE), "--check-models"])
+    for role in api_workflow.ROLE_TIERS:
+        order, ignore = options.role_providers[role]
+        assert order, f"{role} must define an OpenRouter provider order"
+        assert "relace" in ignore
+        assert "wafer" in ignore
+        assert not (set(order) & set(ignore))
+    assert "pareto-inference/fp8" in options.role_providers["worker"][0]
+    assert "deepinfra/fp8/flex" in options.role_providers["worker"][0]
+    assert "google-vertex/global" in options.role_providers["worker"][0]
+    assert "azure" in options.role_providers["researcher"][0]
+    assert "google-vertex/global" in options.role_providers["researcher"][0]
+    assert "amazon-bedrock/global" in options.role_providers["researcher"][0]
+    assert options.request_timeout_sec == 300.0
+
+
+def test_api_request_timeout_sec_config_and_cli_override(workspace):
+    config_path = workspace / "tools" / "config.yaml"
+    base_cfg = (
+        "api_models:\n"
+        "  researcher: ok/researcher\n"
+        "  worker: ok/worker\n"
+        "  verifier: ok/verifier\n"
+        "  synthesizer: ok/synthesizer\n"
+    )
+    # Missing from config -> falls back to 300.0
+    config_path.write_text(base_cfg, encoding="utf-8")
+    opts = api_workflow.parse_args(["--workspace", str(workspace), "--check-models"])
+    assert opts.request_timeout_sec == 300.0
+
+    # Configured value is respected
+    config_path.write_text(base_cfg + "api_request_timeout_sec: 450\n", encoding="utf-8")
+    opts = api_workflow.parse_args(["--workspace", str(workspace), "--check-models"])
+    assert opts.request_timeout_sec == 450.0
+
+    # CLI flag overrides config value
+    opts = api_workflow.parse_args([
+        "--workspace", str(workspace), "--check-models", "--request-timeout-sec", "180.5",
+    ])
+    assert opts.request_timeout_sec == 180.5
+
+    # Invalid config values are rejected
+    for bad in ("0", "-10", "true", '"fast"'):
+        config_path.write_text(base_cfg + f"api_request_timeout_sec: {bad}\n", encoding="utf-8")
+        with pytest.raises(SystemExit):
+            api_workflow.parse_args(["--workspace", str(workspace), "--check-models"])

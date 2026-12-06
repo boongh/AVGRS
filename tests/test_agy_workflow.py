@@ -13,7 +13,7 @@ from unittest.mock import patch
 from avgrs_workspace.tools import agy_workflow
 from tools._common import load_config
 from tools.agent_loop import AgentLoop
-from tools.agy_acp import AgyAcp
+from tools.agy_acp import AgyAcp, _extract_acp_json
 from tools.agy_mcp import helper_environment
 from tools.db_cli import get_experiment_by_session
 
@@ -167,3 +167,44 @@ class AntigravityWorkflowTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-secret", "ALIAS": "test-secret"}):
             self.assertNotIn("GEMINI_API_KEY", helper_environment())
             self.assertNotIn("ALIAS", helper_environment())
+
+    def test_extract_acp_json_handles_fences_prose_and_trailing_text(self):
+        self.assertEqual(
+            _extract_acp_json('<avgrs_result>\n```json\n{"ok": true}\n```\n</avgrs_result>'),
+            {"ok": True},
+        )
+        self.assertEqual(
+            _extract_acp_json(
+                'I will return <avgrs_result> below:\n<avgrs_result>{"ok": true}</avgrs_result>\nDone.'
+            ),
+            {"ok": True},
+        )
+        self.assertEqual(
+            _extract_acp_json('Summary:\n```json\n{"ok": true}\n```'),
+            {"ok": True},
+        )
+        with self.assertRaisesRegex(Exception, "empty response"):
+            _extract_acp_json("   ")
+
+    async def test_run_turn_includes_validation_details_in_repair_prompt_and_error(self):
+        class FakeSession:
+            def __init__(self):
+                self.prompts = []
+
+            async def prompt(self, text):
+                self.prompts.append(text)
+                return '<avgrs_result>{"a": 1}</avgrs_result>'
+
+        server = AgyAcp("fake-agy", Path("."), Path("."))
+        fake = FakeSession()
+        server.sessions["t1"] = (fake, True)
+        schema = {
+            "type": "object",
+            "properties": {"a": {"type": "string"}, "b": {"type": "string"}},
+            "required": ["a", "b"],
+            "additionalProperties": False,
+        }
+        with self.assertRaisesRegex(Exception, r"missing \['b'\]"):
+            await server.run_turn("t1", "Go", schema)
+        self.assertEqual(len(fake.prompts), 2)
+        self.assertIn("missing ['b']", fake.prompts[1])

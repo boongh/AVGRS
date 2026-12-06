@@ -13,9 +13,11 @@ All commands emit JSON to stdout. `--workspace <path>` and `--db <path>` are glo
 - `add-lit --title "..." --category KNOWN_BASELINE|KNOWN_DEAD_END|RELATED_PRIOR_ART --summary "..." [--lit-id <id>] [--source-ref "..."] [--artifact-path <path>]`: Register a literature or dead-end record.
 - `link-lit --exp-id <id> --lit-id <id>`: Link an experiment to a literature record (supports comma-separated or repeated `--lit-id`).
 - `add-edge --src <exp_id> --dst <exp_id> --relation EXTENDS|PIVOTS_FROM|CONTRADICTS|COMBINES [--rationale "..."]`: Add a lineage edge between experiments.
+- `add-lit-edge --src <lit_id> --dst <lit_id> --relation EXTENDS|CITES|CONTRADICTS|COMPLEMENTS [--rationale "..."]`: Idempotently add a typed edge between two literature records.
 - `finalize --exp-id <id> --status COMPLETED|ABORTED|FAILED [--tier-reached <int>] [--primary-score <float>] [--wall-clock-sec <float>] [--peak-vram-mb <float>] [--commit-hash <str>] [--diff-path <path>] [--telemetry-path <path>] [--error-log-path <path>]`: Record final benchmark results.
 - `search --query "..." [--scope all|experiments|literature] [--limit 20]`: Run FTS5 full-text search across experiments and literature.
-- `context --exp-id <id> [--hops 2]`: Retrieve up to N-hop bidirectional lineage neighborhood via recursive CTE plus linked literature.
+- `context --exp-id <id> [--hops 2] [--lit-hops 1] [--max-lit-nodes 12]`: Retrieve up to N-hop bidirectional experiment lineage neighborhood via recursive CTE, linked literature, and optional 1-hop `related_literature` + `literature_edges`.
+- `lit-context --lit-id <id> [--hops 1] [--max-nodes 15]`: Traverse `literature_edges` around a literature record via recursive CTE and return neighboring literature and linked experiments.
 - `get --exp-id <id>`: Fetch single experiment, direct edges, and linked literature.
 - `list [--status <status>] [--limit 100]`: List experiments ordered by recency.
 - `bind-session --exp-id <id> --session-id <sid>`: Bind `worker_session_id` to an experiment for `PreToolUse` / `Stop` enforcement.

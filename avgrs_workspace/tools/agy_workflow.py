@@ -74,8 +74,8 @@ async def run_agy(options):
         agent = AgentLoop(
             root, server, config, options, harness="agy-acp", child_env=child_env,
             pro_effort=options.pro_effort, flash_effort=options.flash_effort,
-            researcher_tools=("mcp_avgrs_search_experiments, mcp_avgrs_search_external_literature "
-                              "and mcp_avgrs_fetch_html_pages"),
+            researcher_tools=("mcp_avgrs_search_experiments, mcp_avgrs_get_literature_context, "
+                              "mcp_avgrs_search_external_literature and mcp_avgrs_fetch_html_pages"),
             worker_tools="mcp_avgrs_fetch_html_pages (non-PDF HTML documentation only)",
         )
         batch = create_role_batch(root, options, agent, harness="agy-acp",

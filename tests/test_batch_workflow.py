@@ -85,7 +85,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             await eval(compiled, runtime)
         return json.loads(output.getvalue())
 
-    def proposal(self, prompt, title, *, new_literature=None):
+    def proposal(self, prompt, title, *, new_literature=None, literature_links=None):
         slot = json.loads(re.search("^Assigned slot: (.+)$", prompt, re.MULTILINE)[1])
         return {
             "title": title,
@@ -97,6 +97,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "rationale": "Assigned research direction",
             "lit_ids": [],
             "new_literature": [] if new_literature is None else new_literature,
+            "literature_links": [] if literature_links is None else literature_links,
             "mechanism_tags": [],
         }
 
@@ -401,7 +402,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 current_recorder.get()("fixture-model", "Codex App Server", 10, 4)
                 return {"writeup_markdown": "# Recovered", "literature": [{
                     "title": "Finding", "category": "RELATED_PRIOR_ART", "summary": "One finding",
-                }]}
+                }], "literature_links": []}
 
             def release_thread(self, thread):
                 pass

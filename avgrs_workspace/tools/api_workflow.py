@@ -18,7 +18,13 @@ if TOOL_ROOT not in sys.path:
 
 from tools._common import load_config  # noqa: E402
 from tools.agent_loop import AgentLoop  # noqa: E402
-from tools.api_chat import OPENROUTER_BASE_URL, ApiChat, ApiError, endpoint_url  # noqa: E402
+from tools.api_chat import (  # noqa: E402
+    OPENROUTER_BASE_URL,
+    ApiChat,
+    ApiError,
+    endpoint_url,
+    normalize_provider_slugs,
+)
 from tools.workflow_cli import (  # noqa: E402
     ROLE_TIERS,
     add_batch_arguments,
@@ -73,6 +79,29 @@ def resolve_api_routes(config, options):
     return routes, models, efforts, tuple(name for name in configured_keys.values() if name)
 
 
+def resolve_api_providers(config, routes):
+    shared_ignore = normalize_provider_slugs(config.get("api_provider_ignore"), "config.yaml: api_provider_ignore")
+    configured_orders = role_config(config, "api_provider_order", allow_tiers=True)
+    parsed_orders = {
+        name: normalize_provider_slugs(values, f"config.yaml: api_provider_order.{name}")
+        for name, values in configured_orders.items()
+    }
+    providers = {}
+    for role, (base_url, _) in routes.items():
+        if base_url != OPENROUTER_BASE_URL:
+            providers[role] = ((), ())
+            continue
+        tier = ROLE_TIERS[role]
+        order = parsed_orders.get(role, parsed_orders.get(tier, ()))
+        if overlap := set(order) & set(shared_ignore):
+            raise ValueError(
+                f"config.yaml: api_provider_order.{role} overlaps api_provider_ignore: "
+                f"{', '.join(sorted(overlap))}"
+            )
+        providers[role] = (order, shared_ignore)
+    return providers
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     add_batch_arguments(parser)
@@ -82,7 +111,8 @@ def parse_args(argv=None):
     parser.add_argument("--zdr", action="store_true", help="Request OpenRouter zero-data-retention routing")
     parser.add_argument("--check-models", action="store_true", help="Only run the billable model capability checks")
     parser.add_argument("--max-tokens", type=int, help="Maximum output tokens per request (overrides api_max_tokens in config.yaml)")
-    parser.add_argument("--request-timeout-sec", type=float, default=120, help="Timeout per HTTP request")
+    parser.add_argument("--request-timeout-sec", type=float,
+                        help="Timeout per HTTP request in seconds (overrides api_request_timeout_sec in config.yaml)")
     options = parser.parse_args(argv)
     validate_batch_arguments(parser, options)
     if not (options.check_models or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
@@ -92,8 +122,19 @@ def parse_args(argv=None):
         options.max_tokens = config.get("api_max_tokens", 8192)
         if type(options.max_tokens) is not int or options.max_tokens <= 0:
             parser.error("config.yaml: api_max_tokens must be a positive integer")
+    if options.request_timeout_sec is None:
+        options.request_timeout_sec = config.get("api_request_timeout_sec", 300)
+        if (
+            isinstance(options.request_timeout_sec, bool)
+            or not isinstance(options.request_timeout_sec, (int, float))
+            or not math.isfinite(options.request_timeout_sec)
+            or options.request_timeout_sec <= 0
+        ):
+            parser.error("config.yaml: api_request_timeout_sec must be a positive finite number")
+        options.request_timeout_sec = float(options.request_timeout_sec)
     try:
         options.role_routes, options.role_models, options.role_efforts, options.configured_keys = resolve_api_routes(config, options)
+        options.role_providers = resolve_api_providers(config, options.role_routes)
     except ValueError as exc:
         parser.error(str(exc))
     options.base_url, options.api_key_env = next(iter(options.role_routes.values()))
@@ -123,6 +164,18 @@ async def run_api(options):
         result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
         return json.dumps(result)
 
+    def lit_context(lit_id, hops=1, max_nodes=15):
+        result = batch.cli(
+            "db_cli",
+            "lit-context",
+            f"--lit-id={lit_id}",
+            "--hops",
+            str(hops),
+            "--max-nodes",
+            str(max_nodes),
+        )
+        return json.dumps(result)
+
     def external_search(query, sources=None, limit=5):
         cmd = ["external_search", f"--query={query}", "--limit", str(limit)]
         if sources:
@@ -137,17 +190,22 @@ async def run_api(options):
         result = batch.cli(*cmd)
         return json.dumps(result)
 
+    role_providers = getattr(options, "role_providers", {})
     async with AsyncExitStack() as sessions:
         clients = {}
         role_clients = {}
         for role, route in options.role_routes.items():
-            if route not in clients:
+            order, ignore = role_providers.get(role, ((), ()))
+            client_key = (*route, order, ignore)
+            if client_key not in clients:
                 base_url, key_env = route
-                clients[route] = await sessions.enter_async_context(ApiChat(
+                clients[client_key] = await sessions.enter_async_context(ApiChat(
                     base_url, keys[key_env], search, external_search=external_search, fetch_html=fetch_html,
-                    zdr=options.zdr, max_tokens=options.max_tokens, timeout=options.request_timeout_sec,
+                    lit_context=lit_context, zdr=options.zdr, max_tokens=options.max_tokens,
+                    timeout=options.request_timeout_sec,
+                    provider_order=order, provider_ignore=ignore, allow_fallbacks=False,
                 ))
-            role_clients[role] = clients[route]
+            role_clients[role] = clients[client_key]
 
         async def check_models():
             log("Checking model capabilities with billable API requests")
@@ -157,7 +215,7 @@ async def run_api(options):
                 researcher = role == "researcher"
                 worker = role == "worker"
                 mode = "researcher" if researcher else "worker" if worker else "structured"
-                check = (options.role_routes[role], model, effort, mode)
+                check = (options.role_routes[role], role_providers.get(role, ((), ())), model, effort, mode)
                 try:
                     if researcher:
                         await client.check_research_tools(model, effort=effort)
@@ -186,7 +244,7 @@ async def run_api(options):
                 pro_effort=options.pro_effort,
                 flash_effort=options.flash_effort,
                 researcher_tools=(
-                    "search_experiments, search_external_literature, and "
+                    "search_experiments, get_literature_context, search_external_literature, and "
                     "fetch_html_pages (non-PDF HTML only, read-through cached)"
                 ),
                 worker_tools="fetch_html_pages (non-PDF HTML documentation only, read-through cached)",

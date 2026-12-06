@@ -3,10 +3,12 @@
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from avgrs_workspace.tools import db_cli, submit_benchmark, worktree_cli
+from avgrs_workspace.tools.agent_loop import AgentLoop
 
 
 @pytest.fixture
@@ -87,3 +89,37 @@ def test_missing_or_stale_approval_cannot_queue_a_research_job(tmp_path, candida
     assert not (tmp_path / "state" / "queue" / "pending" / "exp_test.json").exists()
     manual = submit_benchmark.submit_benchmark("exp_test", force=True, workspace_root=tmp_path)["job"]
     assert manual["commit_hash"] == newer["commit_hash"] and manual["approval_mode"] == "manual"
+
+
+def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
+    _, parent = candidate
+    db_cli.propose_experiment(
+        "Child", "Change the parent helper", parent="exp_test", exp_id="exp_child",
+        workspace_root=tmp_path,
+    )
+    child = worktree_cli.create_worktree(
+        "exp_child", base_ref=parent["commit_hash"], workspace_root=tmp_path,
+    )
+    helper = Path(child["worktree_path"]) / "src" / "helper.py"
+    helper.write_text("value = 3\n", encoding="utf-8")
+    diff = worktree_cli.export_diff("exp_child", commit=True, workspace_root=tmp_path)
+    parent_review = diff["parent_review"]
+    assert parent_review["exp_id"] == "exp_test"
+    assert parent_review["commit_hash"] == parent["commit_hash"]
+    parent_path = Path(parent_review["diff_path"])
+    assert "-value = 2\n+value = 3" in parent_path.read_text(encoding="utf-8")
+    assert "src/candidate.py" not in parent_path.read_text(encoding="utf-8")
+    assert "src/candidate.py" in Path(diff["diff_path"]).read_text(encoding="utf-8")
+    loop = AgentLoop(
+        tmp_path, None,
+        {"paths": {"workspace_dir": tmp_path / "workspace",
+                   "experiments_artifacts_dir": parent_path.parent.parent},
+         "max_worker_attempts": 1},
+        SimpleNamespace(pro_model="pro", flash_model="flash", agent_timeout_sec=10),
+    )
+    review_file = Path(diff["review_diff_path"]).name
+    context = {"exp_id": "exp_child", "review_file": review_file, "parent_review_file": parent_path.name}
+    for reused in (False, True):
+        files = loop.files_for_role("avgrs-verifier", context, reused=reused)
+        assert files[parent_path.name] == parent_path.read_text(encoding="utf-8")
+        assert files[review_file] == Path(diff["diff_path"]).read_text(encoding="utf-8")

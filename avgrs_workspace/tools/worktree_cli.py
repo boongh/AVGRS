@@ -39,6 +39,14 @@ def _run_git(repo_dir: Path, args: list[str], check: bool = True) -> subprocess.
     )
 
 
+def _source_diff(worktree: Path, *revisions: str) -> bytes:
+    return subprocess.run(
+        ["git", "-C", str(worktree), "--no-replace-objects", "diff", "--no-ext-diff",
+         "--no-textconv", *revisions, "--", "src/"],
+        capture_output=True, check=True,
+    ).stdout
+
+
 def create_worktree(
     exp_id: str,
     hypothesis_file: str | Path | None = None,
@@ -107,6 +115,12 @@ def create_worktree(
         ["rev-parse", "--verify", f"{base_ref}^{{commit}}"],
     ).stdout.strip()
     _run_git(workspace_dir, ["worktree", "add", "-b", branch, str(wt_path), base_commit])
+
+    base_smoke = workspace_dir / "tests" / "smoke_test.py"
+    if base_smoke.is_file():
+        wt_smoke = wt_path / "tests" / "smoke_test.py"
+        wt_smoke.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(base_smoke, wt_smoke)
 
     wt_hyp_path = wt_path / "HYPOTHESIS.md"
     wt_hyp_path.write_text(resolved_text, encoding="utf-8")
@@ -194,12 +208,7 @@ def export_diff(
 
     commit_hash = _run_git(wt_path, ["rev-parse", "HEAD"]).stdout.strip()
     revisions = [diff_base, commit_hash] if commit else [diff_base]
-    diff_proc = subprocess.run(
-        ["git", "-C", str(wt_path), "--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv",
-         *revisions, "--", "src/"],
-        capture_output=True, check=True,
-    )
-    diff_bytes = diff_proc.stdout
+    diff_bytes = _source_diff(wt_path, *revisions)
 
     target_out = (
         Path(out_path)
@@ -207,6 +216,7 @@ def export_diff(
         else resolve_path(cfg, "experiments_artifacts_dir") / exp_id / "candidate.diff"
     )
     target_out.parent.mkdir(parents=True, exist_ok=True)
+    parent_review = None
     with ExitStack() as stack:
         if db_path.is_file():
             conn = stack.enter_context(closing(get_connection(db_path=db_path)))
@@ -221,6 +231,29 @@ def export_diff(
                 "SELECT 1 FROM experiments WHERE exp_id=?", (exp_id,)
             ).fetchone():
                 raise ValueError(f"Experiment {exp_id} advanced during export; its exported revision is frozen")
+            if commit:
+                parent = conn.execute(
+                    """SELECT e.src_exp_id, x.commit_hash
+                       FROM edges e JOIN experiments x ON x.exp_id = e.src_exp_id
+                       WHERE e.dst_exp_id = ? ORDER BY e.id LIMIT 1""",
+                    (exp_id,),
+                ).fetchone()
+                if parent:
+                    parent_id, recorded_commit = parent
+                    parent_sha = None
+                    if recorded_commit:
+                        resolved = _run_git(
+                            wt_path, ["--no-replace-objects", "rev-parse", "--verify",
+                                      "--end-of-options", f"{recorded_commit}^{{commit}}"],
+                            check=False,
+                        )
+                        if resolved.returncode == 0:
+                            parent_sha = resolved.stdout.strip()
+                    parent_review = {
+                        "exp_id": parent_id,
+                        "commit_hash": parent_sha,
+                        "diff_path": None,
+                    }
         staging = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=target_out.parent)))
         temp_diff = staging / "export.diff"
         review_path = None
@@ -229,6 +262,14 @@ def export_diff(
             review_path = target_out.with_name(f"candidate-{hashlib.sha256(diff_bytes).hexdigest()}.diff")
             temp_diff.write_bytes(diff_bytes)
             temp_diff.replace(review_path)
+            if parent_review and parent_review["commit_hash"]:
+                parent_diff = _source_diff(wt_path, parent_review["commit_hash"], commit_hash)
+                parent_path = target_out.with_name(
+                    f"parent-{hashlib.sha256(parent_diff).hexdigest()}.diff"
+                )
+                temp_diff.write_bytes(parent_diff)
+                temp_diff.replace(parent_path)
+                parent_review["diff_path"] = str(parent_path.resolve())
         temp_diff.write_bytes(diff_bytes)
         temp_diff.replace(target_out)
 
@@ -236,6 +277,7 @@ def export_diff(
         "exp_id": exp_id,
         "diff_path": str(target_out.resolve()),
         "review_diff_path": str(review_path.resolve()) if review_path else None,
+        "parent_review": parent_review,
         "commit_hash": commit_hash,
         "bytes": len(diff_bytes),
         "has_changes": bool(diff_bytes.strip()),

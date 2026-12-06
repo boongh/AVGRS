@@ -25,7 +25,7 @@ class SelectorTests(unittest.TestCase):
         self.exp_count = 0
         self.lit_count = 0
 
-    def experiment(self, title, *, tier=1, score=0.5, status="COMPLETED", parent=None, verified=True):
+    def experiment(self, title, *, tier=1, score=0.5, status="COMPLETED", parent=None, relation="EXTENDS", verified=True):
         self.exp_count += 1
         exp_id = f"exp_{self.exp_count:04d}"
         with self.conn:
@@ -38,14 +38,15 @@ class SelectorTests(unittest.TestCase):
             if parent is not None:
                 self.conn.execute(
                     """INSERT INTO edges (src_exp_id, dst_exp_id, relation, created_at)
-                       VALUES (?, ?, 'EXTENDS', CURRENT_TIMESTAMP)""",
-                    (parent, exp_id),
+                       VALUES (?, ?, ?, CURRENT_TIMESTAMP)""",
+                    (parent, exp_id, relation),
                 )
         if status == "COMPLETED" and verified:
             sources = {1: "mnist", 2: "cifar10", 3: "cifar100"}
             telemetry = {
                 "experiment_id": exp_id, "status": status, "benchmark_mode": "real", "tier_reached": tier,
                 "primary_score": score,
+                "composite_score": round((tier - 1) + score, 6),
                 "tiers": {f"tier{i}": {"data_source": sources[i], "primary_score": score,
                                        "pass_threshold": 0.5, "epochs_per_task": 1} for i in range(1, tier + 1)},
             }
@@ -240,6 +241,58 @@ class SelectorTests(unittest.TestCase):
         self.experiment("Another root", tier=1, score=0.5)
         pair_next = self.select(2)
         self.assertNotEqual(pair_next[1]["directive"], pair[1]["directive"])
+
+    def test_revives_failed_experiments_every_eight_total_ranked_farthest_first(self):
+        root = self.experiment("Root", tier=1, score=0.4)
+        best = self.experiment("Best", tier=3, score=0.9, parent=root)
+        hop1_failed = self.experiment("Near failed", status="FAILED", parent=best)
+        other_child = self.experiment("Other child", tier=2, score=0.6, parent=root)
+        hop3_failed = self.experiment("Far connected failed", status="IMPL_FAILED", parent=other_child)
+        self.experiment("Filler 1", tier=1, score=0.5, parent=other_child)
+        disconnected_failed = self.experiment("Disconnected failed", status="FAILED")
+
+        # Only 7 experiments total: revival slot is not due yet.
+        self.assertNotIn("REVIVE_FAILED", [slot["strategy"] for slot in self.select(4)])
+
+        # 8th experiment triggers the first revival milestone.
+        self.experiment("Filler 2", tier=1, score=0.5, parent=root)
+
+        # Disconnected failed node is farthest (infinite graph distance) from best.
+        slots_4 = self.select(4)
+        self.assertEqual(
+            [slot["strategy"] for slot in slots_4],
+            ["EXPLOIT", "EXPLORE_UCB", "REVIVE_FAILED", "NOVEL_ROOT"],
+        )
+        self.assertEqual(slots_4[2]["primary_exp_id"], disconnected_failed)
+        self.assertEqual(slots_4[2]["relation"], "PIVOTS_FROM")
+
+        # Check batch sizes 1, 2, 3 at the milestone.
+        self.assertEqual([slot["strategy"] for slot in self.select(1)], ["EXPLOIT"])
+        self.assertEqual([slot["strategy"] for slot in self.select(2)], ["EXPLOIT", "REVIVE_FAILED"])
+        self.assertEqual([slot["strategy"] for slot in self.select(3)], ["EXPLOIT", "REVIVE_FAILED", "NOVEL_ROOT"])
+
+        # Registering the revived experiment satisfies the first milestone (8..15).
+        self.experiment("Revived disconnected", tier=2, score=0.7, parent=disconnected_failed, relation="PIVOTS_FROM")
+        self.assertNotIn("REVIVE_FAILED", [slot["strategy"] for slot in self.select(4)])
+
+        # Reach 16 experiments total to trigger the second revival milestone.
+        while self.exp_count < 16:
+            self.experiment(f"Milestone filler {self.exp_count}", tier=1, score=0.3, parent=root)
+
+        # Among remaining connected failed nodes, hop3_failed (dist 3 from best) beats hop1_failed (dist 1).
+        second_revival = [slot for slot in self.select(4) if slot["strategy"] == "REVIVE_FAILED"]
+        self.assertEqual(len(second_revival), 1)
+        self.assertEqual(second_revival[0]["primary_exp_id"], hop3_failed)
+        self.assertEqual(second_revival[0]["relation"], "PIVOTS_FROM")
+
+        # Reviving hop3_failed and reaching 24 experiments selects hop1_failed next.
+        self.experiment("Revived hop3", tier=2, score=0.6, parent=hop3_failed, relation="PIVOTS_FROM")
+        while self.exp_count < 24:
+            self.experiment(f"Milestone filler {self.exp_count}", tier=1, score=0.3, parent=root)
+
+        third_revival = [slot for slot in self.select(4) if slot["strategy"] == "REVIVE_FAILED"]
+        self.assertEqual(len(third_revival), 1)
+        self.assertEqual(third_revival[0]["primary_exp_id"], hop1_failed)
 
 
 if __name__ == "__main__":

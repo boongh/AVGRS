@@ -102,11 +102,21 @@ function mix(a, b, t) {
   return `rgb(${pa.map((v, i) => Math.round(v + (pb[i] - v) * t)).join(",")})`;
 }
 
+function rankScore(e) {
+  if (!e?.real) return null;
+  if (e.composite_score != null) return e.composite_score;
+  const tier = e.tier_reached != null && e.tier_reached > 0 ? e.tier_reached : 1;
+  return (tier - 1) + e.primary_score;
+}
+
 /* ---------- model ---------- */
 function buildModel(data) {
-  const exps = (data.experiments || []).map((e) => Object.assign({}, e, {
-    real: e.primary_score != null && e.benchmark_mode !== "synthetic" && e.status !== "SYNTHETIC",
-  }));
+  const exps = (data.experiments || []).map((e) => {
+    const real = e.primary_score != null && e.benchmark_mode !== "synthetic" && e.status !== "SYNTHETIC";
+    const row = Object.assign({}, e, { real });
+    row.rank_score = rankScore(row);
+    return row;
+  });
   const expById = new Map(exps.map((e) => [e.exp_id, e]));
   const parents = new Map();
   const children = new Map();
@@ -128,10 +138,10 @@ function buildModel(data) {
   let bestId = data.database?.best_exp_id || null;
   if (!bestId) {
     let best = null;
-    exps.forEach((e) => { if (e.real && (!best || e.primary_score > best.primary_score)) best = e; });
+    exps.forEach((e) => { if (e.real && (!best || e.rank_score > best.rank_score)) best = e; });
     bestId = best?.exp_id || null;
   }
-  const realScores = exps.filter((e) => e.real).map((e) => e.primary_score);
+  const realScores = exps.filter((e) => e.real).map((e) => e.rank_score);
   return {
     data, exps, expById, edges, parents, children, bestId,
     linked: new Set(linked),
@@ -163,7 +173,7 @@ function gainOverParent(m, id) {
   const pid = primaryParent(m, id);
   const p = pid && m.expById.get(pid);
   if (!e?.real || !p?.real) return null;
-  return { parent: pid, delta: e.primary_score - p.primary_score };
+  return { parent: pid, delta: e.rank_score - p.rank_score };
 }
 function setFocus(id) {
   focus = id;
@@ -329,7 +339,7 @@ function buildGraph(box, m, sig) {
   });
 
   const span = m.scoreMax - m.scoreMin || 1;
-  const radius = (id) => { const e = m.expById.get(id); if (!e) return 6; return e.real ? 7 + ((e.primary_score - m.scoreMin) / span) * 8 : 8; };
+  const radius = (id) => { const e = m.expById.get(id); if (!e) return 6; return e.real ? 7 + ((e.rank_score - m.scoreMin) / span) * 8 : 8; };
   const ext = (id) => {
     const rad = radius(id);
     const isBest = id === m.bestId;
@@ -386,7 +396,7 @@ function buildGraph(box, m, sig) {
   root.append(baseLayer, hiLayer);
 
   const nodeLayer = svgEl("g");
-  const lerpFill = (e) => mix(COL.tealDim, COL.tealHi, (e.primary_score - m.scoreMin) / span);
+  const lerpFill = (e) => mix(COL.tealDim, COL.tealHi, (e.rank_score - m.scoreMin) / span);
   G.nodes = new Map();
   const drawOrder = ids.filter((id) => id !== m.bestId).concat(ids.includes(m.bestId) ? [m.bestId] : []);
   for (const id of drawOrder) {
@@ -632,16 +642,16 @@ function renderInspector() {
   if (!fam.sib.size) sibSec.append(el("div", "av-muted", (m.parents.get(fid) || []).length ? "No other experiments share this parent." : "This experiment has no recorded parent."));
   else {
     const list = el("div", "av-sibs");
-    const scores = ranked.filter((x) => x.real).map((x) => x.primary_score);
+    const scores = ranked.filter((x) => x.real).map((x) => x.rank_score);
     const lo = Math.min(...scores) - 0.01, hi = Math.max(...scores);
     ranked.forEach((s) => {
       const row = el("button", `av-sib${s.exp_id === fid ? " is-focus" : ""}`);
       row.type = "button";
       row.title = s.title || "";
       const bar = el("span", "av-sib-bar"); const fill = el("i");
-      fill.style.width = s.real && hi > lo ? `${Math.max(4, ((s.primary_score - lo) / (hi - lo)) * 100)}%` : "0";
+      fill.style.width = s.real && hi > lo ? `${Math.max(4, ((s.rank_score - lo) / (hi - lo)) * 100)}%` : "0";
       bar.append(fill);
-      row.append(el("span", "av-sib-id", s.exp_id), bar, el("span", "av-sib-val", s.real ? fmt4(s.primary_score) : label(s.status)));
+      row.append(el("span", "av-sib-id", s.exp_id), bar, el("span", "av-sib-val", s.real ? `T${s.tier_reached || 1} ${fmt4(s.primary_score)}` : label(s.status)));
       row.addEventListener("click", () => setFocus(s.exp_id));
       list.append(row);
     });
@@ -1074,7 +1084,7 @@ function renderExperiments() {
       const score = el("td", "num");
       if (e.real) {
         const wrap = el("span", "av-score"); const bar = el("i"); const s = el("s");
-        s.style.width = `${Math.max(4, ((e.primary_score - m.scoreMin) / span) * 100)}%`;
+        s.style.width = `${Math.max(4, ((e.rank_score - m.scoreMin) / span) * 100)}%`;
         if (e.exp_id === m.bestId) { s.style.background = COL.gold; score.style.color = COL.gold; }
         bar.append(s); wrap.append(bar, el("span", null, fmt4(e.primary_score))); score.append(wrap);
       } else score.textContent = "—";
@@ -1143,7 +1153,14 @@ function renderLiterature() {
       } else title = el("span", "av-lit-title", item.title || item.lit_id);
       const foot = el("div", "av-lit-foot");
       ids.forEach((id) => foot.append(idChip(id, fid)));
-      foot.append(el("span", null, [ids.length ? null : "Unlinked synthesis note", item.has_cached_text && "cached", item.age_sec != null && `${duration(item.age_sec)} ago`].filter(Boolean).join(" · ")));
+      const litEdges = item.linked_lit_edges || [];
+      litEdges.forEach((edge) => {
+        const arrow = edge.direction === "out" ? "→" : "←";
+        const chip = el("span", "av-lit-id", `${arrow} ${label(edge.relation)} ${edge.lit_id}`);
+        if (edge.rationale) chip.title = edge.rationale;
+        foot.append(chip);
+      });
+      foot.append(el("span", null, [ids.length || litEdges.length ? null : "Unlinked synthesis note", item.has_cached_text && "cached", item.age_sec != null && `${duration(item.age_sec)} ago`].filter(Boolean).join(" · ")));
       card.append(head, title);
       if (item.summary) card.append(el("p", "av-lit-sum", item.summary));
       card.append(foot);
