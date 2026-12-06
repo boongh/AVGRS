@@ -238,7 +238,9 @@ class AgyAcp:
         frontmatter = {
             "name": "avgrs-acp", "description": "AVGRS role with scoped evidence tools",
             "model": "flash" if worker else "pro", "mainAgent": True, "subagent": False,
-            "tools": scoped_tools or ["ask_permission"], "commandExecutionPolicy": "off",
+            # Frontmatter `tools` only accepts built-in native tools; MCP tools are
+            # injected dynamically from the `avgrs` server passed in session/new.
+            "tools": ["ask_permission"], "commandExecutionPolicy": "off",
         }
         profile = agents / "avgrs-acp.md"
         if not profile.exists():
@@ -260,7 +262,7 @@ class AgyAcp:
             stderr=asyncio.subprocess.PIPE, limit=MAX_MESSAGE_BYTES,
             start_new_session=os.name == "posix",
         )
-        allowed = set(scoped_tools) | {f"avgrs/{name}" for name in names}
+        allowed = set(scoped_tools) | {f"avgrs/{name}" for name in names} | set(names)
         session = AcpSession(process, allowed)
         try:
             await session.start(cwd, model)

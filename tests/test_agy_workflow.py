@@ -28,7 +28,8 @@ def send(**message):
 
 agent = Path(".agents/agents/avgrs-acp.md").read_text(encoding="utf-8")
 assert 'commandExecutionPolicy: "off"' in agent
-assert "mcp_avgrs_fetch_html_pages" in agent
+assert 'tools: ["ask_permission"]' in agent
+assert "mcp_avgrs_fetch_html_pages" not in agent
 config = json.loads(Path(".agents/mcp_config.json").read_text())
 assert config["mcpServers"]["avgrs"]["enabledTools"] == ["fetch_html_pages"]
 turn = 0
