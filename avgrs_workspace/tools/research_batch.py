@@ -774,6 +774,24 @@ class ResearchBatch:
                     f"Review the revised diff {review_path} for commit {commit_hash} against "
                     f"the hypothesis and prior feedback (iteration {iteration}/{MAX_VERIFICATION_ITERATIONS})."
                 )
+            parent_review = diff.get("parent_review")
+            parent_diff_path = None
+            if parent_review:
+                parent_id = parent_review["exp_id"]
+                parent_sha = parent_review["commit_hash"]
+                if parent_sha:
+                    parent_diff_path = Path(parent_review["diff_path"])
+                    verify_prompt += (
+                        f"\nPrimary experiment parent {parent_id} is pinned at Git commit {parent_sha}. "
+                        f"Use {parent_diff_path} to identify the source changes from that parent "
+                        f"to {commit_hash}. The candidate diff is the cumulative export against "
+                        "the workspace baseline."
+                    )
+                else:
+                    verify_prompt += (
+                        f"\nPrimary experiment parent {parent_id} has no resolvable Git revision "
+                        "for this review. The candidate diff is against the workspace baseline."
+                    )
             review, error = await self.call_agent(
                 "avgrs-verifier",
                 f"Verifier {exp_id}",
@@ -782,6 +800,7 @@ class ResearchBatch:
                 verify_prompt,
                 exp_id=exp_id,
                 review_file=review_path.name,
+                parent_review_file=parent_diff_path.name if parent_diff_path else None,
                 iteration=iteration,
                 keep_session=keep_session,
             )
@@ -799,6 +818,12 @@ class ResearchBatch:
                 "reason": error or reason,
                 "iteration": iteration,
             }
+            if parent_review:
+                decision["parent_review"] = {
+                    "exp_id": parent_review["exp_id"],
+                    "commit_hash": parent_review["commit_hash"],
+                    "review_file": parent_diff_path.name if parent_diff_path else None,
+                }
             record = self.artifact(exp_id, "verification.json")
             with tempfile.TemporaryDirectory(dir=record.parent) as staging:
                 temp_record = Path(staging) / "verification.json"

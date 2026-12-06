@@ -220,8 +220,11 @@ class AgentLoop:
         exp_id = context["exp_id"]
         if role == "avgrs-verifier":
             review_file = context["review_file"]
+            review_files = (review_file,)
+            if parent_review_file := context.get("parent_review_file"):
+                review_files += (parent_review_file,)
             if reused:
-                return self.experiment_artifacts(exp_id, (review_file,), require=(review_file,))
+                return self.experiment_artifacts(exp_id, review_files, require=review_files)
             snapshots = {}
             source = self.paths["workspace_dir"] / "src"
             if source.is_dir():
@@ -229,7 +232,8 @@ class AgentLoop:
                     content = read_snapshot(source / name, source, optional=True)
                     if content is not None:
                         snapshots[f"baseline/{name}"] = content
-            artifacts = self.experiment_artifacts(exp_id, ("HYPOTHESIS.md", review_file), require=("HYPOTHESIS.md", review_file))
+            names = ("HYPOTHESIS.md", *review_files)
+            artifacts = self.experiment_artifacts(exp_id, names, require=names)
             snapshots.update(artifacts)
             return snapshots
         return self.experiment_artifacts(
