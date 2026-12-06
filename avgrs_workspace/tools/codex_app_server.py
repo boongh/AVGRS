@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import os
+import signal
 
 from ._common import AgentError as CodexError
 from .token_stats import count, current_recorder
@@ -224,6 +225,7 @@ class CodexAppServer:
                 "-c", "plugins={}",
                 cwd=self.cwd, env=env, limit=4 * 1024 * 1024,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                start_new_session=os.name == "posix",
             )
             self.reader = asyncio.create_task(self.read_messages())
             await self.request("initialize", {
@@ -252,10 +254,16 @@ class CodexAppServer:
                 self.process.stdin.close()
                 try:
                     await asyncio.wait_for(self.process.wait(), 3)
-                except TimeoutError:
+                except (TimeoutError, asyncio.CancelledError) as exc:
                     with contextlib.suppress(ProcessLookupError):
-                        self.process.kill()
-                    await self.process.wait()
+                        if os.name == "posix":
+                            os.killpg(self.process.pid, signal.SIGKILL)
+                        else:
+                            self.process.kill()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self.process.wait(), 2)
+                    if isinstance(exc, asyncio.CancelledError):
+                        raise
         finally:
             if self.reader:
                 self.reader.cancel()

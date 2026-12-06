@@ -7,11 +7,12 @@ import inspect
 import json
 import os
 import re
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path, PurePosixPath
 
 from tools._common import AgentError
@@ -329,14 +330,20 @@ class AgentLoop:
             cwd=self.root, env={**self.child_env, "AVGRS_WORKSPACE": str(self.root), "PYTHONIOENCODING": "utf-8"},
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=os.name == "posix",
         )
         payload = {"role": "avgrs-worker", "session_id": session_id, "exp_id": exp_id}
         try:
             stdout, _ = await process.communicate(json.dumps(payload).encode())
         except asyncio.CancelledError:
             if process.returncode is None:
-                process.kill()
-                await process.wait()
+                with suppress(ProcessLookupError):
+                    if os.name == "posix":
+                        os.killpg(process.pid, signal.SIGKILL)
+                    else:
+                        process.kill()
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(process.wait(), 2)
             raise
         if process.returncode not in {0, 2}:
             raise AgentError(f"Worker Stop gate exited with code {process.returncode}")

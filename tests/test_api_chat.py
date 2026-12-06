@@ -84,10 +84,38 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("tools", body)
                 if endpoint == OPENROUTER:
                     self.assertIs(body["provider"]["require_parameters"], True)
+                    self.assertIs(body["provider"]["allow_fallbacks"], False)
                     self.assertIs(body["provider"]["zdr"], True)
                 else:
                     self.assertNotIn("provider", body)
                     self.assertNotIn("session_id", body)
+
+    async def test_openrouter_provider_order_ignore_and_no_fallbacks(self):
+        requests = []
+
+        def handler(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json=completion('{"approved":true}'))
+
+        async with chat(
+            handler,
+            provider_order=["azure", "google-vertex/global", "azure"],
+            provider_ignore=["relace", "wafer", "relace"],
+        ) as session:
+            self.assertEqual(await review(session), {"approved": True})
+        (body,) = requests
+        self.assertEqual(body["provider"], {
+            "require_parameters": True,
+            "allow_fallbacks": False,
+            "order": ["azure", "google-vertex/global"],
+            "ignore": ["relace", "wafer"],
+        })
+        with self.assertRaisesRegex(ValueError, "OpenRouter"):
+            ApiChat("https://models.example.org/v1", KEY, Mock(), provider_ignore=["relace"])
+        with self.assertRaisesRegex(ValueError, "both order and ignore"):
+            ApiChat(OPENROUTER, KEY, Mock(), provider_order=["azure", "relace"], provider_ignore=["relace"])
+        with self.assertRaisesRegex(ValueError, "Invalid provider slug"):
+            ApiChat(OPENROUTER, KEY, Mock(), provider_order=["bad slug"])
 
     async def test_openrouter_sessions_are_scoped_to_threads(self):
         sessions = []
@@ -167,7 +195,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         def handler(req):
             body = json.loads(req.content)
             requests.append(body)
-            if body.get("tools"):
+            if body.get("tools") and body.get("tool_choice") != "none":
                 call_id = f"call-{len(requests)}"
                 reply = completion(None, finish="tool_calls", tool_calls=[{
                     "id": call_id, "type": "function",
@@ -184,10 +212,62 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             session.release_thread(thread)
         self.assertEqual(result, {"approved": True})
         self.assertEqual(len(requests), 6)
-        self.assertTrue(all(req.get("tools") for req in requests[:-1]))
-        self.assertNotIn("tools", requests[-1])
+        self.assertTrue(all(req["tools"] == requests[0]["tools"] for req in requests))
+        self.assertTrue(all("tool_choice" not in req for req in requests[:-1]))
+        self.assertEqual(requests[-1]["tool_choice"], "none")
         self.assertTrue(all(req["response_format"]["json_schema"]["schema"] == VERDICT for req in requests))
         self.assertEqual(search.call_count, 5)
+
+    async def test_worker_tool_round_cap_and_preflight_use_tool_choice_none(self):
+        requests = []
+
+        def handler(req):
+            body = json.loads(req.content)
+            requests.append(body)
+            if body.get("tools") and body.get("tool_choice") != "none":
+                call_id = f"doc-{len(requests)}"
+                reply = completion(None, finish="tool_calls", tool_calls=[{
+                    "id": call_id, "type": "function",
+                    "function": {"name": "fetch_html_pages", "arguments": '{"urls":["https://example.org/doc"]}'},
+                }])
+            elif "ok" in body["response_format"]["json_schema"]["schema"]["properties"]:
+                reply = completion('{"ok":true}')
+            else:
+                reply = completion('{"approved":true}')
+            return httpx.Response(200, json=reply)
+
+        fetch_html = Mock(return_value="doc body")
+        async with chat(handler, fetch_html=fetch_html) as session:
+            await session.check_structured_output("worker-model", worker=True)
+            await session.check_structured_output("research-model", researcher=True)
+            await session.check_structured_output("verifier-model")
+            thread = await session.start_thread("Work.", "worker-model", worker=True)
+            result = await session.run_turn(thread, "Implement.", VERDICT, None)
+            session.release_thread(thread)
+
+        self.assertEqual(result, {"approved": True})
+        worker_probe, research_probe, verifier_probe, *worker_turns = requests
+        self.assertEqual(worker_probe["tool_choice"], "none")
+        self.assertEqual(len(worker_probe["tools"]), 1)
+        self.assertEqual(research_probe["tool_choice"], "none")
+        self.assertTrue(research_probe["tools"])
+        self.assertNotIn("tool_choice", verifier_probe)
+        self.assertNotIn("tools", verifier_probe)
+        self.assertEqual(len(worker_turns), 4)
+        self.assertTrue(all(req["tools"] == worker_turns[0]["tools"] for req in worker_turns))
+        self.assertTrue(all("tool_choice" not in req for req in worker_turns[:-1]))
+        self.assertEqual(worker_turns[-1]["tool_choice"], "none")
+        self.assertEqual(fetch_html.call_count, 3)
+
+        def reject_tool_choice(req):
+            body = json.loads(req.content)
+            if body.get("tool_choice") == "none":
+                return httpx.Response(400, json={"error": {"message": "tool_choice unsupported"}})
+            return httpx.Response(200, json=completion('{"ok":true}'))
+
+        async with chat(reject_tool_choice, fetch_html=fetch_html) as session:
+            with self.assertRaisesRegex(ApiError, "HTTP 400"):
+                await session.check_structured_output("worker-model", worker=True)
 
     async def test_capability_probe_checks_research_tools_with_structured_output(self):
         requests = []

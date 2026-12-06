@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -117,6 +118,61 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(CodexError, "requires ChatGPT OAuth"):
                 async with CodexAppServer("fake-codex", scratch, lambda query: ""):
                     self.fail("API-key authentication must not start a batch")
+
+    async def test_close_terminates_process_group_when_grandchild_holds_stdout_open(self):
+        hanging_server = (
+            "import json, subprocess, sys, time\n"
+            "from pathlib import Path\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "Path(sys.argv[1]).write_text(str(child.pid), encoding='utf-8')\n"
+            "for line in sys.stdin:\n"
+            "    msg = json.loads(line)\n"
+            "    method = msg.get('method')\n"
+            "    if method == 'initialize':\n"
+            "        print(json.dumps({'id': msg['id'], 'result': {}}), flush=True)\n"
+            "    elif method == 'account/read':\n"
+            "        print(json.dumps({'id': msg['id'], 'result': {'account': {'type': 'chatgpt'}}}), flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        start_process = asyncio.create_subprocess_exec
+
+        with tempfile.TemporaryDirectory() as scratch:
+            pid_file = Path(scratch) / "grandchild.pid"
+
+            async def subprocess_override(*_args, **kwargs):
+                return await start_process(
+                    sys.executable, "-u", "-c", hanging_server, str(pid_file), **kwargs,
+                )
+
+            with patch.object(asyncio, "create_subprocess_exec", side_effect=subprocess_override):
+                async def enter_and_exit():
+                    async with CodexAppServer("fake-codex", scratch, lambda query: ""):
+                        pass
+
+                await asyncio.wait_for(enter_and_exit(), 6)
+
+            grandchild_pid = int(pid_file.read_text(encoding="utf-8"))
+            if os.name == "posix":
+                def is_alive(pid):
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return False
+                    stat_path = Path(f"/proc/{pid}/stat")
+                    if stat_path.is_file():
+                        try:
+                            state = stat_path.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+                            return state not in {"Z", "X"}
+                        except (OSError, IndexError):
+                            return False
+                    return True
+
+                for _ in range(20):
+                    if not is_alive(grandchild_pid):
+                        break
+                    await asyncio.sleep(0.05)
+                else:
+                    self.fail(f"Grandchild process {grandchild_pid} survived CodexAppServer.close()")
 
 
 class WorkerLoopTests(unittest.IsolatedAsyncioTestCase):

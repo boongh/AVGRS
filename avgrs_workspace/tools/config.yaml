@@ -38,10 +38,18 @@ agy_models:
     synthesizer: null
 
 api_models:
-    researcher: "openai/gpt-6.2-sol"
+    researcher: "google/gemini-4-neon"
     worker: "deepseek/deepseek-v4.1-flash-1017"
-    verifier: "openai/gpt-6.2-sol"
-    synthesizer: "openai/gpt-6.2-sol"
+    verifier: "google/gemini-4-hydrogen"
+    synthesizer: "google/gemini-4-neon"
+
+# Shared by Codex, Antigravity, and the API. Null uses the backend default.
+# Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
+reasoning_effort:
+    researcher: high
+    worker: high
+    verifier: medium
+    synthesizer: high
 
 api_base_urls:
     researcher: https://openrouter.ai/api/v1
@@ -53,16 +61,97 @@ api_base_urls:
 api_key_envs:
     researcher: OPENROUTER_API_KEY
     worker: OPENROUTER_API_KEY
-    verifier: GEMINI_API_KEY
+    verifier: OPENROUTER_API_KEY
     synthesizer: OPENROUTER_API_KEY
 
-# Shared by Codex, Antigravity, and the API. Null uses the backend default.
-# Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
-reasoning_effort:
-    researcher: high
-    worker: high
-    verifier: medium
-    synthesizer: high
+# OpenRouter provider routing (allow_fallbacks is enforced false).
+# Shared ignore list: poor-caching hosts, quantized (fp4/mxfp4/nvfp4) providers,
+# tools+json_schema-incompatible hosts, and premium fast/priority tiers.
+api_provider_ignore:
+    - relace
+    - wafer
+    - reka
+    - sail-research
+    - ambient
+    - pearl-research
+    - chutes
+    - io-net
+    - darkbloom
+    - akashml
+    - morph
+    - inceptron/fp4
+    - nebius/fp4
+    - deepinfra/fp4
+    - modal/fp4
+    - crusoe/fp4
+    - makora/fp4
+    - pareto-inference/mxfp4
+    - pareto-inference/nvfp4
+    - cohere/fp4
+    - cohere/nvfp4
+    - particle-ai/nvfp4
+    - coreweave/nvfp4
+    - inference-net/fp4
+    - inference-net/mxfp4
+    - featherless
+    - baseten
+    - openai/fast
+    - openai/ultrafast
+    - google-vertex/global/priority
+    - google-ai-studio/priority
+
+# Per-role OpenRouter provider priority order (cheap cache first, native precision only,
+# flex tiers allowed, hyperscalers included).
+api_provider_order:
+    researcher:
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - google-vertex/global
+        - google-ai-studio
+        - openai
+        - amazon-bedrock/global
+        - amazon-bedrock
+        - anthropic
+    worker:
+        - pareto-inference/fp8
+        - tenstorrent/fp8
+        - deepinfra/fp8/flex
+        - cohere/fp8
+        - streamlake/fp8
+        - deepinfra/fp8
+        - near-ai/fp8
+        - fireworks/flex
+        - deepseek
+        - digitalocean
+        - google-vertex/global
+        - z-ai/fp8
+        - primeintellect/flex
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - amazon-bedrock/global
+        - openai
+    verifier:
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - google-vertex/global
+        - google-ai-studio
+        - openai
+        - amazon-bedrock/global
+        - amazon-bedrock
+        - anthropic
+    synthesizer:
+        - google-ai-studio/flex
+        - openai/flex
+        - azure
+        - google-vertex/global
+        - google-ai-studio
+        - openai
+        - amazon-bedrock/global
+        - amazon-bedrock
+        - anthropic
 
 # Maximum output tokens per API request. Override with --max-tokens.
 api_max_tokens: 16384

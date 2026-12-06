@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -280,13 +281,45 @@ def read_queries(message):
     return {ident: args["query"] for ident, (_, args) in calls.items()}
 
 
+PROVIDER_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+
+
+def normalize_provider_slugs(values, label):
+    if values is None:
+        return ()
+    if not isinstance(values, (list, tuple)):
+        raise ValueError(f"{label} must be a list of provider slugs")
+    cleaned = []
+    seen = set()
+    for item in values:
+        if not isinstance(item, str):
+            raise ValueError(f"{label} entries must be non-empty strings")
+        slug = item.strip()
+        if not slug or not PROVIDER_SLUG.fullmatch(slug):
+            raise ValueError(f"Invalid provider slug in {label}: {item!r}")
+        if slug not in seen:
+            seen.add(slug)
+            cleaned.append(slug)
+    return tuple(cleaned)
+
+
 class ApiChat:
     def __init__(self, base_url, api_key, search, *, external_search=None, fetch_html=None,
-                 lit_context=None, zdr=False, max_tokens=8192, timeout=120.0):
+                 lit_context=None, zdr=False, max_tokens=8192, timeout=120.0,
+                 provider_order=(), provider_ignore=(), allow_fallbacks=False):
         self.base_url = endpoint_url(base_url)
         self.is_openrouter = self.base_url == OPENROUTER_BASE_URL
+        self.provider_order = normalize_provider_slugs(provider_order, "provider_order")
+        self.provider_ignore = normalize_provider_slugs(provider_ignore, "provider_ignore")
+        if type(allow_fallbacks) is not bool:
+            raise ValueError("allow_fallbacks must be a boolean")
+        self.allow_fallbacks = allow_fallbacks
         if zdr and not self.is_openrouter:
             raise ValueError("Zero data retention routing requires the OpenRouter endpoint")
+        if (self.provider_order or self.provider_ignore) and not self.is_openrouter:
+            raise ValueError("Provider routing preferences require the OpenRouter endpoint")
+        if overlap := set(self.provider_order) & set(self.provider_ignore):
+            raise ValueError(f"Providers cannot appear in both order and ignore: {', '.join(sorted(overlap))}")
         if not api_key or not api_key.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in api_key):
             raise ValueError("Expected a nonempty API key containing visible ASCII characters")
         if type(max_tokens) is not int or max_tokens <= 0 or not math.isfinite(timeout) or timeout <= 0:
@@ -374,9 +407,14 @@ class ApiChat:
                 body["reasoning"] = {"effort": effort}
             if session_id is not None:
                 body["session_id"] = session_id
-            body["provider"] = {"require_parameters": True}
+            provider = {"require_parameters": True, "allow_fallbacks": self.allow_fallbacks}
+            if self.provider_order:
+                provider["order"] = list(self.provider_order)
+            if self.provider_ignore:
+                provider["ignore"] = list(self.provider_ignore)
             if self.zdr:
-                body["provider"]["zdr"] = True
+                provider["zdr"] = True
+            body["provider"] = provider
         elif effort is not None:
             body["reasoning_effort"] = effort
         raw = await self._post(body)
@@ -489,18 +527,27 @@ class ApiChat:
         return evidence
 
     async def _structured(self, model, messages, schema, *, session_id=None, effort=None,
-                          tools=(), max_tool_rounds=MAX_WORKER_TOOL_ROUNDS, execute_tools=True):
+                          tools=(), max_tool_rounds=MAX_WORKER_TOOL_ROUNDS, execute_tools=True,
+                          tool_choice=None):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
         allowed_names = {tool["function"]["name"] for tool in tools}
         rounds = max_tool_rounds if tools and execute_tools else 0
         for tool_round in range(rounds + 1):
-            # After the lookup budget, require the model to finish with the evidence it has.
-            tool_options = {"tools": list(tools)} if tools and (not execute_tools or tool_round < max_tool_rounds) else {}
+            # After the lookup budget, keep tools in the payload (preserving the KV-cache prefix)
+            # and force a direct structured answer via tool_choice="none".
+            if tools:
+                tool_options = {"tools": list(tools)}
+                if tool_choice is not None:
+                    tool_options["tool_choice"] = tool_choice
+                elif execute_tools and tool_round >= max_tool_rounds:
+                    tool_options["tool_choice"] = "none"
+            else:
+                tool_options = {}
             reply = await self._completion(
                 model, messages, session_id=session_id, effort=effort,
                 response_format={"type": "json_schema", "json_schema": format_spec}, **tool_options,
             )
-            if not reply.get("tool_calls") or not tool_options or not execute_tools:
+            if not reply.get("tool_calls") or not tools or not execute_tools or tool_options.get("tool_choice") == "none":
                 break
             await self._append_tool_results(messages, reply, allowed_names)
         if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
@@ -567,6 +614,7 @@ class ApiChat:
         _, answer = await self._structured(
             model, [{"role": "user", "content": "Return ok as true without calling a tool."}],
             schema, effort=effort, tools=tools, execute_tools=False,
+            tool_choice="none" if tools else None,
         )
         if not isinstance(answer, dict) or answer.keys() != {"ok"} or answer["ok"] is not True:
             raise ApiError("Model failed the structured output probe")
