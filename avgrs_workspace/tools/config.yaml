@@ -46,14 +46,14 @@ agy_models:
 api_models:
     researcher: "google/gemini-4-neon"
     worker: "deepseek/deepseek-v4.1-flash-1017"
-    verifier: "google/gemini-4-hydrogen"
+    verifier: "openai/gpt-6.2-sol"
     synthesizer: "google/gemini-4-neon"
 
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
     researcher: high
-    worker: high
+    worker: medium
     verifier: low
     synthesizer: medium
 
@@ -120,14 +120,14 @@ api_provider_order:
         - amazon-bedrock
         - anthropic
     worker:
-        - pareto-inference/fp8
-        - tenstorrent/fp8
         - deepinfra/fp8/flex
+        - tenstorrent/fp8
         - cohere/fp8
+        - fireworks/flex
+        - pareto-inference/fp8
         - streamlake/fp8
         - deepinfra/fp8
         - near-ai/fp8
-        - fireworks/flex
         - deepseek
         - digitalocean
         - google-vertex/global

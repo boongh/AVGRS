@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from ipaddress import ip_address
+from itertools import count
 
 import httpx
 
@@ -20,8 +21,8 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_TOOLS_PER_ROUND = 8
 MAX_TOOL_CALLS_PER_REPLY = 32
-MAX_RESEARCHER_TOOL_ROUNDS = 5
-MAX_WORKER_TOOL_ROUNDS = 3
+MAX_RESEARCHER_TOOL_ROUNDS = 99999
+MAX_WORKER_TOOL_ROUNDS = 9999
 MAX_SEARCH_CHARS = 16_000
 MAX_TOOL_CHARS = 100_000
 HTTP_ERRORS = {
@@ -150,7 +151,7 @@ def retry_delay(header, attempt):
                 delay = (
                     parsedate_to_datetime(header) - datetime.now(UTC)
                 ).total_seconds()
-            except ValueError, TypeError, OverflowError:
+            except (ValueError, TypeError, OverflowError):
                 delay = None
         if delay is not None and math.isfinite(delay):
             if delay > 30:
@@ -600,7 +601,7 @@ class ApiChat:
         if name == "search_experiments":
             try:
                 result = await asyncio.to_thread(self.search, args["query"])
-            except OSError, RuntimeError, ValueError:
+            except (OSError, RuntimeError, ValueError):
                 result = "Local experiment search failed."
             limit = MAX_SEARCH_CHARS
             entry = {"query": args["query"]}
@@ -612,7 +613,7 @@ class ApiChat:
                     hops=args.get("hops", 1),
                     max_nodes=args.get("max_nodes", 15),
                 )
-            except OSError, RuntimeError, ValueError:
+            except (OSError, RuntimeError, ValueError):
                 result = "Local literature graph lookup failed."
             limit = MAX_SEARCH_CHARS
             entry = {"tool": name, "lit_id": args["lit_id"]}
@@ -624,7 +625,7 @@ class ApiChat:
                     sources=args.get("sources"),
                     limit=args.get("limit", 5),
                 )
-            except OSError, RuntimeError, ValueError:
+            except (OSError, RuntimeError, ValueError):
                 result = "External literature search failed."
             limit = MAX_TOOL_CHARS
             entry = {"tool": name, "query": args["query"]}
@@ -635,7 +636,7 @@ class ApiChat:
                     args["urls"],
                     max_chars=args.get("max_chars"),
                 )
-            except OSError, RuntimeError, ValueError:
+            except (OSError, RuntimeError, ValueError):
                 result = "HTML page fetch failed."
             limit = MAX_TOOL_CHARS
             entry = {"tool": name, "urls": args["urls"]}
@@ -694,7 +695,7 @@ class ApiChat:
         tool_options = {"tools": list(tools)} if tools else {}
         if tools and tool_choice is not None:
             tool_options["tool_choice"] = tool_choice
-        for tool_round in range(rounds + 1):
+        for tool_round in count():
             reply = await self._completion(
                 model,
                 messages,
@@ -710,7 +711,7 @@ class ApiChat:
                 or tool_options.get("tool_choice") == "none"
             ):
                 break
-            if tool_round == max_tool_rounds:
+            if tool_round >= rounds:
                 # Model ignored the budget nudge; enforce termination with tool_choice="none".
                 reply = await self._completion(
                     model,
@@ -726,7 +727,7 @@ class ApiChat:
                 messages,
                 reply,
                 allowed_names,
-                final_round=tool_round == max_tool_rounds - 1,
+                final_round=math.isfinite(rounds) and tool_round == rounds - 1,
             )
         if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
             raise ApiError("Expected a structured answer")
