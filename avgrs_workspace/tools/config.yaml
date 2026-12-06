@@ -24,6 +24,12 @@ container_runtime: docker
 gpu_image: avgrs-gpu-bench:latest
 default_max_tier: 3
 
+# Maximum output tokens per API request. Override with --max-tokens.
+api_max_tokens: 32768
+
+# HTTP timeout per API request in seconds. Override with --request-timeout-sec.
+api_request_timeout_sec: 300
+
 codex_models:
     researcher: gpt-6.2-sol
     worker: gpt-6.1-terra
@@ -46,7 +52,7 @@ api_models:
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
-    researcher: medium
+    researcher: high
     worker: high
     verifier: low
     synthesizer: medium
@@ -152,9 +158,3 @@ api_provider_order:
         - amazon-bedrock/global
         - amazon-bedrock
         - anthropic
-
-# Maximum output tokens per API request. Override with --max-tokens.
-api_max_tokens: 16384
-
-# HTTP timeout per API request in seconds. Override with --request-timeout-sec.
-api_request_timeout_sec: 300
