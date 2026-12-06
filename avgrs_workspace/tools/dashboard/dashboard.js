@@ -544,8 +544,8 @@ function renderFocusSelect() {
   const sel = byId("focus-select");
   const m = model;
   const fid = focusId(m);
-  const top = m.exps.filter((e) => e.real).sort((a, b) => b.primary_score - a.primary_score).slice(0, 12);
-  const opts = top.map((e) => new Option(`${e.exp_id === m.bestId ? "★ " : ""}${e.exp_id} · ${fmt4(e.primary_score)}`, e.exp_id));
+  const top = m.exps.filter((e) => e.real).sort(betterFirst).slice(0, 12);
+  const opts = top.map((e) => new Option(`${e.exp_id === m.bestId ? "★ " : ""}${e.exp_id} · T${tierOf(e)} · ${fmt4(e.primary_score)}`, e.exp_id));
   if (fid && !top.some((e) => e.exp_id === fid)) opts.push(new Option(fid, fid));
   const key = opts.map((o) => o.value + o.text).join("|");
   if (sel.dataset.key !== key) { sel.replaceChildren(...opts); sel.dataset.key = key; }
@@ -626,7 +626,7 @@ function renderInspector() {
   const fam = family(m, fid);
   const sibSec = el("div");
   const group = [e, ...[...fam.sib].map((id) => m.expById.get(id)).filter(Boolean)];
-  const ranked = group.slice().sort((a, b) => (b.real ? b.primary_score : -Infinity) - (a.real ? a.primary_score : -Infinity));
+  const ranked = group.slice().sort(betterFirst);
   const rank = ranked.findIndex((x) => x.exp_id === fid) + 1;
   sibSec.append(el("div", "av-sec", fam.sib.size ? `Siblings · #${rank} of ${group.length} from ${(m.parents.get(fid) || []).join(" + ")}` : "Siblings"));
   if (!fam.sib.size) sibSec.append(el("div", "av-muted", (m.parents.get(fid) || []).length ? "No other experiments share this parent." : "This experiment has no recorded parent."));
@@ -679,35 +679,76 @@ function renderInspector() {
 }
 
 /* ---------- score over time ---------- */
+/* Rank like the server: highest tier reached first, then score. */
+const tierOf = (e) => Number(e.tier_reached) || 0;
+const betterFirst = (a, b) => (Number(!!b.real) - Number(!!a.real)) || (tierOf(b) - tierOf(a)) || ((b.real ? b.primary_score : 0) - (a.real ? a.primary_score : 0));
+function tierDot(dot, tier, color) {
+  // Tier 3 and up filled, tier 2 a ring, tier 1 or none a small hollow dot.
+  if (tier >= 3) { dot.style.fill = color; dot.style.stroke = COL.ink; dot.style.strokeWidth = "1.5px"; return 5; }
+  if (tier === 2) { dot.style.fill = COL.ink; dot.style.stroke = color; dot.style.strokeWidth = "1.8px"; return 4.5; }
+  dot.style.fill = COL.ink; dot.style.stroke = color; dot.style.strokeWidth = "1.2px"; return 3;
+}
+function tierLine(line, tier, maxTier) {
+  line.style.stroke = COL.gold;
+  line.style.strokeWidth = `${tier >= maxTier ? 1.8 : 1.4}px`;
+  line.style.strokeOpacity = tier >= maxTier ? 1 : 0.7;
+  if (tier < maxTier) line.setAttribute("stroke-dasharray", tier === maxTier - 1 ? "5 4" : "2 4");
+}
+function renderChartLegend() {
+  const box = byId("progress-legend");
+  if (box.childElementCount) return;
+  const item = (draw, text) => {
+    const s = el("span");
+    const svg = svgEl("svg", { width: 26, height: 12 });
+    draw(svg);
+    s.append(svg, text);
+    return s;
+  };
+  const dot = (tier) => (svg) => { const c = svgEl("circle", { cx: 13, cy: 6 }); svg.append(c); c.setAttribute("r", tierDot(c, tier, COL.teal)); };
+  const line = (tier) => (svg) => { const l = svgEl("line", { x1: 1, x2: 25, y1: 6, y2: 6 }); svg.append(l); tierLine(l, tier, 3); };
+  box.replaceChildren(item(dot(3), "Tier 3"), item(dot(2), "Tier 2"), item(dot(1), "Tier 1"),
+    item(line(3), "Best so far"), item(line(2), "Best so far, held by a lower tier"));
+}
+
 const C = { sig: null, dots: [], root: null, tip: null };
 function renderProgress() {
   const box = byId("progress");
+  renderChartLegend();
   const rows = model.exps.filter((e) => e.real && e.created_at_epoch != null).sort((a, b) => a.created_at_epoch - b.created_at_epoch);
   if (!rows.length) {
     C.sig = null;
     const msg = el("div", "av-empty"); msg.append(el("strong", null, "No scored experiments yet"), el("span", null, "Completed benchmarks will plot here."));
     box.replaceChildren(msg);
+    byId("best-changes-wrap").hidden = true;
     return;
   }
-  const W = Math.max(box.clientWidth || 0, 280), H = 236;
-  const sig = `${W}|${model.bestId}|${rows.map((r) => `${r.exp_id}:${r.primary_score}:${r.created_at_epoch}`).join(",")}`;
+  const W = Math.max(box.clientWidth || 0, 280), H = 260;
+  const sig = `${W}|${model.bestId}|${rows.map((r) => `${r.exp_id}:${r.primary_score}:${tierOf(r)}:${r.created_at_epoch}`).join(",")}`;
   if (sig !== C.sig) {
-    let best = -Infinity;
-    rows.forEach((r) => { best = Math.max(best, r.primary_score); r._best = best; });
-    const m = { t: 16, r: 18, b: 28, l: 56 };
+    // Best so far, tier first then score, one segment per experiment that held it.
+    let champ = null;
+    const segs = [];
+    rows.forEach((r) => {
+      if (!champ || tierOf(r) > tierOf(champ) || (tierOf(r) === tierOf(champ) && r.primary_score > champ.primary_score)) {
+        const prev = segs[segs.length - 1];
+        if (prev) prev.t1 = r.created_at_epoch;
+        segs.push({ e: r, tier: tierOf(r), score: r.primary_score, t0: r.created_at_epoch, t1: null, prev: prev || null });
+        champ = r;
+      }
+      r._champ = champ;
+    });
+    const maxTier = Math.max(...rows.map(tierOf));
+    const m = { t: 30, r: 18, b: 28, l: 56 };
     const t0 = rows[0].created_at_epoch, t1 = rows[rows.length - 1].created_at_epoch;
     const tpad = (t1 - t0) * 0.03 || 1800;
-    const x = (t) => m.l + ((t - (t0 - tpad)) / ((t1 + tpad) - (t0 - tpad))) * (W - m.l - m.r);
+    const xMax = t1 + tpad;
+    segs[segs.length - 1].t1 = xMax;
+    const x = (t) => m.l + ((t - (t0 - tpad)) / (xMax - (t0 - tpad))) * (W - m.l - m.r);
     const lo = Math.min(...rows.map((r) => r.primary_score)), hi = Math.max(...rows.map((r) => r.primary_score));
     const pad = (hi - lo) * 0.12 || 0.01;
     const y = (v) => H - m.b - ((v - (lo - pad)) / ((hi + pad) - (lo - pad))) * (H - m.b - m.t);
-    const root = svgEl("svg", { width: W, height: H, role: "img", "aria-label": "Score of each scored experiment over time, with the best score so far as a step line." });
-    const area = svgEl("linearGradient", { id: "av-area", x1: 0, x2: 0, y1: 0, y2: 1 });
-    area.append(svgEl("stop", { offset: "0%", "stop-color": COL.gold, "stop-opacity": 0.14 }),
-      svgEl("stop", { offset: "100%", "stop-color": COL.gold, "stop-opacity": 0 }));
-    const areaDefs = svgEl("defs");
-    areaDefs.append(area);
-    root.append(areaDefs);
+    const root = svgEl("svg", { width: W, height: H, role: "img",
+      "aria-label": "Score of each scored experiment over time, by tier reached, with the best so far ranked by tier then score." });
     for (let i = 0; i <= 4; i++) {
       const v = (lo - pad) + (((hi + pad) - (lo - pad)) * i) / 4;
       root.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "rgba(255,255,255,0.045)" }));
@@ -716,48 +757,84 @@ function renderProgress() {
     const long = (t1 - t0) > 86400;
     const ticks = Math.max(1, Math.floor((W - m.l - m.r) / (long ? 170 : 110)));
     for (let i = 0; i <= ticks; i++) {
-      const t = (t0 - tpad) + (((t1 + tpad) - (t0 - tpad)) * i) / ticks;
+      const t = (t0 - tpad) + ((xMax - (t0 - tpad)) * i) / ticks;
       const half = long ? 52 : 24;
       const lab = svgEl("text", { x: Math.min(Math.max(x(t), m.l + half), W - m.r - half), y: H - 8, "text-anchor": "middle", class: "ax" });
       lab.textContent = (long ? dayTime : timeOnly).format(t * 1000);
       root.append(lab);
     }
-    let step = `M${x(rows[0].created_at_epoch)},${y(rows[0]._best)}`;
-    rows.slice(1).forEach((r, i) => { step += ` H${x(r.created_at_epoch)} V${y(r._best)}`; void i; });
-    step += ` H${W - m.r}`;
-    root.append(svgEl("path", { d: `${step} V${H - m.b} H${x(rows[0].created_at_epoch)} Z`, fill: "url(#av-area)" }));
-    root.append(svgEl("path", { d: step, fill: "none", stroke: COL.gold, "stroke-width": 1.6 }));
+    const lineLayer = svgEl("g");
+    segs.forEach((s) => {
+      if (s.prev) lineLayer.append(svgEl("line", { x1: x(s.t0), x2: x(s.t0), y1: y(s.prev.score), y2: y(s.score), stroke: COL.gold, "stroke-width": 1.2, "stroke-opacity": 0.6 }));
+      const seg = svgEl("line", { x1: x(s.t0), x2: x(s.t1), y1: y(s.score), y2: y(s.score) });
+      tierLine(seg, s.tier, maxTier);
+      lineLayer.append(seg);
+      if (s.prev && s.tier > s.prev.tier && W >= 520) {
+        const note = svgEl("text", { class: "tier-note", x: Math.min(x(s.t0) + 6, W - m.r - 150), y: Math.max(12, Math.min(y(s.score), y(s.prev.score)) - 8) });
+        note.textContent = `Tier ${s.tier} takes over${s.score < s.prev.score ? ", score drops" : ""}`;
+        lineLayer.append(note);
+      }
+    });
+    root.append(lineLayer);
     const tip = el("div", "av-tip"); tip.hidden = true;
+    const champs = new Set(segs.map((s) => s.e.exp_id));
     C.dots = rows.map((r) => {
-      const dot = svgEl("circle", { class: "dot", cx: x(r.created_at_epoch), cy: y(r.primary_score), r: 4, stroke: COL.ink, "stroke-width": 1.5 });
+      const dot = svgEl("circle", { class: "dot", cx: x(r.created_at_epoch), cy: y(r.primary_score), r: 4 });
       dot.addEventListener("mouseenter", () => {
-        const head = el("div", "av-tip-id"); head.append(el("span", null, r.exp_id), el("span", null, fmt4(r.primary_score)));
-        const row = el("div", "av-tip-row"); row.append(el("span", null, "Best so far"), el("span", null, fmt4(r._best)));
-        tip.replaceChildren(head, el("div", "av-tip-title", r.title || ""), row);
+        const head = el("div", "av-tip-id"); head.append(el("span", null, r.exp_id), el("span", null, `Tier ${tierOf(r)}`));
+        const row = (k, v) => { const d = el("div", "av-tip-row"); d.append(el("span", null, k), el("span", null, v)); return d; };
+        tip.replaceChildren(head, el("div", "av-tip-title", r.title || ""), row("Score", fmt4(r.primary_score)),
+          row("Best so far", `${r._champ.exp_id} · tier ${tierOf(r._champ)} · ${fmt4(r._champ.primary_score)}`));
         tip.hidden = false;
         tip.style.left = `${Math.min(Math.max(4, x(r.created_at_epoch) + 12), W - 252)}px`;
-        tip.style.top = `${Math.max(4, y(r.primary_score) - 76)}px`;
+        tip.style.top = `${Math.max(4, y(r.primary_score) - 96)}px`;
       });
       dot.addEventListener("mouseleave", () => { tip.hidden = true; });
       dot.addEventListener("click", () => setFocus(r.exp_id));
       root.append(dot);
-      return { dot, id: r.exp_id };
+      return { dot, id: r.exp_id, tier: tierOf(r), champ: champs.has(r.exp_id) };
     });
     C.sig = sig; C.root = root;
     box.replaceChildren(root, tip);
+    renderBestChanges(segs);
   }
   applyChartFocus();
 }
+function renderBestChanges(segs) {
+  const wrap = byId("best-changes-wrap");
+  const list = byId("best-changes");
+  wrap.hidden = segs.length < 2;
+  list.replaceChildren(...segs.slice().reverse().slice(0, 9).map((s) => {
+    const li = el("li", "av-change");
+    li.tabIndex = 0;
+    const d = new Date(s.t0 * 1000);
+    const when = el("span", "av-change-when");
+    when.append(new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(d), document.createElement("br"), timeOnly.format(d));
+    const who = el("span", "av-change-who");
+    who.append(el("code", null, s.e.exp_id), s.prev ? ` replaced ${s.prev.e.exp_id}` : " first scored", el("span", `av-tier${s.tier >= 3 ? " top" : ""}`, `Tier ${s.tier}`));
+    const why = el("span", "av-change-why");
+    if (!s.prev) why.append(`Score ${fmt4(s.score)}`);
+    else {
+      const delta = s.score - s.prev.score;
+      why.append(s.tier > s.prev.tier ? `Reached tier ${s.tier}, up from ${s.prev.tier}. Score ` : `Higher score at tier ${s.tier}: `,
+        el("span", delta >= 0 ? "up" : "down", signed4(delta)));
+    }
+    li.append(when, who, why);
+    const go = () => setFocus(s.e.exp_id);
+    li.addEventListener("click", go);
+    li.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });
+    return li;
+  }));
+}
 function applyChartFocus() {
   if (!C.sig || !model) return;
-  const m = model;
   const fid = focusId(model);
   const fam = family(model, fid);
-  for (const { dot, id } of C.dots) {
+  for (const { dot, id, tier, champ } of C.dots) {
     const isBest = id === model.bestId;
-    const fill = isBest ? COL.gold : id === fid ? COL.fg : fam.sib.has(id) ? COL.violet : fam.anc.has(id) ? COL.teal : "#3f4650";
-    const r = isBest || id === fid ? 6 : fam.sib.has(id) ? 5 : 4;
-    dot.style.fill = fill;
+    const color = isBest ? COL.gold : id === fid ? COL.fg : fam.sib.has(id) ? COL.violet : fam.anc.has(id) ? COL.teal : champ ? COL.muted : "#4a525d";
+    const base = tierDot(dot, tier, color);
+    const r = base + (isBest || id === fid ? 1.5 : fam.sib.has(id) ? 0.8 : 0);
     dot.style.r = `${r}px`;
     // No DOM reordering here: moving the dot would cancel its transition and make it jump.
   }

@@ -91,8 +91,13 @@
         </aside>
 
         <article class="av-card" aria-labelledby="progress-title">
-          <div class="av-card-head"><div><h2 class="av-h2" id="progress-title">Score over time</h2><p class="av-sub">Every scored experiment by when it was created. The gold line is the best score so far. Synthetic runs are left out.</p></div></div>
+          <div class="av-card-head"><div><h2 class="av-h2" id="progress-title">Score over time</h2><p class="av-sub">The gold line is the best experiment so far, ranked by tier reached first and score second, the same rule as the best score above. It steps down when an experiment reaches a higher tier with a lower score. Synthetic runs are left out.</p></div></div>
+          <div class="av-chart-legend" id="progress-legend" aria-hidden="true"></div>
           <div class="av-chart" id="progress"><div class="av-empty"><strong>Loading…</strong></div></div>
+          <div class="av-changes-wrap" id="best-changes-wrap" hidden>
+            <h3 class="av-h3">How the best changed</h3>
+            <ol class="av-changes" id="best-changes"></ol>
+          </div>
         </article>
 
         <aside class="av-card av-side" aria-labelledby="swarm-title">

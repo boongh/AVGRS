@@ -16,53 +16,53 @@ heartbeat_ttl_sec: 120
 vram_cap_fraction: 0.25
 min_steps_per_sec: 1.0
 tier_timeout_sec:
-    1: 120
-    2: 300
-    3: 600
+  1: 120
+  2: 300
+  3: 600
 
 container_runtime: docker
 gpu_image: avgrs-gpu-bench:latest
 default_max_tier: 3
 
 codex_models:
-    researcher: gpt-6.2-sol
-    worker: gpt-6.1-terra
-    verifier: gpt-6.2-sol
-    synthesizer: gpt-6.2-sol
+  researcher: gpt-6.2-sol
+  worker: gpt-6.1-terra
+  verifier: gpt-6.2-sol
+  synthesizer: gpt-6.2-sol
 
 # ACP model IDs or advertised labels. Null uses the Antigravity agent's tier.
 agy_models:
-    researcher: null
-    worker: null
-    verifier: null
-    synthesizer: null
+  researcher: null
+  worker: null
+  verifier: null
+  synthesizer: null
 
 api_models:
-    researcher: "openai/gpt-6.2-sol"
-    worker: "deepseek/deepseek-v4.1-flash-1017"
-    verifier: "openai/gpt-6.2-sol"
-    synthesizer: "openai/gpt-6.2-sol"
+  researcher: "openai/gpt-6.2-sol"
+  worker: "deepseek/deepseek-v4.1-flash-1017"
+  verifier: "openai/gpt-6.2-sol"
+  synthesizer: "openai/gpt-6.2-sol"
 
 api_base_urls:
-    researcher: https://openrouter.ai/api/v1
-    worker: https://openrouter.ai/api/v1
-    verifier: https://openrouter.ai/api/v1
-    synthesizer: https://openrouter.ai/api/v1
+  researcher: https://openrouter.ai/api/v1
+  worker: https://openrouter.ai/api/v1
+  verifier: https://openrouter.ai/api/v1
+  synthesizer: https://openrouter.ai/api/v1
 
 # Environment variable names. OpenRouter defaults to OPENROUTER_API_KEY.
 api_key_envs:
-    researcher: OPENROUTER_API_KEY
-    worker: OPENROUTER_API_KEY
-    verifier: GEMINI_API_KEY
-    synthesizer: OPENROUTER_API_KEY
+  researcher: null
+  worker: null
+  verifier: null
+  synthesizer: null
 
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
-    researcher: medium
-    worker: high
-    verifier: medium
-    synthesizer: medium
+  researcher: medium
+  worker: high
+  verifier: medium
+  synthesizer: medium
 
 # Maximum output tokens per API request. Override with --max-tokens.
 api_max_tokens: 16384
