@@ -43,6 +43,9 @@ for line in sys.stdin:
         assert message["params"]["clientCapabilities"] == {}
         result = {"protocolVersion": 1}
     elif method == "session/new":
+        servers = message["params"]["mcpServers"]
+        assert len(servers) == 1 and servers[0]["name"] == "avgrs"
+        assert servers[0]["args"][-1] == "worker" and servers[0]["env"] == []
         result = {"sessionId": "worker-thread", "models": {
             "currentModelId": "default", "availableModels": [{"modelId": "test-model", "name": "Test Model"}],
         }, "configOptions": [effort_config]}
@@ -184,6 +187,12 @@ class AntigravityWorkflowTests(unittest.IsolatedAsyncioTestCase):
             _extract_acp_json('Summary:\n```json\n{"ok": true}\n```'),
             {"ok": True},
         )
+        self.assertEqual(
+            _extract_acp_json('Here is {not json} and the JSON:\n{"outer": {"inner": 1}}\nThanks!'),
+            {"outer": {"inner": 1}},
+        )
+        with self.assertRaisesRegex(Exception, "got: 'plain refusal'"):
+            _extract_acp_json("plain refusal")
         with self.assertRaisesRegex(Exception, "empty response"):
             _extract_acp_json("   ")
 

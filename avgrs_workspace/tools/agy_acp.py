@@ -19,7 +19,7 @@ from tools.agy_mcp import role_tools
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 RESULT_START = "<avgrs_result>"
 RESULT_END = "</avgrs_result>"
-_FENCE_RE = re.compile(r"```(?:json)?\s*\n(.*?)\n```", re.DOTALL | re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
 def _strip_code_fence(text: str) -> str:
@@ -31,8 +31,15 @@ def _strip_code_fence(text: str) -> str:
     return stripped
 
 
+def _response_preview(text: str) -> str:
+    collapsed = " ".join(text.split())
+    if len(collapsed) <= 320:
+        return collapsed
+    return f"{collapsed[:200]} ... {collapsed[-100:]}"
+
+
 def _extract_acp_json(text: str):
-    """Extract a JSON value from raw text, <avgrs_result> tags, or markdown code fences."""
+    """Extract a JSON value from raw text, <avgrs_result> tags, markdown fences, or prose."""
     stripped = text.strip()
     if not stripped:
         raise AgentError("Antigravity returned an empty response")
@@ -55,7 +62,29 @@ def _extract_acp_json(text: str):
             return json.loads(block.strip())
         except ValueError:
             continue
-    raise AgentError(f"Expected valid JSON inside {RESULT_START}...{RESULT_END} tags")
+    # Fallback: scan forward for the last top-level valid JSON object embedded in prose.
+    decoder = json.JSONDecoder()
+    last_obj = None
+    pos = 0
+    while True:
+        idx = text.find("{", pos)
+        if idx == -1:
+            break
+        try:
+            value, end = decoder.raw_decode(text, idx)
+            if isinstance(value, dict):
+                last_obj = value
+                pos = end
+                continue
+        except ValueError:
+            pass
+        pos = idx + 1
+    if last_obj is not None:
+        return last_obj
+    raise AgentError(
+        f"Expected valid JSON inside {RESULT_START}...{RESULT_END} tags "
+        f"(got: {_response_preview(text)!r})"
+    )
 
 
 class AcpSession:
@@ -136,14 +165,14 @@ class AcpSession:
                 raise AgentError(f"Antigravity {method} returned an invalid result")
             return result
 
-    async def start(self, cwd, model):
+    async def start(self, cwd, model, mcp_servers=()):
         initialized = await self.request("initialize", {
             "protocolVersion": 1, "clientCapabilities": {},
             "clientInfo": {"name": "avgrs", "version": "1.0"},
         })
         if initialized.get("protocolVersion") != 1:
             raise AgentError("Antigravity did not negotiate ACP v1")
-        self.settings = await self.request("session/new", {"cwd": str(cwd), "mcpServers": []})
+        self.settings = await self.request("session/new", {"cwd": str(cwd), "mcpServers": list(mcp_servers)})
         self.session_id = self.settings.get("sessionId")
         if not isinstance(self.session_id, str) or not self.session_id.strip():
             raise AgentError("Antigravity did not return an ACP session ID")
@@ -248,14 +277,20 @@ class AgyAcp:
                 "---\n" + "\n".join(f"{k}: {json.dumps(v)}" for k, v in frontmatter.items())
                 + f"\n---\n\n{instructions}\n", encoding="utf-8",
             )
+        mcp_script = str(Path(__file__).with_name("agy_mcp.py").resolve())
+        mcp_args = [mcp_script, str(self.workspace), role]
         mcp_config = agents.parent / "mcp_config.json"
         if names and not mcp_config.exists():
             config = {"mcpServers": {"avgrs": {
                 "command": sys.executable,
-                "args": [str(Path(__file__).with_name("agy_mcp.py").resolve()), str(self.workspace), role],
+                "args": mcp_args,
                 "enabledTools": names, "tools": {name: {"eager": True} for name in names},
             }}}
             mcp_config.write_text(json.dumps(config), encoding="utf-8")
+        mcp_servers = (
+            [{"name": "avgrs", "command": sys.executable, "args": mcp_args, "env": []}]
+            if names else []
+        )
         process = await asyncio.create_subprocess_exec(
             self.executable, "acp", "--agent", "avgrs-acp", "--sandbox", cwd=cwd,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -265,7 +300,7 @@ class AgyAcp:
         allowed = set(scoped_tools) | {f"avgrs/{name}" for name in names} | set(names)
         session = AcpSession(process, allowed)
         try:
-            await session.start(cwd, model)
+            await session.start(cwd, model, mcp_servers=mcp_servers)
             if session.session_id in self.sessions:
                 raise AgentError("Antigravity duplicated an active ACP session ID")
         except BaseException:
