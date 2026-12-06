@@ -55,12 +55,19 @@ def validate_answer(value, schema, path="answer"):
     types = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
     expected = schema["type"]
     if not any(type(value) is types[kind] for kind in ([expected] if isinstance(expected, str) else expected)):
-        raise AgentError(f"{path} has the wrong JSON type")
+        raise AgentError(f"{path} has the wrong JSON type (expected {expected}, got {type(value).__name__})")
     if "enum" in schema and value not in schema["enum"]:
-        raise AgentError(f"{path} is not an allowed value")
+        raise AgentError(f"{path} is not an allowed value (expected one of {schema['enum']})")
     if "properties" in schema:
-        if value.keys() != schema["properties"].keys():
-            raise AgentError(f"{path} has missing or unexpected fields")
+        missing = sorted(schema["properties"].keys() - value.keys())
+        unexpected = sorted(value.keys() - schema["properties"].keys())
+        if missing or unexpected:
+            parts = []
+            if missing:
+                parts.append(f"missing {missing}")
+            if unexpected:
+                parts.append(f"unexpected {unexpected}")
+            raise AgentError(f"{path} has missing or unexpected fields ({'; '.join(parts)})")
         for key, child in schema["properties"].items():
             validate_answer(value[key], child, f"{path}.{key}")
     if "items" in schema:
