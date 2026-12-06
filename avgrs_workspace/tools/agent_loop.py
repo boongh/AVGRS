@@ -132,6 +132,20 @@ class AgentLoop:
         self.role_efforts = getattr(options, "role_efforts", {})
         self.max_attempts = int(config["max_worker_attempts"])
         self.timeout = options.agent_timeout_sec
+        self._persistent_threads = {}
+
+    async def _release_thread(self, server, thread_id):
+        closing = server.release_thread(thread_id)
+        if inspect.isawaitable(closing):
+            await closing
+
+    async def release_experiment_sessions(self, exp_id):
+        """Release any persistent worker or verifier threads kept for an experiment's revision loop."""
+        for role_name in ("worker", "verifier"):
+            entry = self._persistent_threads.pop((role_name, exp_id), None)
+            if entry is not None:
+                server, thread_id = entry
+                await self._release_thread(server, thread_id)
 
     def role_instructions(self, role):
         path = self.root / ".agents" / "agents" / f"{role.removeprefix('avgrs-')}.md"
@@ -159,7 +173,7 @@ class AgentLoop:
         return {name: read_snapshot(directory / name, directory, optional=name not in require)
                 for name in names}
 
-    def files_for_role(self, role, context):
+    def files_for_role(self, role, context, *, reused=False):
         if role == "avgrs-researcher":
             source = self.paths["workspace_dir"] / "src"
             return {
@@ -172,8 +186,19 @@ class AgentLoop:
             }
         exp_id = context["exp_id"]
         if role == "avgrs-verifier":
-            names = ("HYPOTHESIS.md", context["review_file"])
-            return self.experiment_artifacts(exp_id, names, require=names)
+            review_file = context["review_file"]
+            if reused:
+                return self.experiment_artifacts(exp_id, (review_file,), require=(review_file,))
+            snapshots = {}
+            source = self.paths["workspace_dir"] / "src"
+            if source.is_dir():
+                for name in ("interface.py", "candidate.py"):
+                    content = read_snapshot(source / name, source, optional=True)
+                    if content is not None:
+                        snapshots[f"baseline/{name}"] = content
+            artifacts = self.experiment_artifacts(exp_id, ("HYPOTHESIS.md", review_file), require=("HYPOTHESIS.md", review_file))
+            snapshots.update(artifacts)
+            return snapshots
         return self.experiment_artifacts(
             exp_id, ("HYPOTHESIS.md", "candidate.diff", "telemetry.json", "error.log"),
         )
@@ -187,47 +212,81 @@ class AgentLoop:
         instructions = self.role_instructions(type_name)
         researcher = type_name == "avgrs-researcher"
         worker = type_name == "avgrs-worker"
-        if worker:
+        if researcher:
+            instructions += (
+                " Before returning your final JSON proposal, use your available search tools to check "
+                "relevant local experiments and external literature (making at most 4 tool calls per reply). "
+                "When your search is complete, return the proposal directly in the requested JSON schema."
+            )
+        elif worker:
             instructions += (
                 " Implement the supplied hypothesis within the assigned worktree. "
                 "Return files changed in this turn as complete UTF-8 Python source, "
                 "with forward-slash paths under src/. Leave src/interface.py and tests untouched. "
                 "AVGRS applies those edits and returns test feedback."
             )
+        keep_session = bool(context.get("keep_session")) and role_name in {"worker", "verifier"} and bool(context.get("exp_id"))
+        session_key = (role_name, context["exp_id"]) if keep_session else None
         try:
             async with asyncio.timeout(self.timeout):
-                thread_options = {}
-                if not worker:
-                    files = self.files_for_role(type_name, context)
-                    shared = context.get("shared_research_prompt")
-                    if researcher and shared is not None:
-                        parent_diffs = files.pop("parent_diffs")
-                        opening = f"Baseline file snapshots:\n{json.dumps(files)}\n\n{shared}"
-                        if self.harness == "api":
-                            thread_options["opening_prompt"] = opening
-                        else:
-                            prompt = f"{opening}\n\n{prompt}"
-                        files = {"parent_diffs": parent_diffs}
-                    prompt = f"{prompt}\n\nLocal file snapshots:\n{json.dumps(files)}"
-                elif revision_file := context.get("revision_file"):
-                    names = (revision_file,)
-                    files = self.experiment_artifacts(context["exp_id"], names, require=names)
-                    prompt = f"{prompt}\n\nPreviously reviewed diff:\n{json.dumps(files)}"
-                thread_id = await server.start_thread(
-                    instructions,
-                    model_name,
-                    researcher=researcher,
-                    worker=worker,
-                    **thread_options,
-                )
+                existing = self._persistent_threads.get(session_key) if session_key is not None else None
+                reused = existing is not None and existing[0] is server
+                if existing is not None and not reused:
+                    self._persistent_threads.pop(session_key, None)
+                    await self._release_thread(*existing)
+                if reused:
+                    thread_id = existing[1]
+                    if not worker:
+                        files = self.files_for_role(type_name, context, reused=True)
+                        prompt = f"{prompt}\n\nRevised diff snapshot:\n{json.dumps(files)}"
+                    elif revision_feedback := context.get("revision_feedback"):
+                        prompt = (
+                            "The semantic verifier rejected the previous implementation. "
+                            "Revise the existing code in this worktree to address its feedback while "
+                            f"preserving the hypothesis.\n\nVerifier feedback:\n{revision_feedback}"
+                        )
+                else:
+                    thread_options = {}
+                    if not worker:
+                        files = self.files_for_role(type_name, context, reused=False)
+                        shared = context.get("shared_research_prompt")
+                        if researcher and shared is not None:
+                            parent_diffs = files.pop("parent_diffs")
+                            opening = f"Baseline file snapshots:\n{json.dumps(files)}\n\n{shared}"
+                            if self.harness == "api":
+                                thread_options["opening_prompt"] = opening
+                            else:
+                                prompt = f"{opening}\n\n{prompt}"
+                            files = {"parent_diffs": parent_diffs}
+                        prompt = f"{prompt}\n\nLocal file snapshots:\n{json.dumps(files)}"
+                    elif revision_file := context.get("revision_file"):
+                        names = (revision_file,)
+                        files = self.experiment_artifacts(context["exp_id"], names, require=names)
+                        prompt = f"{prompt}\n\nPreviously reviewed diff:\n{json.dumps(files)}"
+                    thread_id = await server.start_thread(
+                        instructions,
+                        model_name,
+                        researcher=researcher,
+                        worker=worker,
+                        **thread_options,
+                    )
+                    if session_key is not None:
+                        self._persistent_threads[session_key] = (server, thread_id)
+                release = session_key is None
                 try:
                     if worker:
-                        return await self.implement(thread_id, context["exp_id"], prompt, effort, server=server)
+                        return await self.implement(
+                            thread_id, context["exp_id"], prompt, effort, server=server, reused=reused,
+                        )
                     return await self.turn(thread_id, prompt, schema, effort, server=server)
+                except BaseException:
+                    if session_key is not None:
+                        self._persistent_threads.pop(session_key, None)
+                    release = True
+                    raise
                 finally:
-                    closing = server.release_thread(thread_id)
-                    if inspect.isawaitable(closing):
-                        await closing
+                    if release:
+                        await self._release_thread(server, thread_id)
         except TimeoutError as exc:
             raise AgentError(f"{role} exceeded its {self.timeout:g}s time budget") from exc
 
@@ -260,7 +319,7 @@ class AgentLoop:
         except ValueError as exc:
             raise AgentError("Worker Stop gate did not return a JSON result") from exc
 
-    async def implement(self, thread_id, exp_id, prompt, effort, *, server=None):
+    async def implement(self, thread_id, exp_id, prompt, effort, *, server=None, reused=False):
         session_id = f"{self.harness}:{thread_id}"
         if claim_worker_session(self.paths["db_path"], exp_id, session_id) is None:
             raise AgentError("Worker session could not bind to its in-progress experiment")
@@ -268,14 +327,15 @@ class AgentLoop:
         worktree = worktrees / exp_id
         if worktree.resolve() != worktree or not worktree.is_dir():
             raise AgentError("Worker worktree is missing or linked")
-        files = ("src/interface.py", "tests/smoke_test.py", "src/candidate.py")
-        snapshot = {name: read_snapshot(worktree / name, worktree) for name in files}
-        hypothesis = read_snapshot(worktree / "HYPOTHESIS.md", worktree)
-        prompt = (
-            f"Assigned worktree snapshots:\n{json.dumps(snapshot)}\n\n"
-            f"{prompt}\n\n"
-            f"Hypothesis snapshot:\n{json.dumps({'HYPOTHESIS.md': hypothesis})}"
-        )
+        if not reused:
+            files = ("src/interface.py", "tests/smoke_test.py", "src/candidate.py")
+            snapshot = {name: read_snapshot(worktree / name, worktree) for name in files}
+            hypothesis = read_snapshot(worktree / "HYPOTHESIS.md", worktree)
+            prompt = (
+                f"Assigned worktree snapshots:\n{json.dumps(snapshot)}\n\n"
+                f"{prompt}\n\n"
+                f"Hypothesis snapshot:\n{json.dumps({'HYPOTHESIS.md': hypothesis})}"
+            )
         for _ in range(self.max_attempts):
             proposal = await self.turn(thread_id, prompt, WORKER_SCHEMA, effort, server=server)
             apply_worker_files(worktree, proposal["files"])

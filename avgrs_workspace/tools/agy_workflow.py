@@ -80,8 +80,6 @@ async def run_agy(options):
         )
         batch = create_role_batch(root, options, agent, harness="agy-acp",
                                   check_runtime=check_session, child_env=child_env)
-        if options.synthesis_only or options.watch_synthesis:
-            await check_session()
         return await batch.run()
 
 

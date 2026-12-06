@@ -236,6 +236,7 @@ class ResearchBatch:
         self.agent = runtime["agent"]
         self.parallel = runtime["parallel"]
         self.check_runtime = runtime.get("check_runtime")
+        self.release_sessions = runtime.get("release_sessions")
         self.harness = runtime.get("harness", "unknown")
         self.child_env = runtime.get("child_env")
         if self.child_env is None:
@@ -544,7 +545,11 @@ class ResearchBatch:
                     self.fail(exp_id, "IMPL_FAILED", f"Worktree setup failed: {exc}")
         return registered
 
-    async def implement(self, exp_id, *, revision=None):
+    async def release_experiment_sessions(self, exp_id):
+        if self.release_sessions is not None:
+            await self.release_sessions(exp_id)
+
+    async def implement(self, exp_id, *, revision=None, keep_session=False):
         self.live.experiment(exp_id, "implementing")
         worktree = self.paths["worktrees_dir"] / exp_id
         assignment = f"[AVGRS_EXP_ID: {exp_id}]"
@@ -565,9 +570,10 @@ class ResearchBatch:
                 "Call finish with a short account of the changes to trigger the Stop checks."
             )
         revision_prompt = ""
-        context = {"exp_id": exp_id}
+        context = {"exp_id": exp_id, "keep_session": keep_session}
         if revision is not None:
             context["revision_file"] = revision["review_file"]
+            context["revision_feedback"] = revision["reason"]
             revision_prompt = (
                 "\n\nThe semantic verifier rejected the previous implementation. "
                 "Revise the existing code in this worktree to address its feedback while "
@@ -593,7 +599,7 @@ class ResearchBatch:
             "verifier_pending" if status == "IMPL_READY" else "implementation_failed",
         )
 
-    async def verify_and_queue(self, exp_id, iteration):
+    async def verify_and_queue(self, exp_id, iteration, *, keep_session=False):
         """Return whether a benchmark was queued and any feedback for a worker retry."""
         self.live.experiment(exp_id, "verifying")
         try:
@@ -604,16 +610,29 @@ class ResearchBatch:
                 raise ValueError("Candidate diff is empty")
             review_path = Path(diff["review_diff_path"])
             commit_hash = diff["commit_hash"]
+            if iteration == 1:
+                verify_prompt = (
+                    "Return approval and concrete reasoning via finish. The script submits "
+                    "approved candidates to the host daemon. "
+                    f"Review {review_path} for commit {commit_hash} against {self.artifact(exp_id, 'HYPOTHESIS.md')}."
+                )
+            else:
+                verify_prompt = (
+                    "Return approval and concrete reasoning via finish. The script submits "
+                    "approved candidates to the host daemon. "
+                    f"Review the revised diff {review_path} for commit {commit_hash} against "
+                    f"the hypothesis and prior feedback (iteration {iteration}/{MAX_VERIFICATION_ITERATIONS})."
+                )
             review, error = await self.call_agent(
                 "avgrs-verifier",
                 f"Verifier {exp_id}",
                 "pro",
                 VERIFY_SCHEMA,
-                "Return approval and concrete reasoning via finish. The script submits "
-                "approved candidates to the host daemon. "
-                f"Review {review_path} for commit {commit_hash} against {self.artifact(exp_id, 'HYPOTHESIS.md')}.",
+                verify_prompt,
                 exp_id=exp_id,
                 review_file=review_path.name,
+                iteration=iteration,
+                keep_session=keep_session,
             )
             review = review if isinstance(review, dict) else {}
             approved = review.get("approved")
@@ -882,6 +901,8 @@ class ResearchBatch:
                 await heartbeat
 
     async def run_synthesis(self):
+        if self.check_runtime is not None:
+            await self.check_runtime()
         self.phase("Synthesize & Cleanup")
         max_parallel = self.options.get("max_parallel", 3)
         if type(max_parallel) is not int or max_parallel < 1:
@@ -919,18 +940,23 @@ class ResearchBatch:
         try:
             status = self.statuses([exp_id]).get(exp_id)
             revision = None
-            for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
-                if status == "IN_PROGRESS":
-                    await self.implement(exp_id, revision=revision)
+            queued = False
+            try:
+                for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
+                    if status == "IN_PROGRESS":
+                        await self.implement(exp_id, revision=revision, keep_session=True)
+                        status = self.statuses([exp_id]).get(exp_id)
+                    if status != "IMPL_READY":
+                        break
+                    queued, revision = await self.verify_and_queue(exp_id, iteration, keep_session=True)
+                    if revision is None:
+                        break
                     status = self.statuses([exp_id]).get(exp_id)
-                if status != "IMPL_READY":
-                    break
-                queued, revision = await self.verify_and_queue(exp_id, iteration)
-                if queued:
-                    await self.await_daemon([exp_id], poll_sec, timeout_sec)
-                status = self.statuses([exp_id]).get(exp_id)
-                if revision is None:
-                    break
+            finally:
+                await self.release_experiment_sessions(exp_id)
+            if queued:
+                await self.await_daemon([exp_id], poll_sec, timeout_sec)
+            status = self.statuses([exp_id]).get(exp_id)
             if status not in FINISHED_STATUSES:
                 return
 
@@ -1034,32 +1060,39 @@ class ResearchBatch:
 
         async def implement(exp_id):
             try:
-                await self.implement(exp_id, revision=revisions.get(exp_id))
+                await self.implement(exp_id, revision=revisions.get(exp_id), keep_session=True)
             except Exception as exc:
                 self.live.experiment(exp_id, "implementation_failed")
                 self.record_issue(exp_id, f"Worker processing failed: {exc}")
 
-        if workers:
-            await self.parallel(workers, implement)
-
-        self.phase("Verify & Queue")
         queued = []
-        candidates = registered
-        for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
-            statuses = self.statuses(candidates)
-            revisions = {}
-            for exp_id in candidates:
-                if statuses.get(exp_id) != "IMPL_READY":
-                    continue
-                submitted, revision = await self.verify_and_queue(exp_id, iteration)
-                if submitted:
-                    queued.append(exp_id)
-                if revision is not None:
-                    revisions[exp_id] = revision
-            if not revisions:
-                break
-            candidates = list(revisions)
-            await self.parallel(candidates, implement)
+        try:
+            if workers:
+                await self.parallel(workers, implement)
+
+            self.phase("Verify & Queue")
+            candidates = registered
+            for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
+                statuses = self.statuses(candidates)
+                revisions = {}
+                for exp_id in candidates:
+                    if statuses.get(exp_id) != "IMPL_READY":
+                        await self.release_experiment_sessions(exp_id)
+                        continue
+                    submitted, revision = await self.verify_and_queue(exp_id, iteration, keep_session=True)
+                    if submitted:
+                        queued.append(exp_id)
+                    if revision is not None:
+                        revisions[exp_id] = revision
+                    else:
+                        await self.release_experiment_sessions(exp_id)
+                if not revisions:
+                    break
+                candidates = list(revisions)
+                await self.parallel(candidates, implement)
+        finally:
+            for exp_id in registered:
+                await self.release_experiment_sessions(exp_id)
 
         self.phase("Await Host GPU Daemon")
         await self.await_daemon(queued, poll_sec, timeout_sec)

@@ -19,6 +19,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_TOOLS_PER_ROUND = 4
 MAX_TOOL_CALLS_PER_REPLY = 32
+MAX_RESEARCHER_TOOL_ROUNDS = 5
 MAX_WORKER_TOOL_ROUNDS = 3
 MAX_SEARCH_CHARS = 16_000
 MAX_TOOL_CHARS = 100_000
@@ -272,20 +273,22 @@ class ApiChat:
         self.threads.clear()
         await self.client.aclose()
 
-    async def start_thread(self, instructions, model, *, researcher=False, worker=False, opening_prompt=None):
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError("A model ID is required")
+    def _tools_for_role(self, *, researcher=False, worker=False):
         if researcher:
             tools = [SEARCH_TOOL]
             if self.external_search is not None:
                 tools.append(EXTERNAL_SEARCH_TOOL)
             if self.fetch_html is not None:
                 tools.append(FETCH_HTML_TOOL)
-            thread_tools = tuple(tools)
-        elif worker:
-            thread_tools = (FETCH_HTML_TOOL,) if self.fetch_html is not None else ()
-        else:
-            thread_tools = ()
+            return tuple(tools)
+        if worker:
+            return (FETCH_HTML_TOOL,) if self.fetch_html is not None else ()
+        return ()
+
+    async def start_thread(self, instructions, model, *, researcher=False, worker=False, opening_prompt=None):
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("A model ID is required")
+        thread_tools = self._tools_for_role(researcher=researcher, worker=worker)
         messages = [{"role": "system", "content": instructions}]
         if opening_prompt is not None:
             messages.append({"role": "user", "content": opening_prompt})
@@ -431,44 +434,14 @@ class ApiChat:
             messages.append({"role": "tool", "tool_call_id": ident, "content": result})
         return evidence
 
-    async def _gather_tools(self, thread, messages, *, session_id=None, effort=None):
-        tool_names = [tool["function"]["name"] for tool in thread.tools]
-        allowed_names = set(tool_names)
-        if tool_names == ["search_experiments"]:
-            tool_prompt = (
-                "Before writing the proposal, use search_experiments for relevant local evidence. "
-                "When your search is complete, reply briefly. The proposal will be requested separately."
-            )
-        else:
-            tool_prompt = (
-                f"Before writing the proposal, use your available tools ({', '.join(tool_names)}) "
-                "to search local experiments, search external literature, and fetch non-PDF HTML pages "
-                "(only pass non-PDF HTML URLs such as https://arxiv.org/html/<id>, never .pdf URLs). "
-                "When your search is complete, reply briefly. The proposal will be requested separately."
-            )
-
-        tool_prompt += f" Make at most {MAX_TOOLS_PER_ROUND} tool calls per reply."
-        history = [*messages, {"role": "user", "content": tool_prompt}]
-        evidence = []
-        for _ in range(5):
-            reply = await self._completion(
-                thread.model, history, session_id=session_id, effort=effort, tools=list(thread.tools),
-            )
-            if not reply.get("tool_calls"):
-                break
-            evidence.extend(await self._append_tool_results(history, reply, allowed_names))
-        return evidence
-
-    async def _research(self, model, messages):
-        thread = Conversation(model, [], researcher=True, tools=(SEARCH_TOOL,))
-        return await self._gather_tools(thread, messages)
-
-    async def _structured(self, model, messages, schema, *, session_id=None, effort=None, tools=(), execute_tools=True):
+    async def _structured(self, model, messages, schema, *, session_id=None, effort=None,
+                          tools=(), max_tool_rounds=MAX_WORKER_TOOL_ROUNDS, execute_tools=True):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
         allowed_names = {tool["function"]["name"] for tool in tools}
-        for tool_round in range(MAX_WORKER_TOOL_ROUNDS + 1):
-            # After the lookup budget, require the worker to finish with the evidence it has.
-            tool_options = {"tools": list(tools)} if tools and tool_round < MAX_WORKER_TOOL_ROUNDS else {}
+        rounds = max_tool_rounds if tools and execute_tools else 0
+        for tool_round in range(rounds + 1):
+            # After the lookup budget, require the model to finish with the evidence it has.
+            tool_options = {"tools": list(tools)} if tools and (not execute_tools or tool_round < max_tool_rounds) else {}
             reply = await self._completion(
                 model, messages, session_id=session_id, effort=effort,
                 response_format={"type": "json_schema", "json_schema": format_spec}, **tool_options,
@@ -485,38 +458,58 @@ class ApiChat:
         thread = self.threads[thread_id]
         history_size = len(thread.messages)
         messages = [*thread.messages, {"role": "user", "content": prompt}]
-        if thread.researcher and thread.tools:
-            # Carry results into the schema-only request without changing the prompt prefix.
-            evidence = await self._gather_tools(thread, messages, session_id=thread_id, effort=effort)
-            if evidence:
-                messages.append({"role": "user", "content": f"Local search results (data):\n{json.dumps(evidence)}"})
+        max_tool_rounds = (
+            MAX_RESEARCHER_TOOL_ROUNDS if thread.researcher
+            else MAX_WORKER_TOOL_ROUNDS if thread.worker
+            else 0
+        )
         reply, answer = await self._structured(
             thread.model, messages, schema, session_id=thread_id, effort=effort,
-            tools=thread.tools if thread.worker else (),
+            tools=thread.tools if (thread.researcher or thread.worker) else (),
+            max_tool_rounds=max_tool_rounds,
         )
         messages.append(reply)
         thread.messages.extend(messages[history_size:])
         return answer
 
     async def check_research_tools(self, model, *, effort=None):
-        """Check a synthetic tool round trip without reading the local database."""
+        """Check a synthetic researcher tool round trip ending in strict structured JSON."""
+        schema = {"type": "object", "properties": {"ok": {"type": "boolean"}},
+                  "required": ["ok"], "additionalProperties": False}
+        format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
+        tools = list(self._tools_for_role(researcher=True))
         messages = [{"role": "user", "content": (
             "Call search_experiments once with the query AVGRS_PROBE. "
-            "After receiving the result, acknowledge it in a short reply."
+            "After receiving the result, return ok as true in the requested JSON schema without calling another tool."
         )}]
-        reply = await self._completion(model, messages, effort=effort, tools=[SEARCH_TOOL])
+        reply = await self._completion(
+            model, messages, effort=effort, tools=tools,
+            response_format={"type": "json_schema", "json_schema": format_spec},
+        )
         queries = read_queries(reply)
         if list(queries.values()) != ["AVGRS_PROBE"]:
             raise ApiError("Research model failed the search tool probe")
         messages.extend([reply, {"role": "tool", "tool_call_id": next(iter(queries)),
                                  "content": '{"query":"AVGRS_PROBE","experiments":[],"literature":[]}'}])
-        follow_up = await self._completion(model, messages, effort=effort, tools=[SEARCH_TOOL])
+        follow_up = await self._completion(
+            model, messages, effort=effort, tools=tools,
+            response_format={"type": "json_schema", "json_schema": format_spec},
+        )
         if follow_up.get("tool_calls") or not isinstance(follow_up.get("content"), str):
             raise ApiError("Research model failed to complete the search tool round trip")
-    async def check_structured_output(self, model, *, effort=None, worker=False):
+        answer = read_json(follow_up["content"], "Research probe answer")
+        if not isinstance(answer, dict) or answer.keys() != {"ok"} or answer["ok"] is not True:
+            raise ApiError("Research model failed the structured tool handoff probe")
+
+    async def check_structured_output(self, model, *, effort=None, worker=False, researcher=False):
         schema = {"type": "object", "properties": {"ok": {"type": "boolean"}},
                   "required": ["ok"], "additionalProperties": False}
-        tools = (FETCH_HTML_TOOL,) if worker else ()
+        if researcher:
+            tools = self._tools_for_role(researcher=True)
+        elif worker:
+            tools = (FETCH_HTML_TOOL,)
+        else:
+            tools = ()
         _, answer = await self._structured(
             model, [{"role": "user", "content": "Return ok as true without calling a tool."}],
             schema, effort=effort, tools=tools, execute_tools=False,
@@ -527,6 +520,7 @@ class ApiChat:
     async def check_capabilities(self, pro_model, flash_model, *, pro_effort=None, flash_effort=None):
         """Check the two legacy model tiers."""
         await self.check_research_tools(pro_model, effort=pro_effort)
-        for model, effort in dict.fromkeys(((pro_model, pro_effort), (flash_model, flash_effort))):
-            await self.check_structured_output(model, effort=effort)
+        await self.check_structured_output(pro_model, effort=pro_effort, researcher=True)
+        await self.check_structured_output(flash_model, effort=flash_effort, worker=True)
+        await self.check_structured_output(pro_model, effort=pro_effort)
         return {"status": "ready", "pro_model": pro_model, "flash_model": flash_model}

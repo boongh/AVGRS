@@ -134,8 +134,6 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             requests.append(body)
             if len(requests) == 1:
                 reply = completion(None, finish="tool_calls", tool_calls=calls)
-            elif body.get("tools"):
-                reply = completion("Search complete.")
             else:
                 reply = completion('{"approved":true}')
             return httpx.Response(200, json=reply)
@@ -147,7 +145,12 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             history = session.threads[thread].messages
             session.release_thread(thread)
         self.assertEqual(result, {"approved": True})
-        messages = requests[1]["messages"]
+        self.assertEqual(len(requests), 2)
+        first, final = requests
+        self.assertEqual(first["tools"], final["tools"])
+        self.assertEqual(first["response_format"], final["response_format"])
+        messages = final["messages"]
+        self.assertEqual(messages[:2], first["messages"])
         replies = {msg["tool_call_id"]: msg["content"] for msg in messages if msg["role"] == "tool"}
         self.assertEqual(set(replies), {item["id"] for item in calls})
         self.assertEqual([call.args[0] for call in search.call_args_list],
@@ -155,18 +158,61 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("budget reached", replies["id-extra"])
         self.assertIn("baseline result", replies["id-baseline"])
         self.assertIn("replay result", replies["id-replay"])
-        final = requests[-1]
-        self.assertIn("response_format", final)
-        self.assertNotIn("tools", final)
-        self.assertEqual(final["messages"][:-1], requests[0]["messages"][:-1])
-        evidence_message = final["messages"][-1]
-        self.assertEqual(evidence_message["role"], "user")
-        evidence = json.loads(evidence_message["content"].split("\n", 1)[1])
-        self.assertEqual([entry["result"] for entry in evidence], [
-            "baseline result", "replay result", "projection result", "regularization result",
-        ])
         self.assertEqual(history[:-1], final["messages"])
-        self.assertEqual([body["session_id"] for body in requests], [thread, thread, thread])
+        self.assertEqual([body["session_id"] for body in requests], [thread, thread])
+
+    async def test_research_tool_round_cap_forces_structured_handoff(self):
+        requests = []
+
+        def handler(req):
+            body = json.loads(req.content)
+            requests.append(body)
+            if body.get("tools"):
+                call_id = f"call-{len(requests)}"
+                reply = completion(None, finish="tool_calls", tool_calls=[{
+                    "id": call_id, "type": "function",
+                    "function": {"name": "search_experiments", "arguments": '{"query":"replay"}'},
+                }])
+            else:
+                reply = completion('{"approved":true}')
+            return httpx.Response(200, json=reply)
+
+        search = Mock(return_value="hit")
+        async with chat(handler, search=search) as session:
+            thread = await session.start_thread("Research.", "test-model", researcher=True)
+            result = await session.run_turn(thread, "Review.", VERDICT, None)
+            session.release_thread(thread)
+        self.assertEqual(result, {"approved": True})
+        self.assertEqual(len(requests), 6)
+        self.assertTrue(all(req.get("tools") for req in requests[:-1]))
+        self.assertNotIn("tools", requests[-1])
+        self.assertTrue(all(req["response_format"]["json_schema"]["schema"] == VERDICT for req in requests))
+        self.assertEqual(search.call_count, 5)
+
+    async def test_capability_probe_checks_research_tools_with_structured_output(self):
+        requests = []
+        search = Mock()
+
+        def handler(request):
+            body = json.loads(request.content)
+            requests.append(body)
+            if len(requests) == 1:
+                reply = completion(None, finish="tool_calls", tool_calls=[{
+                    "id": "probe-call", "type": "function", "function": {
+                        "name": "search_experiments", "arguments": '{"query":"AVGRS_PROBE"}',
+                    },
+                }])
+                return httpx.Response(200, json=reply)
+            return httpx.Response(200, json=completion("Not valid JSON"))
+
+        async with chat(handler, search=search) as session:
+            with self.assertRaisesRegex(ApiError, "not valid JSON"):
+                await session.check_research_tools("research-model")
+        first, follow_up = requests
+        self.assertEqual(first["tools"], follow_up["tools"])
+        self.assertEqual(first["response_format"], follow_up["response_format"])
+        self.assertEqual(first["response_format"]["type"], "json_schema")
+        search.assert_not_called()
 
     async def test_capability_probe_stops_if_provider_rejects_tool_results(self):
         requests = []

@@ -123,6 +123,8 @@ def create_role_batch(root, options, agent, *, harness, check_runtime=None, chil
     batch = ResearchBatch(root, {
         "args": batch_options, "log": log, "phase": lambda name: log(f"\n{name}"),
         "agent": bounded_agent, "parallel": parallel, "harness": harness,
-        "check_runtime": record_preflight if check_runtime is not None else None, "child_env": child_env,
+        "check_runtime": record_preflight if check_runtime is not None else None,
+        "release_sessions": getattr(agent, "release_experiment_sessions", None),
+        "child_env": child_env,
     })
     return batch

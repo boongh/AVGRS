@@ -43,10 +43,15 @@ class TokenStatsTests(unittest.TestCase):
             self.assertEqual(len(live["events"]), 3)
             self.assertEqual(live["events"][0]["workflow_id"], "later")
             self.assertIsNone(live["roles"][0]["cached_tokens"])
+            self.assertEqual(live["roles"][0]["cached_base"], 0)
             self.assertEqual(live["roles"][1], {
                 "role": "worker", "events": 2, "input_tokens": 100, "output_tokens": 21,
-                "cached_tokens": 50, "incomplete": 1,
+                "cached_tokens": 50, "cached_base": 100, "incomplete": 1,
             })
+            self.assertEqual([item["model"] for item in live["models"]], ["worker-model", "synthesis-model"])
+            self.assertEqual([item["experiment"] for item in live["experiments"]], ["exp_0001"])
+            self.assertGreater(live["timeline"]["step_sec"], 0)
+            self.assertTrue(live["timeline"]["buckets"])
 
     def test_codex_cumulative_updates_only_record_increments(self):
         server = CodexAppServer("codex", ".", None)
@@ -70,7 +75,8 @@ class TokenStatsTests(unittest.TestCase):
             handler.respond = Mock()
             handler.path = "/token-stats"
             handler.do_GET()
-            self.assertIn(b"<h1>Token Stats</h1>", handler.respond.call_args.args[1])
+            self.assertIn(b'<h1 class="tk-title">Where the tokens go</h1>', handler.respond.call_args.args[1])
+            self.assertIn(b'href="/token-stats.css"', handler.respond.call_args.args[1])
             handler.path = "/api/token-stats?source=sample&batch=sample-batch-02"
             handler.do_GET()
             status, body, _ = handler.respond.call_args.args
@@ -81,6 +87,9 @@ class TokenStatsTests(unittest.TestCase):
                 sum(role["cached_tokens"] for role in payload["roles"]),
                 sum(event["cached_tokens"] for event in payload["events"]),
             )
+            self.assertTrue(payload["models"])
+            self.assertTrue(payload["experiments"])
+            self.assertTrue(payload["timeline"]["buckets"])
             handler.path = "/api/token-stats?before=-10"
             handler.do_GET()
             self.assertEqual(handler.respond.call_args.args[0], 400)
