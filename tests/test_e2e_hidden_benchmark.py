@@ -552,6 +552,7 @@ def test_runner_cpu_synthetic_telemetry_schema(tmp_path: Path) -> None:
     assert tel["experiment_id"] == "exp_runner_test"
     assert tel["status"] in {"COMPLETED", "ABORTED", "FAILED"}
     assert isinstance(tel["tier_reached"], int) and tel["tier_reached"] >= 1
+    assert "composite_score" in tel and tel["composite_score"] is None
     assert float(tel["wall_clock_sec"]) >= 0.0
     assert float(tel["peak_vram_mb"]) >= 0.0
     assert isinstance(tel["tiers"], dict) and "tier1" in tel["tiers"]
@@ -559,6 +560,24 @@ def test_runner_cpu_synthetic_telemetry_schema(tmp_path: Path) -> None:
     for tkey in ("avg_accuracy", "bwt", "forgetting", "primary_score", "duration_sec", "passed"):
         assert tkey in t1, f"tiers.tier1 missing {tkey!r}: {t1}"
     assert isinstance(t1["passed"], bool)
+
+
+def test_step_rate_watchdog_fires_every_100_batches() -> None:
+    guard_mod = _import_hb_module("guardrails")
+    monitor = guard_mod.GuardrailMonitor(min_steps_per_sec=1.0, tier_timeout_sec=1000.0)
+    assert monitor.warmup_batches == 100
+
+    # First 100 batches: fast (10 steps/sec) -> passes
+    for _ in range(100):
+        monitor.record_train_step(0.1)
+
+    # Next 99 batches: slow (0.5 steps/sec) -> not checked until batch 200
+    for _ in range(99):
+        monitor.record_train_step(2.0)
+
+    # Batch 200 triggers the second 100-batch window check and aborts
+    with pytest.raises(guard_mod.StepRateTooSlow):
+        monitor.record_train_step(2.0)
 
 
 def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(

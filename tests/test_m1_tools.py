@@ -308,6 +308,73 @@ def test_worktree_cli_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert inner_status == ""
 
 
+def test_worktree_syncs_current_smoke_test_from_older_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Worktrees branched from older commits must receive the current workspace smoke_test.py."""
+    ws = _copy_isolated_workspace(tmp_path)
+    monkeypatch.setenv("AVGRS_WORKSPACE", str(ws))
+    db_cli.init_db(workspace_root=ws)
+
+    inner_ws = ws / "workspace"
+    old_commit = subprocess.run(
+        ["git", "-C", str(inner_ws), "rev-parse", "HEAD"],
+        check=True,
+        text=True,
+        capture_output=True,
+    ).stdout.strip()
+
+    # Update smoke_test.py in workspace/ after old_commit (simulating a newer smoke test).
+    smoke_file = inner_ws / "tests" / "smoke_test.py"
+    updated_smoke = smoke_file.read_text(encoding="utf-8") + "\n# updated smoke test\n"
+    smoke_file.write_text(updated_smoke, encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(inner_ws), "add", "tests/smoke_test.py"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(inner_ws),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@local",
+            "commit",
+            "-m",
+            "Update smoke test",
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    db_cli.propose_experiment(
+        exp_id="exp_old_parent",
+        title="Older Parent Smoke Sync",
+        hypothesis="Ensure older parent worktree gets current locked smoke_test.py.",
+        workspace_root=ws,
+    )
+    created = worktree_cli.create_worktree(
+        exp_id="exp_old_parent",
+        base_ref=old_commit,
+        workspace_root=ws,
+    )
+    wt_path = Path(created["worktree_path"])
+    assert (wt_path / "tests" / "smoke_test.py").read_text(encoding="utf-8") == updated_smoke
+
+    cand_file = wt_path / "src" / "candidate.py"
+    cand_file.write_text(cand_file.read_text(encoding="utf-8") + "\n# tweak\n", encoding="utf-8")
+    diff_res = worktree_cli.export_diff(exp_id="exp_old_parent", commit=True, workspace_root=ws)
+    diff_text = Path(diff_res["diff_path"]).read_text(encoding="utf-8")
+    assert "tests/smoke_test.py" not in diff_text
+
+    cleaned = worktree_cli.cleanup_worktree(exp_id="exp_old_parent", workspace_root=ws)
+    assert cleaned["removed_worktree"] is True
+    assert cleaned["removed_branch"] is True
+
+
 def test_pre_tool_guard_jail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify PreToolUse allowlist, role bypass, traversal, symlink, and prefix-collision denials."""
     ws = _copy_isolated_workspace(tmp_path)

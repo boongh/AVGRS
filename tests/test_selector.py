@@ -46,6 +46,7 @@ class SelectorTests(unittest.TestCase):
             telemetry = {
                 "experiment_id": exp_id, "status": status, "benchmark_mode": "real", "tier_reached": tier,
                 "primary_score": score,
+                "composite_score": round((tier - 1) + score, 6),
                 "tiers": {f"tier{i}": {"data_source": sources[i], "primary_score": score,
                                        "pass_threshold": 0.5, "epochs_per_task": 1} for i in range(1, tier + 1)},
             }

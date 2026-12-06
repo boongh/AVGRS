@@ -59,10 +59,10 @@ api_key_envs:
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
-    researcher: medium
+    researcher: high
     worker: high
     verifier: medium
-    synthesizer: medium
+    synthesizer: high
 
 # Maximum output tokens per API request. Override with --max-tokens.
 api_max_tokens: 16384

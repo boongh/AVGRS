@@ -28,6 +28,11 @@ def _unit_interval(value: Any) -> bool:
     return type(value) in (int, float) and 0 <= value <= 1
 
 
+def tier_composite_score(tier_reached: int, primary_score: float) -> float:
+    """Combine tier reached and within-tier primary_score into a monotonic ranking score."""
+    return float(tier_reached - 1) + float(primary_score)
+
+
 def verified_tier_scores(exp: dict[str, Any], telemetry: dict[str, Any]) -> dict[int, float]:
     """Return comparable scores only when the row agrees with its real-data artifact."""
     if (
@@ -65,5 +70,12 @@ def verified_tier_scores(exp: dict[str, Any], telemetry: dict[str, Any]) -> dict
     top_score = telemetry.get("primary_score")
     for recorded in (exp["primary_score"], top_score if top_score is not None else scores[reached]):
         if not _unit_interval(recorded) or not math.isclose(recorded, scores[reached], abs_tol=5e-7, rel_tol=0):
+            return {}
+    composite = telemetry.get("composite_score")
+    if composite is not None:
+        expected_composite = tier_composite_score(reached, scores[reached])
+        if type(composite) not in (int, float) or not math.isclose(
+            float(composite), expected_composite, abs_tol=5e-7, rel_tol=0
+        ):
             return {}
     return scores

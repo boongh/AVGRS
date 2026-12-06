@@ -1,9 +1,11 @@
 import inspect
 import math
 
+import pytest
 import torch
-from src import candidate
 from src.interface import BaseLearner, TaskSpec
+
+from src import candidate
 
 
 def _resolve_learner_cls() -> type[BaseLearner]:
@@ -17,9 +19,16 @@ def _resolve_learner_cls() -> type[BaseLearner]:
     raise AssertionError("No concrete BaseLearner subclass found in src.candidate")
 
 
-def test_candidate_learner_continual_smoke() -> None:
+@pytest.mark.parametrize(
+    "input_shape",
+    [
+        pytest.param((1, 28, 28), id="1ch_28x28"),
+        pytest.param((3, 32, 32), id="3ch_32x32"),
+    ],
+)
+def test_candidate_learner_continual_smoke(input_shape: tuple[int, int, int]) -> None:
     learner_cls = _resolve_learner_cls()
-    spec = TaskSpec(input_shape=(1, 28, 28), num_classes=10, num_tasks=2, device="cpu")
+    spec = TaskSpec(input_shape=input_shape, num_classes=10, num_tasks=2, device="cpu")
     learner = learner_cls(spec=spec, hparams={"hidden_dim": 64, "lr": 0.01})
     assert isinstance(learner, BaseLearner)
 

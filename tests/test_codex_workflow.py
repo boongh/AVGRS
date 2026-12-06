@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import tomllib
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -46,13 +47,15 @@ for line in sys.stdin:
         send(id=call, result={'account': {'type': sys.argv[1]}})
     elif method == 'thread/start':
         assert params['approvalPolicy'] == 'never' and params['ephemeral']
+        assert params['environments'] == []
         assert params['dynamicTools'][0]['name'] == 'search_experiments'
         next_thread += 1
         send(id=call, result={'thread': {'id': str(next_thread)}})
     elif method == 'turn/start':
         thread = params['threadId']
         assert params['outputSchema']['additionalProperties'] is False
-        assert params['sandboxPolicy']['access']['type'] == 'restricted'
+        assert params['permissions'] == 'avgrs_read_only'
+        assert 'sandboxPolicy' not in params
         # Events may arrive before the reply to turn/start.
         send(method='item/completed', params={'threadId': thread, 'turnId': thread,
              'item': {'type': 'agentMessage', 'text': 'thinking', 'phase': 'commentary'}})
@@ -76,6 +79,12 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('forced_login_method="chatgpt"', args)
             self.assertIn("features.shell_tool=false", args)
             self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
+            profile_arg = next(arg for arg in args if arg.startswith("permissions.avgrs_read_only="))
+            profile = tomllib.loads(profile_arg)["permissions"]["avgrs_read_only"]
+            self.assertEqual(profile, {
+                "filesystem": {":minimal": "read", str(Path(kwargs["cwd"]).resolve()): "read"},
+                "network": {"enabled": False},
+            })
             return await start_process(sys.executable, "-u", "-c", FAKE_SERVER, auth_type, **kwargs)
 
         return patch.object(asyncio, "create_subprocess_exec", side_effect=subprocess_override)

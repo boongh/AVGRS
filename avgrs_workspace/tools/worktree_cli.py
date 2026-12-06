@@ -108,6 +108,12 @@ def create_worktree(
     ).stdout.strip()
     _run_git(workspace_dir, ["worktree", "add", "-b", branch, str(wt_path), base_commit])
 
+    base_smoke = workspace_dir / "tests" / "smoke_test.py"
+    if base_smoke.is_file():
+        wt_smoke = wt_path / "tests" / "smoke_test.py"
+        wt_smoke.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(base_smoke, wt_smoke)
+
     wt_hyp_path = wt_path / "HYPOTHESIS.md"
     wt_hyp_path.write_text(resolved_text, encoding="utf-8")
 

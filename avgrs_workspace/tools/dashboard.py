@@ -1224,6 +1224,7 @@ def telemetry_snapshot(config, now=None):
         row["created_age_sec"] = age(created_epoch, now)
         for key in ("primary_score", "tier_reached", "worker_attempts", "wall_clock_sec", "peak_vram_mb"):
             row[key] = number(row[key])
+        row["composite_score"] = None
         if (
             row["benchmark_mode"] != "synthetic"
             and row["status"] != "SYNTHETIC"
@@ -1231,6 +1232,8 @@ def telemetry_snapshot(config, now=None):
         ):
             real_scores.append(row["primary_score"])
             tier_num = int(row["tier_reached"] or 0)
+            if tier_num >= 1:
+                row["composite_score"] = round((tier_num - 1) + row["primary_score"], 6)
             if (tier_num, row["primary_score"]) > (best_real_tier, best_real_score if best_real_score is not None else -1.0):
                 best_real_tier = tier_num
                 best_real_score = row["primary_score"]
@@ -1238,10 +1241,16 @@ def telemetry_snapshot(config, now=None):
 
     if best_real_score is not None:
         db_summary["best_score"] = best_real_score
+        db_summary["best_tier"] = best_real_tier
+        db_summary["best_composite_score"] = (
+            round((best_real_tier - 1) + best_real_score, 6) if best_real_tier >= 1 else best_real_score
+        )
         db_summary["best_exp_id"] = best_real_exp
         db_summary["mean_score"] = round(sum(real_scores) / len(real_scores), 6)
     elif db_summary["experiment_count"] is not None and db_summary["experiment_count"] <= HISTORY_LIMIT:
         db_summary["best_score"] = None
+        db_summary["best_tier"] = None
+        db_summary["best_composite_score"] = None
         db_summary["best_exp_id"] = None
         db_summary["mean_score"] = None
 

@@ -13,10 +13,18 @@ from typing import Any
 
 if __package__:
     from ._common import load_config, resolve_path
-    from .score_evidence import load_telemetry, verified_tier_scores
+    from .score_evidence import (
+        load_telemetry,
+        tier_composite_score,
+        verified_tier_scores,
+    )
 else:
     from _common import load_config, resolve_path
-    from score_evidence import load_telemetry, verified_tier_scores
+    from score_evidence import (
+        load_telemetry,
+        tier_composite_score,
+        verified_tier_scores,
+    )
 
 ACTIVE_STATUSES = {"PROPOSED", "IN_PROGRESS", "IMPL_READY", "QUEUED", "RUNNING"}
 PIVOT_RELATIONS = {"PIVOTS_FROM", "CONTRADICTS"}
@@ -125,7 +133,7 @@ def select_batch_seeds(
             )
             if scores:
                 tier = exp["tier_reached"]
-                quality[exp_id] = tier - 1 + scores[tier]
+                quality[exp_id] = tier_composite_score(tier, scores[tier])
     children_total = Counter(edge["src_exp_id"] for edge in edges)
     parents = defaultdict(set)
     pivots = set()

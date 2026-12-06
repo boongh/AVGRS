@@ -258,6 +258,8 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("private hypothesis", raw_json)
         self.assertEqual(view["database"]["best_exp_id"], "exp_0001")
         self.assertAlmostEqual(view["database"]["best_score"], 0.7421)
+        self.assertEqual(view["database"]["best_tier"], 2)
+        self.assertAlmostEqual(view["database"]["best_composite_score"], 1.7421)
         self.assertEqual(view["database"]["total_gate_failures"], 3)
         self.assertEqual(view["worktrees"]["ids"], ["exp_0002"])
         self.assertEqual(view["queue"]["done_count"], 1)

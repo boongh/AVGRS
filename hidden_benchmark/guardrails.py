@@ -131,7 +131,7 @@ class GuardrailMonitor:
         vram_cap_fraction: float = 0.25,
         min_steps_per_sec: float = 1.0,
         tier_timeout_sec: float = 120.0,
-        warmup_batches: int = 50,
+        warmup_batches: int = 100,
     ) -> None:
         if not 0.0 < vram_cap_fraction <= 1.0:
             raise ValueError(f"vram_cap_fraction must be in (0, 1], got {vram_cap_fraction}")
@@ -149,7 +149,6 @@ class GuardrailMonitor:
         self.peak_vram_mb = 0.0
         self._window_steps = 0
         self._window_elapsed_sec = 0.0
-        self._watchdog_checked = False
 
     def apply_cuda_vram_cap(self) -> None:
         """Apply PyTorch per-process CUDA memory cap when running on GPU."""
@@ -164,7 +163,6 @@ class GuardrailMonitor:
         self.tier_start_time = time.monotonic()
         self._window_steps = 0
         self._window_elapsed_sec = 0.0
-        self._watchdog_checked = False
 
     def check_vram(
         self,
@@ -189,13 +187,16 @@ class GuardrailMonitor:
         return check_step_rate(steps, elapsed_sec, self.min_steps_per_sec)
 
     def record_train_step(self, duration_sec: float) -> None:
-        """Accumulate step durations and evaluate the step-rate watchdog."""
+        """Accumulate step durations and evaluate the step-rate watchdog every window."""
         self._window_steps += 1
         self._window_elapsed_sec += max(0.0, float(duration_sec))
         self.check_timeout()
-        if not self._watchdog_checked and self._window_steps >= self.warmup_batches:
-            self._watchdog_checked = True
-            self.check_step_rate(self._window_steps, self._window_elapsed_sec)
+        if self._window_steps >= self.warmup_batches:
+            steps = self._window_steps
+            elapsed = self._window_elapsed_sec
+            self._window_steps = 0
+            self._window_elapsed_sec = 0.0
+            self.check_step_rate(steps, elapsed)
 
     def check_timeout(self, elapsed_sec: float | None = None) -> float:
         """Verify elapsed tier time does not exceed tier_timeout_sec."""

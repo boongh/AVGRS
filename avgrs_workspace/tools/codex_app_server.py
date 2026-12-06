@@ -11,6 +11,7 @@ from ._common import AgentError as CodexError
 from .token_stats import count, current_recorder
 
 MAX_TOOL_OUTPUT_CHARS = 48_000
+READ_ONLY_PROFILE = "avgrs_read_only"
 
 
 def _build_dynamic_tools(researcher, worker, *, has_external_search, has_fetch_html):
@@ -155,12 +156,18 @@ class CodexAppServer:
             env = dict(os.environ)
             for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"):
                 env.pop(name, None)
+            workspace = json.dumps(os.path.realpath(self.cwd), ensure_ascii=False)
+            permissions = (
+                f'permissions.{READ_ONLY_PROFILE}='
+                f'{{filesystem={{":minimal"="read", {workspace}="read"}}, network={{enabled=false}}}}'
+            )
             self.process = await asyncio.create_subprocess_exec(
                 self.executable, "app-server", "--listen", "stdio://",
                 "-c", 'forced_login_method="chatgpt"',
                 "-c", 'model_provider="openai"',
                 "-c", 'approval_policy="never"',
                 "-c", 'sandbox_mode="read-only"',
+                "-c", permissions,
                 "-c", "features.shell_tool=false",
                 "-c", "features.view_image=false",
                 "-c", "features.apps=false",
@@ -338,6 +345,8 @@ class CodexAppServer:
         params = {
             "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only",
             "ephemeral": True, "developerInstructions": instructions,
+            # AVGRS supplies file snapshots and handles tools without a local execution environment.
+            "environments": [],
             "config": {"web_search": "cached" if researcher else "disabled"},
         }
         if model:
@@ -367,11 +376,7 @@ class CodexAppServer:
             response = await self.request("turn/start", {
                 "threadId": thread_id, "input": [{"type": "text", "text": prompt}],
                 "effort": effort, "outputSchema": schema, "approvalPolicy": "never",
-                "sandboxPolicy": {
-                    "type": "readOnly",
-                    "access": {"type": "restricted", "includePlatformDefaults": True,
-                               "readableRoots": [self.cwd]},
-                },
+                "permissions": READ_ONLY_PROFILE,
             })
             turn_id = response["turn"]["id"]
             answer = None
