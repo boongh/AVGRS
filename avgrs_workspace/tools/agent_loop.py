@@ -295,6 +295,14 @@ class AgentLoop:
                             else:
                                 prompt = f"{opening}\n\n{prompt}"
                             files = {"parent_diffs": parent_diffs}
+                        elif role_name == "verifier":
+                            baseline = {
+                                name: files.pop(name)
+                                for name in ("baseline/interface.py", "baseline/candidate.py")
+                                if name in files
+                            }
+                            if baseline:
+                                prompt = f"Baseline file snapshots:\n{json.dumps(baseline)}\n\n{prompt}"
                         prompt = f"{prompt}\n\nLocal file snapshots:\n{json.dumps(files)}"
                     elif revision_file := context.get("revision_file"):
                         names = (revision_file,)

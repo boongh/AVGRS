@@ -231,6 +231,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     proposals = []
     initial_worker_prefixes = {}
     verifier_requests = {}
+    synthesis_prefixes = []
     worker_requests = {}
     for request, effort in zip(requests[probe_count:], efforts[probe_count:]):
         tools = {tool["function"]["name"] for tool in request.get("tools", [])}
@@ -252,6 +253,12 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
             transcript = "\n".join(message.get("content") or "" for message in request["messages"])
             exp_id = "exp_0001" if "exp_0001" in transcript else "exp_0002"
             verifier_requests.setdefault(exp_id, []).append(request)
+        if "writeup_markdown" in properties:
+            prefix, assignment, snapshots = request["messages"][1]["content"].split("\n\n", 2)
+            assert "HYPOTHESIS.md, candidate.diff, telemetry.json, and error.log" in prefix
+            assert assignment.startswith("Experiment ") and "Artifact directory:" in assignment
+            assert snapshots.startswith("Local file snapshots:")
+            synthesis_prefixes.append(prefix)
         if worker:
             transcript = "\n".join(message.get("content") or "" for message in request["messages"])
             exp_id = re.search(r"\[AVGRS_EXP_ID: (exp_\d+)\]", transcript)[1]
@@ -271,6 +278,17 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
             initial_worker_prefixes.setdefault(exp_id, (instructions, snapshots))
     assert set(initial_worker_prefixes) == {"exp_0001", "exp_0002"}
     assert initial_worker_prefixes["exp_0001"] == initial_worker_prefixes["exp_0002"]
+    verifier_prefixes = [
+        requests[0]["messages"][1]["content"].split("\n\n", 1)[0]
+        for requests in verifier_requests.values()
+    ]
+    assert len(verifier_prefixes) == len(synthesis_prefixes) == 2
+    assert verifier_prefixes[0] == verifier_prefixes[1]
+    assert verifier_prefixes[0].startswith("Baseline file snapshots:")
+    assert set(json.loads(verifier_prefixes[0].split("\n", 1)[1])) == {
+        "baseline/interface.py", "baseline/candidate.py",
+    }
+    assert synthesis_prefixes[0] == synthesis_prefixes[1]
     if mode == "staged":
         # exp_0002 goes through 3 verification iterations and reuses both verifier and worker conversations.
         exp2_ver = verifier_requests["exp_0002"]

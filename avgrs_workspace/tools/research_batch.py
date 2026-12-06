@@ -922,9 +922,9 @@ class ResearchBatch:
             SYNTH_SCHEMA,
             "Return a Markdown writeup and any generalizable literature or dead ends via finish. Distinguish "
             "implementation errors from benchmark evidence. Treat any synthetic telemetry as "
-            "an infrastructure diagnostic. The script persists the analysis. "
-            f"Experiment {exp_id} ended with {status}.{run_context} Read the available HYPOTHESIS.md, "
-            f"candidate.diff, telemetry.json, and error.log in {directory}.",
+            "an infrastructure diagnostic. The script persists the analysis. Read the available "
+            "HYPOTHESIS.md, candidate.diff, telemetry.json, and error.log.\n\n"
+            f"Experiment {exp_id} ended with {status}.{run_context} Artifact directory: {directory}.",
             exp_id=exp_id,
             origin_batch_id=origin_batch_id,
         )
