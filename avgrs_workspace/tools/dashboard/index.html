@@ -44,6 +44,18 @@
         <div class="av-kpi av-kpi-amber"><div class="av-kpi-label">Queue</div><div class="av-kpi-value" id="backlog">—</div><div class="av-kpi-sub" id="wait"></div></div>
       </section>
 
+      <section class="av-card av-flight" aria-labelledby="flight-title">
+        <div class="av-card-head">
+          <div><h2 class="av-h2" id="flight-title">In flight <small id="flight-count"></small></h2><p class="av-sub">Experiments that haven't finished yet, from proposal to benchmark. Click one to focus it in the lineage.</p></div>
+        </div>
+        <div class="av-flight-head" id="flight-head" aria-hidden="true">
+          <span>Experiment</span>
+          <span class="av-steps-head"><span>Proposed</span><span>Implementing</span><span>Review</span><span>Queued</span><span>Benchmark</span></span>
+          <span>Now</span>
+        </div>
+        <div class="av-flight-list" id="flight"><div class="av-empty"><strong>Loading…</strong></div></div>
+      </section>
+
       <section class="av-grid">
         <article class="av-card" aria-labelledby="lineage-title">
           <div class="av-card-head">

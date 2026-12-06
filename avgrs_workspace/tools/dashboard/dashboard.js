@@ -174,6 +174,7 @@ function setFocus(id) {
   applyChartFocus();
   renderExperiments();
   renderLiterature();
+  renderFlight();
 }
 function idChip(id, fid) {
   const b = el("button", "av-idchip", id);
@@ -762,6 +763,132 @@ function applyChartFocus() {
   }
 }
 
+/* ---------- in flight ---------- */
+const FLIGHT = [
+  { status: "PROPOSED", label: "Proposed" },
+  { status: "IN_PROGRESS", label: "Implementing" },
+  { status: "IMPL_READY", label: "Review" },
+  { status: "QUEUED", label: "Queued" },
+  { status: "RUNNING", label: "Benchmark" },
+];
+const flightRows = new Map(); // exp_id -> row parts, reused so stage changes animate instead of redrawing
+function branchFor(id) {
+  let found = null;
+  for (const run of model.data.workflows?.runs || []) {
+    const br = (run.branches || []).find((b) => b.exp_id === id);
+    if (br && (!found || (run.state === "active" && found.run.state !== "active"))) found = { run, br };
+  }
+  return found;
+}
+function flightRow(id) {
+  if (flightRows.has(id)) return flightRows.get(id);
+  const row = el("button", "av-flight-row");
+  row.type = "button";
+  row.dataset.id = id;
+  const who = el("span", "av-flight-who");
+  const idEl = el("span", "av-flight-id", id);
+  const titleEl = el("span", "av-flight-title");
+  who.append(idEl, titleEl);
+  const stepsWrap = el("span");
+  const steps = el("span", "av-steps");
+  const stepEls = FLIGHT.map(() => el("span", "av-step"));
+  steps.append(...stepEls);
+  const stepLabel = el("span", "av-step-label");
+  stepsWrap.append(steps, stepLabel);
+  const now = el("span", "av-flight-now");
+  const state = el("span", "av-flight-state");
+  const detail = el("span", "av-flight-detail");
+  now.append(state, detail);
+  row.append(who, stepsWrap, now);
+  row.addEventListener("click", () => setFocus(id));
+  const parts = { row, idEl, titleEl, stepEls, stepLabel, state, detail };
+  flightRows.set(id, parts);
+  return parts;
+}
+function renderFlight() {
+  const box = byId("flight");
+  const m = model;
+  const { queue = {}, daemon = {}, config = {}, worktrees = {} } = m.data;
+  const fid = focusId(m);
+  const order = FLIGHT.map((s) => s.status);
+  const tickets = queue.pending_tickets || [];
+  const active = m.exps.filter((e) => order.includes(String(e.status).toUpperCase()))
+    .sort((a, b) => order.indexOf(String(b.status).toUpperCase()) - order.indexOf(String(a.status).toUpperCase())
+      || (String(a.status).toUpperCase() === "QUEUED" ? tickets.findIndex((t) => t.exp_id === a.exp_id) - tickets.findIndex((t) => t.exp_id === b.exp_id) : 0)
+      || (b.age_sec ?? 0) - (a.age_sec ?? 0));
+  text("flight-count", active.length ? `${active.length}` : "");
+  byId("flight-head").hidden = !active.length;
+  if (!active.length) {
+    flightRows.clear();
+    const msg = el("div", "av-empty");
+    msg.append(el("strong", null, "Nothing in flight"), el("span", null, "Proposed experiments show up here as soon as a research batch starts."));
+    box.replaceChildren(msg);
+    return;
+  }
+  const maxAttempts = config.max_worker_attempts;
+  const keep = new Set(active.map((e) => e.exp_id));
+  for (const id of [...flightRows.keys()]) if (!keep.has(id)) { flightRows.get(id).row.remove(); flightRows.delete(id); }
+  box.querySelectorAll(":scope > .av-empty").forEach((n) => n.remove());
+
+  active.forEach((e, i) => {
+    const p = flightRow(e.exp_id);
+    const st = String(e.status).toUpperCase();
+    const idx = order.indexOf(st);
+    const found = branchFor(e.exp_id);
+    const running = st === "RUNNING";
+    const stalled = running && daemon.health !== "live";
+    const fails = e.worker_attempts ?? 0;
+    const failTone = maxAttempts && fails >= maxAttempts - 1 ? "bad" : fails ? "warn" : null;
+    p.titleEl.textContent = e.title || "Untitled";
+    p.titleEl.title = e.title || "";
+    p.row.classList.toggle("is-focus", e.exp_id === fid);
+    p.stepEls.forEach((s, k) => {
+      s.classList.toggle("done", k < idx);
+      s.classList.toggle("cur", k === idx);
+      s.classList.toggle("live", k === idx && running && !stalled);
+      s.classList.toggle("warn", k === idx && stalled);
+    });
+    p.stepLabel.textContent = FLIGHT[idx].label;
+
+    const forTime = e.age_sec != null ? ` for ${duration(e.age_sec)}` : "";
+    let stateText;
+    if (running) {
+      const job = (queue.running || []).find((r) => r.exp_id === e.exp_id);
+      stateText = stalled ? "Benchmark not confirmed" : `Benchmarking${job?.age_sec != null ? ` for ${duration(job.age_sec)}` : forTime}`;
+    } else if (st === "QUEUED") {
+      const pos = tickets.findIndex((t) => t.exp_id === e.exp_id);
+      const ticket = tickets[pos];
+      stateText = `${pos >= 0 ? `${ordinal(pos + 1)} in queue` : "Queued"}${ticket?.age_sec != null ? `, waiting ${duration(ticket.age_sec)}` : forTime}`;
+    } else if (st === "IMPL_READY") stateText = `Ready for review${forTime}`;
+    else if (st === "IN_PROGRESS") stateText = `${found?.br?.stage ? label(found.br.stage) : "Implementing"}${forTime}`;
+    else stateText = `${found?.br?.stage ? label(found.br.stage) : "Proposed"}${forTime}`;
+    p.state.textContent = stateText;
+    p.state.classList.toggle("warn", stalled);
+    p.state.title = stalled ? "Marked running, but the benchmark daemon's heartbeat isn't live." : "";
+
+    const bits = [];
+    if (found) bits.push(document.createTextNode(`S${found.br.slot ?? "?"}${found.br.strategy ? ` · ${label(found.br.strategy)}` : ""}`));
+    if (fails) {
+      const f = el("span", failTone, `${fails}${maxAttempts ? ` of ${maxAttempts}` : ""} gate ${fails === 1 && !maxAttempts ? "failure" : "failures"}`);
+      bits.push(f);
+    }
+    if ((worktrees.ids || []).includes(e.exp_id)) bits.push(document.createTextNode("worktree"));
+    const art = e.artifacts;
+    if (art?.has_diff) bits.push(document.createTextNode(`diff +${art.diff_added ?? 0} −${art.diff_removed ?? 0}`));
+    else if (art?.has_hypothesis) bits.push(document.createTextNode("hypothesis written"));
+    const parts = [];
+    bits.forEach((b, k) => { if (k) parts.push(" · "); parts.push(b); });
+    p.detail.replaceChildren(...parts);
+    p.row.setAttribute("aria-label", `${e.exp_id}, ${e.title || ""}. ${FLIGHT[idx].label} stage. ${stateText}.`);
+
+    if (box.children[i] !== p.row) box.insertBefore(p.row, box.children[i] || null);
+  });
+}
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
 /* ---------- swarms ---------- */
 const STAGES = [
   (s) => s.includes("research") || s === "proposed",
@@ -1122,6 +1249,7 @@ function renderAll() {
   model = buildModel(latest);
   renderHeadline();
   renderBenchmark();
+  renderFlight();
   renderFocusSelect();
   renderLineage();
   renderInspector();
