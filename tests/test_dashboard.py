@@ -48,7 +48,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(view["database"]["health"], "missing")
         self.assertEqual(view["daemon"]["health"], "missing")
         self.assertEqual(view["workflows"]["runs"], [])
-        self.assertEqual(view["literature"], {"total": 0, "by_category": {}, "items": []})
+        self.assertEqual(view["literature"], {"total": 0, "by_category": {}, "items": [], "edges": []})
         self.assertFalse(self.paths["state_dir"].exists())
 
     def test_pending_directory_includes_running_ticket(self):

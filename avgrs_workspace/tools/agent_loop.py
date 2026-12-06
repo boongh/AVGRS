@@ -7,8 +7,11 @@ import inspect
 import json
 import os
 import re
+import sqlite3
+import subprocess
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path, PurePosixPath
 
 from tools._common import AgentError
@@ -79,6 +82,28 @@ def read_snapshot(path, root, *, optional=False):
             return "[Artifact omitted because it exceeds the input limit.]"
         raise AgentError(f"Required artifact exceeds the input limit: {path.name}")
     return data.decode("utf-8", errors="replace")
+
+
+def _snapshot_src_bytes(worktree: Path) -> dict[str, bytes]:
+    src_dir = worktree / "src"
+    if not src_dir.is_dir():
+        return {}
+    state: dict[str, bytes] = {}
+    for path in sorted(src_dir.rglob("*.py")):
+        if "__pycache__" in path.parts or not path.is_file():
+            continue
+        state[path.relative_to(worktree).as_posix()] = path.read_bytes()
+    return state
+
+
+def _worktree_head_commit(worktree: Path) -> str | None:
+    proc = subprocess.run(
+        ["git", "-C", str(worktree), "rev-parse", "--verify", "HEAD^{commit}"],
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
 def apply_worker_files(worktree, files):
@@ -276,7 +301,8 @@ class AgentLoop:
                 try:
                     if worker:
                         return await self.implement(
-                            thread_id, context["exp_id"], prompt, effort, server=server, reused=reused,
+                            thread_id, context["exp_id"], prompt, effort, server=server,
+                            reused=reused, revision=bool(context.get("revision_feedback") or context.get("revision_file")),
                         )
                     return await self.turn(thread_id, prompt, schema, effort, server=server)
                 except BaseException:
@@ -319,7 +345,50 @@ class AgentLoop:
         except ValueError as exc:
             raise AgentError("Worker Stop gate did not return a JSON result") from exc
 
-    async def implement(self, thread_id, exp_id, prompt, effort, *, server=None, reused=False):
+    def _worker_parent_context(self, exp_id: str, worktree: Path) -> tuple[str | None, dict[str, str]]:
+        db_path = self.paths.get("db_path")
+        if not db_path or not Path(db_path).is_file():
+            return None, {}
+        try:
+            with closing(sqlite3.connect(str(db_path))) as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    """
+                    SELECT e.src_exp_id, x.commit_hash
+                    FROM edges e
+                    LEFT JOIN experiments x ON x.exp_id = e.src_exp_id
+                    WHERE e.dst_exp_id = ?
+                    ORDER BY e.id ASC
+                    """,
+                    (exp_id,),
+                ).fetchall()
+        except sqlite3.Error:
+            return None, {}
+        if not rows:
+            return None, {}
+        wt_head = _worktree_head_commit(worktree)
+        base_note = None
+        parent_diffs: dict[str, str] = {}
+        for idx, row in enumerate(rows):
+            parent_id = str(row["src_exp_id"])
+            parent_commit = row["commit_hash"]
+            if idx == 0 and wt_head and parent_commit and wt_head == parent_commit:
+                base_note = (
+                    f"Worktree base: branched directly from parent {parent_id} "
+                    f"(commit {parent_commit[:12]}). The src/ files in this worktree "
+                    f"already contain {parent_id}'s implementation; modify them directly "
+                    "to implement the hypothesis delta."
+                )
+                continue
+            try:
+                diff_text = self.experiment_artifacts(parent_id, ("candidate.diff",)).get("candidate.diff")
+            except AgentError:
+                diff_text = None
+            if diff_text:
+                parent_diffs[parent_id] = diff_text
+        return base_note, parent_diffs
+
+    async def implement(self, thread_id, exp_id, prompt, effort, *, server=None, reused=False, revision=False):
         session_id = f"{self.harness}:{thread_id}"
         if claim_worker_session(self.paths["db_path"], exp_id, session_id) is None:
             raise AgentError("Worker session could not bind to its in-progress experiment")
@@ -328,17 +397,35 @@ class AgentLoop:
         if worktree.resolve() != worktree or not worktree.is_dir():
             raise AgentError("Worker worktree is missing or linked")
         if not reused:
-            files = ("src/interface.py", "tests/smoke_test.py", "src/candidate.py")
+            files = ["src/interface.py", "tests/smoke_test.py", "src/candidate.py"]
+            for extra in _snapshot_src_bytes(worktree):
+                if extra not in files:
+                    files.append(extra)
             snapshot = {name: read_snapshot(worktree / name, worktree) for name in files}
             hypothesis = read_snapshot(worktree / "HYPOTHESIS.md", worktree)
-            prompt = (
-                f"Assigned worktree snapshots:\n{json.dumps(snapshot)}\n\n"
-                f"{prompt}\n\n"
-                f"Hypothesis snapshot:\n{json.dumps({'HYPOTHESIS.md': hypothesis})}"
-            )
+            base_note, parent_diffs = self._worker_parent_context(exp_id, worktree)
+            sections = [f"Assigned worktree snapshots:\n{json.dumps(snapshot)}", prompt]
+            if base_note:
+                sections.append(base_note)
+            if parent_diffs:
+                sections.append(f"Parent diff snapshots:\n{json.dumps(parent_diffs)}")
+            sections.append(f"Hypothesis snapshot:\n{json.dumps({'HYPOTHESIS.md': hypothesis})}")
+            prompt = "\n\n".join(sections)
+        before_src = _snapshot_src_bytes(worktree)
+        is_git_wt = _worktree_head_commit(worktree) is not None
         for _ in range(self.max_attempts):
             proposal = await self.turn(thread_id, prompt, WORKER_SCHEMA, effort, server=server)
             apply_worker_files(worktree, proposal["files"])
+            no_change = (not proposal["files"]) or (
+                not reused and not revision and is_git_wt and _snapshot_src_bytes(worktree) == before_src
+            )
+            if no_change:
+                prompt = (
+                    "No files under src/ changed in this turn. Implement the hypothesis by "
+                    "returning complete UTF-8 Python contents for the modified files under "
+                    "src/ in `files`."
+                )
+                continue
             result = await self.stop_gate(session_id, exp_id)
             if result.get("status") in {"IMPL_READY", "IMPL_FAILED"}:
                 return proposal["summary"]

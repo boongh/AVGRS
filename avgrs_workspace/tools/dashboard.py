@@ -141,7 +141,7 @@ def daemon_status(path, ttl, now):
 
 
 def _empty_literature():
-    return {"total": 0, "by_category": {}, "items": []}
+    return {"total": 0, "by_category": {}, "items": [], "edges": []}
 
 
 def _allowed_cache_roots(config):
@@ -439,6 +439,46 @@ def _query_literature(conn, now, *, workspace_root=None, allowed_roots=None):
         except sqlite3.OperationalError:
             links_by_lit = {}
 
+        lit_edges = []
+        edges_by_lit = {}
+        try:
+            for edge in conn.execute(
+                """SELECT id, src_lit_id, dst_lit_id, relation, rationale
+                   FROM literature_edges
+                   ORDER BY id ASC
+                   LIMIT 500"""
+            ):
+                src_l = short_text(edge["src_lit_id"], 30)
+                dst_l = short_text(edge["dst_lit_id"], 30)
+                rel = short_text(edge["relation"], 30)
+                rat = short_text(edge["rationale"], 300) or None
+                lit_edges.append({
+                    "id": int(edge["id"]),
+                    "src_lit_id": src_l,
+                    "dst_lit_id": dst_l,
+                    "relation": rel,
+                    "rationale": rat,
+                })
+                out_bucket = edges_by_lit.setdefault(src_l, [])
+                if len(out_bucket) < 20:
+                    out_bucket.append({
+                        "direction": "out",
+                        "lit_id": dst_l,
+                        "relation": rel,
+                        "rationale": rat,
+                    })
+                in_bucket = edges_by_lit.setdefault(dst_l, [])
+                if len(in_bucket) < 20:
+                    in_bucket.append({
+                        "direction": "in",
+                        "lit_id": src_l,
+                        "relation": rel,
+                        "rationale": rat,
+                    })
+        except sqlite3.OperationalError:
+            lit_edges = []
+            edges_by_lit = {}
+
         cache_rows = _load_html_cache_rows(conn) if workspace_root and allowed_roots else []
 
         lit_items = []
@@ -446,6 +486,7 @@ def _query_literature(conn, now, *, workspace_root=None, allowed_roots=None):
             row_dict = dict(r)
             lid = short_text(row_dict["lit_id"], 30)
             linked_ids = links_by_lit.get(lid, [])
+            linked_lit_edges = edges_by_lit.get(lid, [])
             cached = _resolve_lit_cache(row_dict, cache_rows, workspace_root, allowed_roots)
             source_ref = short_text(row_dict.get("source_ref"), 240) or None
             ext_url = _resolve_external_url(
@@ -460,6 +501,7 @@ def _query_literature(conn, now, *, workspace_root=None, allowed_roots=None):
                 "source_ref": source_ref,
                 "linked_exp_ids": linked_ids,
                 "linked_count": len(linked_ids),
+                "linked_lit_edges": linked_lit_edges,
                 "age_sec": age(row_dict["created_at"], now),
                 "created_at_epoch": timestamp(row_dict["created_at"]),
                 "has_cached_text": bool(cached is not None),
@@ -468,7 +510,7 @@ def _query_literature(conn, now, *, workspace_root=None, allowed_roots=None):
                 "external_url": ext_url,
                 "external_kind": _external_kind(ext_url),
             })
-        return {"total": int(lit_total), "by_category": lit_by_cat, "items": lit_items}
+        return {"total": int(lit_total), "by_category": lit_by_cat, "items": lit_items, "edges": lit_edges}
     except sqlite3.OperationalError:
         return _empty_literature()
 

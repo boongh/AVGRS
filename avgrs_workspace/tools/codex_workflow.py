@@ -65,7 +65,7 @@ class CodexAgentLoop(AgentLoop):
             pro_effort=options.role_efforts["researcher"],
             flash_effort=options.role_efforts["worker"],
             researcher_tools=(
-                "search_experiments, search_external_literature, "
+                "search_experiments, get_literature_context, search_external_literature, "
                 "fetch_html_pages (non-PDF HTML only), and cached web search"
             ),
             worker_tools="fetch_html_pages (non-PDF HTML documentation only)",
@@ -93,6 +93,18 @@ async def run_codex(options):
         result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
         return json.dumps(result)
 
+    def lit_context(lit_id, hops=1, max_nodes=15):
+        result = batch.cli(
+            "db_cli",
+            "lit-context",
+            f"--lit-id={lit_id}",
+            "--hops",
+            str(hops),
+            "--max-nodes",
+            str(max_nodes),
+        )
+        return json.dumps(result)
+
     def external_search(query, sources=None, limit=5):
         cmd = ["external_search", f"--query={query}", "--limit", str(limit)]
         if sources:
@@ -116,6 +128,7 @@ async def run_codex(options):
             search,
             external_search=external_search,
             fetch_html=fetch_html,
+            lit_context=lit_context,
         ) as server:
             if options.check_auth:
                 return {"auth": "chatgpt", "status": "ready"}

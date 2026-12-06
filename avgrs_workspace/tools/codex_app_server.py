@@ -14,7 +14,14 @@ MAX_TOOL_OUTPUT_CHARS = 48_000
 READ_ONLY_PROFILE = "avgrs_read_only"
 
 
-def _build_dynamic_tools(researcher, worker, *, has_external_search, has_fetch_html):
+def _build_dynamic_tools(
+    researcher,
+    worker,
+    *,
+    has_external_search,
+    has_fetch_html,
+    has_lit_context=False,
+):
     tools = []
     if researcher:
         tools.append({
@@ -25,6 +32,24 @@ def _build_dynamic_tools(researcher, worker, *, has_external_search, has_fetch_h
                 "required": ["query"], "additionalProperties": False,
             },
         })
+        if has_lit_context:
+            tools.append({
+                "name": "get_literature_context",
+                "description": (
+                    "Read-only N-hop traversal of the AVGRS literature graph starting from a lit_id. "
+                    "Returns neighboring literature records, typed literature_edges, and linked experiments."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "lit_id": {"type": "string"},
+                        "hops": {"type": "integer"},
+                        "max_nodes": {"type": "integer"},
+                    },
+                    "required": ["lit_id"],
+                    "additionalProperties": False,
+                },
+            })
         if has_external_search:
             tools.append({
                 "name": "search_external_literature",
@@ -93,6 +118,26 @@ def _validate_codex_tool_args(tool_name, arguments):
             return None
         query = arguments["query"].strip()
         return {"query": query} if 0 < len(query) <= 500 else None
+    if tool_name == "get_literature_context":
+        if set(arguments) - {"lit_id", "hops", "max_nodes"} or "lit_id" not in arguments:
+            return None
+        if not isinstance(arguments["lit_id"], str):
+            return None
+        lit_id = arguments["lit_id"].strip()
+        if not 0 < len(lit_id) <= 64:
+            return None
+        cleaned = {"lit_id": lit_id, "hops": 1, "max_nodes": 15}
+        if "hops" in arguments:
+            hops = arguments["hops"]
+            if type(hops) is not int or not 0 <= hops <= 3:
+                return None
+            cleaned["hops"] = hops
+        if "max_nodes" in arguments:
+            max_nodes = arguments["max_nodes"]
+            if type(max_nodes) is not int or not 1 <= max_nodes <= 30:
+                return None
+            cleaned["max_nodes"] = max_nodes
+        return cleaned
     if tool_name == "search_external_literature":
         if set(arguments) - {"query", "sources", "limit"} or "query" not in arguments:
             return None
@@ -135,12 +180,13 @@ def _validate_codex_tool_args(tool_name, arguments):
 
 
 class CodexAppServer:
-    def __init__(self, executable, cwd, search, *, external_search=None, fetch_html=None):
+    def __init__(self, executable, cwd, search, *, external_search=None, fetch_html=None, lit_context=None):
         self.executable = executable
         self.cwd = cwd
         self.search = search
         self.external_search = external_search
         self.fetch_html = fetch_html
+        self.lit_context = lit_context
         self.process = None
         self.reader = None
         self.pending = {}
@@ -302,6 +348,13 @@ class CodexAppServer:
         try:
             if tool_name == "search_experiments":
                 payload = await asyncio.to_thread(self.search, cleaned["query"])
+            elif tool_name == "get_literature_context" and self.lit_context is not None:
+                payload = await asyncio.to_thread(
+                    self.lit_context,
+                    cleaned["lit_id"],
+                    hops=cleaned["hops"],
+                    max_nodes=cleaned["max_nodes"],
+                )
             elif tool_name == "search_external_literature" and self.external_search is not None:
                 payload = await asyncio.to_thread(
                     self.external_search,
@@ -356,6 +409,7 @@ class CodexAppServer:
             worker,
             has_external_search=self.external_search is not None,
             has_fetch_html=self.fetch_html is not None,
+            has_lit_context=self.lit_context is not None,
         )
         if dynamic_tools:
             params["dynamicTools"] = dynamic_tools

@@ -50,14 +50,19 @@ def provider_reply(payload, mode):
     if "ok" in fields:
         answer = {"ok": True}
     elif "hypothesis_markdown" in fields:
-        assert tool_names == {"search_experiments", "search_external_literature", "fetch_html_pages"}
+        assert tool_names == {
+            "search_experiments",
+            "get_literature_context",
+            "search_external_literature",
+            "fetch_html_pages",
+        }
         slot = json.loads(re.search(r"^Assigned slot: (.+)$", transcript, re.MULTILINE)[1])
         title = "Memory replay" if slot["slot_index"] == 1 else "Gradient projection"
         answer = {
             "title": title, "hypothesis": title, "hypothesis_markdown": "# " + title,
             "rationale": "Test the assigned direction", "parent_exp_id": slot["primary_exp_id"],
             "secondary_parent_exp_id": slot["secondary_exp_id"], "relation": slot["relation"],
-            "lit_ids": [], "new_literature": [], "mechanism_tags": [],
+            "lit_ids": [], "new_literature": [], "literature_links": [], "mechanism_tags": [],
         }
     elif "files" in fields:
         assert tool_names == {"fetch_html_pages"}
@@ -75,7 +80,7 @@ def provider_reply(payload, mode):
         answer = {"approved": decision, "reason": "Fixture verifier decision"}
     else:
         assert "writeup_markdown" in fields
-        answer = {"writeup_markdown": "# Observations", "literature": []}
+        answer = {"writeup_markdown": "# Observations", "literature": [], "literature_links": []}
     return model_choice(json.dumps(answer))
 
 
@@ -207,7 +212,12 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     probe_count = 6 if mixed else 5
     assert efforts[:probe_count] == (["medium", "medium", "medium", "low", "high", "minimal"]
                                      if mixed else ["medium", "medium", "medium", "low", "medium"])
-    researcher_tool_names = ["search_experiments", "search_external_literature", "fetch_html_pages"]
+    researcher_tool_names = [
+        "search_experiments",
+        "get_literature_context",
+        "search_external_literature",
+        "fetch_html_pages",
+    ]
     for idx in range(3):
         assert [tool["function"]["name"] for tool in requests[idx]["tools"]] == researcher_tool_names
         assert requests[idx]["response_format"]["type"] == "json_schema"

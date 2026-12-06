@@ -43,6 +43,26 @@ SEARCH_TOOL = {
         },
     },
 }
+LIT_CONTEXT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "get_literature_context",
+        "description": (
+            "Traverse the local AVGRS literature graph starting from a lit_id. "
+            "Returns neighboring literature records, typed literature_edges, and linked experiments."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "lit_id": {"type": "string"},
+                "hops": {"type": "integer"},
+                "max_nodes": {"type": "integer"},
+            },
+            "required": ["lit_id"],
+            "additionalProperties": False,
+        },
+    },
+}
 EXTERNAL_SEARCH_TOOL = {
     "type": "function",
     "function": {
@@ -163,6 +183,25 @@ def _validate_tool_arguments(name, args):
         if not 0 < len(query) <= 500:
             raise ValueError("Search query must contain 1 to 500 characters")
         return {"query": query}
+    if name == "get_literature_context":
+        extra = set(args) - {"lit_id", "hops", "max_nodes"}
+        if extra or "lit_id" not in args or not isinstance(args["lit_id"], str):
+            raise ValueError("Expected lit_id and optional hops/max_nodes for get_literature_context")
+        lit_id = args["lit_id"].strip()
+        if not 0 < len(lit_id) <= 64:
+            raise ValueError("lit_id must contain 1 to 64 characters")
+        cleaned = {"lit_id": lit_id, "hops": 1, "max_nodes": 15}
+        if "hops" in args:
+            hops = args["hops"]
+            if type(hops) is not int or not 0 <= hops <= 3:
+                raise ValueError("hops must be an integer between 0 and 3")
+            cleaned["hops"] = hops
+        if "max_nodes" in args:
+            max_nodes = args["max_nodes"]
+            if type(max_nodes) is not int or not 1 <= max_nodes <= 30:
+                raise ValueError("max_nodes must be an integer between 1 and 30")
+            cleaned["max_nodes"] = max_nodes
+        return cleaned
     if name == "search_external_literature":
         extra = set(args) - {"query", "sources", "limit"}
         if extra or "query" not in args or not isinstance(args["query"], str):
@@ -243,7 +282,7 @@ def read_queries(message):
 
 class ApiChat:
     def __init__(self, base_url, api_key, search, *, external_search=None, fetch_html=None,
-                 zdr=False, max_tokens=8192, timeout=120.0):
+                 lit_context=None, zdr=False, max_tokens=8192, timeout=120.0):
         self.base_url = endpoint_url(base_url)
         self.is_openrouter = self.base_url == OPENROUTER_BASE_URL
         if zdr and not self.is_openrouter:
@@ -256,6 +295,7 @@ class ApiChat:
         self.search = search
         self.external_search = external_search
         self.fetch_html = fetch_html
+        self.lit_context = lit_context
         self.max_tokens = max_tokens
         self.timeout = timeout
         self.zdr = zdr
@@ -276,6 +316,8 @@ class ApiChat:
     def _tools_for_role(self, *, researcher=False, worker=False):
         if researcher:
             tools = [SEARCH_TOOL]
+            if self.lit_context is not None:
+                tools.append(LIT_CONTEXT_TOOL)
             if self.external_search is not None:
                 tools.append(EXTERNAL_SEARCH_TOOL)
             if self.fetch_html is not None:
@@ -388,6 +430,18 @@ class ApiChat:
                 result = "Local experiment search failed."
             limit = MAX_SEARCH_CHARS
             entry = {"query": args["query"]}
+        elif name == "get_literature_context":
+            try:
+                result = await asyncio.to_thread(
+                    self.lit_context,
+                    args["lit_id"],
+                    hops=args.get("hops", 1),
+                    max_nodes=args.get("max_nodes", 15),
+                )
+            except (OSError, RuntimeError, ValueError):
+                result = "Local literature graph lookup failed."
+            limit = MAX_SEARCH_CHARS
+            entry = {"tool": name, "lit_id": args["lit_id"]}
         elif name == "search_external_literature":
             try:
                 result = await asyncio.to_thread(

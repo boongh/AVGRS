@@ -123,6 +123,18 @@ async def run_api(options):
         result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
         return json.dumps(result)
 
+    def lit_context(lit_id, hops=1, max_nodes=15):
+        result = batch.cli(
+            "db_cli",
+            "lit-context",
+            f"--lit-id={lit_id}",
+            "--hops",
+            str(hops),
+            "--max-nodes",
+            str(max_nodes),
+        )
+        return json.dumps(result)
+
     def external_search(query, sources=None, limit=5):
         cmd = ["external_search", f"--query={query}", "--limit", str(limit)]
         if sources:
@@ -145,7 +157,8 @@ async def run_api(options):
                 base_url, key_env = route
                 clients[route] = await sessions.enter_async_context(ApiChat(
                     base_url, keys[key_env], search, external_search=external_search, fetch_html=fetch_html,
-                    zdr=options.zdr, max_tokens=options.max_tokens, timeout=options.request_timeout_sec,
+                    lit_context=lit_context, zdr=options.zdr, max_tokens=options.max_tokens,
+                    timeout=options.request_timeout_sec,
                 ))
             role_clients[role] = clients[route]
 
@@ -186,7 +199,7 @@ async def run_api(options):
                 pro_effort=options.pro_effort,
                 flash_effort=options.flash_effort,
                 researcher_tools=(
-                    "search_experiments, search_external_literature, and "
+                    "search_experiments, get_literature_context, search_external_literature, and "
                     "fetch_html_pages (non-PDF HTML only, read-through cached)"
                 ),
                 worker_tools="fetch_html_pages (non-PDF HTML documentation only, read-through cached)",

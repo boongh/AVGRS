@@ -15,11 +15,11 @@ from pathlib import Path
 
 if __package__:
     from ._common import load_config, resolve_path
-    from .db_cli import get_connection, init_db, insert_literature
+    from .db_cli import VALID_LIT_RELATIONS, get_connection, init_db, insert_literature, insert_literature_edge
     from .worktree_cli import cleanup_worktree
 else:
     from _common import load_config, resolve_path
-    from db_cli import get_connection, init_db, insert_literature
+    from db_cli import VALID_LIT_RELATIONS, get_connection, init_db, insert_literature, insert_literature_edge
     from worktree_cli import cleanup_worktree
 
 
@@ -164,9 +164,42 @@ class SynthesisQueue:
             if not writeup:
                 raise ValueError("Synthesis returned an empty writeup")
             writeup += "\n"
+            added_by_title = {}
             for item in result["literature"]:
                 lit_id = insert_literature(conn, item["title"], item["category"], item["summary"])
                 conn.execute("INSERT INTO experiment_literature (exp_id, lit_id) VALUES (?, ?)", (exp_id, lit_id))
+                added_by_title[" ".join(item["title"].casefold().split())] = lit_id
+            raw_links = result.get("literature_links")
+            if isinstance(raw_links, list) and raw_links:
+                rows = conn.execute("SELECT lit_id, title, source_ref FROM literature").fetchall()
+                lit_ids_set = {str(r["lit_id"]) for r in rows}
+                by_ref = {}
+                by_title = dict(added_by_title)
+                for r in rows:
+                    lid = str(r["lit_id"])
+                    if isinstance(r["source_ref"], str) and r["source_ref"].strip():
+                        by_ref.setdefault(r["source_ref"].strip().casefold(), lid)
+                    if isinstance(r["title"], str) and r["title"].strip():
+                        by_title.setdefault(" ".join(r["title"].casefold().split()), lid)
+                for entry in raw_links:
+                    if not isinstance(entry, dict):
+                        continue
+                    src = entry.get("src", "").strip() if isinstance(entry.get("src"), str) else ""
+                    dst = entry.get("dst", "").strip() if isinstance(entry.get("dst"), str) else ""
+                    rel = entry.get("relation", "").strip() if isinstance(entry.get("relation"), str) else ""
+                    rat = entry.get("rationale") if isinstance(entry.get("rationale"), str) else None
+                    if not src or not dst or rel not in VALID_LIT_RELATIONS:
+                        continue
+                    src_id = (
+                        src if src in lit_ids_set
+                        else by_ref.get(src.casefold()) or by_title.get(" ".join(src.casefold().split()))
+                    )
+                    dst_id = (
+                        dst if dst in lit_ids_set
+                        else by_ref.get(dst.casefold()) or by_title.get(" ".join(dst.casefold().split()))
+                    )
+                    if src_id and dst_id and src_id != dst_id:
+                        insert_literature_edge(conn, src_id, dst_id, rel, rationale=rat)
         conn.execute("UPDATE synthesis_jobs SET writeup_markdown = ? WHERE run_id = ?", (writeup, job["run_id"]))
 
     def result_path(self, exp_id, job):

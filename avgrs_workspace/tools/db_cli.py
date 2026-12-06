@@ -19,6 +19,7 @@ if str(_TOOLS_PARENT) not in sys.path:
 from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
 
 VALID_RELATIONS = ("EXTENDS", "PIVOTS_FROM", "CONTRADICTS", "COMBINES")
+VALID_LIT_RELATIONS = ("EXTENDS", "CITES", "CONTRADICTS", "COMPLEMENTS")
 VALID_LIT_CATEGORIES = ("KNOWN_BASELINE", "KNOWN_DEAD_END", "RELATED_PRIOR_ART")
 VALID_STATUSES = (
     "PROPOSED",
@@ -81,6 +82,20 @@ CREATE TABLE IF NOT EXISTS experiment_literature (
     lit_id TEXT NOT NULL REFERENCES literature(lit_id) ON DELETE CASCADE,
     PRIMARY KEY(exp_id, lit_id)
 );
+
+CREATE TABLE IF NOT EXISTS literature_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    src_lit_id TEXT NOT NULL REFERENCES literature(lit_id) ON DELETE CASCADE,
+    dst_lit_id TEXT NOT NULL REFERENCES literature(lit_id) ON DELETE CASCADE,
+    relation TEXT NOT NULL CHECK(relation IN ('EXTENDS','CITES','CONTRADICTS','COMPLEMENTS')),
+    rationale TEXT,
+    created_at TEXT NOT NULL,
+    CHECK(src_lit_id != dst_lit_id),
+    UNIQUE(src_lit_id, dst_lit_id, relation)
+);
+
+CREATE INDEX IF NOT EXISTS idx_lit_edges_src ON literature_edges(src_lit_id);
+CREATE INDEX IF NOT EXISTS idx_lit_edges_dst ON literature_edges(dst_lit_id);
 
 CREATE TABLE IF NOT EXISTS synthesis_jobs (
     run_id TEXT PRIMARY KEY,
@@ -364,6 +379,74 @@ def add_edge(
     return dict(row)
 
 
+def insert_literature_edge(
+    conn: sqlite3.Connection,
+    src_lit_id: str,
+    dst_lit_id: str,
+    relation: str,
+    *,
+    rationale: str | None = None,
+) -> dict[str, Any]:
+    """Idempotently insert a literature-to-literature edge within the caller's transaction."""
+    if relation not in VALID_LIT_RELATIONS:
+        raise ValueError(
+            f"Invalid literature relation {relation!r}; expected one of {VALID_LIT_RELATIONS}"
+        )
+    src = src_lit_id.strip()
+    dst = dst_lit_id.strip()
+    if not src or not dst:
+        raise ValueError("src_lit_id and dst_lit_id must not be empty")
+    if src == dst:
+        raise ValueError("Cannot link a literature record to itself")
+    clean_rationale = rationale.strip() if isinstance(rationale, str) and rationale.strip() else None
+    cur = conn.execute(
+        """
+        INSERT OR IGNORE INTO literature_edges (src_lit_id, dst_lit_id, relation, rationale, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (src, dst, relation, clean_rationale, utc_now_iso()),
+    )
+    created = cur.rowcount == 1
+    if not created and clean_rationale is not None:
+        conn.execute(
+            """
+            UPDATE literature_edges
+            SET rationale = ?
+            WHERE src_lit_id = ? AND dst_lit_id = ? AND relation = ? AND rationale IS NULL
+            """,
+            (clean_rationale, src, dst, relation),
+        )
+    row = conn.execute(
+        """
+        SELECT * FROM literature_edges
+        WHERE src_lit_id = ? AND dst_lit_id = ? AND relation = ?
+        """,
+        (src, dst, relation),
+    ).fetchone()
+    result = dict(row)
+    result["created"] = created
+    return result
+
+
+def add_literature_edge(
+    src_lit_id: str,
+    dst_lit_id: str,
+    relation: str,
+    rationale: str | None = None,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Idempotently add a typed edge between two literature records."""
+    init_db(db_path=db_path, workspace_root=workspace_root)
+    with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        result = insert_literature_edge(
+            conn, src_lit_id, dst_lit_id, relation, rationale=rationale
+        )
+        conn.commit()
+    return result
+
+
 def finalize_experiment(
     exp_id: str,
     status: str,
@@ -467,15 +550,147 @@ def search_db(
     return results
 
 
+def _expand_literature_neighborhood(
+    conn: sqlite3.Connection,
+    seed_lit_ids: list[str],
+    *,
+    lit_hops: int,
+    max_lit_nodes: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Expand seed literature IDs along literature_edges up to lit_hops."""
+    if lit_hops <= 0 or not seed_lit_ids or max_lit_nodes <= 0:
+        return [], []
+    clean_seeds = list(dict.fromkeys(str(lid) for lid in seed_lit_ids if lid))
+    if not clean_seeds:
+        return [], []
+    placeholders = ",".join("?" for _ in clean_seeds)
+    cte_sql = f"""
+    WITH RECURSIVE lit_neighborhood(lit_id, hop, path) AS (
+        SELECT lit_id, 0, ',' || lit_id || ','
+        FROM literature
+        WHERE lit_id IN ({placeholders})
+        UNION ALL
+        SELECT
+            CASE WHEN e.src_lit_id = n.lit_id THEN e.dst_lit_id ELSE e.src_lit_id END,
+            n.hop + 1,
+            n.path || CASE WHEN e.src_lit_id = n.lit_id THEN e.dst_lit_id ELSE e.src_lit_id END || ','
+        FROM lit_neighborhood n
+        JOIN literature_edges e ON (e.src_lit_id = n.lit_id OR e.dst_lit_id = n.lit_id)
+        WHERE n.hop < ?
+          AND instr(
+                n.path,
+                ',' || (CASE WHEN e.src_lit_id = n.lit_id THEN e.dst_lit_id ELSE e.src_lit_id END) || ','
+              ) = 0
+    )
+    SELECT lit_id, MIN(hop) AS hop
+    FROM lit_neighborhood
+    GROUP BY lit_id
+    ORDER BY hop ASC, lit_id ASC
+    """
+    try:
+        hop_rows = conn.execute(cte_sql, [*clean_seeds, lit_hops]).fetchall()
+    except sqlite3.OperationalError:
+        return [], []
+
+    seed_set = set(clean_seeds)
+    hop_map = {str(r["lit_id"]): int(r["hop"]) for r in hop_rows}
+    extra_ids = [lid for lid in hop_map if lid not in seed_set]
+    related_lit: list[dict[str, Any]] = []
+    if extra_ids:
+        extra_ph = ",".join("?" for _ in extra_ids)
+        extra_rows = conn.execute(
+            f"SELECT * FROM literature WHERE lit_id IN ({extra_ph})",
+            extra_ids,
+        ).fetchall()
+        for row in extra_rows:
+            item = dict(row)
+            item["hop"] = hop_map[str(item["lit_id"])]
+            related_lit.append(item)
+        # Prioritize closer hops and KNOWN_DEAD_END warnings before capping.
+        related_lit.sort(
+            key=lambda r: (
+                r["hop"],
+                0 if r.get("category") == "KNOWN_DEAD_END" else 1,
+                r["lit_id"],
+            )
+        )
+        related_lit = related_lit[:max_lit_nodes]
+
+    all_lit_ids = list(dict.fromkeys([*clean_seeds, *(str(r["lit_id"]) for r in related_lit)]))
+    all_ph = ",".join("?" for _ in all_lit_ids)
+    try:
+        lit_edge_rows = conn.execute(
+            f"""
+            SELECT * FROM literature_edges
+            WHERE src_lit_id IN ({all_ph}) AND dst_lit_id IN ({all_ph})
+            ORDER BY id ASC
+            """,
+            [*all_lit_ids, *all_lit_ids],
+        ).fetchall()
+    except sqlite3.OperationalError:
+        lit_edge_rows = []
+    return related_lit, [dict(r) for r in lit_edge_rows]
+
+
+def get_literature_context(
+    lit_id: str,
+    hops: int = 1,
+    max_nodes: int = 15,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Return N-hop bidirectional literature graph neighborhood and linked experiments."""
+    if hops < 0:
+        raise ValueError("hops must be >= 0")
+    if max_nodes < 1:
+        raise ValueError("max_nodes must be >= 1")
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
+        root_row = conn.execute("SELECT * FROM literature WHERE lit_id = ?", (lit_id,)).fetchone()
+        if root_row is None:
+            raise KeyError(f"Literature not found: {lit_id}")
+        neighbors, lit_edges = _expand_literature_neighborhood(
+            conn,
+            [lit_id],
+            lit_hops=hops,
+            max_lit_nodes=max(0, max_nodes - 1),
+        )
+        node_ids = [lit_id, *(str(r["lit_id"]) for r in neighbors)]
+        placeholders = ",".join("?" for _ in node_ids)
+        exp_rows = conn.execute(
+            f"""
+            SELECT e.exp_id, e.title, e.status, e.tier_reached, e.primary_score, el.lit_id AS linked_lit_id
+            FROM experiment_literature el
+            JOIN experiments e ON e.exp_id = el.exp_id
+            WHERE el.lit_id IN ({placeholders})
+            ORDER BY e.exp_id ASC, el.lit_id ASC
+            """,
+            node_ids,
+        ).fetchall()
+    return {
+        "root_lit_id": lit_id,
+        "max_hops": hops,
+        "root": dict(root_row),
+        "neighbors": neighbors,
+        "edges": lit_edges,
+        "linked_experiments": [dict(r) for r in exp_rows],
+    }
+
+
 def get_context(
     exp_id: str,
     hops: int = 2,
+    lit_hops: int = 1,
+    max_lit_nodes: int = 12,
     db_path: str | Path | None = None,
     workspace_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Return N-hop bidirectional experiment lineage neighborhood via recursive CTE."""
     if hops < 0:
         raise ValueError("hops must be >= 0")
+    if lit_hops < 0:
+        raise ValueError("lit_hops must be >= 0")
+    if max_lit_nodes < 0:
+        raise ValueError("max_lit_nodes must be >= 0")
     with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
         root_row = conn.execute("SELECT * FROM experiments WHERE exp_id = ?", (exp_id,)).fetchone()
         if root_row is None:
@@ -538,6 +753,13 @@ def get_context(
             """,
             node_ids,
         ).fetchall()
+        seed_lit_ids = [str(r["lit_id"]) for r in lit_rows]
+        related_lit, lit_edges = _expand_literature_neighborhood(
+            conn,
+            seed_lit_ids,
+            lit_hops=lit_hops,
+            max_lit_nodes=max_lit_nodes,
+        )
 
     return {
         "root_exp_id": exp_id,
@@ -546,6 +768,8 @@ def get_context(
         "neighbors": neighbors,
         "edges": [dict(r) for r in edge_rows],
         "literature": [dict(r) for r in lit_rows],
+        "related_literature": related_lit,
+        "literature_edges": lit_edges,
     }
 
 
@@ -710,6 +934,19 @@ def list_all_edges(
     """Return all lineage edges ordered by ID."""
     with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
         rows = conn.execute("SELECT * FROM edges ORDER BY id ASC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def list_all_literature_edges(
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Return all literature-to-literature edges ordered by ID."""
+    with get_connection(db_path=db_path, workspace_root=workspace_root) as conn:
+        try:
+            rows = conn.execute("SELECT * FROM literature_edges ORDER BY id ASC").fetchall()
+        except sqlite3.OperationalError:
+            return []
     return [dict(r) for r in rows]
 
 
@@ -906,6 +1143,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_edge.add_argument("--relation", required=True, choices=VALID_RELATIONS)
     p_edge.add_argument("--rationale")
 
+    p_lit_edge = sub.add_parser("add-lit-edge", help="Add literature-to-literature edge")
+    p_lit_edge.add_argument("--src", required=True)
+    p_lit_edge.add_argument("--dst", required=True)
+    p_lit_edge.add_argument("--relation", required=True, choices=VALID_LIT_RELATIONS)
+    p_lit_edge.add_argument("--rationale")
+
     p_fin = sub.add_parser("finalize", help="Finalize experiment benchmark telemetry")
     p_fin.add_argument("--exp-id", required=True)
     p_fin.add_argument("--status", required=True, choices=VALID_STATUSES)
@@ -926,6 +1169,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ctx = sub.add_parser("context", help="Query N-hop lineage context via recursive CTE")
     p_ctx.add_argument("--exp-id", required=True)
     p_ctx.add_argument("--hops", type=int, default=2)
+    p_ctx.add_argument("--lit-hops", type=int, default=1)
+    p_ctx.add_argument("--max-lit-nodes", type=int, default=12)
+
+    p_lit_ctx = sub.add_parser("lit-context", help="Query N-hop literature graph neighborhood")
+    p_lit_ctx.add_argument("--lit-id", required=True)
+    p_lit_ctx.add_argument("--hops", type=int, default=1)
+    p_lit_ctx.add_argument("--max-nodes", type=int, default=15)
 
     p_get = sub.add_parser("get", help="Get single experiment details")
     p_get.add_argument("--exp-id", required=True)
@@ -1017,6 +1267,14 @@ def main(argv: list[str] | None = None) -> int:
                 rationale=args.rationale,
                 **kwargs,
             )
+        elif args.command == "add-lit-edge":
+            result = add_literature_edge(
+                src_lit_id=args.src,
+                dst_lit_id=args.dst,
+                relation=args.relation,
+                rationale=args.rationale,
+                **kwargs,
+            )
         elif args.command == "finalize":
             result = finalize_experiment(
                 exp_id=args.exp_id,
@@ -1034,7 +1292,20 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "search":
             result = search_db(query=args.query, scope=args.scope, limit=args.limit, **kwargs)
         elif args.command == "context":
-            result = get_context(exp_id=args.exp_id, hops=args.hops, **kwargs)
+            result = get_context(
+                exp_id=args.exp_id,
+                hops=args.hops,
+                lit_hops=args.lit_hops,
+                max_lit_nodes=args.max_lit_nodes,
+                **kwargs,
+            )
+        elif args.command == "lit-context":
+            result = get_literature_context(
+                lit_id=args.lit_id,
+                hops=args.hops,
+                max_nodes=args.max_nodes,
+                **kwargs,
+            )
         elif args.command == "get":
             result = get_experiment(exp_id=args.exp_id, **kwargs)
         elif args.command == "list":

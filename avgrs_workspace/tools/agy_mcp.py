@@ -15,6 +15,7 @@ from tools.codex_app_server import MAX_TOOL_OUTPUT_CHARS, _build_dynamic_tools, 
 
 TOOL_SCRIPT = {
     "search_experiments": "db_cli",
+    "get_literature_context": "db_cli",
     "search_external_literature": "external_search",
     "fetch_html_pages": "html_fetch",
 }
@@ -32,12 +33,27 @@ def helper_environment():
 
 
 def role_tools(role):
-    return _build_dynamic_tools(role == "researcher", role == "worker", has_external_search=True, has_fetch_html=True)
+    return _build_dynamic_tools(
+        role == "researcher",
+        role == "worker",
+        has_external_search=True,
+        has_fetch_html=True,
+        has_lit_context=True,
+    )
 
 
 def run_tool(root, name, arguments):
     if name == "search_experiments":
         args = ["search", f"--query={arguments['query']}", "--limit", "10"]
+    elif name == "get_literature_context":
+        args = [
+            "lit-context",
+            f"--lit-id={arguments['lit_id']}",
+            "--hops",
+            str(arguments["hops"]),
+            "--max-nodes",
+            str(arguments["max_nodes"]),
+        ]
     elif name == "search_external_literature":
         args = [f"--query={arguments['query']}", "--limit", str(arguments["limit"])]
         if arguments["sources"]:

@@ -2,11 +2,13 @@
 
 import asyncio
 import json
-from pathlib import Path
+import sqlite3
+import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -382,6 +384,99 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
         app_server.request = AsyncMock(return_value={"thread": {"id": "t-1"}})
         await app_server.start_thread("instructions", "gpt-6.2-sol", researcher=True)
         self.assertEqual(app_server.request.call_args.args[1]["model"], "gpt-6.2-sol")
+
+    async def test_worker_rejects_empty_files_turn_and_includes_parent_context(self):
+        self._write_role_workspace()
+        cfg = _common.load_config(self.avgrs_ws)
+        cfg["paths"] = self.paths
+        cfg["reasoning_effort"] = {"pro": "medium", "flash": None}
+        options = workflow.parse_args(["--goal", "Parent context and empty-diff guard"])
+
+        # Seed a real git workspace with a primary parent commit and a secondary parent diff.
+        ws_dir = self.paths["workspace_dir"]
+        for rel, content in (
+            ("src/interface.py", "# fixed interface\n"),
+            ("src/candidate.py", "VERSION = 'baseline'\n"),
+            ("tests/smoke_test.py", "# fixed smoke test\n"),
+        ):
+            target = ws_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        subprocess.run(["git", "-C", str(ws_dir), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(ws_dir), "add", "."], check=True)
+        subprocess.run(
+            ["git", "-C", str(ws_dir), "-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "base"],
+            check=True,
+        )
+        (ws_dir / "src" / "candidate.py").write_text("VERSION = 'parent_1'\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(ws_dir), "add", "src/candidate.py"], check=True)
+        subprocess.run(
+            ["git", "-C", str(ws_dir), "-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "parent"],
+            check=True,
+        )
+        parent_commit = subprocess.run(
+            ["git", "-C", str(ws_dir), "rev-parse", "HEAD"], check=True, text=True, capture_output=True
+        ).stdout.strip()
+
+        # Register parent_1, parent_2, and child exp_0003 in state.db with edges.
+        db_path = self.paths["db_path"]
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(str(db_path)) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE experiments (exp_id TEXT PRIMARY KEY, commit_hash TEXT);
+                CREATE TABLE edges (id INTEGER PRIMARY KEY AUTOINCREMENT, src_exp_id TEXT, dst_exp_id TEXT);
+                """
+            )
+            conn.execute("INSERT INTO experiments VALUES ('exp_0001', ?)", (parent_commit,))
+            conn.execute("INSERT INTO experiments VALUES ('exp_0002', NULL)")
+            conn.execute("INSERT INTO experiments VALUES ('exp_0003', NULL)")
+            conn.execute("INSERT INTO edges (src_exp_id, dst_exp_id) VALUES ('exp_0001', 'exp_0003')")
+            conn.execute("INSERT INTO edges (src_exp_id, dst_exp_id) VALUES ('exp_0002', 'exp_0003')")
+
+        sec_art = self.paths["experiments_artifacts_dir"] / "exp_0002"
+        sec_art.mkdir(parents=True, exist_ok=True)
+        (sec_art / "candidate.diff").write_text("+SECONDARY_FEATURE = True\n", encoding="utf-8")
+
+        wt_dir = self.paths["worktrees_dir"] / "exp_0003"
+        subprocess.run(["git", "-C", str(ws_dir), "worktree", "add", "-q", "-b", "exp/exp_0003", str(wt_dir), parent_commit], check=True)
+        (wt_dir / "HYPOTHESIS.md").write_text("# Combine parent_1 and parent_2\n", encoding="utf-8")
+
+        prompts = []
+        turns = iter([
+            {"summary": "No-op turn", "files": []},
+            {"summary": "Real edit", "files": [{"path": "src/candidate.py", "content": "VERSION = 'child'\n"}]},
+        ])
+
+        async def run_turn(thread_id, prompt, schema, effort):
+            prompts.append(prompt)
+            return next(turns)
+
+        server = SimpleNamespace(
+            start_thread=AsyncMock(return_value="thread-1"),
+            run_turn=AsyncMock(side_effect=run_turn),
+            release_thread=Mock(),
+        )
+        runtime = workflow.CodexAgentLoop(self.root, server, cfg, options)
+        runtime.stop_gate = AsyncMock(return_value={"status": "IMPL_READY"})
+
+        with patch("tools.agent_loop.claim_worker_session", return_value={"status": "IN_PROGRESS"}):
+            summary = await runtime(
+                "[AVGRS_EXP_ID: exp_0003]\nImplement",
+                type_name="avgrs-worker",
+                role="Worker",
+                model="flash",
+                schema={"type": "string"},
+                context={"exp_id": "exp_0003"},
+            )
+
+        self.assertEqual(summary, "Real edit")
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("Worktree base: branched directly from parent exp_0001", prompts[0])
+        self.assertIn("SECONDARY_FEATURE = True", prompts[0])
+        self.assertIn("No files under src/ changed in this turn", prompts[1])
+        runtime.stop_gate.assert_awaited_once()
+        self.assertEqual((wt_dir / "src" / "candidate.py").read_text(encoding="utf-8"), "VERSION = 'child'\n")
 
 
 if __name__ == "__main__":

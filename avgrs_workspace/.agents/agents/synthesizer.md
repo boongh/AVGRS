@@ -18,7 +18,7 @@ Read the supplied experiment status and available `HYPOTHESIS.md`, `candidate.di
 
 ## Reusable findings
 
-Return `writeup_markdown` (string) and `literature` (array) via `finish`. Use the requested JSON schema directly when the harness requires it. Each literature entry must contain `title`, `category`, and `summary`.
+Return `writeup_markdown` (string), `literature` (array), and `literature_links` (array) via `finish`. Use the requested JSON schema directly when the harness requires it. Each literature entry must contain `title`, `category`, and `summary`. Each `literature_links` entry contains `src`, `dst`, `relation` (`EXTENDS` | `CITES` | `CONTRADICTS` | `COMPLEMENTS`), and `rationale` (string or `null`); use `literature_links` to connect newly recorded findings (such as a `KNOWN_DEAD_END`) to the existing `lit_id`s they contradict, extend, or complement, or `[]` when no cross-literature link is supported.
 
 - `KNOWN_BASELINE` captures a tested reference method under stated conditions.
 - `KNOWN_DEAD_END` captures an approach or design choice with a supported failure mode. Scope it to the configuration and conditions shown by the evidence. An implementation defect alone cannot rule out the hypothesis.

@@ -1076,7 +1076,14 @@ function renderLiterature() {
       } else title = el("span", "av-lit-title", item.title || item.lit_id);
       const foot = el("div", "av-lit-foot");
       ids.forEach((id) => foot.append(idChip(id, fid)));
-      foot.append(el("span", null, [ids.length ? null : "Unlinked synthesis note", item.has_cached_text && "cached", item.age_sec != null && `${duration(item.age_sec)} ago`].filter(Boolean).join(" · ")));
+      const litEdges = item.linked_lit_edges || [];
+      litEdges.forEach((edge) => {
+        const arrow = edge.direction === "out" ? "→" : "←";
+        const chip = el("span", "av-lit-id", `${arrow} ${label(edge.relation)} ${edge.lit_id}`);
+        if (edge.rationale) chip.title = edge.rationale;
+        foot.append(chip);
+      });
+      foot.append(el("span", null, [ids.length || litEdges.length ? null : "Unlinked synthesis note", item.has_cached_text && "cached", item.age_sec != null && `${duration(item.age_sec)} ago`].filter(Boolean).join(" · ")));
       card.append(head, title);
       if (item.summary) card.append(el("p", "av-lit-sum", item.summary));
       card.append(foot);

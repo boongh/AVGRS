@@ -6,7 +6,7 @@ import argparse
 import json
 import math
 import sqlite3
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -27,8 +27,10 @@ else:
     )
 
 ACTIVE_STATUSES = {"PROPOSED", "IN_PROGRESS", "IMPL_READY", "QUEUED", "RUNNING"}
+FAILED_STATUSES = {"FAILED", "IMPL_FAILED"}
 PIVOT_RELATIONS = {"PIVOTS_FROM", "CONTRADICTS"}
 DEFAULT_UCB_C = 0.35
+REVIVE_FAILED_EVERY = 8
 ROOT_FAMILIES = (
     "Parameter regularization, such as importance-weighted consolidation",
     "Experience replay, focusing on bounded exemplar storage and sampling",
@@ -114,14 +116,28 @@ def select_batch_seeds(
                    WHERE lit.category = 'KNOWN_DEAD_END'"""
             )
         }
-        prior_art = conn.execute(
-            """SELECT lit_id, title, summary FROM literature AS lit
+        dead_end_lits = {
+            str(row["lit_id"])
+            for row in conn.execute(
+                "SELECT lit_id FROM literature WHERE category = 'KNOWN_DEAD_END'"
+            )
+        }
+        exp_lit_rows = conn.execute(
+            "SELECT exp_id, lit_id FROM experiment_literature"
+        ).fetchall()
+        try:
+            lit_edge_rows = conn.execute(
+                "SELECT src_lit_id, dst_lit_id, relation FROM literature_edges"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            lit_edge_rows = []
+        unlinked_prior_art = conn.execute(
+            """SELECT lit_id, title, category, summary FROM literature AS lit
                WHERE category IN ('RELATED_PRIOR_ART', 'KNOWN_BASELINE')
                  AND NOT EXISTS (SELECT 1 FROM experiment_literature AS links
                                  WHERE links.lit_id = lit.lit_id)
-               ORDER BY CASE category WHEN 'RELATED_PRIOR_ART' THEN 0 ELSE 1 END, lit_id
-               LIMIT 1"""
-        ).fetchone()
+               ORDER BY CASE category WHEN 'RELATED_PRIOR_ART' THEN 0 ELSE 1 END, lit_id"""
+        ).fetchall()
 
     artifacts = resolve_path(cfg, "experiments_artifacts_dir")
     workspace = cfg["workspace_root"]
@@ -134,13 +150,56 @@ def select_batch_seeds(
             if scores:
                 tier = exp["tier_reached"]
                 quality[exp_id] = tier_composite_score(tier, scores[tier])
+
+    lit_to_exps: dict[str, set[str]] = defaultdict(set)
+    for row in exp_lit_rows:
+        lit_to_exps[str(row["lit_id"])].add(str(row["exp_id"]))
+    lit_degree: Counter[str] = Counter()
+    lit_positive_neighbors: dict[str, set[str]] = defaultdict(set)
+    lit_contradicted_by_dead_end: set[str] = set()
+    for row in lit_edge_rows:
+        src_l, dst_l, rel = str(row["src_lit_id"]), str(row["dst_lit_id"]), str(row["relation"])
+        lit_degree[src_l] += 1
+        lit_degree[dst_l] += 1
+        if rel == "CONTRADICTS":
+            if src_l in dead_end_lits:
+                lit_contradicted_by_dead_end.add(dst_l)
+            if dst_l in dead_end_lits:
+                lit_contradicted_by_dead_end.add(src_l)
+        else:
+            lit_positive_neighbors[src_l].add(dst_l)
+            lit_positive_neighbors[dst_l].add(src_l)
+
+    def _prior_art_sort_key(row: sqlite3.Row) -> tuple[Any, ...]:
+        lid = str(row["lit_id"])
+        connected_quality = 0.0
+        for neighbor_lid in lit_positive_neighbors.get(lid, ()):
+            for exp_id in lit_to_exps.get(neighbor_lid, ()):
+                if exp_id in quality and exp_id not in dead_ends:
+                    connected_quality = max(connected_quality, quality[exp_id])
+        return (
+            1 if lid in lit_contradicted_by_dead_end else 0,
+            0 if connected_quality > 0 else 1,
+            -connected_quality,
+            -lit_degree[lid],
+            0 if row["category"] == "RELATED_PRIOR_ART" else 1,
+            lid,
+        )
+
+    prior_art = min(unlinked_prior_art, key=_prior_art_sort_key, default=None)
     children_total = Counter(edge["src_exp_id"] for edge in edges)
     parents = defaultdict(set)
+    neighbors: dict[str, set[str]] = defaultdict(set)
     pivots = set()
+    revived_failed_targets: set[str] = set()
     for src, dst, relation in edges:
         parents[dst].add(src)
+        neighbors[src].add(dst)
+        neighbors[dst].add(src)
         if relation in PIVOT_RELATIONS:
             pivots.add(src)
+            if src in experiments and experiments[src]["status"] in FAILED_STATUSES:
+                revived_failed_targets.add(dst)
     active_count = sum(exp["status"] in ACTIVE_STATUSES for exp in experiments.values())
     used: set[str] = set()
     slots: list[dict[str, Any]] = []
@@ -249,8 +308,42 @@ def select_batch_seeds(
                     return exp_id
         return None
 
-    reserve_novel = batch_size >= 2
-    branch_budget = batch_size - 1 if reserve_novel else batch_size
+    def graph_distances(start: str) -> dict[str, int]:
+        distances = {start: 0}
+        queue = deque([start])
+        while queue:
+            node = queue.popleft()
+            next_dist = distances[node] + 1
+            for neighbor in neighbors[node]:
+                if neighbor not in distances:
+                    distances[neighbor] = next_dist
+                    queue.append(neighbor)
+        return distances
+
+    def revive_failed_seed() -> str | None:
+        distances = graph_distances(by_quality[0])
+        return min(
+            (
+                exp_id
+                for exp_id, exp in experiments.items()
+                if exp["status"] in FAILED_STATUSES
+                and exp_id not in pivots
+                and exp_id not in used
+            ),
+            key=lambda exp_id: (
+                0 if exp_id not in distances else 1,
+                -distances.get(exp_id, 0),
+                children_total[exp_id],
+                exp_id,
+            ),
+            default=None,
+        )
+
+    revive_due = len(experiments) // REVIVE_FAILED_EVERY > len(revived_failed_targets)
+    failed_seed = revive_failed_seed() if revive_due else None
+    reserve_revive = failed_seed is not None and batch_size >= 2
+    reserve_novel = batch_size >= (3 if reserve_revive else 2)
+    branch_budget = batch_size - int(reserve_novel) - int(reserve_revive)
 
     exploit = next((seed for seed in by_quality if seed not in dead_ends), None)
     if exploit is not None and len(slots) < branch_budget:
@@ -324,6 +417,13 @@ def select_batch_seeds(
             seed,
             relation=relation_for(seed),
             directive="Explore this under-tested branch of the experiment graph.",
+        )
+    if reserve_revive:
+        add_slot(
+            "REVIVE_FAILED",
+            failed_seed,
+            relation="PIVOTS_FROM",
+            directive="Revive this failed experiment from a distant branch by diagnosing why it failed and proposing a corrected or cleaner variant that preserves its core idea.",
         )
     if reserve_novel:
         root_count = sum(1 for exp_id in experiments if exp_id not in parents)
