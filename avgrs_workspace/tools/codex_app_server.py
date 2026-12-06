@@ -304,7 +304,13 @@ class CodexAppServer:
                         else:
                             future.set_result(message.get("result", {}))
                 elif method == "thread/tokenUsage/updated":
-                    self.record_usage(message.get("params"))
+                    params = message.get("params")
+                    self.record_usage(params)
+                    thread_id = params.get("threadId") if isinstance(params, dict) else None
+                    if isinstance(thread_id, str):
+                        events = self.turn_events.get(thread_id)
+                        if events is not None:
+                            events.put_nowait((method, params))
                 elif method in {"item/completed", "turn/completed"}:
                     params = message["params"]
                     events = self.turn_events.get(params.get("threadId"))
@@ -430,7 +436,7 @@ class CodexAppServer:
             self.search_threads.add(thread_id)
         return thread_id
 
-    async def run_turn(self, thread_id, prompt, schema, effort):
+    async def run_turn(self, thread_id, prompt, schema, effort, *, on_first_response=None):
         events = asyncio.Queue()
         self.turn_events[thread_id] = events
         turn_id = None
@@ -446,10 +452,20 @@ class CodexAppServer:
                 method, params = await events.get()
                 if method == "connection/closed":
                     raise self.failure
+                if (method == "thread/tokenUsage/updated" and on_first_response is not None
+                        and params.get("turnId") == turn_id):
+                    usage = params.get("tokenUsage")
+                    last = usage.get("last") if isinstance(usage, dict) else None
+                    if isinstance(last, dict) and count(last.get("inputTokens")):
+                        on_first_response()
+                        on_first_response = None
                 if method == "item/completed" and params["turnId"] == turn_id:
                     item = params["item"]
                     if item["type"] == "agentMessage" and item.get("phase") != "commentary":
                         answer = item["text"]
+                        if on_first_response is not None:
+                            on_first_response()
+                            on_first_response = None
                 if method == "turn/completed" and params["turn"]["id"] == turn_id:
                     turn = params["turn"]
                     if turn["status"] != "completed":

@@ -412,7 +412,7 @@ class ResearchBatch:
             self.log(f"{role} failed: {exc}")
             return None, str(exc)
 
-    async def research(self, slot, dead_ends, literature):
+    async def research(self, slot, dead_ends, literature, *, on_first_response=None):
         role = f"Researcher {slot['slot_index']} ({slot['strategy']})"
         try:
             seeds = [slot["primary_exp_id"], slot["secondary_exp_id"]]
@@ -480,6 +480,8 @@ class ResearchBatch:
                 "parent mechanisms. Use read-only tools and return one proposal via finish. The script registers it."
             )
             context = {"seed_ids": [seed for seed in seeds if seed]}
+            if on_first_response is not None:
+                context["on_first_response"] = on_first_response
             if self.harness in {"api", "codex", "agy-acp"}:
                 context["shared_research_prompt"] = f"{instructions}\n\n{goal_line}{dead_ends_line}".rstrip()
                 prompt = f"{assignment}{orthogonal_line}".rstrip("\n")
@@ -1215,10 +1217,32 @@ class ResearchBatch:
             row for row in literature.values() if row["category"] == "KNOWN_DEAD_END"
         ][:12]
 
+        first_response = asyncio.get_running_loop().create_future()
+
+        def mark_first_response():
+            if not first_response.done():
+                first_response.set_result(True)
+
         async def research(slot):
             index = slot["slot_index"]
+            if index > 1 and not await asyncio.shield(first_response):
+                self.live.branch(index, "research_failed")
+                self.log(f"Skipping researcher {index} because researcher 1 did not respond")
+                return slot, None
+
             self.live.branch(index, "researching")
-            result = await self.research(slot, dead_ends, literature)
+            if index == 1 and len(slots) > 1:
+                try:
+                    result = await self.research(
+                        slot, dead_ends, literature, on_first_response=mark_first_response,
+                    )
+                    if result[1] is not None:
+                        mark_first_response()
+                finally:
+                    if not first_response.done():
+                        first_response.set_result(False)
+            else:
+                result = await self.research(slot, dead_ends, literature)
             self.live.branch(
                 index, "proposal_ready" if result[1] is not None else "research_failed"
             )

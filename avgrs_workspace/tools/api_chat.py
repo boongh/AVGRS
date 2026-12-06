@@ -688,6 +688,7 @@ class ApiChat:
         max_tool_rounds=MAX_WORKER_TOOL_ROUNDS,
         execute_tools=True,
         tool_choice=None,
+        on_first_response=None,
     ):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
         allowed_names = {tool["function"]["name"] for tool in tools}
@@ -704,6 +705,9 @@ class ApiChat:
                 response_format={"type": "json_schema", "json_schema": format_spec},
                 **tool_options,
             )
+            if on_first_response is not None:
+                on_first_response()
+                on_first_response = None
             if (
                 not reply.get("tool_calls")
                 or not tools
@@ -734,7 +738,7 @@ class ApiChat:
         answer = read_json(reply["content"], "Model answer")
         return reply, answer
 
-    async def run_turn(self, thread_id, prompt, schema, effort=None):
+    async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None):
         thread = self.threads[thread_id]
         history_size = len(thread.messages)
         messages = [*thread.messages, {"role": "user", "content": prompt}]
@@ -753,6 +757,7 @@ class ApiChat:
             effort=effort,
             tools=thread.tools if (thread.researcher or thread.worker) else (),
             max_tool_rounds=max_tool_rounds,
+            on_first_response=on_first_response,
         )
         messages.append(reply)
         thread.messages.extend(messages[history_size:])

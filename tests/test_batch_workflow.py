@@ -112,7 +112,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_sibling_failures_and_duplicates_leave_verified_branch_running(self):
         titles = {
-            2: "Bounded memory replay",
+            1: "Bounded memory replay",
             3: "bounded MEMORY replay",
             4: "Gradient projection",
             5: "Knowledge distillation",
@@ -122,7 +122,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             if agent_type == "avgrs-researcher":
                 self.assertEqual(self.rows("SELECT exp_id FROM experiments"), [])
                 slot = int(role.split()[1])
-                if slot == 1:
+                if slot == 2:
                     raise RuntimeError("Simulated researcher failure")
                 await asyncio.sleep(0)
                 return self.proposal(prompt, titles[slot])
@@ -175,6 +175,19 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((self.artifact_dir(exp_id) / "writeup.md").is_file())
             self.assertFalse((self.root / "worktrees" / exp_id).exists())
 
+    async def test_later_researchers_are_skipped_if_first_never_responds(self):
+        roles = []
+
+        async def fake_agent(agent_type, role, prompt):
+            roles.append(role)
+            raise RuntimeError("Provider unavailable")
+
+        result = await asyncio.wait_for(self.run_workflow(fake_agent, batch_size=3), 10)
+        self.assertEqual(len(roles), 1)
+        self.assertTrue(roles[0].startswith("Researcher 1 "))
+        self.assertEqual(result["experiments"], {})
+        self.assertEqual(sum("researcher 1 did not respond" in line for line in self.logs), 2)
+
     async def test_synthetic_benchmarks_finish_without_research_synthesis(self):
         async def fake_agent(agent_type, role, prompt):
             if agent_type == "avgrs-researcher":
@@ -224,7 +237,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         async def fake_agent(agent_type, role, prompt):
             if agent_type == "avgrs-researcher":
                 if "DIVERSITY_OR_PRIOR_ART" not in role:
-                    raise RuntimeError("Skip this seed")
+                    return {}
                 return self.proposal(prompt, "Hybrid learner")
             if agent_type == "avgrs-worker":
                 self.finish_worker(prompt, "IMPL_READY")

@@ -324,7 +324,10 @@ class AgentLoop:
                             thread_id, context["exp_id"], prompt, effort, server=server,
                             reused=reused, revision=bool(context.get("revision_feedback") or context.get("revision_file")),
                         )
-                    return await self.turn(thread_id, prompt, schema, effort, server=server)
+                    return await self.turn(
+                        thread_id, prompt, schema, effort, server=server,
+                        on_first_response=context.get("on_first_response"),
+                    )
                 except BaseException:
                     if session_key is not None:
                         self._persistent_threads.pop(session_key, None)
@@ -336,10 +339,11 @@ class AgentLoop:
         except TimeoutError as exc:
             raise AgentError(f"{role} exceeded its {self.timeout:g}s time budget") from exc
 
-    async def turn(self, thread_id, prompt, schema, effort, *, server=None):
+    async def turn(self, thread_id, prompt, schema, effort, *, server=None, on_first_response=None):
         schema = strict_schema(schema)
         server = self.server if server is None else server
-        result = await server.run_turn(thread_id, prompt, schema, effort)
+        options = {"on_first_response": on_first_response} if on_first_response else {}
+        result = await server.run_turn(thread_id, prompt, schema, effort, **options)
         validate_answer(result, schema)
         return result
 

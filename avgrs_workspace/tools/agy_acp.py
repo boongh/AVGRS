@@ -124,7 +124,7 @@ class AcpSession:
                 outcome = {"outcome": "selected", "optionId": once["optionId"]}
         await self.send(id=request_id, result={"outcome": outcome})
 
-    async def request(self, method, params, chunks=None):
+    async def request(self, method, params, chunks=None, *, on_first_response=None):
         self.request_id += 1
         request_id = self.request_id
         await self.send(id=request_id, method=method, params=params)
@@ -145,8 +145,12 @@ class AcpSession:
                 elif chunks is not None and message["method"] == "session/update":
                     update_params = message.get("params") or {}
                     update = update_params.get("update") or {}
-                    if (update_params.get("sessionId") == self.session_id
-                            and update.get("sessionUpdate") == "agent_message_chunk"):
+                    if update_params.get("sessionId") != self.session_id:
+                        continue
+                    if update.get("sessionUpdate") == "tool_call" and on_first_response is not None:
+                        on_first_response()
+                        on_first_response = None
+                    if update.get("sessionUpdate") == "agent_message_chunk":
                         content = update.get("content") or {}
                         if content.get("type") == "text" and isinstance(content.get("text"), str):
                             size += len(content["text"].encode())
@@ -163,6 +167,8 @@ class AcpSession:
             result = message.get("result")
             if not isinstance(result, dict):
                 raise AgentError(f"Antigravity {method} returned an invalid result")
+            if on_first_response is not None and chunks:
+                on_first_response()
             return result
 
     async def start(self, cwd, model, mcp_servers=()):
@@ -212,12 +218,12 @@ class AcpSession:
             return True
         return False
 
-    async def prompt(self, prompt):
+    async def prompt(self, prompt, *, on_first_response=None):
         chunks = []
         try:
             outcome = await self.request("session/prompt", {
                 "sessionId": self.session_id, "prompt": [{"type": "text", "text": prompt}],
-            }, chunks=chunks)
+            }, chunks=chunks, on_first_response=on_first_response)
         except asyncio.CancelledError:
             with contextlib.suppress(OSError, TimeoutError):
                 await asyncio.wait_for(self.send(method="session/cancel", params={"sessionId": self.session_id}), 1)
@@ -309,7 +315,7 @@ class AgyAcp:
         self.sessions[session.session_id] = (session, False)
         return session.session_id
 
-    async def run_turn(self, thread_id, prompt, schema, effort=None):
+    async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None):
         session, started = self.sessions[thread_id]
         if not started:
             if effort and not await session.select_config({"thought_level", "effort", "thinking"}, effort):
@@ -325,7 +331,9 @@ class AgyAcp:
             )
             prompt = f"{contract}\n\n{prompt}"
         for attempt in range(2):
-            text = await session.prompt(prompt)
+            response_options = {"on_first_response": on_first_response} if on_first_response else {}
+            text = await session.prompt(prompt, **response_options)
+            on_first_response = None
             try:
                 value = _extract_acp_json(text)
                 validate_answer(value, schema)

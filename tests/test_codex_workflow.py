@@ -10,6 +10,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -67,6 +68,8 @@ for line in sys.stdin:
             send(method='turn/completed', params={'threadId': thread,
                  'turn': {'id': thread, 'status': 'failed', 'error': {'message': 'mock failure'}}})
         else:
+            send(method='thread/tokenUsage/updated', params={'threadId': thread, 'turnId': thread,
+                 'tokenUsage': {'last': {'inputTokens': 123}}})
             request_id = 'search-' + thread
             pending[request_id] = thread
             send(id=request_id, method='item/tool/call', params={'threadId': thread,
@@ -94,24 +97,31 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_structured_turns_route_concurrently_and_isolate_a_failure(self):
         search_queries = []
+        first_reply = Event()
+        failed_reply = Event()
 
         def search(query):
+            self.assertTrue(first_reply.wait(5), "The usage notification must release the gate before tools finish")
             search_queries.append(query)
             return "matched records"
 
         domain = {"type": "object", "properties": {"answer": {"type": "string"}}}
         with tempfile.TemporaryDirectory() as scratch, self.mock_process("chatgpt"):
             async with CodexAppServer("fake-codex", scratch, search) as server:
-                async def run(prompt):
+                async def run(prompt, reply_event):
                     thread_id = await server.start_thread("role", None, researcher=True)
-                    return await server.run_turn(thread_id, prompt, workflow.strict_schema(domain), "high")
+                    return await server.run_turn(
+                        thread_id, prompt, workflow.strict_schema(domain), "high",
+                        on_first_response=reply_event.set,
+                    )
 
                 answers = await asyncio.wait_for(
-                    asyncio.gather(run("ok"), run("failed"), return_exceptions=True), 10,
+                    asyncio.gather(run("ok", first_reply), run("failed", failed_reply), return_exceptions=True), 10,
                 )
         self.assertEqual(answers[0], {"answer": "ok"})
         self.assertRegex(str(answers[1]), "mock failure")
         self.assertEqual(search_queries, ["replay"])
+        self.assertFalse(failed_reply.is_set())
 
     async def test_api_key_account_is_rejected_before_any_role_runs(self):
         with tempfile.TemporaryDirectory() as scratch, self.mock_process("apiKey"):

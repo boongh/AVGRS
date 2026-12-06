@@ -1,5 +1,6 @@
 """Run the API-key launcher against a simulated provider and a simulated GPU result."""
 
+import asyncio
 import json
 import os
 import re
@@ -134,7 +135,11 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         ))
     config_path.write_text(config, encoding="utf-8")
 
-    def handle(request):
+    first_reply_sent = False
+    second_started = asyncio.Event()
+
+    async def handle(request):
+        nonlocal first_reply_sent
         try:
             payload = json.loads(request.content)
             url, key, effort = mixed_routes[payload["model"]] if mixed else (base_url, KEY, None)
@@ -147,6 +152,21 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
                     assert payload["reasoning_effort"] == effort and "reasoning" not in payload
                     assert "session_id" not in payload and "provider" not in payload
             assert SECOND_KEY.encode() not in request.content
+            messages = payload["messages"]
+            assignment = next((message["content"] for message in messages
+                               if (message.get("content") or "").startswith("Assigned slot: ")), None)
+            if assignment:
+                slot = json.loads(assignment.splitlines()[0].removeprefix("Assigned slot: "))
+                if slot["slot_index"] == 1:
+                    if any(message["role"] == "tool" for message in messages):
+                        await asyncio.wait_for(second_started.wait(), 5)
+                    else:
+                        await asyncio.sleep(0)
+                        assert not second_started.is_set()
+                        first_reply_sent = True
+                else:
+                    assert first_reply_sent
+                    second_started.set()
             requests.append(payload)
             reply = provider_reply(payload, mode)
             return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
