@@ -118,9 +118,21 @@
           </div>
         </article>
 
+        <article class="av-card av-full" aria-labelledby="litgraph-title">
+          <div class="av-card-head">
+            <div><h2 class="av-h2" id="litgraph-title">How the papers connect <small id="litgraph-count"></small></h2><p class="av-sub">Arrows point from the paper that makes the link to the one it refers to. Bigger dots have more links. Click a paper to see its links and the experiments that use it.</p></div>
+          </div>
+          <div class="av-legend" id="litgraph-legend" aria-hidden="true"></div>
+          <div class="lg-split">
+            <div class="lg-graph" id="litgraph"><div class="av-empty"><strong>Loading…</strong></div></div>
+            <aside class="lg-panel" id="litgraph-panel" tabindex="0" role="region" aria-label="Selected paper"></aside>
+          </div>
+          <div class="av-unlinked" id="litgraph-unlinked" hidden></div>
+        </article>
+
         <article class="av-card av-full" aria-labelledby="lit-title">
           <div class="av-card-head">
-            <div><h2 class="av-h2" id="lit-title">Literature <small id="literature-count"></small></h2><p class="av-sub">Click a title to read the cached text or open its source. Cards tied to the focused experiment's family are lit up.</p></div>
+            <div><h2 class="av-h2" id="lit-title">Literature <small id="literature-count"></small></h2><p class="av-sub">Click a title to read the cached text or open its source. Click a card to select it in the graph above. Cards tied to the focused experiment's family are outlined in gold.</p></div>
             <div class="av-controls"><label class="av-ctl-label" for="literature-filter">Category</label><select id="literature-filter" class="av-select"><option value="">All categories</option></select></div>
           </div>
           <div class="av-lits" id="literature"><div class="av-empty"><strong>Loading literature…</strong></div></div>

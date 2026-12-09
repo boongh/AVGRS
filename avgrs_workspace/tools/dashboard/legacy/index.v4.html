@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVGRS · Research overview</title>
+  <link rel="stylesheet" href="/overview.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body class="av">
+  <div class="av-wrap">
+    <header class="av-top">
+      <div class="av-brand">
+        <a class="av-home" href="/" aria-label="AVGRS dashboard home">
+          <svg class="av-logo" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 20 C15 20 15 11 22 11 M8 20 C15 20 15 29 22 29 M22 11 C27 11 27 20 32 20 M22 29 C27 29 27 20 32 20" fill="none" stroke="#6b727c" stroke-width="1.6"/><circle cx="8" cy="20" r="3" fill="#9ba1a9"/><circle cx="22" cy="11" r="2.6" fill="#ad9fdb"/><circle cx="22" cy="29" r="2.6" fill="#ad9fdb"/><circle cx="32" cy="20" r="3.6" fill="#e5bb55"/></svg>
+          <span class="av-word">avgrs</span>
+        </a>
+        <nav class="av-nav" aria-label="Dashboard views">
+          <a href="/" aria-current="page">Overview</a>
+          <a href="/telemetry">Telemetry</a>
+          <a href="/token-stats">Token stats</a>
+        </nav>
+      </div>
+      <div class="av-sync">
+        <span id="connection" class="av-chip" aria-live="off">Connecting…</span>
+        <button type="button" id="refresh" class="av-btn">Refresh</button>
+      </div>
+    </header>
+
+    <main>
+      <div class="av-head">
+        <h1 class="av-title">Experiment lineage</h1>
+      </div>
+      <noscript><p class="av-notice">Enable JavaScript to load the live dashboard.</p></noscript>
+      <p class="av-take" id="takeaway"></p>
+      <p class="av-notice" id="notice" role="status" hidden></p>
+
+      <section class="av-kpis" aria-label="Headline figures">
+        <div class="av-kpi av-kpi-gold"><div class="av-kpi-label">Best score</div><div class="av-kpi-value" id="k-best">—</div><div class="av-kpi-sub" id="k-best-sub"></div></div>
+        <div class="av-kpi"><div class="av-kpi-label">Mean score</div><div class="av-kpi-value" id="k-mean">—</div><div class="av-kpi-sub" id="k-mean-sub"></div></div>
+        <div class="av-kpi av-kpi-violet"><div class="av-kpi-label">Experiments</div><div class="av-kpi-value" id="k-total">—</div><div class="av-kpi-sub" id="k-total-sub"></div></div>
+        <div class="av-kpi av-kpi-teal"><div class="av-kpi-label">Benchmark daemon</div><div class="av-kpi-value" id="daemon">—</div><div class="av-kpi-sub" id="daemon-age"></div></div>
+        <div class="av-kpi av-kpi-blue"><div class="av-kpi-label">Current benchmark</div><div class="av-kpi-value" id="running">—</div><div class="av-kpi-sub" id="running-age"></div></div>
+        <div class="av-kpi av-kpi-amber"><div class="av-kpi-label">Queue</div><div class="av-kpi-value" id="backlog">—</div><div class="av-kpi-sub" id="wait"></div></div>
+      </section>
+
+      <section class="av-card av-flight" aria-labelledby="flight-title">
+        <div class="av-card-head">
+          <div><h2 class="av-h2" id="flight-title">In flight <small id="flight-count"></small></h2><p class="av-sub">Experiments that haven't finished yet, from proposal to benchmark. Click one to focus it in the lineage.</p></div>
+        </div>
+        <div class="av-flight-head" id="flight-head" aria-hidden="true">
+          <span>Experiment</span>
+          <span class="av-steps-head"><span>Proposed</span><span>Implementing</span><span>Review</span><span>Queued</span><span>Benchmark</span></span>
+          <span>Now</span>
+        </div>
+        <div class="av-flight-list" id="flight"><div class="av-empty"><strong>Loading…</strong></div></div>
+      </section>
+
+      <section class="av-grid">
+        <article class="av-card" aria-labelledby="lineage-title">
+          <div class="av-card-head">
+            <div>
+              <h2 class="av-h2" id="lineage-title">Lineage <small id="lineage-count"></small></h2>
+              <p class="av-sub">How each experiment branched from earlier ones, left to right by generation. Click a node to focus it and trace its family.</p>
+            </div>
+            <div class="av-controls">
+              <label class="av-ctl-label" for="focus-select">Focus</label>
+              <select id="focus-select" class="av-select"></select>
+              <button type="button" class="av-btn av-btn-gold" id="focus-best">Show best</button>
+            </div>
+          </div>
+          <div class="av-legend" aria-label="Legend">
+            <span><i class="av-sw av-sw-best"></i>Best score</span>
+            <span><i class="av-sw av-sw-focus"></i>Focused</span>
+            <span><i class="av-sw av-sw-anc"></i>Ancestor path</span>
+            <span><i class="av-sw av-sw-sib"></i>Siblings</span>
+            <span><i class="av-sw av-sw-prog"></i>In progress</span>
+            <span><i class="av-sw av-sw-ghost"></i>Not loaded</span>
+            <span><i class="av-sw-line av-sw-extends"></i>Extends</span>
+            <span><i class="av-sw-line av-sw-combines"></i>Combines</span>
+            <span><i class="av-sw-line av-sw-pivots"></i>Pivots from</span>
+            <span><i class="av-sw-line av-sw-contradicts"></i>Contradicts</span>
+          </div>
+          <div class="av-graph" id="lineage" tabindex="-1"><div class="av-empty"><strong>Loading lineage…</strong></div></div>
+          <div class="av-unlinked" id="unlinked" hidden></div>
+        </article>
+
+        <aside class="av-card av-side" aria-labelledby="inspector-title">
+          <div class="av-card-head"><h2 class="av-h2" id="inspector-title">Focused experiment</h2></div>
+          <div class="av-insp av-fill" id="inspector" tabindex="0" role="region" aria-label="Focused experiment details"><div class="av-empty"><strong>Loading…</strong></div></div>
+        </aside>
+
+        <article class="av-card" aria-labelledby="progress-title">
+          <div class="av-card-head"><div><h2 class="av-h2" id="progress-title">Score over time</h2><p class="av-sub">The gold line is the best experiment so far, ranked by tier reached first and score second, the same rule as the best score above. It steps down when an experiment reaches a higher tier with a lower score. Synthetic runs are left out.</p></div></div>
+          <div class="av-chart-legend" id="progress-legend" aria-hidden="true"></div>
+          <div class="av-chart" id="progress"><div class="av-empty"><strong>Loading…</strong></div></div>
+          <div class="av-changes-wrap" id="best-changes-wrap" hidden>
+            <h3 class="av-h3">How the best changed</h3>
+            <ol class="av-changes" id="best-changes"></ol>
+          </div>
+        </article>
+
+        <aside class="av-card av-side" aria-labelledby="swarm-title">
+          <div class="av-card-head"><div><h2 class="av-h2" id="swarm-title">Research swarms <small id="swarm-count"></small></h2><p class="av-sub">Each branch moves through research, implementation, verification, benchmarking and synthesis.</p></div></div>
+          <div class="av-runs av-fill" id="swarms"><div class="av-empty"><strong>Loading workflows…</strong></div></div>
+        </aside>
+
+        <article class="av-card av-full" aria-labelledby="exp-title">
+          <div class="av-card-head">
+            <div><h2 class="av-h2" id="exp-title">Experiments <small id="experiment-count"></small></h2><p class="av-sub">Active first, then most recently updated. Gold edge marks the best, violet its siblings. Click a row to focus it.</p></div>
+            <div class="av-controls"><label class="av-ctl-label" for="status-filter">Status</label><select id="status-filter" class="av-select"><option value="">All statuses</option></select></div>
+          </div>
+          <div class="av-tablewrap" tabindex="0" role="region" aria-label="Experiment results">
+            <table class="av-table">
+              <thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Parent</th><th scope="col">Status</th><th scope="col">Benchmark</th><th scope="col" class="num">Score</th><th scope="col" class="num">Gate failures</th><th scope="col" class="num">Updated</th></tr></thead>
+              <tbody id="experiments"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="av-card av-full" aria-labelledby="lit-title">
+          <div class="av-card-head">
+            <div><h2 class="av-h2" id="lit-title">Literature <small id="literature-count"></small></h2><p class="av-sub">Click a title to read the cached text or open its source. Cards tied to the focused experiment's family are lit up.</p></div>
+            <div class="av-controls"><label class="av-ctl-label" for="literature-filter">Category</label><select id="literature-filter" class="av-select"><option value="">All categories</option></select></div>
+          </div>
+          <div class="av-lits" id="literature"><div class="av-empty"><strong>Loading literature…</strong></div></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="lit-reader" class="lit-reader" closedby="any" aria-labelledby="lit-reader-title">
+    <header class="lit-reader-head">
+      <div class="lit-reader-titles">
+        <h1 id="lit-reader-title">Literature</h1>
+        <p id="lit-reader-meta" class="caption"></p>
+      </div>
+      <div class="lit-reader-controls">
+        <a id="lit-reader-source" class="lit-reader-link" target="_blank" rel="noopener noreferrer" hidden>Open source ↗</a>
+        <form method="dialog"><button type="submit" id="lit-reader-close" class="lit-reader-close" autofocus>Close</button></form>
+      </div>
+    </header>
+    <p id="lit-reader-status" class="lit-reader-status" role="status" hidden></p>
+    <div id="lit-reader-body" class="lit-reader-body" tabindex="0"></div>
+  </dialog>
+</body>
+</html>

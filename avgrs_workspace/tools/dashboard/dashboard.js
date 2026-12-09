@@ -177,12 +177,15 @@ function gainOverParent(m, id) {
 }
 function setFocus(id) {
   focus = id;
+  litSel = null;
   if (!model) return;
   applyGraphFocus();
   renderFocusSelect();
   renderInspector();
   applyChartFocus();
   renderExperiments();
+  applyLitGraphSelection();
+  renderLitPanel();
   renderLiterature();
   renderFlight();
 }
@@ -1101,6 +1104,300 @@ function renderExperiments() {
   text("experiment-count", count);
 }
 
+/* ---------- literature graph ---------- */
+let litSel = null; // lit_id the user picked; null follows the focused experiment
+const LIT_CAT = { KNOWN_BASELINE: "Known baseline", KNOWN_DEAD_END: "Known dead end", RELATED_PRIOR_ART: "Related prior art" };
+const LIT_REL = {
+  EXTENDS: { color: "#9ba1a9", width: 1.7, dash: null, out: "Extends", in: "Extended by" },
+  CITES: { color: "#5a626d", width: 1.1, dash: null, out: "Cites", in: "Cited by" },
+  CONTRADICTS: { color: "#d98579", width: 1.5, dash: "5 4", out: "Contradicts", in: "Contradicted by" },
+  COMPLEMENTS: { color: "#ad9fdb", width: 1.5, dash: "2 3", out: "Complements", in: "Complemented by" },
+};
+const litRel = (r) => LIT_REL[String(r || "").toUpperCase()] || LIT_REL.CITES;
+const LG = { sig: null, nodes: new Map(), edges: [], pos: new Map(), tip: null, W: 0, H: 0 };
+
+function litModel() {
+  if (!model) return null;
+  const items = model.lits;
+  const byId = new Map(items.map((l) => [l.lit_id, l]));
+  const seen = new Set();
+  const edges = [];
+  for (const e of model.data.literature?.edges || []) {
+    if (!e.src_lit_id || !e.dst_lit_id || e.src_lit_id === e.dst_lit_id) continue;
+    const k = `${e.src_lit_id}>${e.dst_lit_id}>${e.relation}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    edges.push(e);
+  }
+  const deg = new Map();
+  edges.forEach((e) => { deg.set(e.src_lit_id, (deg.get(e.src_lit_id) || 0) + 1); deg.set(e.dst_lit_id, (deg.get(e.dst_lit_id) || 0) + 1); });
+  const ids = [...deg.keys()].sort();
+  return { items, byId, edges, deg, ids };
+}
+function litNeighbours(L, id) {
+  const s = new Set([id]);
+  L.edges.forEach((e) => { if (e.src_lit_id === id) s.add(e.dst_lit_id); if (e.dst_lit_id === id) s.add(e.src_lit_id); });
+  return s;
+}
+function litSelected(L) {
+  if (litSel && L.deg.has(litSel)) return litSel;
+  if (!L.ids.length) return null;
+  // Follow the focused experiment: its own papers first, then its family's, then the most-connected paper.
+  const fid = focusId(model);
+  const fam = family(model, fid);
+  const pick = (pool) => pool.filter((id) => L.deg.has(id)).sort((a, b) => L.deg.get(b) - L.deg.get(a) || a.localeCompare(b))[0];
+  const own = L.items.filter((l) => (l.linked_exp_ids || []).includes(fid)).map((l) => l.lit_id);
+  const famIds = new Set([...fam.anc, ...fam.sib]);
+  const kin = L.items.filter((l) => (l.linked_exp_ids || []).some((x) => famIds.has(x))).map((l) => l.lit_id);
+  return pick(own) || pick(kin) || pick(L.ids);
+}
+function selectPaper(id) {
+  litSel = id;
+  applyLitGraphSelection();
+  renderLitPanel();
+  renderLiterature();
+}
+function litSwatch(svg, relation, w = 26) {
+  const s = litRel(relation);
+  svg.append(svgEl("line", { x1: 1, x2: w - 6, y1: 6, y2: 6, stroke: s.color, "stroke-width": s.width, "stroke-dasharray": s.dash }));
+  svg.append(svgEl("path", { d: `M${w - 8},2.5 L${w - 2},6 L${w - 8},9.5 Z`, fill: s.color }));
+}
+function renderLitLegend() {
+  const box = byId("litgraph-legend");
+  if (box.childElementCount) return;
+  const items = [];
+  Object.entries(LIT_CAT).forEach(([k, v]) => {
+    const s = el("span"); const svg = svgEl("svg", { width: 12, height: 12 });
+    svg.append(svgEl("circle", { cx: 6, cy: 6, r: 5, fill: catColor(k) }));
+    s.append(svg, v); items.push(s);
+  });
+  Object.entries(LIT_REL).forEach(([k, v]) => {
+    const s = el("span"); const svg = svgEl("svg", { width: 26, height: 12 });
+    litSwatch(svg, k); s.append(svg, v.out); items.push(s);
+  });
+  const g = el("span"); const gs = svgEl("svg", { width: 12, height: 12 });
+  gs.append(svgEl("circle", { cx: 6, cy: 6, r: 4.5, fill: "none", stroke: COL.faint, "stroke-width": 1.4, "stroke-dasharray": "2 2" }));
+  g.append(gs, "Not loaded"); items.push(g);
+  box.replaceChildren(...items);
+}
+
+/* Deterministic force layout: same input, same picture; computed once, so the graph sits still.
+   Forces scale with the box (k = ideal spacing), so the graph fills the space it has. */
+function litLayout(L, W, H) {
+  const n = L.ids.length;
+  const padX = 40, padTop = 28, padBottom = 36;
+  const k = Math.max(60, Math.sqrt(((W - 2 * padX) * (H - padTop - padBottom)) / Math.max(n, 1)) * 0.55);
+  const P = L.ids.map((id, i) => {
+    const a = i * 2.39996, rr = Math.sqrt((i + 0.5) / n);
+    return { id, r: 7 + 2.2 * Math.sqrt(L.deg.get(id)), x: W / 2 + Math.cos(a) * rr * (W / 2 - padX), y: H / 2 + Math.sin(a) * rr * (H / 2 - padBottom), dx: 0, dy: 0 };
+  });
+  const idx = new Map(P.map((p, i) => [p.id, i]));
+  const links = L.edges.map((e) => [idx.get(e.src_lit_id), idx.get(e.dst_lit_id)]);
+  let temp = Math.min(W, H) / 8;
+  const steps = 360;
+  for (let step = 0; step < steps; step++) {
+    P.forEach((p) => { p.dx = 0; p.dy = 0; });
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+      const pa = P[a], pb = P[b];
+      let dx = pa.x - pb.x, dy = pa.y - pb.y;
+      const d = Math.hypot(dx, dy) || 0.01;
+      let f = (k * k) / d;
+      const minD = pa.r + pb.r + 34;
+      if (d < minD) f += (minD - d) * 4;
+      pa.dx += (dx / d) * f; pa.dy += (dy / d) * f;
+      pb.dx -= (dx / d) * f; pb.dy -= (dy / d) * f;
+    }
+    for (const [a, b] of links) {
+      const pa = P[a], pb = P[b];
+      const dx = pa.x - pb.x, dy = pa.y - pb.y, d = Math.hypot(dx, dy) || 0.01;
+      const f = (d * d) / k;
+      pa.dx -= (dx / d) * f; pa.dy -= (dy / d) * f;
+      pb.dx += (dx / d) * f; pb.dy += (dy / d) * f;
+    }
+    for (const p of P) {
+      p.dx += (W / 2 - p.x) * 0.06 * k / 60; p.dy += (H / 2 - p.y) * 0.09 * k / 60;
+      const d = Math.hypot(p.dx, p.dy) || 0.01;
+      const move = Math.min(d, temp);
+      p.x = Math.max(padX, Math.min(W - padX, p.x + (p.dx / d) * move));
+      p.y = Math.max(padTop, Math.min(H - padBottom, p.y + (p.dy / d) * move));
+    }
+    temp = Math.max(0.5, temp * 0.985);
+  }
+  return new Map(P.map((p) => [p.id, p]));
+}
+
+function renderLitGraph() {
+  const box = byId("litgraph");
+  const L = litModel();
+  renderLitLegend();
+  if (!L) return;
+  text("litgraph-count", L.ids.length ? `${L.ids.length} papers · ${L.edges.length} links` : "");
+  const loose = L.items.filter((l) => !L.deg.has(l.lit_id));
+  const lb = byId("litgraph-unlinked");
+  lb.hidden = !loose.length || !L.ids.length;
+  if (!lb.hidden) {
+    lb.replaceChildren(el("span", null, `${loose.length} ${loose.length === 1 ? "paper has" : "papers have"} no links to other papers:`),
+      ...loose.slice(0, 20).map((l) => { const b = el("button", "av-idchip", l.lit_id); b.type = "button"; b.title = l.title || ""; b.addEventListener("click", () => openLit(l)); return b; }),
+      ...(loose.length > 20 ? [el("span", null, `+${loose.length - 20} more`)] : []));
+  }
+  if (!L.ids.length) {
+    LG.sig = null;
+    const msg = el("div", "av-empty");
+    msg.append(el("strong", null, "No links between papers yet"), el("span", null, "When a research batch records that one paper extends, cites, contradicts or complements another, it draws here."));
+    box.replaceChildren(msg);
+    byId("litgraph-panel").replaceChildren();
+    return;
+  }
+  const W = Math.max(box.clientWidth || 0, 320), H = box.clientHeight || 440;
+  const sig = `${W}|${L.ids.join(",")}|${L.edges.map((e) => `${e.src_lit_id}>${e.dst_lit_id}:${e.relation}`).join(",")}|${L.ids.map((id) => (L.byId.get(id)?.category || "?")).join(",")}`;
+  if (sig !== LG.sig) {
+    const pos = litLayout(L, W, H);
+    const root = svgEl("svg", { width: W, height: H, role: "img" });
+    const defs = svgEl("defs");
+    Object.entries(LIT_REL).forEach(([k, s]) => {
+      const mk = svgEl("marker", { id: `lg-arrow-${k}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+      mk.append(svgEl("path", { d: "M0,1 L10,5 L0,9 Z", fill: s.color }));
+      defs.append(mk);
+    });
+    root.append(defs);
+    const edgeLayer = svgEl("g");
+    LG.edges = L.edges.map((e) => {
+      const a = pos.get(e.src_lit_id), b = pos.get(e.dst_lit_id);
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+      const s = litRel(e.relation);
+      const key = String(e.relation || "").toUpperCase();
+      const line = svgEl("line", { class: "lg-edge", x1: a.x + (dx / len) * (a.r + 2), y1: a.y + (dy / len) * (a.r + 2), x2: b.x - (dx / len) * (b.r + 4), y2: b.y - (dy / len) * (b.r + 4),
+        stroke: s.color, "stroke-width": s.width, "stroke-dasharray": s.dash, "marker-end": `url(#lg-arrow-${LIT_REL[key] ? key : "CITES"})` });
+      edgeLayer.append(line);
+      return { line, e };
+    });
+    root.append(edgeLayer);
+    const nodeLayer = svgEl("g");
+    LG.nodes = new Map();
+    for (const id of L.ids) {
+      const p = pos.get(id);
+      const item = L.byId.get(id);
+      const g = svgEl("g", { class: item ? "lg-node" : "lg-node lg-ghost", transform: `translate(${p.x},${p.y})` });
+      if (item) { g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); }
+      g.setAttribute("aria-label", item ? `${id}: ${item.title || ""}` : `${id}, not in the latest papers loaded`);
+      const ring = svgEl("circle", { r: p.r + 5, fill: "none", stroke: COL.fg, "stroke-width": 1.6, opacity: 0 });
+      const core = item ? svgEl("circle", { class: "lg-core", r: p.r, fill: catColor(item.category), stroke: COL.ink, "stroke-width": 1.5 })
+        : svgEl("circle", { class: "lg-core", r: p.r - 1, fill: COL.ink, stroke: COL.faint, "stroke-width": 1.4, "stroke-dasharray": "2 3" });
+      const lab = svgEl("text", { y: p.r + 14, "text-anchor": "middle", "font-size": 11, "font-family": "ui-monospace, SF Mono, Cascadia Mono, Menlo, Consolas, monospace" });
+      lab.textContent = id;
+      g.append(ring, core, lab);
+      if (item) {
+        g.addEventListener("click", () => selectPaper(id));
+        g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectPaper(id); } });
+      }
+      g.addEventListener("mouseenter", () => litTip(id));
+      g.addEventListener("focus", () => litTip(id));
+      g.addEventListener("mouseleave", () => { LG.tip.hidden = true; });
+      g.addEventListener("blur", () => { LG.tip.hidden = true; });
+      nodeLayer.append(g);
+      LG.nodes.set(id, { g, ring, lab });
+    }
+    root.append(nodeLayer);
+    LG.tip = el("div", "av-tip"); LG.tip.hidden = true;
+    Object.assign(LG, { sig, pos, W, H, root });
+    box.replaceChildren(root, LG.tip);
+  }
+  applyLitGraphSelection();
+  renderLitPanel();
+}
+function litTip(id) {
+  const p = LG.pos.get(id);
+  const item = model.lits.find((l) => l.lit_id === id);
+  if (!p) return;
+  const head = el("div", "av-tip-id"); head.append(el("span", null, id), el("span", null, item ? (LIT_CAT[String(item.category).toUpperCase()] || label(item.category)) : "not loaded"));
+  LG.tip.replaceChildren(head, el("div", "av-tip-title", item?.title || "Older than the latest papers loaded."));
+  LG.tip.hidden = false;
+  LG.tip.style.left = `${Math.min(Math.max(6, p.x + p.r + 10), LG.W - 250)}px`;
+  LG.tip.style.top = `${Math.max(6, p.y - 30)}px`;
+}
+function applyLitGraphSelection() {
+  if (!LG.sig) return;
+  const L = litModel();
+  const sel = litSelected(L);
+  const near = litNeighbours(L, sel);
+  for (const { line, e } of LG.edges) {
+    const on = e.src_lit_id === sel || e.dst_lit_id === sel;
+    line.style.opacity = on ? 1 : 0.14;
+    line.style.strokeWidth = `${litRel(e.relation).width + (on ? 0.6 : 0)}px`;
+  }
+  for (const [id, n] of LG.nodes) {
+    n.g.style.opacity = near.has(id) ? 1 : 0.3;
+    n.ring.style.opacity = id === sel ? 1 : 0;
+    n.lab.style.fill = id === sel ? COL.fg : near.has(id) ? COL.muted : COL.faint;
+    n.lab.style.fontWeight = id === sel ? 600 : 400;
+  }
+  LG.root.setAttribute("aria-label", `Literature graph: ${L.ids.length} papers, ${L.edges.length} links. Selected ${sel}.`);
+}
+function renderLitPanel() {
+  const box = byId("litgraph-panel");
+  const L = litModel();
+  if (!L || !L.ids.length) { box.replaceChildren(); return; }
+  const id = litSelected(L);
+  const item = L.byId.get(id);
+  const out = [];
+  const top = el("div", "lg-panel-top");
+  const cat = el("span", "lg-cat", item ? (LIT_CAT[String(item.category).toUpperCase()] || label(item.category)) : "Not loaded");
+  cat.style.color = item ? catColor(item.category) : COL.faint;
+  top.append(el("span", "lg-id", id), cat);
+  out.push(top);
+  if (item) {
+    const url = safeExternalUrl(item.external_url);
+    let title;
+    if (item.has_cached_text || item.source_ref || url) {
+      title = el("button", "lg-title", item.title || id); title.type = "button";
+      title.title = item.has_cached_text ? "Read cached text" : url ? "Open the source" : "Look up in the HTML cache";
+      title.addEventListener("click", () => openLit(item));
+    } else title = el("div", "lg-title", item.title || id);
+    out.push(title);
+    if (item.source_ref) out.push(el("div", "lg-ref", item.source_ref));
+  } else out.push(el("div", "av-muted", "This paper is older than the latest papers the server sends."));
+  const section = (labelText, list) => {
+    const sec = el("div");
+    sec.append(el("div", "lg-sec", `${labelText} · ${list.length}`));
+    if (!list.length) { sec.append(el("div", "av-muted", labelText === "Links out" ? "This paper links to no other paper." : "No other paper links here.")); return sec; }
+    const ul = el("ul", "lg-links");
+    list.forEach(({ other, e, dir }) => {
+      const s = litRel(e.relation);
+      const loaded = L.byId.has(other);
+      const li = el("li", `lg-link${loaded ? "" : " is-ghost"}`);
+      const head = el("div", "lg-link-head");
+      const svg = svgEl("svg", { width: 18, height: 12 });
+      svg.append(svgEl("line", { x1: dir === "out" ? 1 : 6, x2: dir === "out" ? 12 : 17, y1: 6, y2: 6, stroke: s.color, "stroke-width": s.width, "stroke-dasharray": s.dash }));
+      svg.append(svgEl("path", { d: dir === "out" ? "M11,2.5 L17,6 L11,9.5 Z" : "M7,2.5 L1,6 L7,9.5 Z", fill: s.color }));
+      head.append(svg, el("span", null, dir === "out" ? s.out : s.in), el("code", null, other), el("span", "lg-link-title", L.byId.get(other)?.title || "not loaded"));
+      li.append(head);
+      if (e.rationale) li.append(el("div", "lg-why", e.rationale));
+      if (loaded) {
+        li.tabIndex = 0;
+        li.addEventListener("click", () => selectPaper(other));
+        li.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectPaper(other); } });
+      }
+      ul.append(li);
+    });
+    sec.append(ul);
+    return sec;
+  };
+  out.push(section("Links out", L.edges.filter((e) => e.src_lit_id === id).map((e) => ({ other: e.dst_lit_id, e, dir: "out" }))));
+  out.push(section("Links in", L.edges.filter((e) => e.dst_lit_id === id).map((e) => ({ other: e.src_lit_id, e, dir: "in" }))));
+  const exps = item?.linked_exp_ids || [];
+  const ex = el("div");
+  ex.append(el("div", "lg-sec", `Linked experiments · ${exps.length}`));
+  const chips = el("div", "lg-chips");
+  if (!exps.length) chips.append(el("span", "av-muted", "No experiment references this paper yet."));
+  const fid = focusId(model);
+  exps.forEach((x) => chips.append(idChip(x, fid)));
+  ex.append(chips);
+  out.push(ex);
+  if (box.dataset.shown && box.dataset.shown !== id && motion) out.forEach((n, i) => { n.classList.add("av-fade"); n.style.animationDelay = `${i * 30}ms`; });
+  box.dataset.shown = id;
+  box.replaceChildren(...out);
+}
+
 /* ---------- literature ---------- */
 function updateLitFilter(items) {
   const select = byId("literature-filter");
@@ -1117,6 +1414,9 @@ function updateLitFilter(items) {
 }
 function renderLiterature() {
   const m = model;
+  const LGM = litModel();
+  const litSelId = LGM ? litSelected(LGM) : null;
+  const litNear = LGM && litSelId ? litNeighbours(LGM, litSelId) : new Set();
   const items = m.lits;
   updateLitFilter(items);
   const chosen = byId("literature-filter").value;
@@ -1135,7 +1435,9 @@ function renderLiterature() {
     box.replaceChildren(...matching.map((item) => {
       const ids = item.linked_exp_ids || [];
       const isHot = ids.some((id) => hot.has(id));
-      const card = el("div", `av-lit ${isHot ? "is-hot" : "is-dim"}`);
+      const role = litSelId && item.lit_id === litSelId ? " is-on" : litNear.has(item.lit_id) ? " is-near" : "";
+      const card = el("div", `av-lit${isHot ? " is-hot" : ""}${role}${!isHot && !role ? " is-dim" : ""}`);
+      card.addEventListener("click", (ev) => { if (!ev.target.closest("button, a")) selectPaper(item.lit_id); });
       card.style.viewTransitionName = vtName("lit", item.lit_id);
       const head = el("div", "av-lit-head");
       const cat = el("span", "av-cat", label(item.category));
@@ -1154,15 +1456,20 @@ function renderLiterature() {
       const foot = el("div", "av-lit-foot");
       ids.forEach((id) => foot.append(idChip(id, fid)));
       const litEdges = item.linked_lit_edges || [];
-      litEdges.forEach((edge) => {
-        const arrow = edge.direction === "out" ? "→" : "←";
-        const chip = el("span", "av-lit-id", `${arrow} ${label(edge.relation)} ${edge.lit_id}`);
-        if (edge.rationale) chip.title = edge.rationale;
-        foot.append(chip);
-      });
       foot.append(el("span", null, [ids.length || litEdges.length ? null : "Unlinked synthesis note", item.has_cached_text && "cached", item.age_sec != null && `${duration(item.age_sec)} ago`].filter(Boolean).join(" · ")));
       card.append(head, title);
       if (item.summary) card.append(el("p", "av-lit-sum", item.summary));
+      if (litEdges.length) {
+        const line = el("div", "av-lit-links");
+        litEdges.forEach((edge, i) => {
+          if (i) line.append(" · ");
+          const rel = litRel(edge.relation);
+          const verb = el("span", edge.rationale ? "why" : null, `${edge.direction === "out" ? rel.out : rel.in} `);
+          if (edge.rationale) verb.title = edge.rationale;
+          line.append(verb, el("b", null, edge.lit_id));
+        });
+        card.append(line);
+      }
       card.append(foot);
       return card;
     }));
@@ -1351,6 +1658,7 @@ function renderAll() {
   renderRuns();
   renderExperiments();
   renderLiterature();
+  renderLitGraph();
 }
 
 function schedule() {
@@ -1412,8 +1720,8 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) clear
 if (typeof ResizeObserver === "function") {
   let widths = "";
   new ResizeObserver(() => {
-    const next = `${byId("lineage").clientWidth}|${byId("progress").clientWidth}`;
-    if (model && next !== widths) { widths = next; renderLineage(); renderProgress(); }
+    const next = `${byId("lineage").clientWidth}|${byId("progress").clientWidth}|${byId("litgraph").clientWidth}`;
+    if (model && next !== widths) { widths = next; renderLineage(); renderProgress(); renderLitGraph(); }
   }).observe(document.body);
 }
 refresh();
