@@ -57,6 +57,15 @@ def test_claim_only_after_gpu_terminal_and_expired_owner_cannot_write(queue):
     assert queue.update("exp_1", replacement["token"], "renew", None) == {"owned": True}
 
 
+def test_batch_scoped_claim_leaves_another_batchs_job_available(queue):
+    experiment(queue, "exp_1", status="COMPLETED")
+    with closing(db_cli.get_connection(db_path=queue.db)) as conn, conn:
+        conn.execute("INSERT INTO synthesis_batch_origins VALUES (?, ?)", ("exp_1", "original-batch"))
+
+    assert queue.claim("exp_1", batch_id="another-batch") == {"tracked": True, "pending": True}
+    assert queue.claim("exp_1", batch_id="original-batch")["job"]["batch_id"] == "original-batch"
+
+
 def test_saved_result_and_literature_survive_cleanup_failure_without_duplicate_writes(queue, monkeypatch):
     artifact = experiment(queue, "exp_1", status="COMPLETED")
     job = queue.claim("exp_1")["job"]

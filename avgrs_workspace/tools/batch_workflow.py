@@ -1,4 +1,4 @@
-"""Antigravity Dynamic Workflow entry point for one AVGRS research batch."""
+"""Antigravity Dynamic Workflow entry point for AVGRS research batches."""
 
 import json
 import runpy

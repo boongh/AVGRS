@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -219,6 +220,96 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         for exp_id in expected:
             self.assertFalse((self.artifact_dir(exp_id) / "writeup.md").exists())
             self.assertFalse((self.root / "worktrees" / exp_id).exists())
+
+    async def complete_round_benchmark(self, exp_id, *, hold_synthesis=False):
+        ticket = self.heartbeat.parent / "pending" / f"{exp_id}.json"
+        while not ticket.is_file():
+            await asyncio.sleep(0.01)
+        job = json.loads(ticket.read_text(encoding="utf-8"))
+        if hold_synthesis:
+            with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                conn.execute("UPDATE synthesis_jobs SET claim_token = ?, lease_until = ? WHERE run_id = ?",
+                             ("other-consumer", time.time() + 60, job["run_id"]))
+        (self.artifact_dir(exp_id) / "telemetry.json").write_text(
+            json.dumps({"run_id": job["run_id"], "status": "COMPLETED"}), encoding="utf-8",
+        )
+        self.db("finalize", "--exp-id", exp_id, "--status", "COMPLETED")
+
+    async def run_rounds(self, mode, *, hold_round=None, release_lease=False):
+        research_count = 0
+
+        async def fake_agent(agent_type, role, prompt):
+            nonlocal research_count
+            if agent_type == "avgrs-researcher":
+                research_count += 1
+                if research_count > 1:
+                    previous = f"exp_{research_count - 1:04d}"
+                    self.assertTrue((self.artifact_dir(previous) / "writeup.md").is_file())
+                    self.assertFalse((self.root / "worktrees" / previous).exists())
+                    self.assertIn(f"Finding from {previous}", prompt)
+                return self.proposal(prompt, f"Research round {research_count}")
+            if agent_type == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Ready for benchmark"}
+            return {"writeup_markdown": "# Findings", "literature": [{
+                "title": f"Finding from {role.split()[1]}", "category": "KNOWN_DEAD_END", "summary": "Test result",
+            }], "literature_links": []}
+
+        async def fake_daemon():
+            last_round = 5 if hold_round is None or release_lease else hold_round
+            for number in range(1, last_round + 1):
+                exp_id = f"exp_{number:04d}"
+                await self.complete_round_benchmark(exp_id, hold_synthesis=number == hold_round)
+                if number == hold_round and release_lease:
+                    while not any("Await Round Synthesis" == phase for phase in self.phases):
+                        await asyncio.sleep(0.01)
+                    with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                        conn.execute("UPDATE synthesis_jobs SET claim_token = NULL, lease_until = NULL WHERE exp_id = ?",
+                                     (exp_id,))
+
+        result, _ = await asyncio.wait_for(asyncio.gather(
+            self.run_workflow(fake_agent, rounds=5, mode=mode, batch_size=1,
+                              poll_timeout_sec=0.5 if hold_round and not release_lease else 10),
+            fake_daemon(),
+        ), 45)
+        self.assertEqual(research_count, len(result["rounds"]))
+        return result
+
+    async def test_five_staged_rounds_share_results(self):
+        await self.assert_five_rounds("staged")
+
+    async def test_five_pipelined_rounds_wait_for_a_leased_job(self):
+        await self.assert_five_rounds("pipelined", hold_round=1, release_lease=True)
+
+    async def assert_five_rounds(self, mode, **options):
+        result = await self.run_rounds(mode, **options)
+        self.assertEqual((result["rounds_requested"], result["rounds_completed"]), (5, 5))
+        rounds = result["rounds"]
+        self.assertEqual([entry["round"] for entry in rounds], [1, 2, 3, 4, 5])
+        self.assertEqual(len({entry["batch_id"] for entry in rounds}), 5)
+        for entry in rounds:
+            self.assertEqual(entry["experiments"], {f"exp_{entry['round']:04d}": "COMPLETED"})
+            self.assertEqual(entry["deferred"], {})
+        self.assertEqual(self.rows("SELECT count(*) FROM synthesis_jobs WHERE completed_at IS NOT NULL"), [(5,)])
+
+    async def test_pending_synthesis_stops_rounds_and_preserves_completed_results(self):
+        result = await self.run_rounds("staged", hold_round=2)
+        self.assertEqual((result["rounds_requested"], result["rounds_completed"]), (5, 1))
+        self.assertEqual(len(result["rounds"]), 2)
+        self.assertEqual(result["rounds"][0]["deferred"], {})
+        self.assertIn("Timed out waiting for synthesis", result["rounds"][1]["deferred"]["exp_0002"])
+        self.assertTrue((self.root / "worktrees" / "exp_0002").is_dir())
+        self.assertEqual(self.rows("SELECT exp_id FROM synthesis_jobs WHERE completed_at IS NULL"), [("exp_0002",)])
+
+    async def test_legacy_round_count_rejects_non_integer_or_non_positive_values(self):
+        async def fake_agent(*args):
+            self.fail("Invalid options should be rejected before any agent runs")
+
+        for rounds in (0, -1, 2.5, "5", True):
+            with self.subTest(rounds=rounds), self.assertRaisesRegex(ValueError, "positive integer"):
+                await self.run_workflow(fake_agent, rounds=rounds)
 
     async def test_combines_registration_and_timeout_preserve_the_live_worktree(self):
         for tier in range(1, 5):

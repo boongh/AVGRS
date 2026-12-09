@@ -103,7 +103,7 @@ class SynthesisQueue:
                 WHERE {READY} ORDER BY j.created_at, j.run_id
             """, (now, now))]
 
-    def claim(self, exp_id):
+    def claim(self, exp_id, *, batch_id=None):
         init_db(db_path=self.db)
         now = time.time()
         with closing(get_connection(db_path=self.db)) as conn, conn:
@@ -116,9 +116,13 @@ class SynthesisQueue:
                 WHERE j.exp_id = ? AND j.completed_at IS NULL
             """, (now, now, exp_id)).fetchone()
             if row is None:
-                known = conn.execute("SELECT 1 FROM synthesis_jobs WHERE exp_id = ?", (exp_id,)).fetchone()
+                known = conn.execute("""
+                    SELECT 1 FROM synthesis_jobs j
+                    LEFT JOIN synthesis_batch_origins origin ON origin.run_id = j.run_id
+                    WHERE j.exp_id = ? AND (? IS NULL OR origin.batch_id = ?) LIMIT 1
+                """, (exp_id, batch_id, batch_id)).fetchone()
                 return {"tracked": known is not None}
-            if not row["ready"]:
+            if not row["ready"] or (batch_id is not None and row["batch_id"] != batch_id):
                 return {"tracked": True, "pending": True}
             self.result_path(exp_id, row)
             token = uuid.uuid4().hex
@@ -246,12 +250,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("ready", "claim", "renew", "release", "save", "finish"))
     parser.add_argument("keys", nargs="*")
+    parser.add_argument("--batch-id", help="Restrict a claim to jobs submitted by this batch")
     args = parser.parse_args()
+    if args.batch_id is not None and args.action != "claim":
+        parser.error("--batch-id requires claim")
     queue = SynthesisQueue(load_config())
     if args.action == "ready":
         result = queue.ready()
     elif args.action == "claim":
-        result = queue.claim(*args.keys)
+        result = queue.claim(*args.keys, batch_id=args.batch_id)
     else:
         payload = json.load(sys.stdin) if args.action in ("save", "release") else None
         result = queue.update(*args.keys, args.action, payload)

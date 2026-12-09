@@ -79,9 +79,9 @@ def parse_args(argv=None):
     parser.add_argument("--codex-bin", default="codex", help="Codex CLI executable")
     parser.add_argument("--check-auth", action="store_true", help="Verify ChatGPT login without a batch")
     options = parser.parse_args(argv)
+    validate_batch_arguments(parser, options)
     if not (options.check_auth or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
         parser.error("--goal is required for a batch")
-    validate_batch_arguments(parser, options)
     return options
 
 
@@ -148,7 +148,7 @@ def main(argv=None):
         print(f"AVGRS: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2))
-    return 0
+    return int(result.get("rounds_completed") != result.get("rounds_requested"))
 
 
 if __name__ == "__main__":

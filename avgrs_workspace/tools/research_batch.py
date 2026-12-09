@@ -1,4 +1,4 @@
-"""Shared state machine for one AVGRS research batch."""
+"""Shared state machine for AVGRS research batches."""
 
 from __future__ import annotations
 
@@ -107,6 +107,18 @@ def positive_number(options, name, default):
     if not math.isfinite(value) or value <= 0:
         raise ValueError(f"{name} must be a finite positive number")
     return value
+
+
+def validate_rounds(options):
+    rounds = options.get("rounds", 1)
+    if type(rounds) is not int or rounds < 1:
+        raise ValueError("--rounds must be a positive integer")
+    if rounds > 1:
+        for name in ("detach_benchmark", "synthesis_only", "watch_synthesis", "check_auth", "check_models"):
+            if options.get(name):
+                flag = name.replace("_", "-")
+                raise ValueError(f"--rounds greater than 1 cannot be used with --{flag}")
+    return rounds
 
 
 def _normalize_source_ref(value):
@@ -283,6 +295,7 @@ class ResearchBatch:
     def __init__(self, root, runtime):
         self.root = root
         self.options = runtime["args"]
+        self.rounds = validate_rounds(self.options)
         self.mode = self.options.get("mode", "staged")
         if self.mode not in SCHEDULING_MODES:
             raise ValueError("mode must be 'staged' or 'pipelined'")
@@ -1024,6 +1037,8 @@ class ResearchBatch:
         except Exception as exc:
             self.live.experiment(exp_id, "cleanup_failed")
             self.record_issue(exp_id, f"Cleanup failed: {exc}")
+            if self.rounds > 1:
+                self.deferred[exp_id] = "Worktree cleanup failed"
         else:
             self.live.experiment(
                 exp_id, "finished" if synthesis_saved else "synthesis_save_failed"
@@ -1042,20 +1057,27 @@ class ResearchBatch:
         if exp_id in self.deferred and self.options.get("detach_benchmark"):
             return
         try:
-            claimed = self.cli("synthesis_queue", "claim", exp_id)
+            scope = ["--batch-id", self.live.data["run_id"]] if self.rounds > 1 else []
+            claimed = self.cli("synthesis_queue", "claim", exp_id, *scope)
             if not claimed["tracked"]:
                 if queued_only:
                     return
                 # Implementation or verification can fail before a benchmark is submitted.
                 saved = True
                 if self.should_synthesize(exp_id, status):
-                    saved = self.persist_synthesis(
-                        await self.synthesize((exp_id, status))
-                    )
+                    synthesis = await self.synthesize((exp_id, status))
+                    _, _, result, error = synthesis
+                    if self.rounds > 1 and (error or not (result or {}).get("writeup_markdown", "").strip()):
+                        raise RuntimeError(error or "Synthesizer returned no writeup")
+                    saved = self.persist_synthesis(synthesis)
+                    if self.rounds > 1 and not saved:
+                        self.deferred[exp_id] = "Could not persist synthesis"
+                        self.live.experiment(exp_id, "synthesis_save_failed")
+                        return
                 self.cleanup_experiment(exp_id, synthesis_saved=saved)
                 return
             if claimed.get("pending"):
-                self.deferred[exp_id] = "Synthesis or cleanup is pending in the queue"
+                self.deferred.setdefault(exp_id, "Synthesis or cleanup is pending in the queue")
                 return
             if job := claimed.get("job"):
                 await self.run_synthesis_job(exp_id, job)
@@ -1167,6 +1189,27 @@ class ResearchBatch:
             self.record_issue(exp_id, f"Experiment processing failed: {exc}")
 
     async def run(self):
+        if self.rounds == 1:
+            return await self.run_once()
+
+        results = []
+        completed = 0
+        for number in range(1, self.rounds + 1):
+            if number > 1:
+                self.live = RunStatus(self.paths["state_dir"], self.harness, self.mode, self.log)
+                self.deferred = {}
+                self.issues = {}
+            self.live.data.update(round=number, rounds=self.rounds)
+            self.log(f"Round {number}/{self.rounds}")
+            result = await self.run_once(check_runtime=number == 1)
+            results.append({"round": number, "batch_id": self.live.data["run_id"], **result})
+            if result["deferred"]:
+                self.log(f"Round {number}/{self.rounds} incomplete: {', '.join(result['deferred'])}")
+                break
+            completed += 1
+        return {"rounds_requested": self.rounds, "rounds_completed": completed, "rounds": results}
+
+    async def run_once(self, *, check_runtime=True):
         self.live.publish()
         heartbeat = asyncio.create_task(self.live.pulse())
         outcome = "failed"
@@ -1176,7 +1219,7 @@ class ResearchBatch:
             ):
                 result = await self.run_synthesis()
             else:
-                result = await self.run_batch()
+                result = await self.run_batch(check_runtime=check_runtime)
             outcome = "deferred" if self.deferred else "finished"
             return result
         except (asyncio.CancelledError, KeyboardInterrupt):
@@ -1188,14 +1231,66 @@ class ResearchBatch:
             with suppress(asyncio.CancelledError):
                 await heartbeat
 
-    async def run_batch(self):
+    async def await_round_synthesis(self, poll_sec, timeout_sec):
+        deadline = time.monotonic() + timeout_sec
+        waiting = False
+
+        async def finish(job):
+            await self.finish_experiment(job["exp_id"], job["status"], queued_only=True)
+
+        while True:
+            now = time.time()
+            jobs = self.rows(
+                """SELECT j.exp_id, e.status, j.completed_at, j.last_error,
+                          e.commit_hash = j.commit_hash AND j.available_at <= ?
+                          AND (j.lease_until IS NULL OR j.lease_until <= ?) AS claimable
+                   FROM synthesis_batch_origins origin
+                   JOIN synthesis_jobs j USING (run_id) JOIN experiments e USING (exp_id)
+                   WHERE origin.batch_id = ?""",
+                (now, now, self.live.data["run_id"]),
+            )
+            pending = []
+            for job in jobs:
+                exp_id = job["exp_id"]
+                if job["completed_at"] is not None:
+                    if self.deferred.pop(exp_id, None) is not None:
+                        self.live.experiment(exp_id, "finished")
+                elif job["status"] in BENCHMARK_TERMINAL:
+                    pending.append(job)
+                else:
+                    self.deferred.setdefault(exp_id, f"Benchmark still pending ({job['status']})")
+            if not pending:
+                return
+            if not waiting:
+                self.phase("Await Round Synthesis")
+                waiting = True
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                for job in pending:
+                    error = job["last_error"]
+                    reason = "Timed out waiting for synthesis or cleanup"
+                    self.deferred[job["exp_id"]] = f"{reason}: {error}" if error else reason
+                return
+
+            ready = [job for job in pending if job["claimable"]]
+            if ready:
+                try:
+                    await asyncio.wait_for(self.parallel(ready, finish), timeout=remaining)
+                except TimeoutError:
+                    continue
+                if any(job["exp_id"] not in self.deferred for job in ready):
+                    continue
+            await asyncio.sleep(min(poll_sec, max(0, deadline - time.monotonic())))
+
+    async def run_batch(self, *, check_runtime=True):
         poll_sec = positive_number(self.options, "poll_sec", 5)
         timeout_sec = positive_number(self.options, "poll_timeout_sec", 3600)
         size = self.options.get("batch_size", 3)
         if type(size) is not int or size < 1:
             raise ValueError("batch_size must be a positive integer")
         self.preflight()
-        if self.check_runtime is not None:
+        if check_runtime and self.check_runtime is not None:
             await self.check_runtime()
 
         self.phase("Select Seeds")
@@ -1262,6 +1357,14 @@ class ResearchBatch:
             statuses = self.statuses(registered)
         else:
             statuses = await self.run_staged(registered, poll_sec, timeout_sec)
+
+        if self.rounds > 1:
+            await self.await_round_synthesis(poll_sec, timeout_sec)
+            statuses = self.statuses(registered)
+            for exp_id in registered:
+                status = statuses.get(exp_id)
+                if status not in FINISHED_STATUSES:
+                    self.deferred.setdefault(exp_id, f"Experiment did not reach a terminal state ({status})")
 
         if self.options.get("report"):
             self.log(self.cli("report"))

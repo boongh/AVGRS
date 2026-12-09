@@ -276,7 +276,7 @@ def main(argv=None):
         print(f"AVGRS: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2))
-    return 0
+    return int(result.get("rounds_completed") != result.get("rounds_requested"))
 
 
 if __name__ == "__main__":

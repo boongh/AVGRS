@@ -5,7 +5,7 @@ import math
 import sys
 from pathlib import Path
 
-from tools.research_batch import SCHEDULING_MODES, ResearchBatch
+from tools.research_batch import SCHEDULING_MODES, ResearchBatch, validate_rounds
 from tools.token_stats import record_for
 
 
@@ -61,6 +61,8 @@ def add_batch_arguments(parser):
     parser.add_argument("--workspace", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--goal")
     parser.add_argument("--batch-size", type=int, default=3)
+    parser.add_argument("--rounds", type=int, default=1,
+                        help="Number of complete research batches to run in sequence (positive integer, default: 1)")
     parser.add_argument("--mode", choices=SCHEDULING_MODES, default="staged")
     parser.add_argument("--ucb-c", type=float)
     parser.add_argument("--require-daemon", action="store_true")
@@ -81,6 +83,10 @@ def add_batch_arguments(parser):
 
 
 def validate_batch_arguments(parser, options):
+    try:
+        validate_rounds(vars(options))
+    except ValueError as exc:
+        parser.error(str(exc))
     if options.batch_size < 1 or options.max_parallel < 1:
         parser.error("--batch-size and --max-parallel must be positive")
     for name in ("agent_timeout_sec", "poll_sec", "poll_timeout_sec"):

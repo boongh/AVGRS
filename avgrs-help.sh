@@ -247,6 +247,7 @@ section_compact() {
   cmd_line "python3 tools/api_workflow.py --goal \"...\"" "Run batch via OpenRouter / compatible API"
   cmd_line "python3 tools/codex_workflow.py --goal \"...\"" "Run batch via Codex App Server"
   cmd_line "python3 tools/agy_workflow.py --goal \"...\"" "Run batch via Antigravity ACP"
+  opt_line "--rounds N" "Run N complete batches with any launcher (default: 1)"
   subhdr "Inspect Details"
   printf "  ./avgrs-help.sh <section>   Sections: api | codex | agy | batch | daemon | ops | tools | config\n"
 }
@@ -260,7 +261,7 @@ section_overview() {
   cmd_line "python3 tools/api_workflow.py" "OpenRouter or compatible Chat Completions API"
   cmd_line "python3 tools/codex_workflow.py" "Local Codex App Server (requires: codex login)"
   cmd_line "python3 tools/agy_workflow.py" "Antigravity CLI over ACP (requires: agy acp --login)"
-  printf "  %sQuick flags:%s --goal \"...\" --batch-size 3 --mode staged|pipelined --require-daemon\n" "${C_DIM}" "${C_RESET}"
+  printf "  %sQuick flags:%s --goal \"...\" --batch-size 3 --rounds 5 --mode staged|pipelined --require-daemon\n" "${C_DIM}" "${C_RESET}"
   printf "  %sHandoff    :%s --detach-benchmark | --synthesis-only | --watch-synthesis\n" "${C_DIM}" "${C_RESET}"
 
   subhdr "2. Host GPU Benchmark & Live Monitoring (run from repo root)"
@@ -283,6 +284,7 @@ section_batch() {
   opt_line "--goal TEXT" "Research goal (required unless check/synthesis flags used)"
   opt_line "--workspace PATH" "Path to avgrs_workspace (default: parent of tools/)"
   opt_line "--batch-size N" "Experiments per batch (default: 3)"
+  opt_line "--rounds N" "Run N batches, waiting for synthesis and cleanup between batches (positive integer, default: 1)"
   opt_line "--mode {staged,pipelined}" "staged = group phases (default); pipelined = per-branch"
   opt_line "--ucb-c FLOAT" "Override selector UCB exploration weight (>= 0)"
   opt_line "--max-parallel N" "Max concurrent agent role tasks (default: 3)"
@@ -332,7 +334,7 @@ section_api() {
 
   subhdr "Examples"
   printf "  python3 tools/api_workflow.py --check-models\n"
-  printf "  python3 tools/api_workflow.py --goal \"Test bounded replay\" --batch-size 1 --require-daemon\n"
+  printf "  python3 tools/api_workflow.py --goal \"Test bounded replay\" --batch-size 1 --rounds 5 --require-daemon\n"
   printf "  python3 tools/api_workflow.py --goal \"Test replay\" --mode pipelined --max-parallel 3 --zdr\n"
 }
 
@@ -350,7 +352,7 @@ section_codex() {
 
   subhdr "Examples"
   printf "  python3 tools/codex_workflow.py --check-auth\n"
-  printf "  python3 tools/codex_workflow.py --goal \"Test bounded replay\" --require-daemon\n"
+  printf "  python3 tools/codex_workflow.py --goal \"Test bounded replay\" --rounds 5 --require-daemon\n"
   printf "  python3 tools/codex_workflow.py --goal \"Test replay\" --detach-benchmark\n"
   printf "  python3 tools/codex_workflow.py --watch-synthesis\n"
 }
@@ -370,7 +372,7 @@ section_agy() {
 
   subhdr "Examples"
   printf "  python3 tools/agy_workflow.py --check-auth\n"
-  printf "  python3 tools/agy_workflow.py --goal \"Test bounded replay\" --require-daemon --mode pipelined\n"
+  printf "  python3 tools/agy_workflow.py --goal \"Test bounded replay\" --rounds 5 --require-daemon --mode pipelined\n"
 }
 
 section_daemon() {

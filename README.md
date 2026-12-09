@@ -42,7 +42,7 @@ export OPENROUTER_API_KEY
 python3 tools/api_workflow.py --goal "Test bounded replay" --batch-size 1 --require-daemon
 ```
 
-The launcher sends role instructions, scoped source, and experiment snapshots to each role's endpoint. Before registering experiments, each batch makes billable capability checks for the configured routes. These cover a simulated research tool round trip, strict JSON Schema output, and the worker's combined tools and schema request. To run just those checks, use `python3 tools/api_workflow.py --check-models`. The researcher can search local experiments, query external paper aggregators, and fetch non-PDF HTML pages. Workers can fetch non-PDF HTML documentation and receive their own test feedback. Only approved commits enter the benchmark queue.
+The launcher sends role instructions, scoped source, and experiment snapshots to each role's endpoint. Before the first batch registers experiments, the launcher makes billable capability checks for the configured routes. These cover a simulated research tool round trip, strict JSON Schema output, and the worker's combined tools and schema request. To run just those checks, use `python3 tools/api_workflow.py --check-models`. The researcher can search local experiments, query external paper aggregators, and fetch non-PDF HTML pages. Workers can fetch non-PDF HTML documentation and receive their own test feedback. Only approved commits enter the benchmark queue.
 
 | Option                                | Use                                                                                                                                                                                                   |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -91,6 +91,14 @@ AVGRS binds each worker's ACP session to its experiment in SQLite. The worker se
 ## Scheduling modes
 
 Both modes select and register a single batch together. Choose `staged` (the default) to run shared phases or `pipelined` to let each experiment advance through implementation, verification, benchmark submission, and synthesis as soon as it is ready. The host daemon runs one benchmark at a time in either mode. Each pipeline stops after its assigned experiment, and `--batch-size` caps the experiments in the batch.
+
+Use `--rounds N` to run multiple batches with the same goal. `N` must be a positive integer and defaults to `1`. Each round starts with fresh seed selection after the preceding round's synthesis and cleanup finish. `--batch-size` applies per round. All three launchers accept the flag, and the legacy Antigravity Dynamic Workflow accepts `rounds` as an integer runtime argument.
+
+```sh
+python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon --rounds 5
+```
+
+For more than one round, use the full research workflow. A benchmark timeout or unresolved synthesis or cleanup stops the loop and preserves queued jobs for recovery. `--poll-timeout-sec` also bounds the wait for pending synthesis after the round's initial synthesis attempts. The multi-round JSON includes `rounds_requested`, `rounds_completed`, and the ordered `rounds` results, including any deferred experiment IDs. The standalone launchers exit with status `1` for an incomplete multi-round run.
 
 When the semantic verifier rejects a candidate, a worker receives the feedback and revises the same worktree. Each revision passes the Stop checks before review. An experiment gets up to three implementation and review rounds, including the initial attempt. A third rejection marks it `FAILED`.
 
