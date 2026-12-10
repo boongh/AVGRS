@@ -505,9 +505,14 @@ class ResearchBatch:
                 "or complement each other, emit edges in literature_links (src, dst, relation in "
                 "EXTENDS|CITES|CONTRADICTS|COMPLEMENTS, rationale or null; src/dst may be an existing "
                 "lit_id or the title/source_ref of a new_literature entry; use [] if none). "
-                "The worker begins at the baseline, so "
-                "include enough implementation detail in hypothesis_markdown to reproduce any needed "
-                "parent mechanisms. Use read-only tools and return one proposal via finish. The script registers it."
+                "When a slot has a primary parent with a recorded commit, the worker's worktree "
+                "branches directly from that commit (so src/candidate.py already contains the "
+                "primary parent's implementation); specify the exact delta from the primary parent "
+                "(and any mechanisms to carry over from a secondary parent) without instructing the "
+                "worker to manually apply a parent diff file. For root slots or parents without a "
+                "recorded commit, the worker begins at the baseline, so include enough "
+                "implementation detail in hypothesis_markdown to implement the proposal from "
+                "scratch. Use read-only tools and return one proposal via finish. The script registers it."
             )
             context = {"seed_ids": [seed for seed in seeds if seed]}
             if on_first_response is not None:
