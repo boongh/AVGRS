@@ -162,7 +162,6 @@ Run `python3 -m pytest tests/` from the checkout root for the repository tests. 
 
 ## TODO: follow-up fixes
 
-- Persist external literature findings (`tools/external_search.py`) and cached HTML reads (`tools/html_fetch.py`) into the SQLite `literature` table with source references and provenance (external search, read-through HTML stripping, and scoped worker doc lookup are now aligned across Antigravity, Codex, and OpenRouter).
 - Add exclusive GPU benchmark claims so multiple daemons cannot process the same ticket concurrently.
 - Improve GPU daemon crash recovery and reconciliation across benchmark tickets, Git references, telemetry, and SQLite. Until then, run only one GPU daemon per workspace.
 - Expand `ABORTED` recovery in `selector.py`: `FAILED` and `IMPL_FAILED` experiments are already revived periodically via `REVIVE_FAILED` (every `REVIVE_FAILED_EVERY = 8` total experiments, farthest-first by undirected graph distance from the top node when `batch_size >= 2`, with `IMPL_FAILED` setting `skip_research=True` so `research_batch.py` `prepare_direct_retry` reopens the experiment in place and passes the prior `error.log` directly to the Worker), while `ABORTED` recovery remains limited to narrow OOM/timeout fallback cases.

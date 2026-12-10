@@ -82,7 +82,7 @@ Agents run inside `avgrs_workspace/` with no mount to `hidden_benchmark/`, host 
 
 ## 5. Persistent Lab Memory & Selector
 
-* **SQLite Experiment Graph (`state/state.db`):** Stores experiments, parent-child edges (`EXTENDS`, `PIVOTS_FROM`, `COMBINES`), FTS5 search indexes (`experiments_fts`, `literature_fts`), and synthesis queues (`synthesis_jobs`).
+* **SQLite Experiment Graph (`state/state.db`):** Stores experiments, parent-child edges (`EXTENDS`, `PIVOTS_FROM`, `COMBINES`), Researcher-reviewed external literature (`new_literature`) and typed `literature_links` (`literature` / `literature_edges`), indexed HTML page reads (`html_cache` via `tools/html_fetch.py`), FTS5 search indexes (`experiments_fts`, `literature_fts`), and synthesis queues (`synthesis_jobs`).
 * **Tier-Aware Seed Selection (`tools/selector.py`):** Chooses disjoint parent seeds per batch balancing tier-adjusted score, under-explored branches, prior art, combinations, periodic `REVIVE_FAILED` revival (every `REVIVE_FAILED_EVERY = 8` total experiments, farthest-first by undirected graph distance from the top node when `batch_size >= 2`; for `IMPL_FAILED`, `skip_research=True` routes through `prepare_direct_retry` to reopen the experiment in place and pass the prior `error.log` directly to the Worker), and limited OOM/timeout recovery—while exposing dead ends so batches don't repeat failed heuristics.
 * **Live Observability (`tools/dashboard.py`):** Zero-dependency Python stdlib web dashboard (`http://127.0.0.1:8765`, 3s refresh) tracking daemon heartbeat, queue, experiment graph, and token/cache stats.
 
@@ -170,7 +170,7 @@ From `README.md` (`TODO: follow-up fixes`) and `AVGRS-Engineering-Review.md`:
 1. **Search-loop overfitting risk:** Tiers currently score on fixed dataset splits during search; top finalists still need untouched held-out multi-seed evaluation to prove generalization.
 2. **CPU-only smoke test vs. GPU runtime:** Keeping the agent container CPU-only avoids GPU contention, meaning CUDA device-placement bugs aren't caught by `pytest` and currently rely on static Verifier auditing.
 3. **Host RAM & container timeout cleanup:** Docker caps GPU VRAM (`0.25`) but lacks a `--memory` host RAM cap (theoretically allowing CPU RAM caching), and `subprocess.run(..., timeout=...)` on `BENCHMARK_TIMEOUT` can leave an orphaned container unless explicitly killed via deterministic `--name` + `docker rm -f`.
-4. **Single-daemon assumption & recovery:** Multiple GPU daemons lack exclusive ticket claims and full crash reconciliation (`FAILED` / `IMPL_FAILED` branches *are* periodically revived via `REVIVE_FAILED`, though `ABORTED` recovery remains limited to narrow OOM/timeout fallback cases), and external literature/HTML cache persistence into SQLite provenance still has follow-up work.
+4. **Single-daemon assumption & recovery:** Multiple GPU daemons lack exclusive ticket claims and full crash reconciliation (`FAILED` / `IMPL_FAILED` branches *are* periodically revived via `REVIVE_FAILED`, though `ABORTED` recovery remains limited to narrow OOM/timeout fallback cases).
 
 ---
 
