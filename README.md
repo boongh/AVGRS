@@ -7,10 +7,10 @@ AVGRS (Autonomous Verifier-Gated Research Swarm) runs continual-learning experim
 1. Open **`avgrs_workspace/`** and start its dev container. The container bootstraps the inner Git repository. To initialize it manually, run `bash tools/init_workspace.sh` from `avgrs_workspace/`.
 2. On the **host**, prepare a local torchvision dataset root outside `avgrs_workspace/`. Include `MNIST/raw/`, `cifar-10-batches-py/`, and `cifar-100-python/` for all three tiers. Stage the data before launching the offline runner. From the host checkout root, build the benchmark image and start the daemon with Git, Python 3.12, PyYAML, and NVIDIA-enabled Docker.
 
-   ```sh
-   docker build -f hidden_benchmark/Dockerfile.gpu -t avgrs-gpu-bench:latest hidden_benchmark
-   python3 -m hidden_benchmark.daemon --workspace avgrs_workspace --data-dir /path/to/datasets
-   ```
+    ```sh
+    docker build -f hidden_benchmark/Dockerfile.gpu -t avgrs-gpu-bench:latest hidden_benchmark
+    python3 -m hidden_benchmark.daemon --workspace avgrs_workspace --data-dir /path/to/datasets
+    ```
 
 3. Run one of the standalone launchers below. Run `python3 tools/report.py` from the agent workspace to generate an HTML report.
 
@@ -44,12 +44,12 @@ python3 tools/api_workflow.py --goal "Test bounded replay" --batch-size 1 --requ
 
 The launcher sends role instructions, scoped source, and experiment snapshots to each role's endpoint. Before the first batch registers experiments, the launcher makes billable capability checks for the configured routes. These cover a simulated research tool round trip, strict JSON Schema output, and the worker's combined tools and schema request. To run just those checks, use `python3 tools/api_workflow.py --check-models`. The researcher can search local experiments, query external paper aggregators, and fetch non-PDF HTML pages. Workers can fetch non-PDF HTML documentation and receive their own test feedback. Only approved commits enter the benchmark queue.
 
-| Option                                | Use                                                                                                                                                                                                   |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--researcher-model`, `--worker-model`, `--verifier-model`, `--synthesizer-model` | Override one role's saved model ID for this run. Role flags take precedence over `--pro-model` or `--flash-model`, followed by `--model` and then saved settings. `OPENROUTER_MODEL` supplies the last fallback for OpenRouter roles. |
-| `--mode pipelined --max-parallel 3`   | Let each selected slot advance independently from research through registration, implementation, verification, benchmark submission, and synthesis as soon as it is ready, with up to three agent roles active. |
-| `--zdr`                               | Send OpenRouter's `provider.zdr` preference on every request, including probes. Every active role must use OpenRouter. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
-| `--base-url` and `--api-key-env NAME` | Point the run at one compatible endpoint. The launcher appends `/chat/completions`. Use `api_base_urls` and `api_key_envs` in the config to mix endpoints in one run. |
+| Option                                                                            | Use                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--researcher-model`, `--worker-model`, `--verifier-model`, `--synthesizer-model` | Override one role's saved model ID for this run. Role flags take precedence over `--pro-model` or `--flash-model`, followed by `--model` and then saved settings. `OPENROUTER_MODEL` supplies the last fallback for OpenRouter roles.        |
+| `--mode pipelined --max-parallel 3`                                               | Let each selected slot advance independently from research through registration, implementation, verification, benchmark submission, and synthesis as soon as it is ready, with up to three agent roles active.                              |
+| `--zdr`                                                                           | Send OpenRouter's `provider.zdr` preference on every request, including probes. Every active role must use OpenRouter. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
+| `--base-url` and `--api-key-env NAME`                                             | Point the run at one compatible endpoint. The launcher appends `/chat/completions`. Use `api_base_urls` and `api_key_envs` in the config to mix endpoints in one run.                                                                        |
 
 The API launcher writes progress to stderr and a JSON summary to stdout, including request attempts, reported token counts, and returned model IDs. API keys are excluded from workspace-helper and smoke-test environments.
 
@@ -66,12 +66,12 @@ python3 tools/codex_workflow.py --goal "Test bounded replay for class-incrementa
 
 All three entry points share `research_batch.py` and the same database, seed selector, verifier gate, queue, synthesis, and cleanup. Codex uses a fresh thread per role and runs parallel roles up to `--max-parallel` (default 3). It reads the four model IDs from `codex_models` in `tools/config.yaml` and sends the role's shared `reasoning_effort` value with each turn. The same role and tier model flags described above also work for Codex.
 
-| Role        | Codex behavior                                                                                                                                                                                                 |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Researcher  | Receives the assigned seed and prior-art snapshots. Can search SQLite (`search_experiments`), query external aggregators (`search_external_literature`), read cached non-PDF HTML pages (`fetch_html_pages`), and use cached web search. Returns a structured proposal. |
+| Role        | Codex behavior                                                                                                                                                                                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Researcher  | Receives the assigned seed and prior-art snapshots. Can search SQLite (`search_experiments`), query external aggregators (`search_external_literature`), read cached non-PDF HTML pages (`fetch_html_pages`), and use cached web search. Returns a structured proposal.                                |
 | Worker      | Receives only its worktree snapshots and can look up non-PDF HTML documentation via `fetch_html_pages` (read-through cached). Returns Python file replacements for AVGRS to validate and apply under `src/`. A failed Stop check sends feedback to the same thread up to the configured attempt limit. |
-| Verifier    | Receives the full hypothesis and diff and returns structured approval. AVGRS submits only approved experiments.                                                                                                |
-| Synthesizer | Receives terminal artifacts and returns a writeup and literature findings. AVGRS persists them and cleans up the worktree.                                                                                     |
+| Verifier    | Receives the full hypothesis and diff and returns structured approval. AVGRS submits only approved experiments.                                                                                                                                                                                        |
+| Synthesizer | Receives terminal artifacts and returns a writeup and literature findings. AVGRS persists them and cleans up the worktree.                                                                                                                                                                             |
 
 All three routes report deferred worktree IDs on submission failure or polling timeout. Codex writes phase logs to stderr and the batch summary as JSON to stdout. See `--help` for the batch and timeout options.
 
@@ -143,8 +143,8 @@ The dashboard uses only Python's standard library. It reads the shared SQLite da
 | Path                                       | Role                                                                                    |
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
 | `avgrs_workspace/tools/research_batch.py`  | Shared batch state machine.                                                             |
-| `avgrs_workspace/tools/agy_workflow.py`    | Standalone Antigravity ACP entry point.                                                |
-| `avgrs_workspace/tools/batch_workflow.py`  | Legacy Antigravity Dynamic Workflow entry point.                                      |
+| `avgrs_workspace/tools/agy_workflow.py`    | Standalone Antigravity ACP entry point.                                                 |
+| `avgrs_workspace/tools/batch_workflow.py`  | Legacy Antigravity Dynamic Workflow entry point.                                        |
 | `avgrs_workspace/tools/codex_workflow.py`  | Codex App Server entry point.                                                           |
 | `avgrs_workspace/tools/api_workflow.py`    | OpenRouter and compatible Chat Completions entry point.                                 |
 | `avgrs_workspace/tools/synthesis_queue.py` | Claims finished benchmark work and publishes synthesis and cleanup.                     |
@@ -171,3 +171,5 @@ Run `python3 -m pytest tests/` from the checkout root for the repository tests. 
 - Fix possible GPU container leak on `BENCHMARK_TIMEOUT` in `hidden_benchmark/daemon.py`: `subprocess.run(..., timeout=total_timeout)` sends `SIGKILL` only to the `docker run` CLI client, not the container itself, so a candidate stuck in an infinite loop can remain running orphaned on the host GPU after the daemon aborts the job. Pass a deterministic `--name` and explicitly run `docker rm -f <name>` on `TimeoutExpired` (and consider an in-runner watchdog so a single hung call does not wait the full multi-tier `total_timeout`). Until fixed, leaked containers can be checked and killed manually on the host with `docker ps --filter ancestor=avgrs-gpu-bench:latest` and `docker kill <container_id>`.
 - Support asynchronous batch inference APIs / batch provider tiers (e.g., OpenRouter `:batch` or provider-native Batch APIs at ~50% lower token cost) for the `synthesizer` role: because synthesis jobs are already persisted and queued asynchronously in SQLite (`tools/synthesis_queue.py`) and consumed out-of-band via `--synthesis-only` / `--watch-synthesis`, ready jobs can be submitted in batches and reconciled on completion without blocking the main research or GPU loop.
 - Implement verifier rejection reason observability
+- Move from synchronized research rounds to fully asynchronous, independent per-slot pipeline state machines (`research → implement → verify → enqueue GPU → restart`): each slot manages its own lifecycle against SQLite without waiting on sibling slots, keeping the GPU queue continuously saturated at the cost of not seeing terminal results from the ~1–4 experiments currently in flight. Include a compact list of active `IN_PROGRESS`/`RUNNING` reservation titles/hypotheses at the prompt tail so concurrent researchers avoid proposing duplicate ideas without blocking.
+- Redesign the `researcher` prompt into an epoch-based, KV-cache-preserving stack (LSM-tree / append-only delta layout) to push cache hit rates toward ~90%: keep (0) an immutable static base (instructions, `interface.py`, tool schemas), (1) a frozen epoch snapshot of the leaderboard, frontier summaries, and shared literature cluster (refreshed only via periodic compaction or on major SOTA breakthroughs rather than every completed run), (2) a strictly chronological append-only delta log of experiments completed within the current epoch so each new run gets a prefix cache hit on prior deltas, and (3) an ephemeral tail for the assigned seed and active in-flight reservations. Optionally pair with shared cache/routing keys across sibling slots so frequent async restarts keep provider KV-cache TTLs continuously warm.
