@@ -86,7 +86,8 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             await eval(compiled, runtime)
         return json.loads(output.getvalue())
 
-    def proposal(self, prompt, title, *, new_literature=None, literature_links=None):
+    def proposal(self, prompt, title, *, lit_ids=None, new_literature=None,
+                 literature_links=None, mechanism_tags=None):
         slot = json.loads(re.search("^Assigned slot: (.+)$", prompt, re.MULTILINE)[1])
         return {
             "title": title,
@@ -96,10 +97,10 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "secondary_parent_exp_id": slot["secondary_exp_id"],
             "relation": slot["relation"],
             "rationale": "Assigned research direction",
-            "lit_ids": [],
+            "lit_ids": [] if lit_ids is None else lit_ids,
             "new_literature": [] if new_literature is None else new_literature,
             "literature_links": [] if literature_links is None else literature_links,
-            "mechanism_tags": [],
+            "mechanism_tags": [] if mechanism_tags is None else mechanism_tags,
         }
 
     def finish_worker(self, prompt, status):
@@ -790,6 +791,639 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(literature, {})
         self.assertEqual(self.rows("SELECT * FROM literature"), [])
         self.assertEqual(self.rows("SELECT * FROM experiments"), [])
+
+    async def test_pipelined_mode_starts_worker_while_sibling_researcher_is_still_running(self):
+        slot2_researching = asyncio.Event()
+        allow_slot2_research = asyncio.Event()
+        slot2_returned = False
+        worker_ran_while_slot2_researching = False
+
+        async def fake_agent(agent_type, role, prompt):
+            nonlocal slot2_returned, worker_ran_while_slot2_researching
+            if agent_type == "avgrs-researcher":
+                slot = int(role.split()[1])
+                if slot == 2:
+                    slot2_researching.set()
+                    await allow_slot2_research.wait()
+                    slot2_returned = True
+                    return self.proposal(prompt, "Orthogonal gradient projection")
+                return self.proposal(prompt, "Bounded memory replay")
+            if agent_type == "avgrs-worker":
+                exp_id = role.split()[1]
+                if exp_id == "exp_0001":
+                    await slot2_researching.wait()
+                    self.assertFalse(slot2_returned)
+                    self.assertTrue((self.root / "worktrees" / exp_id).is_dir())
+                    self.assertEqual(
+                        self.rows("SELECT exp_id, status FROM experiments"),
+                        [(exp_id, "IN_PROGRESS")],
+                    )
+                    worker_ran_while_slot2_researching = True
+                    allow_slot2_research.set()
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Verified"}
+            return {"writeup_markdown": f"# {role}", "literature": [], "literature_links": []}
+
+        async def fake_daemon():
+            for exp_id in ("exp_0001", "exp_0002"):
+                await self.complete_round_benchmark(exp_id)
+
+        workflow, _ = await asyncio.wait_for(
+            asyncio.gather(
+                self.run_workflow(fake_agent, batch_size=2, mode="pipelined"),
+                fake_daemon(),
+            ),
+            timeout=30,
+        )
+        self.assertTrue(worker_ran_while_slot2_researching)
+        self.assertEqual(
+            workflow,
+            {"experiments": {"exp_0001": "COMPLETED", "exp_0002": "COMPLETED"}, "deferred": {}, "issues": {}},
+        )
+        self.assertIn("Run Experiments (Pipelined)", self.phases)
+        for exp_id in ("exp_0001", "exp_0002"):
+            self.assertTrue((self.artifact_dir(exp_id) / "writeup.md").is_file())
+            self.assertFalse((self.root / "worktrees" / exp_id).exists())
+
+    async def test_pipelined_mode_deduplicates_proposals_and_refreshes_mid_batch_literature(self):
+        slot1_synthesis_done = asyncio.Event()
+        worker_exp_ids = []
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                slot = int(role.split()[1])
+                if slot == 1:
+                    return self.proposal(
+                        prompt,
+                        "Bounded memory replay",
+                        mechanism_tags=["replay", "buffer"],
+                        new_literature=[
+                            {
+                                "title": "  Dark Experience Replay  ",
+                                "category": "RELATED_PRIOR_ART",
+                                "summary": "Retains network logits alongside replay buffers.",
+                                "source_ref": "https://arxiv.org/abs/2004.07211",
+                            }
+                        ],
+                    )
+                await slot1_synthesis_done.wait()
+                if slot == 2:
+                    return self.proposal(
+                        prompt,
+                        "bounded MEMORY replay",
+                        mechanism_tags=["replay", "buffer"],
+                    )
+                synth_rows = self.rows(
+                    "SELECT lit_id FROM literature WHERE title = 'Mid-batch synthesis finding'"
+                )
+                self.assertEqual(len(synth_rows), 1)
+                synth_lit_id = synth_rows[0][0]
+                return self.proposal(
+                    prompt,
+                    "Gradient orthogonal projection",
+                    mechanism_tags=["gradient", "projection"],
+                    lit_ids=[synth_lit_id],
+                    new_literature=[
+                        {
+                            "title": "DER++ Duplicate",
+                            "category": "RELATED_PRIOR_ART",
+                            "summary": "Same paper matched via normalized source_ref.",
+                            "source_ref": "  HTTPS://ARXIV.ORG/ABS/2004.07211 ",
+                        }
+                    ],
+                )
+            if agent_type == "avgrs-worker":
+                exp_id = role.split()[1]
+                worker_exp_ids.append(exp_id)
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Verified"}
+            exp_id = role.split()[1]
+            if exp_id == "exp_0001":
+                slot1_synthesis_done.set()
+                return {
+                    "writeup_markdown": "# Findings\n\nSlot 1 completed.",
+                    "literature": [
+                        {
+                            "title": "Mid-batch synthesis finding",
+                            "category": "RELATED_PRIOR_ART",
+                            "summary": "Persisted during slot 1 synthesis.",
+                        }
+                    ],
+                    "literature_links": [],
+                }
+            return {"writeup_markdown": "# Findings\n\nSlot 3 completed.", "literature": [], "literature_links": []}
+
+        async def fake_daemon():
+            for exp_id in ("exp_0001", "exp_0002"):
+                await self.complete_round_benchmark(exp_id)
+
+        workflow, _ = await asyncio.wait_for(
+            asyncio.gather(
+                self.run_workflow(fake_agent, batch_size=3, mode="pipelined"),
+                fake_daemon(),
+            ),
+            timeout=30,
+        )
+        self.assertEqual(worker_exp_ids, ["exp_0001", "exp_0002"])
+        self.assertEqual(
+            workflow,
+            {"experiments": {"exp_0001": "COMPLETED", "exp_0002": "COMPLETED"}, "deferred": {}, "issues": {}},
+        )
+        self.assertTrue(any("Skipped slot 2:" in msg and "overlaps" in msg for msg in self.logs))
+        self.assertNotIn("Unknown literature IDs", "\n".join(self.logs))
+
+        (run_file,) = (self.root / "state" / "runs").glob("*.json")
+        run_state = json.loads(run_file.read_text(encoding="utf-8"))
+        branches_by_slot = {branch["slot"]: branch for branch in run_state["branches"]}
+        self.assertEqual(branches_by_slot[2]["stage"], "proposal_skipped")
+        self.assertIsNone(branches_by_slot[2].get("exp_id"))
+
+        self.assertEqual(
+            self.rows("SELECT lit_id, title, source_ref FROM literature ORDER BY lit_id"),
+            [
+                ("lit_0001", "Dark Experience Replay", "https://arxiv.org/abs/2004.07211"),
+                ("lit_0002", "Mid-batch synthesis finding", None),
+            ],
+        )
+        self.assertEqual(
+            self.rows("SELECT exp_id, lit_id FROM experiment_literature ORDER BY exp_id, lit_id"),
+            [
+                ("exp_0001", "lit_0001"),
+                ("exp_0001", "lit_0002"),
+                ("exp_0002", "lit_0001"),
+                ("exp_0002", "lit_0002"),
+            ],
+        )
+        for exp_id in ("exp_0001", "exp_0002"):
+            self.assertTrue((self.artifact_dir(exp_id) / "writeup.md").is_file())
+            self.assertFalse((self.root / "worktrees" / exp_id).exists())
+
+    async def test_pipelined_mode_first_researcher_failure_skips_later_slots(self):
+        roles = []
+
+        async def fake_agent(agent_type, role, prompt):
+            roles.append(role)
+            raise RuntimeError("Provider unavailable")
+
+        result = await asyncio.wait_for(
+            self.run_workflow(fake_agent, batch_size=3, mode="pipelined"), 10
+        )
+        self.assertEqual(len(roles), 1)
+        self.assertTrue(roles[0].startswith("Researcher 1 "))
+        self.assertEqual(self.agent_calls, ["avgrs-researcher"])
+        self.assertEqual(result, {"experiments": {}, "deferred": {}, "issues": {}})
+        self.assertEqual(sum("researcher 1 did not respond" in line for line in self.logs), 2)
+        (run_file,) = (self.root / "state" / "runs").glob("*.json")
+        run_state = json.loads(run_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            {branch["slot"]: branch["stage"] for branch in run_state["branches"]},
+            {1: "research_failed", 2: "research_failed", 3: "research_failed"},
+        )
+
+    async def test_pipelined_multi_round_keeps_round_boundary_staged_until_all_synthesis_completes(self):
+        research_calls = 0
+        round2_research_calls = 0
+        exp1_synthesized = asyncio.Event()
+        exp2_synthesized = asyncio.Event()
+        synthesis_order = []
+        titles = {
+            1: "Bounded replay buffer",
+            2: "Orthogonal gradient projection",
+            3: "Adaptive Fisher consolidation",
+            4: "Distilled logit anchoring",
+        }
+
+        async def fake_agent(agent_type, role, prompt):
+            nonlocal research_calls, round2_research_calls
+            if agent_type == "avgrs-researcher":
+                research_calls += 1
+                if research_calls > 2:
+                    round2_research_calls += 1
+                    for previous in ("exp_0001", "exp_0002"):
+                        self.assertTrue((self.artifact_dir(previous) / "writeup.md").is_file())
+                        self.assertFalse((self.root / "worktrees" / previous).exists())
+                        self.assertIn(f"Finding from {previous}", prompt)
+                    self.assertEqual(
+                        sorted(row[0] for row in self.rows("SELECT title FROM literature")),
+                        ["Finding from exp_0001", "Finding from exp_0002"],
+                    )
+                    self.assertEqual(
+                        self.rows("SELECT count(*) FROM synthesis_jobs WHERE completed_at IS NOT NULL"),
+                        [(2,)],
+                    )
+                return self.proposal(prompt, titles[research_calls])
+            if agent_type == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Ready for benchmark"}
+            exp_id = role.split()[1]
+            synthesis_order.append(exp_id)
+            if exp_id == "exp_0001":
+                exp1_synthesized.set()
+            elif exp_id == "exp_0002":
+                self.assertEqual(round2_research_calls, 0)
+                exp2_synthesized.set()
+            return {
+                "writeup_markdown": f"# Findings for {exp_id}",
+                "literature": [{
+                    "title": f"Finding from {exp_id}",
+                    "category": "KNOWN_DEAD_END",
+                    "summary": f"Persisted outcome for {exp_id}",
+                }],
+                "literature_links": [],
+            }
+
+        async def fake_daemon():
+            await self.complete_round_benchmark("exp_0001")
+            await exp1_synthesized.wait()
+            self.assertTrue((self.artifact_dir("exp_0001") / "writeup.md").is_file())
+            self.assertFalse((self.root / "worktrees" / "exp_0001").exists())
+            self.assertEqual(self.rows("SELECT title FROM literature"), [("Finding from exp_0001",)])
+            self.assertEqual(round2_research_calls, 0)
+
+            await self.complete_round_benchmark("exp_0002")
+            await exp2_synthesized.wait()
+            await self.complete_round_benchmark("exp_0003")
+            await self.complete_round_benchmark("exp_0004")
+
+        result, _ = await asyncio.wait_for(
+            asyncio.gather(
+                self.run_workflow(fake_agent, rounds=2, batch_size=2, mode="pipelined"),
+                fake_daemon(),
+            ),
+            timeout=30,
+        )
+        self.assertEqual((result["rounds_requested"], result["rounds_completed"]), (2, 2))
+        self.assertEqual(len(result["rounds"]), 2)
+        self.assertEqual(result["rounds"][0]["experiments"], {"exp_0001": "COMPLETED", "exp_0002": "COMPLETED"})
+        self.assertEqual(result["rounds"][1]["experiments"], {"exp_0003": "COMPLETED", "exp_0004": "COMPLETED"})
+        self.assertEqual(result["rounds"][0]["deferred"], {})
+        self.assertEqual(result["rounds"][1]["deferred"], {})
+        self.assertEqual(result["rounds"][0]["issues"], {})
+        self.assertEqual(result["rounds"][1]["issues"], {})
+        self.assertEqual(synthesis_order[:2], ["exp_0001", "exp_0002"])
+        self.assertEqual(round2_research_calls, 2)
+        self.assertEqual(self.rows("SELECT count(*) FROM synthesis_jobs WHERE completed_at IS NOT NULL"), [(4,)])
+        for exp_id in ("exp_0001", "exp_0002", "exp_0003", "exp_0004"):
+            self.assertTrue((self.artifact_dir(exp_id) / "writeup.md").is_file())
+            self.assertFalse((self.root / "worktrees" / exp_id).exists())
+
+    def _git_workspace(self, *args):
+        return subprocess.run(
+            ["git", "-C", str(self.root / "workspace"), *args],
+            check=True,
+            text=True,
+            capture_output=True,
+        ).stdout.strip()
+
+    def _seed_completed_experiment(self, title, *, tier=1, score=0.5, parent=None, commit_hash=None):
+        args = ["propose", "--title", title, "--hypothesis", f"Hypothesis for {title}"]
+        if parent is not None:
+            args += ["--parent", parent]
+        exp_id = self.db(*args)["exp_id"]
+        fin_args = [
+            "finalize", "--exp-id", exp_id, "--status", "COMPLETED",
+            "--tier-reached", str(tier), "--primary-score", str(score),
+        ]
+        if commit_hash is not None:
+            fin_args += ["--commit-hash", commit_hash]
+        self.db(*fin_args)
+        sources = {1: "mnist", 2: "cifar10", 3: "cifar100"}
+        telemetry = {
+            "experiment_id": exp_id, "status": "COMPLETED", "benchmark_mode": "real",
+            "tier_reached": tier, "primary_score": score,
+            "composite_score": round((tier - 1) + score, 6),
+            "tiers": {
+                f"tier{i}": {
+                    "data_source": sources[i], "primary_score": score,
+                    "pass_threshold": 0.5, "epochs_per_task": 1,
+                }
+                for i in range(1, tier + 1)
+            },
+        }
+        if commit_hash is not None:
+            telemetry["commit_hash"] = commit_hash
+        path = self.artifact_dir(exp_id) / "telemetry.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(telemetry), encoding="utf-8")
+        return exp_id
+
+    def _seed_milestone_with_impl_failed(self, *, parent_commit=None, with_prior_art=False):
+        self.db("init")
+        baseline_commit = parent_commit
+        parent_id = self._seed_completed_experiment(
+            "Seed parent", tier=2, score=0.7, commit_hash=baseline_commit,
+        )
+        for index in range(1, 7):
+            self._seed_completed_experiment(
+                f"Completed child {index}", tier=1, score=0.4 + index * 0.01, parent=parent_id,
+            )
+
+        lit_ids = []
+        if with_prior_art:
+            prior = self.db(
+                "add-lit", "--title", "Cited prior art",
+                "--category", "RELATED_PRIOR_ART", "--summary", "Original citation",
+            )["lit_id"]
+            lit_ids.append(prior)
+
+        failed = self.db(
+            "propose", "--title", "Retryable implementation failure",
+            "--hypothesis", "Falsifiable hypothesis preserved for retry.",
+            "--parent", parent_id,
+            *(["--lit-ids", ",".join(lit_ids)] if lit_ids else []),
+        )["exp_id"]
+        art_dir = self.artifact_dir(failed)
+        art_dir.mkdir(parents=True, exist_ok=True)
+        (art_dir / "HYPOTHESIS.md").write_text(
+            "# Retryable implementation failure\n\nExact existing hypothesis.", encoding="utf-8",
+        )
+        (art_dir / "error.log").write_text(
+            "Attempt 5/5 gate=smoke_test\nNameError: missing helper\n", encoding="utf-8",
+        )
+        (art_dir / "writeup.md").write_text("# Old failure writeup\n", encoding="utf-8")
+        (art_dir / "verification.json").write_text(
+            json.dumps({"approved": False, "reason": "stale rejection"}), encoding="utf-8",
+        )
+        self.db(
+            "finalize", "--exp-id", failed, "--status", "IMPL_FAILED",
+            "--error-log-path", f"state/artifacts/experiments/{failed}/error.log",
+        )
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute(
+                "UPDATE experiments SET worker_attempts = 5, worker_session_id = ? WHERE exp_id = ?",
+                ("old-harness:stale-session", failed),
+            )
+        dead_end_lit = self.db(
+            "add-lit", "--title", f"{failed} implementation failure",
+            "--category", "KNOWN_DEAD_END", "--summary", "Specific to this implementation: stale error",
+        )["lit_id"]
+        self.db("link-lit", "--exp-id", failed, "--lit-id", dead_end_lit)
+        return parent_id, failed, lit_ids, dead_end_lit
+
+    async def test_staged_revive_failed_retries_impl_failed_directly_and_retags(self):
+        baseline_head = self._git_workspace("rev-parse", "HEAD")
+        candidate_file = self.root / "workspace" / "src" / "candidate.py"
+        candidate_file.write_text("parent_value = 7\n", encoding="utf-8")
+        self._git_workspace("add", "src/candidate.py")
+        self._git_workspace("-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-qm", "Parent commit")
+        parent_commit = self._git_workspace("rev-parse", "HEAD")
+        self._git_workspace("update-ref", f"refs/avgrs/benchmarks/{parent_commit}", parent_commit)
+        self._git_workspace("reset", "--hard", baseline_head)
+
+        _, failed_id, prior_lits, stale_dead_end = self._seed_milestone_with_impl_failed(
+            parent_commit=parent_commit, with_prior_art=True,
+        )
+        researcher_roles = []
+        worker_prompts = {}
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                researcher_roles.append(role)
+                slot = json.loads(re.search("^Assigned slot: (.+)$", prompt, re.MULTILINE)[1])
+                self.assertNotEqual(slot["strategy"], "REVIVE_FAILED")
+                return self.proposal(prompt, f"New branch {role.split()[1]}")
+            if agent_type == "avgrs-worker":
+                exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+                worker_prompts[exp_id] = prompt
+                wt_candidate = self.root / "worktrees" / exp_id / "src" / "candidate.py"
+                if exp_id == failed_id:
+                    self.assertIn("previously failed implementation (IMPL_FAILED)", prompt)
+                    self.assertIn("NameError: missing helper", prompt)
+                    self.assertEqual(wt_candidate.read_text(encoding="utf-8"), "parent_value = 7\n")
+                    self.assertEqual(
+                        (self.root / "worktrees" / exp_id / "HYPOTHESIS.md").read_text(encoding="utf-8"),
+                        "# Retryable implementation failure\n\nExact existing hypothesis.",
+                    )
+                    wt_candidate.write_text("parent_value = 7\nvalue = 42\n", encoding="utf-8")
+                    self.db("set-status", "--exp-id", exp_id, "--status", "IMPL_READY")
+                else:
+                    self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Verified implementation"}
+            return {"writeup_markdown": f"# Final writeup for {role}", "literature": [], "literature_links": []}
+
+        async def fake_daemon():
+            pending_dir = self.heartbeat.parent / "pending"
+            seen = set()
+            while len(seen) < 3:
+                for ticket in sorted(pending_dir.glob("exp_*.json")):
+                    exp_id = ticket.stem
+                    if exp_id in seen:
+                        continue
+                    job = json.loads(ticket.read_text(encoding="utf-8"))
+                    seen.add(exp_id)
+                    ticket.unlink()
+                    score = 0.88 if exp_id == failed_id else 0.52
+                    tier = 2 if exp_id == failed_id else 1
+                    telemetry = {
+                        "experiment_id": exp_id, "run_id": job["run_id"],
+                        "commit_hash": job["commit_hash"], "status": "COMPLETED",
+                        "benchmark_mode": "real", "tier_reached": tier, "primary_score": score,
+                        "tiers": {
+                            f"tier{i}": {
+                                "data_source": "mnist" if i == 1 else "cifar10",
+                                "primary_score": score, "pass_threshold": 0.5, "epochs_per_task": 1,
+                            }
+                            for i in range(1, tier + 1)
+                        },
+                    }
+                    (self.artifact_dir(exp_id) / "telemetry.json").write_text(
+                        json.dumps(telemetry), encoding="utf-8",
+                    )
+                    self.db(
+                        "finalize", "--exp-id", exp_id, "--status", "COMPLETED",
+                        "--tier-reached", str(tier), "--primary-score", str(score),
+                        "--telemetry-path", f"state/artifacts/experiments/{exp_id}/telemetry.json",
+                    )
+                await asyncio.sleep(0.01)
+
+        workflow, _ = await asyncio.wait_for(
+            asyncio.gather(self.run_workflow(fake_agent, batch_size=3, mode="staged"), fake_daemon()),
+            timeout=30,
+        )
+        self.assertEqual(len(researcher_roles), 2)
+        self.assertTrue(all("REVIVE_FAILED" not in role for role in researcher_roles))
+        self.assertIn(failed_id, worker_prompts)
+        self.assertEqual(workflow["experiments"][failed_id], "COMPLETED")
+        self.assertEqual(workflow["deferred"], {})
+        self.assertEqual(workflow["issues"], {})
+
+        row = self.db("get", "--exp-id", failed_id)["experiment"]
+        self.assertEqual(row["status"], "COMPLETED")
+        self.assertEqual(row["tier_reached"], 2)
+        self.assertEqual(row["primary_score"], 0.88)
+        self.assertRegex(row["commit_hash"], r"^[0-9a-f]{40}$")
+        self.assertIsNone(row["error_log_path"])
+
+        linked_lits = [
+            item[0] for item in self.rows(
+                f"SELECT lit_id FROM experiment_literature WHERE exp_id='{failed_id}' ORDER BY lit_id"
+            )
+        ]
+        self.assertEqual(linked_lits, prior_lits)
+        self.assertEqual(self.rows(f"SELECT 1 FROM literature WHERE lit_id='{stale_dead_end}'"), [])
+
+        art_dir = self.artifact_dir(failed_id)
+        self.assertTrue((art_dir / "error.prev.log").is_file())
+        self.assertFalse((art_dir / "error.log").exists())
+        self.assertEqual((art_dir / "writeup.prev.md").read_text(encoding="utf-8"), "# Old failure writeup\n")
+        self.assertIn("# Final writeup for", (art_dir / "writeup.md").read_text(encoding="utf-8"))
+        self.assertTrue(json.loads((art_dir / "verification.json").read_text(encoding="utf-8"))["approved"])
+        self.assertFalse((self.root / "worktrees" / failed_id).exists())
+        self.assertEqual(
+            self.rows(f"SELECT exp_id, previous_status, mode FROM experiment_revivals WHERE exp_id='{failed_id}'"),
+            [(failed_id, "IMPL_FAILED", "direct_worker")],
+        )
+
+        from avgrs_workspace.tools import selector
+
+        next_slots = selector.select_batch_seeds(4, workspace_root=self.root)
+        self.assertNotIn("REVIVE_FAILED", [slot["strategy"] for slot in next_slots])
+
+    async def test_pipelined_direct_retry_runs_without_waiting_for_researchers(self):
+        _, failed_id, _, stale_dead_end = self._seed_milestone_with_impl_failed()
+        direct_worker_started = asyncio.Event()
+        researcher_roles = []
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                researcher_roles.append(role)
+                if "NOVEL_ROOT" in role:
+                    await asyncio.wait_for(direct_worker_started.wait(), timeout=5)
+                return self.proposal(prompt, f"Pipelined branch {role.split()[1]}")
+            if agent_type == "avgrs-worker":
+                exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+                if exp_id == failed_id:
+                    direct_worker_started.set()
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": True, "reason": "Verified"}
+            return {"writeup_markdown": f"# Writeup {role}", "literature": [], "literature_links": []}
+
+        async def fake_daemon():
+            pending_dir = self.heartbeat.parent / "pending"
+            seen = set()
+            while len(seen) < 3:
+                for ticket in sorted(pending_dir.glob("exp_*.json")):
+                    exp_id = ticket.stem
+                    if exp_id in seen:
+                        continue
+                    job = json.loads(ticket.read_text(encoding="utf-8"))
+                    seen.add(exp_id)
+                    ticket.unlink()
+                    (self.artifact_dir(exp_id) / "telemetry.json").write_text(
+                        json.dumps({
+                            "experiment_id": exp_id, "run_id": job["run_id"],
+                            "commit_hash": job["commit_hash"], "status": "COMPLETED",
+                            "benchmark_mode": "real", "tier_reached": 1, "primary_score": 0.61,
+                            "tiers": {"tier1": {
+                                "data_source": "mnist", "primary_score": 0.61,
+                                "pass_threshold": 0.5, "epochs_per_task": 1,
+                            }},
+                        }),
+                        encoding="utf-8",
+                    )
+                    self.db(
+                        "finalize", "--exp-id", exp_id, "--status", "COMPLETED",
+                        "--tier-reached", "1", "--primary-score", "0.61",
+                        "--telemetry-path", f"state/artifacts/experiments/{exp_id}/telemetry.json",
+                    )
+                await asyncio.sleep(0.01)
+
+        workflow, _ = await asyncio.wait_for(
+            asyncio.gather(self.run_workflow(fake_agent, batch_size=3, mode="pipelined"), fake_daemon()),
+            timeout=30,
+        )
+        self.assertEqual(len(researcher_roles), 2)
+        self.assertTrue(all("REVIVE_FAILED" not in role for role in researcher_roles))
+        self.assertEqual(workflow["experiments"][failed_id], "COMPLETED")
+        self.assertEqual(self.rows(f"SELECT 1 FROM literature WHERE lit_id='{stale_dead_end}'"), [])
+
+    async def test_pipelined_direct_retry_second_failure_refreshes_tag_without_duplicates(self):
+        _, failed_id, _, _ = self._seed_milestone_with_impl_failed()
+
+        async def fake_agent(agent_type, role, prompt):
+            if agent_type == "avgrs-researcher":
+                return self.proposal(prompt, f"Sibling {role.split()[1]}")
+            if agent_type == "avgrs-worker":
+                exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+                if exp_id == failed_id:
+                    err_path = self.artifact_dir(failed_id) / "error.log"
+                    err_path.write_text("Second attempt failed on lint", encoding="utf-8")
+                    self.db(
+                        "set-status", "--exp-id", failed_id, "--status", "IMPL_FAILED",
+                        "--error-log-path", f"state/artifacts/experiments/{failed_id}/error.log",
+                    )
+                else:
+                    self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            if agent_type == "avgrs-verifier":
+                return {"approved": False, "reason": "Stop sibling without daemon"}
+            return {"writeup_markdown": f"# Summary {role}", "literature": [], "literature_links": []}
+
+        workflow = await asyncio.wait_for(
+            self.run_workflow(fake_agent, batch_size=2, mode="pipelined"),
+            timeout=30,
+        )
+        self.assertEqual(workflow["experiments"][failed_id], "IMPL_FAILED")
+        self.assertFalse((self.root / "worktrees" / failed_id).exists())
+        self.assertTrue((self.artifact_dir(failed_id) / "writeup.md").is_file())
+        rows = self.rows(
+            f"SELECT title, summary FROM literature WHERE title = '{failed_id} implementation failure'"
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Second attempt failed on lint", rows[0][1])
+
+        from avgrs_workspace.tools import selector
+
+        next_slots = selector.select_batch_seeds(4, workspace_root=self.root)
+        self.assertNotIn("REVIVE_FAILED", [slot["strategy"] for slot in next_slots])
+
+    def test_db_reopen_for_retry_and_clear_impl_failure_tag_edge_cases(self):
+        self.db("init")
+        completed_id = self.db("propose", "--title", "Done exp", "--hypothesis", "Done")["exp_id"]
+        self.db("finalize", "--exp-id", completed_id, "--status", "COMPLETED")
+        self.assertEqual(
+            self.db("reopen-for-retry", "--exp-id", completed_id),
+            {"reopened": False, "exp_id": completed_id, "status": "COMPLETED"},
+        )
+        self.assertEqual(
+            self.db("reopen-for-retry", "--exp-id", "exp_9999"),
+            {"reopened": False, "exp_id": "exp_9999", "status": None},
+        )
+        self.assertEqual(self.rows("SELECT count(*) FROM experiment_revivals"), [(0,)])
+
+        exp_a = self.db("propose", "--title", "Exp A", "--hypothesis", "A")["exp_id"]
+        exp_b = self.db("propose", "--title", "Exp B", "--hypothesis", "B")["exp_id"]
+        shared_lit = self.db(
+            "add-lit", "--title", f"{exp_a} implementation failure",
+            "--category", "KNOWN_DEAD_END", "--summary", "Shared dead end",
+        )["lit_id"]
+        unshared_lit = self.db(
+            "add-lit", "--title", f"{exp_b} implementation failure",
+            "--category", "KNOWN_DEAD_END", "--summary", "Unshared dead end",
+        )["lit_id"]
+        self.db("link-lit", "--exp-id", exp_a, "--lit-id", shared_lit)
+        self.db("link-lit", "--exp-id", exp_b, "--lit-id", shared_lit)
+        self.db("link-lit", "--exp-id", exp_b, "--lit-id", unshared_lit)
+
+        res_a = self.db("clear-impl-failure-tag", "--exp-id", exp_a)
+        self.assertEqual(res_a["removed_links"], [shared_lit])
+        self.assertEqual(res_a["deleted_literature"], [])
+        self.assertEqual(self.rows(f"SELECT 1 FROM literature WHERE lit_id='{shared_lit}'"), [(1,)])
+
+        res_b = self.db("clear-impl-failure-tag", "--exp-id", exp_b)
+        self.assertEqual(res_b["removed_links"], [unshared_lit])
+        self.assertEqual(res_b["deleted_literature"], [unshared_lit])
+        self.assertEqual(self.rows(f"SELECT 1 FROM literature WHERE lit_id='{unshared_lit}'"), [])
 
 
 if __name__ == "__main__":

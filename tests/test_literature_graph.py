@@ -43,6 +43,46 @@ def _make_workspace(tmp_path: Path) -> Path:
     return ws
 
 
+def test_get_context_top_k_keeps_best_and_worst_scored_neighbors(tmp_path):
+    ws = _make_workspace(tmp_path)
+    lit = db_cli.add_literature(
+        title="Shared", category="RELATED_PRIOR_ART", summary="s", workspace_root=ws
+    )["lit_id"]
+    root = db_cli.propose_experiment(
+        title="Root", hypothesis="r", lit_ids=[lit], workspace_root=ws
+    )["exp_id"]
+    children = [
+        db_cli.propose_experiment(
+            title=f"C{i}", hypothesis="c", parent=root, lit_ids=[lit], workspace_root=ws
+        )["exp_id"]
+        for i in range(9)
+    ]
+    unscored = db_cli.propose_experiment(
+        title="Unscored", hypothesis="u", parent=root, workspace_root=ws
+    )["exp_id"]
+    with closing(sqlite3.connect(ws / "state" / "state.db")) as conn, conn:
+        for i, exp_id in enumerate(children):
+            # Child 8 is tier 3 with the lowest raw score: tier must outrank score.
+            tier, score = (3, 0.01) if i == 8 else (2, i / 10)
+            conn.execute(
+                "UPDATE experiments SET tier_reached=?, primary_score=? WHERE exp_id=?",
+                (tier, score, exp_id),
+            )
+
+    ctx = db_cli.get_context(root, hops=2, top_k=3, workspace_root=ws)
+    kept = {n["exp_id"] for n in ctx["neighbors"]}
+    assert kept == {children[8], children[7], children[6], children[0], children[1], children[2]}
+    assert unscored not in kept
+    assert ctx["omitted_neighbors"] == 4
+    assert all(e["dst_exp_id"] in kept for e in ctx["edges"])
+    lit_entry, = ctx["literature"]
+    assert set(lit_entry["linked_exp_ids"]) == kept | {root}
+
+    full = db_cli.get_context(root, hops=2, workspace_root=ws)
+    assert len(full["neighbors"]) == 10
+    assert "omitted_neighbors" not in full
+
+
 def test_db_cli_literature_edges_and_traversal(tmp_path):
     ws = _make_workspace(tmp_path)
     lit_a = db_cli.add_literature(

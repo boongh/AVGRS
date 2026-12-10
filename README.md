@@ -47,7 +47,7 @@ The launcher sends role instructions, scoped source, and experiment snapshots to
 | Option                                | Use                                                                                                                                                                                                   |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--researcher-model`, `--worker-model`, `--verifier-model`, `--synthesizer-model` | Override one role's saved model ID for this run. Role flags take precedence over `--pro-model` or `--flash-model`, followed by `--model` and then saved settings. `OPENROUTER_MODEL` supplies the last fallback for OpenRouter roles. |
-| `--mode pipelined --max-parallel 3`   | Let each registered experiment advance as soon as it is ready, with up to three agent roles active.                                                                                                   |
+| `--mode pipelined --max-parallel 3`   | Let each selected slot advance independently from research through registration, implementation, verification, benchmark submission, and synthesis as soon as it is ready, with up to three agent roles active. |
 | `--zdr`                               | Send OpenRouter's `provider.zdr` preference on every request, including probes. Every active role must use OpenRouter. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
 | `--base-url` and `--api-key-env NAME` | Point the run at one compatible endpoint. The launcher appends `/chat/completions`. Use `api_base_urls` and `api_key_envs` in the config to mix endpoints in one run. |
 
@@ -90,9 +90,9 @@ AVGRS binds each worker's ACP session to its experiment in SQLite. The worker se
 
 ## Scheduling modes
 
-Both modes select and register a single batch together. Choose `staged` (the default) to run shared phases or `pipelined` to let each experiment advance through implementation, verification, benchmark submission, and synthesis as soon as it is ready. The host daemon runs one benchmark at a time in either mode. Each pipeline stops after its assigned experiment, and `--batch-size` caps the experiments in the batch.
+Both modes select a single batch of seed slots together. Choose `staged` (the default) to run shared batch phases (research, batch registration, implementation, verification, benchmark polling, and synthesis) or `pipelined` to let each selected slot advance independently from research through registration, implementation, verification, benchmark submission, and synthesis as soon as it is ready. The host daemon runs one benchmark at a time in either mode. Each pipeline stops after its assigned slot, and `--batch-size` caps the slots in the batch.
 
-Use `--rounds N` to run multiple batches with the same goal. `N` must be a positive integer and defaults to `1`. Each round starts with fresh seed selection after the preceding round's synthesis and cleanup finish. `--batch-size` applies per round. All three launchers accept the flag, and the legacy Antigravity Dynamic Workflow accepts `rounds` as an integer runtime argument.
+Use `--rounds N` to run multiple batches with the same goal. `N` must be a positive integer and defaults to `1`. In both `staged` and `pipelined` modes, the next round starts with fresh seed selection only after the current round's synthesis and cleanup finish. `--batch-size` applies per round. All three launchers accept the flag, and the legacy Antigravity Dynamic Workflow accepts `rounds` as an integer runtime argument.
 
 ```sh
 python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon --rounds 5

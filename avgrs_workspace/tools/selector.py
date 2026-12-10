@@ -30,6 +30,10 @@ ACTIVE_STATUSES = {"PROPOSED", "IN_PROGRESS", "IMPL_READY", "QUEUED", "RUNNING"}
 FAILED_STATUSES = {"FAILED", "IMPL_FAILED"}
 PIVOT_RELATIONS = {"PIVOTS_FROM", "CONTRADICTS"}
 DEFAULT_UCB_C = 0.35
+# Quality points subtracted per log1p(child count). Within-tier scores sit in a
+# narrow band, so a modest penalty is enough to rotate heavily-branched seeds out
+# without letting a lower tier outrank a higher one.
+DEFAULT_CHILD_PENALTY = 0.02
 REVIVE_FAILED_EVERY = 8
 ROOT_FAMILIES = (
     "Parameter regularization, such as importance-weighted consolidation",
@@ -82,12 +86,17 @@ def select_batch_seeds(
     db_path: str | Path | None = None,
     workspace_root: str | Path | None = None,
     ucb_c: float | None = None,
+    child_penalty: float | None = None,
 ) -> list[dict[str, Any]]:
     """Assign research slots without writing to the database."""
     cfg = load_config(workspace_root)
     path = Path(db_path) if db_path is not None else resolve_path(cfg, "db_path")
     if ucb_c is None:
         ucb_c = float(cfg.get("ucb_c", DEFAULT_UCB_C))
+    if child_penalty is None:
+        child_penalty = float(cfg.get("child_penalty", DEFAULT_CHILD_PENALTY))
+    if not math.isfinite(child_penalty) or child_penalty < 0:
+        raise ValueError("child_penalty must be finite and nonnegative")
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")
     if not math.isfinite(ucb_c) or ucb_c < 0:
@@ -131,6 +140,14 @@ def select_batch_seeds(
             ).fetchall()
         except sqlite3.OperationalError:
             lit_edge_rows = []
+        try:
+            revival_rows = conn.execute(
+                "SELECT exp_id FROM experiment_revivals"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            revival_rows = []
+        direct_revival_count = len(revival_rows)
+        direct_revived_ids = {str(row["exp_id"]) for row in revival_rows}
         unlinked_prior_art = conn.execute(
             """SELECT lit_id, title, category, summary FROM literature AS lit
                WHERE category IN ('RELATED_PRIOR_ART', 'KNOWN_BASELINE')
@@ -192,10 +209,15 @@ def select_batch_seeds(
     neighbors: dict[str, set[str]] = defaultdict(set)
     pivots = set()
     revived_failed_targets: set[str] = set()
+    has_non_failed_child: set[str] = set()
     for src, dst, relation in edges:
         parents[dst].add(src)
         neighbors[src].add(dst)
         neighbors[dst].add(src)
+        if dst in experiments and experiments[dst]["status"] not in (
+            FAILED_STATUSES | {"ABORTED"}
+        ):
+            has_non_failed_child.add(src)
         if relation in PIVOT_RELATIONS:
             pivots.add(src)
             if src in experiments and experiments[src]["status"] in FAILED_STATUSES:
@@ -212,6 +234,7 @@ def select_batch_seeds(
         lit: sqlite3.Row | None = None,
         relation: str = "EXTENDS",
         directive: str,
+        skip_research: bool = False,
     ) -> None:
         hints: list[str] = []
         for seed in (primary, secondary):
@@ -227,18 +250,19 @@ def select_batch_seeds(
             directive += (
                 f" Target literature {lit['lit_id']}, {lit['title']}. {lit['summary']}"
             )
-        slots.append(
-            {
-                "slot_index": len(slots) + 1,
-                "strategy": strategy,
-                "primary_exp_id": primary,
-                "secondary_exp_id": secondary,
-                "target_lit_id": lit["lit_id"] if lit is not None else None,
-                "relation": relation,
-                "directive": directive,
-                "hints": list(dict.fromkeys(hints)),
-            }
-        )
+        entry: dict[str, Any] = {
+            "slot_index": len(slots) + 1,
+            "strategy": strategy,
+            "primary_exp_id": primary,
+            "secondary_exp_id": secondary,
+            "target_lit_id": lit["lit_id"] if lit is not None else None,
+            "relation": relation,
+            "directive": directive,
+            "hints": list(dict.fromkeys(hints)),
+        }
+        if skip_research:
+            entry["skip_research"] = True
+        slots.append(entry)
 
     if not quality:
         for index in range(batch_size):
@@ -261,6 +285,21 @@ def select_batch_seeds(
         ),
     )
 
+    def branching_penalty(seed: str) -> float:
+        return child_penalty * math.log1p(children_total[seed])
+
+    def by_penalized_quality() -> list[str]:
+        # Recomputed on demand because add_slot bumps children_total.
+        return sorted(
+            quality,
+            key=lambda exp_id: (
+                -(quality[exp_id] - branching_penalty(exp_id)),
+                children_total[exp_id],
+                -experiments[exp_id]["tier_reached"],
+                exp_id,
+            ),
+        )
+
     def relation_for(seed: str) -> str:
         if seed in dead_ends or (children_total[seed] >= 3 and seed not in pivots):
             return "PIVOTS_FROM"
@@ -276,6 +315,7 @@ def select_batch_seeds(
                 -(
                     quality[seed] / 3.0
                     + exploration / math.sqrt(1 + children_total[seed])
+                    - branching_penalty(seed)
                 ),
                 children_total[seed],
                 -experiments[seed]["tier_reached"],
@@ -328,6 +368,8 @@ def select_batch_seeds(
                 for exp_id, exp in experiments.items()
                 if exp["status"] in FAILED_STATUSES
                 and exp_id not in pivots
+                and exp_id not in has_non_failed_child
+                and exp_id not in direct_revived_ids
                 and exp_id not in used
             ),
             key=lambda exp_id: (
@@ -339,13 +381,16 @@ def select_batch_seeds(
             default=None,
         )
 
-    revive_due = len(experiments) // REVIVE_FAILED_EVERY > len(revived_failed_targets)
+    revived_count = len(revived_failed_targets) + direct_revival_count
+    revive_due = len(experiments) // REVIVE_FAILED_EVERY > revived_count
     failed_seed = revive_failed_seed() if revive_due else None
     reserve_revive = failed_seed is not None and batch_size >= 2
     reserve_novel = batch_size >= (3 if reserve_revive else 2)
     branch_budget = batch_size - int(reserve_novel) - int(reserve_revive)
 
-    exploit = next((seed for seed in by_quality if seed not in dead_ends), None)
+    # Dead-end literature links are informational (relation_for pivots away from
+    # them); they must not disqualify a seed, or nearly every node is excluded.
+    exploit = next(iter(by_penalized_quality()), None)
     if exploit is not None and len(slots) < branch_budget:
         add_slot(
             "EXPLOIT",
@@ -373,9 +418,7 @@ def select_batch_seeds(
             )
         else:
             candidates = [
-                exp_id
-                for exp_id in by_quality
-                if exp_id not in used and exp_id not in dead_ends
+                exp_id for exp_id in by_penalized_quality() if exp_id not in used
             ]
             pair = next(
                 (
@@ -419,11 +462,18 @@ def select_batch_seeds(
             directive="Explore this under-tested branch of the experiment graph.",
         )
     if reserve_revive:
+        direct_impl_retry = experiments[failed_seed]["status"] == "IMPL_FAILED"
+        directive = (
+            "Retry implementation directly for this IMPL_FAILED experiment using its existing hypothesis."
+            if direct_impl_retry
+            else "Revive this failed experiment from a distant branch by diagnosing why it failed and proposing a corrected or cleaner variant that preserves its core idea."
+        )
         add_slot(
             "REVIVE_FAILED",
             failed_seed,
             relation="PIVOTS_FROM",
-            directive="Revive this failed experiment from a distant branch by diagnosing why it failed and proposing a corrected or cleaner variant that preserves its core idea.",
+            directive=directive,
+            skip_research=direct_impl_retry,
         )
     if reserve_novel:
         root_count = sum(1 for exp_id in experiments if exp_id not in parents)
@@ -443,6 +493,11 @@ def main() -> int:
     parser.add_argument(
         "--ucb-c", type=float, help="Override the UCB exploration weight"
     )
+    parser.add_argument(
+        "--child-penalty",
+        type=float,
+        help="Override the per-log1p(children) quality penalty for branched seeds",
+    )
     args = parser.parse_args()
     try:
         slots = select_batch_seeds(
@@ -450,6 +505,7 @@ def main() -> int:
             db_path=args.db,
             workspace_root=args.workspace,
             ucb_c=args.ucb_c,
+            child_penalty=args.child_penalty,
         )
     except (OSError, sqlite3.Error, ValueError) as exc:
         parser.error(str(exc))

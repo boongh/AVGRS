@@ -119,6 +119,16 @@ CREATE TABLE IF NOT EXISTS synthesis_batch_origins (
     batch_id TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS experiment_revivals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    exp_id TEXT NOT NULL REFERENCES experiments(exp_id) ON DELETE CASCADE,
+    previous_status TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_experiment_revivals_exp ON experiment_revivals(exp_id);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS experiments_fts USING fts5(
     exp_id UNINDEXED,
     title,
@@ -681,10 +691,18 @@ def get_context(
     hops: int = 2,
     lit_hops: int = 1,
     max_lit_nodes: int = 12,
+    top_k: int | None = None,
     db_path: str | Path | None = None,
     workspace_root: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Return N-hop bidirectional experiment lineage neighborhood via recursive CTE."""
+    """Return N-hop bidirectional experiment lineage neighborhood via recursive CTE.
+
+    When ``top_k`` is set, only the root plus the ``top_k`` best and ``top_k``
+    worst scored neighbors (ranked by tier reached, then primary_score) are kept;
+    edges and literature are restricted to that subset.
+    """
+    if top_k is not None and top_k < 0:
+        raise ValueError("top_k must be >= 0")
     if hops < 0:
         raise ValueError("hops must be >= 0")
     if lit_hops < 0:
@@ -732,6 +750,18 @@ def get_context(
             if item["exp_id"] != exp_id:
                 item["hop"] = hop_map[item["exp_id"]]
                 neighbors.append(item)
+        omitted_neighbors = 0
+        if top_k is not None:
+            scored = sorted(
+                (n for n in neighbors if n["primary_score"] is not None),
+                key=lambda r: (-int(r["tier_reached"] or 0), -float(r["primary_score"]), r["exp_id"]),
+            )
+            keep = {n["exp_id"] for n in scored[:top_k]}
+            keep |= {n["exp_id"] for n in scored[::-1][:top_k]}
+            omitted_neighbors = len(neighbors) - len(keep)
+            neighbors = [n for n in neighbors if n["exp_id"] in keep]
+            node_ids = [exp_id, *(n["exp_id"] for n in neighbors)]
+            placeholders = ",".join("?" for _ in node_ids)
         neighbors.sort(key=lambda r: (r["hop"], r["exp_id"]))
 
         edge_rows = conn.execute(
@@ -743,17 +773,26 @@ def get_context(
             [*node_ids, *node_ids],
         ).fetchall()
 
-        lit_rows = conn.execute(
+        lit_link_rows = conn.execute(
             f"""
-            SELECT DISTINCT l.*, el.exp_id AS linked_exp_id
+            SELECT l.*, el.exp_id AS linked_exp_id
             FROM experiment_literature el
             JOIN literature l ON l.lit_id = el.lit_id
             WHERE el.exp_id IN ({placeholders})
-            ORDER BY l.lit_id ASC
+            ORDER BY l.lit_id ASC, el.exp_id ASC
             """,
             node_ids,
         ).fetchall()
-        seed_lit_ids = [str(r["lit_id"]) for r in lit_rows]
+        # One entry per paper; repeating the full row per linked experiment
+        # previously dominated the payload on heavily-branched seeds.
+        lit_by_id: dict[str, dict[str, Any]] = {}
+        for r in lit_link_rows:
+            row = dict(r)
+            linked = row.pop("linked_exp_id")
+            item = lit_by_id.setdefault(str(row["lit_id"]), {**row, "linked_exp_ids": []})
+            item["linked_exp_ids"].append(linked)
+        lit_rows = list(lit_by_id.values())
+        seed_lit_ids = list(lit_by_id)
         related_lit, lit_edges = _expand_literature_neighborhood(
             conn,
             seed_lit_ids,
@@ -767,9 +806,10 @@ def get_context(
         "root": dict(root_row),
         "neighbors": neighbors,
         "edges": [dict(r) for r in edge_rows],
-        "literature": [dict(r) for r in lit_rows],
+        "literature": lit_rows,
         "related_literature": related_lit,
         "literature_edges": lit_edges,
+        **({"omitted_neighbors": omitted_neighbors} if top_k is not None else {}),
     }
 
 
@@ -878,6 +918,116 @@ def reopen_for_revision(
             (utc_now_iso(), exp_id, commit_hash),
         )
         return updated.rowcount == 1
+
+
+def reopen_for_retry(
+    exp_id: str,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Reopen an IMPL_FAILED experiment for direct worker retry and record the revival."""
+    init_db(db_path=db_path, workspace_root=workspace_root)
+    now = utc_now_iso()
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT status FROM experiments WHERE exp_id = ?",
+            (exp_id,),
+        ).fetchone()
+        if row is None or row["status"] != "IMPL_FAILED":
+            return {
+                "reopened": False,
+                "exp_id": exp_id,
+                "status": row["status"] if row is not None else None,
+            }
+        parent = conn.execute(
+            "SELECT src_exp_id FROM edges WHERE dst_exp_id = ? ORDER BY id ASC LIMIT 1",
+            (exp_id,),
+        ).fetchone()
+        parent_exp_id = str(parent["src_exp_id"]) if parent is not None else None
+        conn.execute(
+            """
+            UPDATE experiments
+            SET status = 'IN_PROGRESS',
+                worker_attempts = 0,
+                worker_session_id = NULL,
+                tier_reached = 0,
+                primary_score = NULL,
+                wall_clock_sec = NULL,
+                peak_vram_mb = NULL,
+                commit_hash = NULL,
+                diff_path = NULL,
+                telemetry_path = NULL,
+                error_log_path = NULL,
+                updated_at = ?
+            WHERE exp_id = ? AND status = 'IMPL_FAILED'
+            """,
+            (now, exp_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO experiment_revivals (exp_id, previous_status, mode, created_at)
+            VALUES (?, 'IMPL_FAILED', 'direct_worker', ?)
+            """,
+            (exp_id, now),
+        )
+        conn.commit()
+    return {"reopened": True, "exp_id": exp_id, "parent_exp_id": parent_exp_id}
+
+
+def clear_impl_failure_tag(
+    exp_id: str,
+    db_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Remove stale automatic implementation-failure dead-end tags for an experiment."""
+    init_db(db_path=db_path, workspace_root=workspace_root)
+    expected_title = " ".join(f"{exp_id} implementation failure".casefold().split())
+    removed_links: list[str] = []
+    deleted_literature: list[str] = []
+    with closing(get_connection(db_path=db_path, workspace_root=workspace_root)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        rows = conn.execute(
+            """
+            SELECT l.lit_id, l.title
+            FROM experiment_literature el
+            JOIN literature l ON l.lit_id = el.lit_id
+            WHERE el.exp_id = ? AND l.category = 'KNOWN_DEAD_END'
+            ORDER BY l.lit_id ASC
+            """,
+            (exp_id,),
+        ).fetchall()
+        for row in rows:
+            normalized_title = " ".join(str(row["title"]).casefold().split())
+            if normalized_title != expected_title:
+                continue
+            lit_id = str(row["lit_id"])
+            conn.execute(
+                "DELETE FROM experiment_literature WHERE exp_id = ? AND lit_id = ?",
+                (exp_id, lit_id),
+            )
+            removed_links.append(lit_id)
+            still_referenced = conn.execute(
+                "SELECT 1 FROM experiment_literature WHERE lit_id = ? LIMIT 1",
+                (lit_id,),
+            ).fetchone()
+            if still_referenced is None:
+                conn.execute("DELETE FROM literature WHERE lit_id = ?", (lit_id,))
+                deleted_literature.append(lit_id)
+        conn.execute(
+            """
+            UPDATE experiments
+            SET error_log_path = NULL, updated_at = ?
+            WHERE exp_id = ? AND status NOT IN ('IMPL_FAILED', 'FAILED', 'ABORTED')
+            """,
+            (utc_now_iso(), exp_id),
+        )
+        conn.commit()
+    return {
+        "exp_id": exp_id,
+        "removed_links": removed_links,
+        "deleted_literature": deleted_literature,
+    }
 
 
 def set_status(
@@ -1171,6 +1321,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ctx.add_argument("--hops", type=int, default=2)
     p_ctx.add_argument("--lit-hops", type=int, default=1)
     p_ctx.add_argument("--max-lit-nodes", type=int, default=12)
+    p_ctx.add_argument(
+        "--top-k",
+        type=int,
+        default=None,
+        help="Keep only the top-k and bottom-k scored neighbors (default: all)",
+    )
 
     p_lit_ctx = sub.add_parser("lit-context", help="Query N-hop literature graph neighborhood")
     p_lit_ctx.add_argument("--lit-id", required=True)
@@ -1194,6 +1350,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_reopen = sub.add_parser("reopen-for-revision", help="Reopen a reviewed worktree for repair")
     p_reopen.add_argument("--exp-id", required=True)
     p_reopen.add_argument("--commit-hash", required=True)
+
+    p_reopen_retry = sub.add_parser("reopen-for-retry", help="Reopen an IMPL_FAILED experiment for direct worker retry")
+    p_reopen_retry.add_argument("--exp-id", required=True)
+
+    p_clear_tag = sub.add_parser("clear-impl-failure-tag", help="Clear stale implementation-failure dead-end tags")
+    p_clear_tag.add_argument("--exp-id", required=True)
 
     p_stat = sub.add_parser("set-status", help="Set experiment status and artifact paths")
     p_stat.add_argument("--exp-id", required=True)
@@ -1297,6 +1459,7 @@ def main(argv: list[str] | None = None) -> int:
                 hops=args.hops,
                 lit_hops=args.lit_hops,
                 max_lit_nodes=args.max_lit_nodes,
+                top_k=args.top_k,
                 **kwargs,
             )
         elif args.command == "lit-context":
@@ -1317,6 +1480,10 @@ def main(argv: list[str] | None = None) -> int:
             result = {"exp_id": args.exp_id, "worker_attempts": attempts}
         elif args.command == "reopen-for-revision":
             result = {"reopened": reopen_for_revision(args.exp_id, args.commit_hash, **kwargs)}
+        elif args.command == "reopen-for-retry":
+            result = reopen_for_retry(args.exp_id, **kwargs)
+        elif args.command == "clear-impl-failure-tag":
+            result = clear_impl_failure_tag(args.exp_id, **kwargs)
         elif args.command == "set-status":
             result = set_status(
                 exp_id=args.exp_id,

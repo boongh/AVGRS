@@ -96,6 +96,9 @@ SYNTH_SCHEMA = {
     "required": ["writeup_markdown", "literature", "literature_links"],
 }
 BENCHMARK_TERMINAL = {"COMPLETED", "ABORTED", "FAILED", "SYNTHETIC"}
+# Researcher lineage context keeps only the best and worst N scored neighbors so
+# heavily-branched seeds don't inflate the uncached prompt.
+INITIAL_CONTEXT_TOP_K = 3
 SYNTHESIS_STATUSES = (BENCHMARK_TERMINAL - {"SYNTHETIC"}) | {"IMPL_FAILED"}
 FINISHED_STATUSES = BENCHMARK_TERMINAL | {"IMPL_FAILED"}
 SCHEDULING_MODES = ("staged", "pipelined")
@@ -127,6 +130,13 @@ def _normalize_source_ref(value):
 
 def _normalize_lit_title(value):
     return " ".join(value.casefold().split()) if isinstance(value, str) else ""
+
+
+def _index_literature_record(lit_id, record, lit_by_source_ref, lit_by_title):
+    if ref_key := _normalize_source_ref(record.get("source_ref")):
+        lit_by_source_ref.setdefault(ref_key, lit_id)
+    if title_key := _normalize_lit_title(record.get("title")):
+        lit_by_title.setdefault(title_key, lit_id)
 
 
 def _parse_new_literature(raw_entries):
@@ -252,16 +262,19 @@ class RunStatus:
         self.publish()
 
     def select(self, slots):
-        self.branches.update(
-            {
-                slot["slot_index"]: {
-                    "slot": slot["slot_index"],
-                    "strategy": slot["strategy"],
-                    "stage": "research_pending",
-                }
-                for slot in slots
+        for slot in slots:
+            slot_index = slot["slot_index"]
+            entry = {
+                "slot": slot_index,
+                "strategy": slot["strategy"],
+                "stage": "research_pending",
             }
-        )
+            if slot.get("skip_research") and slot.get("primary_exp_id"):
+                exp_id = slot["primary_exp_id"]
+                entry["stage"] = "worker_pending"
+                entry["exp_id"] = exp_id
+                self.exp_slots[exp_id] = slot_index
+            self.branches[slot_index] = entry
         self.publish()
 
     def branch(self, slot, stage, exp_id=None):
@@ -320,6 +333,7 @@ class ResearchBatch:
         )
         self.deferred = {}
         self.issues = {}
+        self.direct_retries = {}
 
     def phase(self, name):
         self.live.phase(name)
@@ -430,7 +444,10 @@ class ResearchBatch:
         try:
             seeds = [slot["primary_exp_id"], slot["secondary_exp_id"]]
             contexts = [
-                self.cli("db_cli", "context", "--exp-id", exp_id, "--hops", "2")
+                self.cli(
+                    "db_cli", "context", "--exp-id", exp_id, "--hops", "2",
+                    "--top-k", str(INITIAL_CONTEXT_TOP_K),
+                )
                 for exp_id in seeds
                 if exp_id
             ]
@@ -601,115 +618,201 @@ class ResearchBatch:
         )
         return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
-    def register(self, results, literature):
-        registered = []
-        accepted_tokens = []
+    def prepare_registration(self, literature):
+        """Initialize batch-scoped deduplication and literature lookup state."""
         lit_by_source_ref = {}
         lit_by_title = {}
         for lit_id, record in literature.items():
-            if ref_key := _normalize_source_ref(record.get("source_ref")):
-                lit_by_source_ref.setdefault(ref_key, lit_id)
-            if title_key := _normalize_lit_title(record.get("title")):
-                lit_by_title.setdefault(title_key, lit_id)
-        for slot, proposal in results:
-            if proposal is None:
-                continue
-            slot_index = slot["slot_index"]
-            self.live.branch(slot_index, "registering")
-            exp_id = None
-            try:
-                title = proposal["title"].strip()
-                hypothesis = proposal["hypothesis"].strip()
-                markdown = proposal["hypothesis_markdown"].strip()
-                if not all((title, hypothesis, markdown)):
-                    raise ValueError(
-                        "Title, hypothesis, and hypothesis_markdown are required"
+            _index_literature_record(lit_id, record, lit_by_source_ref, lit_by_title)
+        return {
+            "literature": literature,
+            "lit_by_source_ref": lit_by_source_ref,
+            "lit_by_title": lit_by_title,
+            "accepted_tokens": [],
+            "registered": [],
+        }
+
+    def register_proposal(self, slot, proposal, state):
+        """Atomically validate, register, and create a worktree for one proposal."""
+        if proposal is None:
+            return None
+        literature = state["literature"]
+        lit_by_source_ref = state["lit_by_source_ref"]
+        lit_by_title = state["lit_by_title"]
+        accepted_tokens = state["accepted_tokens"]
+        registered = state["registered"]
+        slot_index = slot["slot_index"]
+        self.live.branch(slot_index, "registering")
+        exp_id = None
+        try:
+            title = proposal["title"].strip()
+            hypothesis = proposal["hypothesis"].strip()
+            markdown = proposal["hypothesis_markdown"].strip()
+            if not all((title, hypothesis, markdown)):
+                raise ValueError(
+                    "Title, hypothesis, and hypothesis_markdown are required"
+                )
+            primary, secondary = slot["primary_exp_id"], slot["secondary_exp_id"]
+            relation = slot["relation"]
+            if (
+                proposal.get("parent_exp_id"),
+                proposal.get("secondary_parent_exp_id"),
+                proposal["relation"],
+            ) != (primary, secondary, relation):
+                raise ValueError(
+                    "Proposal parents or relation differ from the assigned slot"
+                )
+            lit_ids = set(proposal["lit_ids"])
+            if slot["target_lit_id"]:
+                lit_ids.add(slot["target_lit_id"])
+            if unknown := lit_ids.difference(literature):
+                missing = sorted(unknown)
+                placeholders = ", ".join("?" for _ in missing)
+                for row in self.rows(
+                    f"SELECT * FROM literature WHERE lit_id IN ({placeholders}) "
+                    "ORDER BY created_at DESC, lit_id DESC",
+                    missing,
+                ):
+                    lit_id = row["lit_id"]
+                    literature[lit_id] = row
+                    _index_literature_record(
+                        lit_id, row, lit_by_source_ref, lit_by_title
                     )
-                primary, secondary = slot["primary_exp_id"], slot["secondary_exp_id"]
-                relation = slot["relation"]
-                if (
-                    proposal.get("parent_exp_id"),
-                    proposal.get("secondary_parent_exp_id"),
-                    proposal["relation"],
-                ) != (primary, secondary, relation):
-                    raise ValueError(
-                        "Proposal parents or relation differ from the assigned slot"
-                    )
-                lit_ids = set(proposal["lit_ids"])
-                if slot["target_lit_id"]:
-                    lit_ids.add(slot["target_lit_id"])
                 if unknown := lit_ids.difference(literature):
                     raise ValueError(
                         f"Unknown literature IDs: {', '.join(sorted(unknown))}"
                     )
-                description = " ".join([title, *proposal["mechanism_tags"]])
-                tokens = set(re.findall(r"\w+", description.casefold()))
-                if any(
-                    len(tokens & prior) / max(1, len(tokens | prior)) > 0.7
-                    for prior in accepted_tokens
-                ):
-                    raise ValueError(
-                        "Proposal overlaps an earlier proposal in this batch"
-                    )
-                parsed_new_lit = _parse_new_literature(proposal.get("new_literature"))
-                try:
-                    parsed_lit_links = _parse_literature_links(
-                        proposal.get("literature_links")
-                    )
-                except ValueError as exc:
-                    self.log(f"Ignoring invalid literature_links on slot {slot_index}: {exc}")
-                    parsed_lit_links = []
-                lit_ids.update(
-                    self._record_new_literature(
-                        parsed_new_lit, literature, lit_by_source_ref, lit_by_title
-                    )
+            description = " ".join([title, *proposal["mechanism_tags"]])
+            tokens = set(re.findall(r"\w+", description.casefold()))
+            if any(
+                len(tokens & prior) / max(1, len(tokens | prior)) > 0.7
+                for prior in accepted_tokens
+            ):
+                raise ValueError(
+                    "Proposal overlaps an earlier proposal in this batch"
                 )
-                if parsed_lit_links:
-                    self._record_literature_links(
-                        parsed_lit_links, literature, lit_by_source_ref, lit_by_title
-                    )
-                options = [
-                    "propose",
-                    f"--title={title}",
-                    f"--hypothesis={hypothesis}",
-                    "--unique-title",
-                    "--relation",
-                    relation,
-                    f"--rationale={proposal['rationale']}",
-                ]
-                if primary:
-                    options += ["--parent", primary]
-                if secondary:
-                    options += ["--secondary-parent", secondary]
-                options += [f"--lit-ids={lit_id}" for lit_id in sorted(lit_ids)]
-                exp_id = self.cli("db_cli", *options)["exp_id"]
-                self.live.branch(slot_index, "preparing_worktree", exp_id=exp_id)
-                registered.append(exp_id)
-                accepted_tokens.append(tokens)
-                path = self.artifact(exp_id, "HYPOTHESIS.md")
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(markdown + "\n", encoding="utf-8")
-                create_args = [
-                    "worktree_cli",
-                    "create",
-                    "--exp-id",
-                    exp_id,
-                    "--hypothesis-file",
-                    str(path),
-                ]
-                parent_commit = self._resolve_parent_commit(primary)
-                if parent_commit:
-                    create_args += ["--base-ref", parent_commit]
-                self.cli(*create_args)
-                self.live.experiment(exp_id, "worker_pending")
-            except Exception as exc:
-                if exp_id is None:
-                    self.live.branch(slot_index, "proposal_skipped")
-                    self.log(f"Skipped slot {slot['slot_index']}: {exc}")
-                else:
-                    self.live.experiment(exp_id, "implementation_failed")
-                    self.fail(exp_id, "IMPL_FAILED", f"Worktree setup failed: {exc}")
-        return registered
+            parsed_new_lit = _parse_new_literature(proposal.get("new_literature"))
+            try:
+                parsed_lit_links = _parse_literature_links(
+                    proposal.get("literature_links")
+                )
+            except ValueError as exc:
+                self.log(f"Ignoring invalid literature_links on slot {slot_index}: {exc}")
+                parsed_lit_links = []
+            lit_ids.update(
+                self._record_new_literature(
+                    parsed_new_lit, literature, lit_by_source_ref, lit_by_title
+                )
+            )
+            if parsed_lit_links:
+                self._record_literature_links(
+                    parsed_lit_links, literature, lit_by_source_ref, lit_by_title
+                )
+            options = [
+                "propose",
+                f"--title={title}",
+                f"--hypothesis={hypothesis}",
+                "--unique-title",
+                "--relation",
+                relation,
+                f"--rationale={proposal['rationale']}",
+            ]
+            if primary:
+                options += ["--parent", primary]
+            if secondary:
+                options += ["--secondary-parent", secondary]
+            options += [f"--lit-ids={lit_id}" for lit_id in sorted(lit_ids)]
+            exp_id = self.cli("db_cli", *options)["exp_id"]
+            self.live.branch(slot_index, "preparing_worktree", exp_id=exp_id)
+            registered.append(exp_id)
+            accepted_tokens.append(tokens)
+            path = self.artifact(exp_id, "HYPOTHESIS.md")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(markdown + "\n", encoding="utf-8")
+            create_args = [
+                "worktree_cli",
+                "create",
+                "--exp-id",
+                exp_id,
+                "--hypothesis-file",
+                str(path),
+            ]
+            parent_commit = self._resolve_parent_commit(primary)
+            if parent_commit:
+                create_args += ["--base-ref", parent_commit]
+            self.cli(*create_args)
+            self.live.experiment(exp_id, "worker_pending")
+            return exp_id
+        except Exception as exc:
+            if exp_id is None:
+                self.live.branch(slot_index, "proposal_skipped")
+                self.log(f"Skipped slot {slot['slot_index']}: {exc}")
+                return None
+            self.live.experiment(exp_id, "implementation_failed")
+            self.fail(exp_id, "IMPL_FAILED", f"Worktree setup failed: {exc}")
+            return exp_id
+
+    def register(self, results, literature):
+        state = self.prepare_registration(literature)
+        for slot, proposal in results:
+            self.register_proposal(slot, proposal, state)
+        return state["registered"]
+
+    def _is_direct_retry_slot(self, slot):
+        return bool(slot.get("skip_research") and slot.get("primary_exp_id"))
+
+    def prepare_direct_retry(self, slot, state=None):
+        """Reopen an IMPL_FAILED experiment in place and rebuild its isolated worktree."""
+        slot_index = slot["slot_index"]
+        exp_id = slot["primary_exp_id"]
+        self.live.branch(slot_index, "preparing_worktree", exp_id=exp_id)
+        try:
+            reopened = self.cli("db_cli", "reopen-for-retry", "--exp-id", exp_id)
+        except Exception as exc:
+            self.live.branch(slot_index, "proposal_skipped")
+            self.log(f"Skipped direct retry slot {slot_index} ({exp_id}): {exc}")
+            return None
+        if not reopened.get("reopened"):
+            self.live.branch(slot_index, "proposal_skipped")
+            self.log(
+                f"Skipped direct retry slot {slot_index} ({exp_id}): experiment is no longer IMPL_FAILED"
+            )
+            return None
+
+        try:
+            prior_error = ""
+            error_log = self.artifact(exp_id, "error.log")
+            if error_log.is_file():
+                prior_error = error_log.read_text(encoding="utf-8", errors="replace").strip()
+                if len(prior_error) > 4000:
+                    prior_error = prior_error[-4000:]
+                error_log.replace(self.artifact(exp_id, "error.prev.log"))
+            self.direct_retries[exp_id] = prior_error
+
+            writeup_path = self.artifact(exp_id, "writeup.md")
+            if writeup_path.is_file():
+                writeup_path.replace(self.artifact(exp_id, "writeup.prev.md"))
+            self.artifact(exp_id, "verification.json").unlink(missing_ok=True)
+
+            self.cli("worktree_cli", "cleanup", "--exp-id", exp_id)
+            create_args = ["worktree_cli", "create", "--exp-id", exp_id]
+            hyp_path = self.artifact(exp_id, "HYPOTHESIS.md")
+            if hyp_path.is_file():
+                create_args += ["--hypothesis-file", str(hyp_path)]
+            parent_commit = self._resolve_parent_commit(reopened.get("parent_exp_id"))
+            if parent_commit:
+                create_args += ["--base-ref", parent_commit]
+            self.cli(*create_args)
+            if state is not None:
+                state["registered"].append(exp_id)
+            self.live.experiment(exp_id, "worker_pending")
+            return exp_id
+        except Exception as exc:
+            if state is not None:
+                state["registered"].append(exp_id)
+            self.live.experiment(exp_id, "implementation_failed")
+            self.fail(exp_id, "IMPL_FAILED", f"Worktree setup failed: {exc}")
+            return exp_id
 
     async def release_experiment_sessions(self, exp_id):
         if self.release_sessions is not None:
@@ -736,6 +839,7 @@ class ResearchBatch:
                 "Call finish with a short account of the changes to trigger the Stop checks."
             )
         revision_prompt = ""
+        retry_prompt = ""
         context = {"exp_id": exp_id, "keep_session": keep_session}
         if revision is not None:
             context["revision_file"] = revision["review_file"]
@@ -745,12 +849,21 @@ class ResearchBatch:
                 "Revise the existing code in this worktree to address its feedback while "
                 f"preserving the hypothesis.\n\nVerifier feedback:\n{revision['reason']}"
             )
+        elif exp_id in self.direct_retries:
+            prior_error = self.direct_retries[exp_id]
+            retry_prompt = (
+                "\n\nThis experiment previously failed implementation (IMPL_FAILED). "
+                "Re-implement the existing hypothesis cleanly in this fresh worktree, "
+                "keeping src/interface.py and tests/smoke_test.py untouched."
+            )
+            if prior_error:
+                retry_prompt += f"\n\nPrevious error log:\n{prior_error}"
         _, error = await self.call_agent(
             "avgrs-worker",
             f"Worker {exp_id}",
             "flash",
             {"type": "string"},
-            f"{prompt}{revision_prompt}",
+            f"{prompt}{revision_prompt}{retry_prompt}",
             **context,
         )
         status = self.statuses([exp_id]).get(exp_id)
@@ -760,6 +873,8 @@ class ResearchBatch:
                 "IMPL_FAILED",
                 error or "Worker ended without passing the Stop gate",
             )
+        elif status == "IMPL_READY" and exp_id in self.direct_retries:
+            self.cli("db_cli", "clear-impl-failure-tag", "--exp-id", exp_id)
         self.live.experiment(
             exp_id,
             "verifier_pending" if status == "IMPL_READY" else "implementation_failed",
@@ -966,6 +1081,7 @@ class ResearchBatch:
         if status == "IMPL_FAILED" and not any(
             item["category"] == "KNOWN_DEAD_END" for item in literature
         ):
+            self.cli("db_cli", "clear-impl-failure-tag", "--exp-id", exp_id)
             error_path = self.artifact(exp_id, "error.log")
             detail = (
                 error_path.read_text(encoding="utf-8", errors="replace")
@@ -1199,6 +1315,7 @@ class ResearchBatch:
                 self.live = RunStatus(self.paths["state_dir"], self.harness, self.mode, self.log)
                 self.deferred = {}
                 self.issues = {}
+                self.direct_retries = {}
             self.live.data.update(round=number, rounds=self.rounds)
             self.log(f"Round {number}/{self.rounds}")
             result = await self.run_once(check_runtime=number == 1)
@@ -1301,7 +1418,6 @@ class ResearchBatch:
         self.live.select(slots)
         self.log(f"Selected {len(slots)} research slots")
 
-        self.phase("Research & Propose (Parallel)")
         literature = {
             row["lit_id"]: row
             for row in self.rows(
@@ -1312,6 +1428,14 @@ class ResearchBatch:
             row for row in literature.values() if row["category"] == "KNOWN_DEAD_END"
         ][:12]
 
+        research_slots = [
+            slot for slot in slots if not self._is_direct_retry_slot(slot)
+        ]
+        retry_slots = [slot for slot in slots if self._is_direct_retry_slot(slot)]
+        first_research_index = (
+            research_slots[0]["slot_index"] if research_slots else None
+        )
+
         first_response = asyncio.get_running_loop().create_future()
 
         def mark_first_response():
@@ -1320,13 +1444,19 @@ class ResearchBatch:
 
         async def research(slot):
             index = slot["slot_index"]
-            if index > 1 and not await asyncio.shield(first_response):
+            if (
+                first_research_index is not None
+                and index != first_research_index
+                and not await asyncio.shield(first_response)
+            ):
                 self.live.branch(index, "research_failed")
-                self.log(f"Skipping researcher {index} because researcher 1 did not respond")
+                self.log(
+                    f"Skipping researcher {index} because researcher {first_research_index} did not respond"
+                )
                 return slot, None
 
             self.live.branch(index, "researching")
-            if index == 1 and len(slots) > 1:
+            if index == first_research_index and len(research_slots) > 1:
                 try:
                     result = await self.research(
                         slot, dead_ends, literature, on_first_response=mark_first_response,
@@ -1343,19 +1473,35 @@ class ResearchBatch:
             )
             return result
 
-        results = await self.parallel(slots, research) if slots else []
-        registered = self.register(results, literature)
-
         if self.mode == "pipelined":
             self.phase("Run Experiments (Pipelined)")
+            reg_state = self.prepare_registration(literature)
 
-            async def run_experiment(exp_id):
-                await self.run_experiment(exp_id, poll_sec, timeout_sec)
+            async def run_slot(slot):
+                try:
+                    if self._is_direct_retry_slot(slot):
+                        exp_id = self.prepare_direct_retry(slot, reg_state)
+                    else:
+                        _, proposal = await research(slot)
+                        exp_id = self.register_proposal(slot, proposal, reg_state)
+                    if exp_id is not None:
+                        await self.run_experiment(exp_id, poll_sec, timeout_sec)
+                except Exception as exc:
+                    self.live.branch(slot["slot_index"], "processing_failed")
+                    self.log(f"Slot {slot['slot_index']} processing failed: {exc}")
 
-            if registered:
-                await self.parallel(registered, run_experiment)
+            if slots:
+                await self.parallel(slots, run_slot)
+            registered = reg_state["registered"]
             statuses = self.statuses(registered)
         else:
+            self.phase("Research & Propose (Parallel)")
+            results = await self.parallel(research_slots, research) if research_slots else []
+            registered = self.register(results, literature)
+            for slot in retry_slots:
+                exp_id = self.prepare_direct_retry(slot)
+                if exp_id is not None:
+                    registered.append(exp_id)
             statuses = await self.run_staged(registered, poll_sec, timeout_sec)
 
         if self.rounds > 1:

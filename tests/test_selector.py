@@ -149,17 +149,32 @@ class SelectorTests(unittest.TestCase):
         self.assertEqual(self.select(3)[1]["primary_exp_id"], leaf)
         self.assertEqual(self.select(3, ucb_c=0)[1]["primary_exp_id"], explored)
 
-    def test_dead_end_is_only_available_as_a_pivot(self):
+    def test_dead_end_link_does_not_disqualify_seed(self):
         dead_end = self.experiment("Linked dead end", tier=3)
         valid = self.experiment("Unlinked experiment", tier=2)
         self.link(dead_end, self.literature("Dead end", "KNOWN_DEAD_END"))
         first, second, novel = self.select(3)
-        self.assertEqual(first["primary_exp_id"], valid)
-        self.assertEqual(first["relation"], "EXTENDS")
-        self.assertEqual(second["primary_exp_id"], dead_end)
-        self.assertEqual(second["relation"], "PIVOTS_FROM")
+        self.assertEqual(first["strategy"], "EXPLOIT")
+        self.assertEqual(first["primary_exp_id"], dead_end)
+        self.assertEqual(first["relation"], "PIVOTS_FROM")
+        self.assertEqual(second["primary_exp_id"], valid)
+        self.assertEqual(second["relation"], "EXTENDS")
         self.assertEqual(novel["strategy"], "NOVEL_ROOT")
         self.assertIsNone(novel["primary_exp_id"])
+
+    def test_exploit_penalizes_heavily_branched_seeds(self):
+        hub = self.experiment("Hub", tier=3, score=0.31)
+        sibling = self.experiment("Fresh sibling", tier=3, score=0.30)
+        self.assertEqual(self.select(1)[0]["primary_exp_id"], hub)
+        for index in range(5):
+            self.experiment(f"Hub child {index}", tier=1, score=0.1, parent=hub)
+        self.assertEqual(self.select(1)[0]["primary_exp_id"], sibling)
+        self.assertEqual(self.select(1, child_penalty=0)[0]["primary_exp_id"], hub)
+        # The penalty never lets a lower tier leapfrog a higher one.
+        lower_tier = self.experiment("Lower tier", tier=2, score=0.99)
+        for index in range(5):
+            self.experiment(f"Sibling child {index}", tier=1, score=0.1, parent=sibling)
+        self.assertNotEqual(self.select(1)[0]["primary_exp_id"], lower_tier)
 
     def test_cli_emits_json_and_prioritizes_unlinked_literature(self):
         for title in ("Consolidation", "Replay", "Prototypes", "Distillation"):
@@ -293,6 +308,56 @@ class SelectorTests(unittest.TestCase):
         third_revival = [slot for slot in self.select(4) if slot["strategy"] == "REVIVE_FAILED"]
         self.assertEqual(len(third_revival), 1)
         self.assertEqual(third_revival[0]["primary_exp_id"], hop1_failed)
+
+    def test_revive_skips_failed_experiments_with_non_failed_child(self):
+        best = self.experiment("Best", tier=3, score=0.9)
+        fixed_extends = self.experiment("Fixed via extends", status="FAILED", parent=best)
+        self.experiment("Completed fix", tier=2, score=0.7, parent=fixed_extends, relation="EXTENDS")
+
+        fixed_in_progress = self.experiment("Fixed in progress", status="IMPL_FAILED", parent=best)
+        self.experiment("Active fix", status="IN_PROGRESS", parent=fixed_in_progress, relation="EXTENDS")
+
+        fixed_combines = self.experiment("Fixed via combines", status="FAILED", parent=best)
+        queued_child = self.experiment("Queued combine", status="QUEUED", parent=best, relation="COMBINES")
+        with self.conn:
+            self.conn.execute(
+                """INSERT INTO edges (src_exp_id, dst_exp_id, relation, created_at)
+                   VALUES (?, ?, 'COMBINES', CURRENT_TIMESTAMP)""",
+                (fixed_combines, queued_child),
+            )
+
+        still_broken = self.experiment("Still broken", status="FAILED", parent=best)
+        self.experiment("Aborted follow-up", status="ABORTED", parent=still_broken, relation="EXTENDS")
+
+        revivals = [slot for slot in self.select(4) if slot["strategy"] == "REVIVE_FAILED"]
+        self.assertEqual(len(revivals), 1)
+        self.assertEqual(revivals[0]["primary_exp_id"], still_broken)
+        self.assertNotIn("skip_research", revivals[0])
+
+    def test_impl_failed_revival_sets_skip_research_and_consumes_milestone(self):
+        root = self.experiment("Root", tier=2, score=0.6)
+        for index in range(6):
+            self.experiment(f"Completed {index}", tier=1, score=0.4, parent=root)
+        impl_failed = self.experiment("Impl failed", status="IMPL_FAILED", parent=root)
+
+        slots = self.select(4)
+        revivals = [slot for slot in slots if slot["strategy"] == "REVIVE_FAILED"]
+        self.assertEqual(len(revivals), 1)
+        self.assertEqual(revivals[0]["primary_exp_id"], impl_failed)
+        self.assertEqual(revivals[0]["relation"], "PIVOTS_FROM")
+        self.assertTrue(revivals[0]["skip_research"])
+
+        reopened = db_cli.reopen_for_retry(impl_failed, db_path=self.db_path, workspace_root=self.workspace)
+        self.assertEqual(reopened, {"reopened": True, "exp_id": impl_failed, "parent_exp_id": root})
+
+        # Even if the direct retry fails again, the milestone is consumed and it is not re-picked.
+        db_cli.finalize_experiment(impl_failed, "IMPL_FAILED", db_path=self.db_path, workspace_root=self.workspace)
+        self.assertNotIn("REVIVE_FAILED", [slot["strategy"] for slot in self.select(4)])
+
+        # Even after another 8 experiments, an already-directly-revived experiment is not retried again.
+        while self.exp_count < 16:
+            self.experiment(f"Milestone filler {self.exp_count}", tier=1, score=0.3, parent=root)
+        self.assertNotIn("REVIVE_FAILED", [slot["strategy"] for slot in self.select(4)])
 
 
 if __name__ == "__main__":
