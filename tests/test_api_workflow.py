@@ -614,8 +614,22 @@ def test_provider_config_validation_and_default_workspace_config():
     with pytest.raises(ValueError, match="overlaps api_provider_ignore"):
         api_workflow.resolve_api_providers(bad_config, routes)
 
-    # Real workspace config.yaml parses cleanly, ignores relace, and has non-empty per-role orders.
     options = api_workflow.parse_args(["--workspace", str(WORKSPACE), "--check-models"])
+    gemini_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+    for role in ("researcher", "verifier", "synthesizer"):
+        assert options.role_routes[role] == (gemini_url, "GEMINI_API_KEY")
+        assert options.role_models[role] == "gemini-4-neon"
+        assert options.role_providers[role] == ((), ())
+    assert options.role_routes["worker"] == routes["worker"]
+    assert options.role_models["worker"].startswith("deepseek/")
+    assert options.role_providers["worker"][0]
+    assert "relace" in options.role_providers["worker"][1]
+
+    # The saved provider preferences apply when OpenRouter is selected for all roles.
+    options = api_workflow.parse_args([
+        "--workspace", str(WORKSPACE), "--check-models",
+        "--base-url", api_workflow.OPENROUTER_BASE_URL,
+    ])
     for role in api_workflow.ROLE_TIERS:
         order, ignore = options.role_providers[role]
         assert order, f"{role} must define an OpenRouter provider order"

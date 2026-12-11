@@ -473,6 +473,51 @@ def test_db_cli_schema_propose_lit_fts5_context_finalize(
     assert "deadbeef123" in got_dump
 
 
+def test_worktree_cleanup_across_mount_paths_preserves_other_experiments(
+    isolated_avgrs_workspace: IsolatedWorkspace, tmp_path: Path
+) -> None:
+    ws = isolated_avgrs_workspace
+    repo = ws.workspace
+    foreign_ws = tmp_path / "container-mount"
+    for exp_id in ("exp_finished", "exp_active", "exp_legacy"):
+        _parse_json_stdout(
+            ws.run_tool("worktree_cli.py", ["create", "--exp-id", exp_id]), "worktree_cli create"
+        )
+        checkout = ws.worktrees / exp_id
+        registration = repo / ".git" / "worktrees" / exp_id
+        if exp_id == "exp_legacy":
+            subprocess.run(["git", "-C", str(repo), "worktree", "unlock", str(checkout)], check=True)
+        (checkout / ".git").write_text(
+            f"gitdir: {foreign_ws / 'workspace/.git/worktrees' / exp_id}\n", encoding="utf-8"
+        )
+        (registration / "gitdir").write_text(
+            f"{foreign_ws / 'worktrees' / exp_id / '.git'}\n", encoding="utf-8"
+        )
+
+    cleaned = _parse_json_stdout(
+        ws.run_tool("worktree_cli.py", ["cleanup", "--exp-id", "exp_finished"]), "worktree_cli cleanup"
+    )
+    assert cleaned["removed_worktree"] and cleaned["removed_branch"]
+    assert not (ws.worktrees / "exp_finished").exists()
+    assert not (repo / ".git/worktrees/exp_finished").exists()
+    assert (repo / ".git/worktrees/exp_active").is_dir()
+    assert (repo / ".git/worktrees/exp_legacy").is_dir()
+
+    # Git maintenance from the host also sees the foreign backlink as missing.
+    subprocess.run(["git", "-C", str(repo), "worktree", "prune"], check=True)
+    assert (repo / ".git/worktrees/exp_active").is_dir()
+    # Make the original mount visible again and verify that the worker's edits can be exported.
+    foreign_ws.symlink_to(ws.root, target_is_directory=True)
+    active = ws.worktrees / "exp_active"
+    (active / "src/helper.py").write_text("VALUE = 42\n", encoding="utf-8")
+    exported = _parse_json_stdout(
+        ws.run_tool("worktree_cli.py", ["export-diff", "--exp-id", "exp_active", "--commit"]),
+        "worktree_cli export-diff",
+    )
+    assert exported["has_changes"]
+    assert "src/helper.py" in Path(exported["diff_path"]).read_text(encoding="utf-8")
+
+
 def test_worktree_cli_create_hypothesis_diff_and_cleanup(
     isolated_avgrs_workspace: IsolatedWorkspace,
 ) -> None:

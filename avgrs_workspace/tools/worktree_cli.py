@@ -299,7 +299,7 @@ def cleanup_worktree(
 
     had_checkout = wt_path.exists() or wt_path.is_symlink()
     if wt_path.is_symlink():
-        wt_path.unlink()
+        wt_path.unlink(missing_ok=True)
 
     remove = ["worktree", "remove", "--force", "--force"]
     proc = _run_git(workspace_dir, [*remove, str(wt_path)], check=False)
@@ -312,7 +312,7 @@ def cleanup_worktree(
                 proc.check_returncode()
             if registered_path.name != exp_id or entry.get("branch") != f"refs/heads/{branch}":
                 continue
-            if registered_path.exists() or registered_path.is_symlink():
+            if (registered_path.exists() or registered_path.is_symlink()) and registered_path.resolve() != wt_path:
                 raise ValueError(f"Experiment {exp_id} is registered at {registered_path}, expected {wt_path}")
             _run_git(workspace_dir, [*remove, str(registered_path)])
             break

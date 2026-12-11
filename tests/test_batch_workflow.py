@@ -1425,6 +1425,15 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_b["deleted_literature"], [unshared_lit])
         self.assertEqual(self.rows(f"SELECT 1 FROM literature WHERE lit_id='{unshared_lit}'"), [])
 
+    async def test_batch_workflow_emits_deprecation_warning(self):
+        async def fake_agent(type_name, role, prompt):
+            raise AssertionError("Should not invoke agents during synthesis_only")
+
+        with self.assertWarnsRegex(DeprecationWarning, r"agy_workflow\.py"):
+            result = await self.run_workflow(fake_agent, synthesis_only=True)
+        self.assertEqual(result, {"experiments": {}, "deferred": {}, "issues": {}})
+        self.assertTrue(any("DEPRECATED:" in msg and "agy_workflow.py" in msg for msg in self.logs))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -202,7 +202,7 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
         title="Elastic Weight Consolidation",
         category="KNOWN_BASELINE",
         summary="Diagonal Fisher penalty.",
-        source_ref="arxiv:1612.00796",
+        source_ref="https://arxiv.org/abs/1612.00796",
         workspace_root=ws,
     )["lit_id"]
 
@@ -231,11 +231,12 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
         lit_existing: {
             "lit_id": lit_existing,
             "title": "Elastic Weight Consolidation",
-            "source_ref": "arxiv:1612.00796",
+            "source_ref": "https://arxiv.org/abs/1612.00796",
         }
     }
-    lit_by_ref = {"arxiv:1612.00796": lit_existing}
-    lit_by_title = {"elastic weight consolidation": lit_existing}
+    registration = batch.prepare_registration(literature)
+    lit_by_ref = registration["lit_by_source_ref"]
+    lit_by_title = registration["lit_by_title"]
 
     parsed_new = research_batch._parse_new_literature(
         [
@@ -249,7 +250,7 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
                 "title": "Rotated EWC",
                 "category": "RELATED_PRIOR_ART",
                 "summary": "Rotates parameter space before diagonal Fisher.",
-                "source_ref": "arxiv:1805.09791",
+                "source_ref": "https://doi.org/10.5555/rotated-ewc",
             },
         ]
     )
@@ -260,12 +261,12 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
         [
             {
                 "src": "Online EWC",
-                "dst": lit_existing,
+                "dst": "arXiv:1612.00796",
                 "relation": "EXTENDS",
                 "rationale": "Amortizes per-task Fisher into one running estimate.",
             },
             {
-                "src": "arxiv:1805.09791",
+                "src": "10.5555/rotated-ewc",
                 "dst": "arxiv:1805.06370",
                 "relation": "COMPLEMENTS",
                 "rationale": "Can combine rotation with online Fisher.",
@@ -333,13 +334,24 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
                         "dst": new_ids[0],
                         "relation": "CONTRADICTS",
                         "rationale": "Fails under gamma=0.5.",
-                    }
+                    },
+                    {
+                        "src": "10.5555/rotated-ewc",
+                        "dst": "arXiv:1612.00796",
+                        "relation": "COMPLEMENTS",
+                        "rationale": None,
+                    },
                 ],
             },
         )
 
     edges_after_synth = db_cli.list_all_literature_edges(workspace_root=ws)
-    assert len(edges_after_synth) == 3
+    assert len(edges_after_synth) == 4
+    assert any(
+        e["src_lit_id"] == new_ids[1] and e["dst_lit_id"] == lit_existing
+        and e["relation"] == "COMPLEMENTS"
+        for e in edges_after_synth
+    )
     assert any(
         e["dst_lit_id"] == new_ids[0] and e["relation"] == "CONTRADICTS"
         for e in edges_after_synth

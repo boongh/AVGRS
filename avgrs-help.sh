@@ -365,7 +365,7 @@ section_agy() {
   opt_line "--check-auth" "Open & verify an ACP session without running a batch"
   opt_line "--model MODEL" "Override configured ACP model for all roles"
   opt_line "--agy-bin PATH" "Path to agy executable (default: agy)"
-  printf "  %sNote:%s tools/batch_workflow.py is the legacy Antigravity Dynamic Workflow wrapper.\n" "${C_DIM}" "${C_RESET}"
+  printf "  %sNote:%s tools/batch_workflow.py is deprecated; use tools/agy_workflow.py instead.\n" "${C_DIM}" "${C_RESET}"
 
   subhdr "Active Antigravity Config (from tools/config.yaml)"
   print_live_config agy

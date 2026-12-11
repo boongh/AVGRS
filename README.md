@@ -144,7 +144,7 @@ The dashboard uses only Python's standard library. It reads the shared SQLite da
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
 | `avgrs_workspace/tools/research_batch.py`  | Shared batch state machine.                                                             |
 | `avgrs_workspace/tools/agy_workflow.py`    | Standalone Antigravity ACP entry point.                                                 |
-| `avgrs_workspace/tools/batch_workflow.py`  | Legacy Antigravity Dynamic Workflow entry point.                                        |
+| `avgrs_workspace/tools/batch_workflow.py`  | Deprecated Antigravity Dynamic Workflow entry point (use `tools/agy_workflow.py`).      |
 | `avgrs_workspace/tools/codex_workflow.py`  | Codex App Server entry point.                                                           |
 | `avgrs_workspace/tools/api_workflow.py`    | OpenRouter and compatible Chat Completions entry point.                                 |
 | `avgrs_workspace/tools/synthesis_queue.py` | Claims finished benchmark work and publishes synthesis and cleanup.                     |

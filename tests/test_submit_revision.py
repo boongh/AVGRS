@@ -123,3 +123,70 @@ def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
         files = loop.files_for_role("avgrs-verifier", context, reused=reused)
         assert files[parent_path.name] == parent_path.read_text(encoding="utf-8")
         assert files[review_file] == Path(diff["diff_path"]).read_text(encoding="utf-8")
+
+
+def test_synthesizer_receives_committed_src_tree_after_worktree_cleanup(tmp_path, candidate):
+    tree, diff = candidate
+    reviewed = diff["commit_hash"]
+    report = Path(diff["review_diff_path"])
+    approval = {"approved": True, "exp_id": "exp_test", "source_entry": "src/candidate.py",
+                "commit_hash": reviewed, "reason": "Reviewed helper", "review_file": report.name}
+    (report.parent / "verification.json").write_text(json.dumps(approval), encoding="utf-8")
+    # Uncommitted edits in the worktree must not leak into the committed snapshot.
+    (tree / "src" / "helper.py").write_text("value = 999\n", encoding="utf-8")
+    (tree / "notes.txt").write_text("ignore me\n", encoding="utf-8")
+    submit_benchmark.submit_benchmark("exp_test", approved_commit=reviewed, workspace_root=tmp_path)
+    worktree_cli.cleanup_worktree("exp_test", workspace_root=tmp_path)
+    assert not tree.exists()
+
+    loop = AgentLoop(
+        tmp_path, None,
+        {"paths": {"workspace_dir": tmp_path / "workspace",
+                   "experiments_artifacts_dir": tmp_path / "state" / "artifacts" / "experiments",
+                   "db_path": tmp_path / "state" / "state.db"},
+         "max_worker_attempts": 1},
+        SimpleNamespace(pro_model="pro", flash_model="flash", agent_timeout_sec=10),
+    )
+    files = loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test"})
+    assert files["candidate.diff"] == Path(diff["diff_path"]).read_text(encoding="utf-8")
+    assert files["src/candidate.py"] == "from src.helper import value\n"
+    assert files["src/helper.py"] == "value = 2\n"
+    assert "notes.txt" not in files
+
+
+def test_synthesizer_handles_uncommitted_experiment_and_source_limits(tmp_path, monkeypatch, candidate):
+    from avgrs_workspace.tools import agent_loop
+
+    _, diff = candidate
+    db_cli.propose_experiment("Uncommitted", "Never passed gate", exp_id="exp_uncommitted", workspace_root=tmp_path)
+    art_dir = tmp_path / "state" / "artifacts" / "experiments" / "exp_uncommitted"
+    art_dir.mkdir(parents=True, exist_ok=True)
+    (art_dir / "HYPOTHESIS.md").write_text("# Uncommitted\n", encoding="utf-8")
+
+    loop = AgentLoop(
+        tmp_path, None,
+        {"paths": {"workspace_dir": tmp_path / "workspace",
+                   "experiments_artifacts_dir": tmp_path / "state" / "artifacts" / "experiments",
+                   "db_path": tmp_path / "state" / "state.db"},
+         "max_worker_attempts": 1},
+        SimpleNamespace(pro_model="pro", flash_model="flash", agent_timeout_sec=10),
+    )
+    uncommitted = loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_uncommitted"})
+    assert uncommitted == {
+        "HYPOTHESIS.md": "# Uncommitted\n",
+        "candidate.diff": None,
+        "telemetry.json": None,
+        "error.log": None,
+    }
+
+    monkeypatch.setattr(agent_loop, "MAX_ARTIFACT_BYTES", 20)
+    monkeypatch.setattr(agent_loop, "MAX_SOURCE_BYTES", 25)
+    capped = loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test", "commit_hash": diff["commit_hash"]})
+    assert capped["src/candidate.py"] == "[Artifact omitted because it exceeds the input limit.]"
+    assert capped["src/helper.py"] == "value = 2\n"
+
+    monkeypatch.setattr(agent_loop, "MAX_ARTIFACT_BYTES", 100)
+    monkeypatch.setattr(agent_loop, "MAX_SOURCE_BYTES", 30)
+    total_capped = loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test"})
+    assert total_capped["src/candidate.py"] == "from src.helper import value\n"
+    assert total_capped["src/helper.py"] == "[Committed source file omitted because the source snapshot limit was reached.]"

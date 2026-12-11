@@ -544,6 +544,62 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
         runtime.stop_gate.assert_awaited_once()
         self.assertEqual((wt_dir / "src" / "candidate.py").read_text(encoding="utf-8"), "VERSION = 'child'\n")
 
+    async def test_synthesizer_turn_receives_committed_src_tree_in_prompt(self):
+        self._write_role_workspace()
+        cfg = _common.load_config(self.avgrs_ws)
+        cfg["paths"] = self.paths
+        cfg["reasoning_effort"] = {"pro": "medium", "flash": None}
+        options = workflow.parse_args(["--goal", "Synthesizer committed src"])
+
+        ws_dir = self.paths["workspace_dir"]
+        subprocess.run(["git", "-C", str(ws_dir), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(ws_dir), "add", "src"], check=True)
+        subprocess.run(
+            ["git", "-C", str(ws_dir), "-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "base"],
+            check=True,
+        )
+        (ws_dir / "src" / "candidate.py").write_text("# committed candidate\nvalue = 1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(ws_dir), "add", "src/candidate.py"], check=True)
+        subprocess.run(
+            ["git", "-C", str(ws_dir), "-c", "user.name=T", "-c", "user.email=t@local", "commit", "-q", "-m", "exp"],
+            check=True,
+        )
+        commit_hash = subprocess.run(
+            ["git", "-C", str(ws_dir), "rev-parse", "HEAD"], check=True, text=True, capture_output=True
+        ).stdout.strip()
+        db_path = self.paths["db_path"]
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(str(db_path)) as conn:
+            conn.execute("CREATE TABLE experiments (exp_id TEXT PRIMARY KEY, commit_hash TEXT)")
+            conn.execute("INSERT INTO experiments VALUES ('exp_0001', ?)", (commit_hash,))
+
+        prompts = []
+
+        async def run_turn(thread_id, prompt, schema, effort):
+            prompts.append(prompt)
+            return {"ok": True}
+
+        server = SimpleNamespace(
+            start_thread=AsyncMock(return_value="thread-synth"),
+            run_turn=AsyncMock(side_effect=run_turn),
+            release_thread=Mock(),
+        )
+        runtime = workflow.CodexAgentLoop(self.root, server, cfg, options)
+        schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+        result = await runtime(
+            "Synthesize",
+            type_name="avgrs-synthesizer",
+            role="Synthesizer",
+            model="pro",
+            schema=schema,
+            context={"exp_id": "exp_0001"},
+        )
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(len(prompts), 1)
+        snapshots = json.loads(prompts[0].split("Local file snapshots:\n", 1)[1])
+        self.assertEqual(snapshots["src/interface.py"], "# fixed interface\n")
+        self.assertEqual(snapshots["src/candidate.py"], "# committed candidate\nvalue = 1\n")
+
 
 if __name__ == "__main__":
     unittest.main()
