@@ -114,7 +114,8 @@ def create_worktree(
         workspace_dir,
         ["rev-parse", "--verify", f"{base_ref}^{{commit}}"],
     ).stdout.strip()
-    _run_git(workspace_dir, ["worktree", "add", "-b", branch, str(wt_path), base_commit])
+    # The host and dev container share this repo under different absolute paths.
+    _run_git(workspace_dir, ["worktree", "add", "--lock", "-b", branch, str(wt_path), base_commit])
 
     base_smoke = workspace_dir / "tests" / "smoke_test.py"
     if base_smoke.is_file():
@@ -296,26 +297,27 @@ def cleanup_worktree(
     wt_path = resolve_path(cfg, "worktrees_dir") / exp_id
     branch = f"exp/{exp_id}"
 
-    removed_worktree = False
-    if wt_path.exists() or wt_path.is_symlink():
-        if wt_path.is_symlink():
-            wt_path.unlink(missing_ok=True)
-            _run_git(workspace_dir, ["worktree", "prune"], check=False)
-            removed_worktree = not (wt_path.exists() or wt_path.is_symlink())
-        else:
-            proc = _run_git(
-                workspace_dir,
-                ["worktree", "remove", "--force", str(wt_path)],
-                check=False,
-            )
-            if proc.returncode == 0:
-                removed_worktree = True
-            else:
-                shutil.rmtree(wt_path, ignore_errors=True)
-                _run_git(workspace_dir, ["worktree", "prune"], check=False)
-                removed_worktree = not (wt_path.exists() or wt_path.is_symlink())
-    else:
-        _run_git(workspace_dir, ["worktree", "prune"], check=False)
+    had_checkout = wt_path.exists() or wt_path.is_symlink()
+    if wt_path.is_symlink():
+        wt_path.unlink()
+
+    remove = ["worktree", "remove", "--force", "--force"]
+    proc = _run_git(workspace_dir, [*remove, str(wt_path)], check=False)
+    if proc.returncode:
+        # A checkout may be registered under another mount. Remove only the
+        # matching registration to keep other experiments' worktrees intact.
+        for entry in list_worktrees(ws_root):
+            registered_path = Path(entry["worktree"])
+            if registered_path == wt_path:
+                proc.check_returncode()
+            if registered_path.name != exp_id or entry.get("branch") != f"refs/heads/{branch}":
+                continue
+            if registered_path.exists() or registered_path.is_symlink():
+                raise ValueError(f"Experiment {exp_id} is registered at {registered_path}, expected {wt_path}")
+            _run_git(workspace_dir, [*remove, str(registered_path)])
+            break
+        if wt_path.is_dir():
+            shutil.rmtree(wt_path)
 
     removed_branch = False
     branch_check = _run_git(workspace_dir, ["rev-parse", "--verify", f"refs/heads/{branch}"], check=False)
@@ -325,7 +327,7 @@ def cleanup_worktree(
 
     return {
         "exp_id": exp_id,
-        "removed_worktree": removed_worktree,
+        "removed_worktree": had_checkout and not (wt_path.exists() or wt_path.is_symlink()),
         "removed_branch": removed_branch,
     }
 

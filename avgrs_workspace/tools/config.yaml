@@ -44,31 +44,34 @@ agy_models:
     synthesizer: null
 
 api_models:
-    researcher: "openai/gpt-6.2-sol"
+    researcher: "gemini-4-neon"
     worker: "deepseek/deepseek-v4.1-flash-1017"
-    verifier: "openai/gpt-6.2-sol"
-    synthesizer: "openai/gpt-6.2-sol"
+    verifier: "gemini-4-neon"
+    synthesizer: "gemini-4-neon"
 
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
-    researcher: high
+    researcher: xhigh
     worker: high
-    verifier: medium
-    synthesizer: high
+    verifier: high
+    synthesizer: xhigh
 
 api_base_urls:
-    researcher: https://openrouter.ai/api/v1
+    researcher: https://generativelanguage.googleapis.com/v1beta/openai/
     worker: https://openrouter.ai/api/v1
-    verifier: https://openrouter.ai/api/v1
-    synthesizer: https://openrouter.ai/api/v1
+    verifier: https://generativelanguage.googleapis.com/v1beta/openai/
+    synthesizer: https://generativelanguage.googleapis.com/v1beta/openai/
+
+# https://openrouter.ai/api/v1
+# https://generativelanguage.googleapis.com/v1beta/openai/
 
 # Environment variable names. OpenRouter defaults to OPENROUTER_API_KEY.
 api_key_envs:
-    researcher: OPENROUTER_API_KEY
+    researcher: GEMINI_API_KEY
     worker: OPENROUTER_API_KEY
-    verifier: OPENROUTER_API_KEY
-    synthesizer: OPENROUTER_API_KEY
+    verifier: GEMINI_API_KEY
+    synthesizer: GEMINI_API_KEY
 
 # OpenRouter provider routing (allow_fallbacks is enforced false).
 # Shared ignore list: poor-caching hosts, quantized (fp4/mxfp4/nvfp4) providers,

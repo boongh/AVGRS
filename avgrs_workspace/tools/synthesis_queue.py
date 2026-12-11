@@ -15,11 +15,25 @@ from pathlib import Path
 
 if __package__:
     from ._common import load_config, resolve_path
-    from .db_cli import VALID_LIT_RELATIONS, get_connection, init_db, insert_literature, insert_literature_edge
+    from .db_cli import (
+        VALID_LIT_RELATIONS,
+        get_connection,
+        init_db,
+        insert_literature,
+        insert_literature_edge,
+    )
+    from .research_batch import _normalize_source_ref
     from .worktree_cli import cleanup_worktree
 else:
     from _common import load_config, resolve_path
-    from db_cli import VALID_LIT_RELATIONS, get_connection, init_db, insert_literature, insert_literature_edge
+    from db_cli import (
+        VALID_LIT_RELATIONS,
+        get_connection,
+        init_db,
+        insert_literature,
+        insert_literature_edge,
+    )
+    from research_batch import _normalize_source_ref
     from worktree_cli import cleanup_worktree
 
 
@@ -181,8 +195,8 @@ class SynthesisQueue:
                 by_title = dict(added_by_title)
                 for r in rows:
                     lid = str(r["lit_id"])
-                    if isinstance(r["source_ref"], str) and r["source_ref"].strip():
-                        by_ref.setdefault(r["source_ref"].strip().casefold(), lid)
+                    if ref_key := _normalize_source_ref(r["source_ref"]):
+                        by_ref.setdefault(ref_key, lid)
                     if isinstance(r["title"], str) and r["title"].strip():
                         by_title.setdefault(" ".join(r["title"].casefold().split()), lid)
                 for entry in raw_links:
@@ -196,11 +210,11 @@ class SynthesisQueue:
                         continue
                     src_id = (
                         src if src in lit_ids_set
-                        else by_ref.get(src.casefold()) or by_title.get(" ".join(src.casefold().split()))
+                        else by_ref.get(_normalize_source_ref(src)) or by_title.get(" ".join(src.casefold().split()))
                     )
                     dst_id = (
                         dst if dst in lit_ids_set
-                        else by_ref.get(dst.casefold()) or by_title.get(" ".join(dst.casefold().split()))
+                        else by_ref.get(_normalize_source_ref(dst)) or by_title.get(" ".join(dst.casefold().split()))
                     )
                     if src_id and dst_id and src_id != dst_id:
                         insert_literature_edge(conn, src_id, dst_id, rel, rationale=rat)

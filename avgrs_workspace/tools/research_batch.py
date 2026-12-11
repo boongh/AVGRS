@@ -125,7 +125,17 @@ def validate_rounds(options):
 
 
 def _normalize_source_ref(value):
-    return value.strip().casefold() if isinstance(value, str) else ""
+    ref = value.strip().casefold() if isinstance(value, str) else ""
+    arxiv = re.fullmatch(
+        r"(?:arxiv:\s*|https?://(?:[a-z0-9-]+\.)?arxiv\.org/(?:abs|pdf|html|e-print)/)?"
+        r"((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?/\d{7})(?:v\d+)?)"
+        r"(?:\.pdf)?/?(?:[?#]\S*)?",
+        ref,
+    )
+    if arxiv:
+        return f"arxiv:{arxiv.group(1)}"
+    doi = re.fullmatch(r"(?:doi:\s*|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)", ref)
+    return doi.group(1) if doi else ref
 
 
 def _normalize_lit_title(value):
@@ -1057,8 +1067,9 @@ class ResearchBatch:
             SYNTH_SCHEMA,
             "Return a Markdown writeup and any generalizable literature or dead ends via finish. Distinguish "
             "implementation errors from benchmark evidence. Treat any synthetic telemetry as "
-            "an infrastructure diagnostic. The script persists the analysis. Read the available "
-            "HYPOTHESIS.md, candidate.diff, telemetry.json, and error.log.\n\n"
+            "an infrastructure diagnostic. The script persists the analysis. "
+            "Read the available HYPOTHESIS.md, candidate.diff, telemetry.json, and error.log, "
+            "along with any committed src/ snapshots.\n\n"
             f"Experiment {exp_id} ended with {status}.{run_context} Artifact directory: {directory}.",
             exp_id=exp_id,
             origin_batch_id=origin_batch_id,

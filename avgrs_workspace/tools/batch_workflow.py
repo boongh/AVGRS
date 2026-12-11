@@ -1,11 +1,20 @@
-"""Antigravity Dynamic Workflow entry point for AVGRS research batches."""
+"""DEPRECATED: Antigravity Dynamic Workflow entry point; use tools/agy_workflow.py instead."""
 
 import json
 import runpy
+import warnings
 from pathlib import Path
+
+DEPRECATION_NOTICE = (
+    "tools/batch_workflow.py is deprecated and will be removed in a future update; "
+    "use tools/agy_workflow.py instead."
+)
 
 
 async def run_batch(runtime):
+    warnings.warn(DEPRECATION_NOTICE, DeprecationWarning, stacklevel=2)
+    if callable(runtime.get("log")):
+        runtime["log"](f"DEPRECATED: {DEPRECATION_NOTICE}")
     runtime["phase"]("Preflight")
     if runtime["args"].get("watch_synthesis"):
         raise ValueError("Use synthesis_only for an Antigravity workflow invocation")

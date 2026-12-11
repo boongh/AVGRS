@@ -236,9 +236,123 @@ class AgentLoop:
             artifacts = self.experiment_artifacts(exp_id, names, require=names)
             snapshots.update(artifacts)
             return snapshots
-        return self.experiment_artifacts(
+        return self._synthesizer_snapshots(exp_id, commit_hash=context.get("commit_hash"))
+
+    def _synthesizer_snapshots(self, exp_id: str, *, commit_hash: str | None = None) -> dict[str, str | None]:
+        snapshots: dict[str, str | None] = self.experiment_artifacts(
             exp_id, ("HYPOTHESIS.md", "candidate.diff", "telemetry.json", "error.log"),
         )
+        snapshots.update(self._committed_src_snapshots(exp_id, commit_hash=commit_hash))
+        return snapshots
+
+    def _committed_src_snapshots(self, exp_id: str, *, commit_hash: str | None = None) -> dict[str, str]:
+        """Read committed regular files under src/ for an experiment when its Git commit exists."""
+        if not commit_hash:
+            db_path = self.paths.get("db_path")
+            if not db_path or not Path(db_path).is_file():
+                return {}
+            try:
+                with closing(sqlite3.connect(str(db_path))) as conn:
+                    row = conn.execute(
+                        "SELECT commit_hash FROM experiments WHERE exp_id = ?",
+                        (exp_id,),
+                    ).fetchone()
+            except sqlite3.Error:
+                return {}
+            commit_hash = row[0] if row else None
+        if not isinstance(commit_hash, str):
+            return {}
+        commit_hash = commit_hash.strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit_hash):
+            return {}
+        workspace_dir = self.paths.get("workspace_dir")
+        if not workspace_dir:
+            return {}
+        repo = Path(workspace_dir)
+        if not (repo / ".git").exists():
+            return {}
+        rev_proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "--no-replace-objects",
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                f"{commit_hash}^{{commit}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        resolved = rev_proc.stdout.strip() if rev_proc.returncode == 0 else ""
+        if not resolved:
+            return {}
+        tree_proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "--no-replace-objects",
+                "-c",
+                "core.longpaths=true",
+                "--literal-pathspecs",
+                "ls-tree",
+                "-rz",
+                resolved,
+                "--",
+                "src/",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if tree_proc.returncode != 0:
+            return {}
+        entries: list[tuple[str, str]] = []
+        for record in tree_proc.stdout.split(b"\0"):
+            if not record or b"\t" not in record:
+                continue
+            metadata, raw_name = record.split(b"\t", 1)
+            parts = metadata.split()
+            if len(parts) != 3:
+                continue
+            mode, kind, oid = parts
+            if mode not in (b"100644", b"100755") or kind != b"blob":
+                continue
+            rel_name = raw_name.decode("utf-8", errors="replace")
+            posix_path = PurePosixPath(rel_name)
+            if (
+                posix_path.parts[:1] != ("src",)
+                or ".." in posix_path.parts
+                or "__pycache__" in posix_path.parts
+                or posix_path.suffix == ".pyc"
+                or posix_path.as_posix() != rel_name
+            ):
+                continue
+            entries.append((rel_name, oid.decode("ascii")))
+        priority = {"src/interface.py": 0, "src/candidate.py": 1}
+        entries.sort(key=lambda item: (priority.get(item[0], 2), item[0]))
+        snapshots: dict[str, str] = {}
+        total_bytes = 0
+        for rel_name, oid in entries:
+            blob_proc = subprocess.run(
+                ["git", "-C", str(repo), "--no-replace-objects", "cat-file", "blob", oid],
+                capture_output=True,
+                check=False,
+            )
+            if blob_proc.returncode != 0:
+                continue
+            data = blob_proc.stdout
+            if len(data) > MAX_ARTIFACT_BYTES:
+                snapshots[rel_name] = "[Artifact omitted because it exceeds the input limit.]"
+                continue
+            if total_bytes + len(data) > MAX_SOURCE_BYTES:
+                snapshots[rel_name] = "[Committed source file omitted because the source snapshot limit was reached.]"
+                continue
+            total_bytes += len(data)
+            snapshots[rel_name] = data.decode("utf-8", errors="replace")
+        return snapshots
 
     async def __call__(self, prompt, *, type_name, role, model, schema, context):
         role_name = type_name.removeprefix("avgrs-")
