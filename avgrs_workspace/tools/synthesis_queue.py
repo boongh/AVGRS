@@ -25,16 +25,17 @@ if __package__:
     from .research_batch import _normalize_source_ref
     from .worktree_cli import cleanup_worktree
 else:
-    from _common import load_config, resolve_path
-    from db_cli import (
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools._common import load_config, resolve_path
+    from tools.db_cli import (
         VALID_LIT_RELATIONS,
         get_connection,
         init_db,
         insert_literature,
         insert_literature_edge,
     )
-    from research_batch import _normalize_source_ref
-    from worktree_cli import cleanup_worktree
+    from tools.research_batch import _normalize_source_ref
+    from tools.worktree_cli import cleanup_worktree
 
 
 LEASE_SEC = 120
