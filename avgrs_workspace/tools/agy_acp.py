@@ -10,6 +10,7 @@ import os
 import re
 import signal
 import sys
+import tempfile
 from pathlib import Path
 
 from tools._common import AgentError
@@ -260,12 +261,16 @@ class AgyAcp:
         self.scratch = scratch
         self.workspace = workspace
         self.sessions = {}
+        self.review_scopes = {}
 
-    async def start_thread(self, instructions, model, *, researcher=False, worker=False):
-        role = "researcher" if researcher else "worker" if worker else "analysis"
-        # Use the same project path and tool declarations for all matching role sessions.
-        digest = hashlib.sha256(instructions.encode()).hexdigest()[:16]
-        cwd = self.scratch / f"{role}-{digest}"
+    async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False):
+        role = "researcher" if researcher else "worker" if worker else "verifier" if verifier else "analysis"
+        if verifier:
+            # Each verifier session has its own scope file, refreshed for every review turn.
+            cwd = Path(tempfile.mkdtemp(prefix="verifier-", dir=self.scratch))
+        else:
+            digest = hashlib.sha256(instructions.encode()).hexdigest()[:16]
+            cwd = self.scratch / f"{role}-{digest}"
         agents = cwd / ".agents" / "agents"
         agents.mkdir(parents=True, exist_ok=True)
         names = [tool["name"] for tool in role_tools(role)]
@@ -285,6 +290,9 @@ class AgyAcp:
             )
         mcp_script = str(Path(__file__).with_name("agy_mcp.py").resolve())
         mcp_args = [mcp_script, str(self.workspace), role]
+        if verifier:
+            review_scope = cwd / "review.json"
+            mcp_args.append(str(review_scope))
         mcp_config = agents.parent / "mcp_config.json"
         if names and not mcp_config.exists():
             config = {"mcpServers": {"avgrs": {
@@ -313,10 +321,20 @@ class AgyAcp:
             await session.close()
             raise
         self.sessions[session.session_id] = (session, False)
+        if verifier:
+            self.review_scopes[session.session_id] = review_scope
         return session.session_id
 
-    async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None):
+    async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None,
+                       review_source=None):
         session, started = self.sessions[thread_id]
+        if review_source is not None:
+            scope = self.review_scopes[thread_id]
+            staged = scope.with_suffix(".tmp")
+            staged.write_text(json.dumps({
+                "repo": str(review_source.repo), "candidate": review_source.candidate, "seed": review_source.seed,
+            }), encoding="utf-8")
+            staged.replace(scope)
         if not started:
             if effort and not await session.select_config({"thought_level", "effort", "thinking"}, effort):
                 raise AgentError(
@@ -351,4 +369,8 @@ class AgyAcp:
 
     async def release_thread(self, thread_id):
         session, _ = self.sessions.pop(thread_id)
-        await session.close()
+        try:
+            await session.close()
+        finally:
+            if scope := self.review_scopes.pop(thread_id, None):
+                scope.unlink(missing_ok=True)

@@ -373,12 +373,12 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             async def __aexit__(self, *_):
                 pass
 
-            async def start_thread(self, instructions, model, *, researcher=False, worker=False):
+            async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False):
                 thread = str(len(threads) + 1)
                 threads.append(thread)
                 return thread
 
-            async def run_turn(self, thread, prompt, schema, effort):
+            async def run_turn(self, thread, prompt, schema, effort, *, review_source=None):
                 fields = schema["properties"]
                 if "hypothesis_markdown" in fields:
                     test.assertLess(prompt.index("Baseline file snapshots:"), prompt.index("Assigned slot:"))
@@ -398,9 +398,13 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 if "approved" in fields:
                     iteration = len(reviewed_commits) + 1
                     test.assertIn(f"+value = {iteration}", prompt)
+                    args = {"path": "src/candidate.py", "start_line": 1, "end_line": 1}
+                    test.assertEqual(review_source.lookup({"revision": "candidate", **args})["text"],
+                                     f"1: value = {iteration}")
+                    test.assertEqual(review_source.lookup({"revision": "seed", **args})["text"], "1: value = 0")
                     if iteration == 1:
                         test.assertIn("HYPOTHESIS.md", prompt)
-                        test.assertIn("baseline/interface.py", prompt)
+                        test.assertNotIn("baseline/interface.py", prompt)
                     else:
                         test.assertNotIn("HYPOTHESIS.md", prompt)
                         test.assertNotIn("baseline/interface.py", prompt)

@@ -218,6 +218,8 @@ def export_diff(
     )
     target_out.parent.mkdir(parents=True, exist_ok=True)
     parent_review = None
+    review_base = diff_base
+    review_bytes = diff_bytes
     with ExitStack() as stack:
         if db_path.is_file():
             conn = stack.enter_context(closing(get_connection(db_path=db_path)))
@@ -260,17 +262,18 @@ def export_diff(
         review_path = None
         if commit:
             # Keep the exact review input even if another export refreshes candidate.diff.
-            review_path = target_out.with_name(f"candidate-{hashlib.sha256(diff_bytes).hexdigest()}.diff")
-            temp_diff.write_bytes(diff_bytes)
-            temp_diff.replace(review_path)
+            review_prefix = "candidate"
             if parent_review and parent_review["commit_hash"]:
-                parent_diff = _source_diff(wt_path, parent_review["commit_hash"], commit_hash)
-                parent_path = target_out.with_name(
-                    f"parent-{hashlib.sha256(parent_diff).hexdigest()}.diff"
-                )
-                temp_diff.write_bytes(parent_diff)
-                temp_diff.replace(parent_path)
-                parent_review["diff_path"] = str(parent_path.resolve())
+                review_base = parent_review["commit_hash"]
+                review_bytes = _source_diff(wt_path, review_base, commit_hash)
+                review_prefix = "parent"
+            review_path = target_out.with_name(
+                f"{review_prefix}-{hashlib.sha256(review_bytes).hexdigest()}.diff"
+            )
+            temp_diff.write_bytes(review_bytes)
+            temp_diff.replace(review_path)
+            if review_prefix == "parent":
+                parent_review["diff_path"] = str(review_path.resolve())
         temp_diff.write_bytes(diff_bytes)
         temp_diff.replace(target_out)
 
@@ -278,6 +281,8 @@ def export_diff(
         "exp_id": exp_id,
         "diff_path": str(target_out.resolve()),
         "review_diff_path": str(review_path.resolve()) if review_path else None,
+        "review_base_commit": review_base if commit else None,
+        "review_has_changes": bool(review_bytes.strip()),
         "parent_review": parent_review,
         "commit_hash": commit_hash,
         "bytes": len(diff_bytes),

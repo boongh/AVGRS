@@ -902,10 +902,11 @@ class ResearchBatch:
             diff = self.cli(
                 "worktree_cli", "export-diff", "--exp-id", exp_id, "--commit"
             )
-            if not diff["has_changes"]:
-                raise ValueError("Candidate diff is empty")
+            if not diff["review_has_changes"]:
+                raise ValueError("Candidate diff is empty against the review base")
             review_path = Path(diff["review_diff_path"])
             commit_hash = diff["commit_hash"]
+            base_commit = diff["review_base_commit"]
             if iteration == 1:
                 verify_prompt = (
                     "Return approval and concrete reasoning via finish. The script submits "
@@ -920,23 +921,15 @@ class ResearchBatch:
                     f"the hypothesis and prior feedback (iteration {iteration}/{MAX_VERIFICATION_ITERATIONS})."
                 )
             parent_review = diff.get("parent_review")
-            parent_diff_path = None
-            if parent_review:
-                parent_id = parent_review["exp_id"]
-                parent_sha = parent_review["commit_hash"]
-                if parent_sha:
-                    parent_diff_path = Path(parent_review["diff_path"])
-                    verify_prompt += (
-                        f"\nPrimary experiment parent {parent_id} is pinned at Git commit {parent_sha}. "
-                        f"Use {parent_diff_path} to identify the source changes from that parent "
-                        f"to {commit_hash}. The candidate diff is the cumulative export against "
-                        "the workspace baseline."
-                    )
-                else:
-                    verify_prompt += (
-                        f"\nPrimary experiment parent {parent_id} has no resolvable Git revision "
-                        "for this review. The candidate diff is against the workspace baseline."
-                    )
+            base_label = (
+                f"primary seed {parent_review['exp_id']}"
+                if parent_review and parent_review["commit_hash"] else "the workspace baseline"
+            )
+            verify_prompt += (
+                f"\nThe patch compares {base_label} at {base_commit} to the candidate at {commit_hash}. "
+                "Use read_review_source to inspect relevant callers, dependencies, or surrounding code "
+                "at either pinned revision. The tool's seed revision is the base of this patch."
+            )
             review, error = await self.call_agent(
                 "avgrs-verifier",
                 f"Verifier {exp_id}",
@@ -945,7 +938,8 @@ class ResearchBatch:
                 verify_prompt,
                 exp_id=exp_id,
                 review_file=review_path.name,
-                parent_review_file=parent_diff_path.name if parent_diff_path else None,
+                commit_hash=commit_hash,
+                review_base_commit=base_commit,
                 iteration=iteration,
                 keep_session=keep_session,
             )
@@ -957,6 +951,7 @@ class ResearchBatch:
             decision = {
                 "exp_id": exp_id,
                 "commit_hash": commit_hash,
+                "review_base_commit": base_commit,
                 "source_entry": "src/candidate.py",
                 "review_file": review_path.name,
                 "approved": not error and approved is True,
@@ -967,7 +962,7 @@ class ResearchBatch:
                 decision["parent_review"] = {
                     "exp_id": parent_review["exp_id"],
                     "commit_hash": parent_review["commit_hash"],
-                    "review_file": parent_diff_path.name if parent_diff_path else None,
+                    "review_file": review_path.name if parent_review["commit_hash"] else None,
                 }
             record = self.artifact(exp_id, "verification.json")
             with tempfile.TemporaryDirectory(dir=record.parent) as staging:

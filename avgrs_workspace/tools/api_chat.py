@@ -15,6 +15,7 @@ from itertools import count
 
 import httpx
 
+from .review_source import READ_REVIEW_SOURCE
 from .token_stats import current_recorder
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -23,6 +24,7 @@ MAX_TOOLS_PER_ROUND = 8
 MAX_TOOL_CALLS_PER_REPLY = 32
 MAX_RESEARCHER_TOOL_ROUNDS = 99999
 MAX_WORKER_TOOL_ROUNDS = 9999
+MAX_VERIFIER_TOOL_ROUNDS = 8
 MAX_SEARCH_CHARS = 16_000
 MAX_TOOL_CHARS = 100_000
 HTTP_ERRORS = {
@@ -107,6 +109,14 @@ FETCH_HTML_TOOL = {
             "required": ["urls"],
             "additionalProperties": False,
         },
+    },
+}
+REVIEW_SOURCE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": READ_REVIEW_SOURCE["name"],
+        "description": READ_REVIEW_SOURCE["description"],
+        "parameters": READ_REVIEW_SOURCE["inputSchema"],
     },
 }
 
@@ -266,6 +276,8 @@ def _validate_tool_arguments(name, args):
                 raise ValueError("max_chars must be an integer between 500 and 100000")
             cleaned["max_chars"] = max_chars
         return cleaned
+    if name == READ_REVIEW_SOURCE["name"]:
+        return args  # The scoped source lookup validates arguments and returns actionable errors.
     raise ValueError(f"Unknown tool: {name}")
 
 
@@ -405,7 +417,7 @@ class ApiChat:
         self.threads.clear()
         await self.client.aclose()
 
-    def _tools_for_role(self, *, researcher=False, worker=False):
+    def _tools_for_role(self, *, researcher=False, worker=False, verifier=False):
         if researcher:
             tools = [SEARCH_TOOL]
             if self.lit_context is not None:
@@ -417,6 +429,8 @@ class ApiChat:
             return tuple(tools)
         if worker:
             return (FETCH_HTML_TOOL,) if self.fetch_html is not None else ()
+        if verifier:
+            return (REVIEW_SOURCE_TOOL,)
         return ()
 
     async def start_thread(
@@ -426,11 +440,12 @@ class ApiChat:
         *,
         researcher=False,
         worker=False,
+        verifier=False,
         opening_prompt=None,
     ):
         if not isinstance(model, str) or not model.strip():
             raise ValueError("A model ID is required")
-        thread_tools = self._tools_for_role(researcher=researcher, worker=worker)
+        thread_tools = self._tools_for_role(researcher=researcher, worker=worker, verifier=verifier)
         messages = [{"role": "system", "content": instructions}]
         if opening_prompt is not None:
             messages.append({"role": "user", "content": opening_prompt})
@@ -651,15 +666,19 @@ class ApiChat:
         return result, entry
 
     async def _append_tool_results(
-        self, messages, reply, allowed_names, *, final_round=False
+        self, messages, reply, allowed_names, *, final_round=False, review_source=None
     ):
         calls = read_tool_calls(reply, allowed_names, limit=MAX_TOOL_CALLS_PER_REPLY)
         messages.append(reply)
         evidence = []
         for index, (ident, (name, args)) in enumerate(calls.items()):
             if index < MAX_TOOLS_PER_ROUND:
-                result, entry = await self._run_tool(name, args)
-                evidence.append(entry)
+                if name == READ_REVIEW_SOURCE["name"] and review_source is not None:
+                    source = await asyncio.to_thread(review_source.lookup, args)
+                    result = json.dumps(source, ensure_ascii=False)
+                else:
+                    result, entry = await self._run_tool(name, args)
+                    evidence.append(entry)
             else:
                 result = json.dumps(
                     {
@@ -689,6 +708,7 @@ class ApiChat:
         execute_tools=True,
         tool_choice=None,
         on_first_response=None,
+        review_source=None,
     ):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
         allowed_names = {tool["function"]["name"] for tool in tools}
@@ -732,13 +752,15 @@ class ApiChat:
                 reply,
                 allowed_names,
                 final_round=math.isfinite(rounds) and tool_round == rounds - 1,
+                review_source=review_source,
             )
         if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
             raise ApiError("Expected a structured answer")
         answer = read_json(reply["content"], "Model answer")
         return reply, answer
 
-    async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None):
+    async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None,
+                       review_source=None):
         thread = self.threads[thread_id]
         history_size = len(thread.messages)
         messages = [*thread.messages, {"role": "user", "content": prompt}]
@@ -747,7 +769,7 @@ class ApiChat:
             if thread.researcher
             else MAX_WORKER_TOOL_ROUNDS
             if thread.worker
-            else 0
+            else MAX_VERIFIER_TOOL_ROUNDS if review_source else 0
         )
         reply, answer = await self._structured(
             thread.model,
@@ -755,9 +777,10 @@ class ApiChat:
             schema,
             session_id=thread_id,
             effort=effort,
-            tools=thread.tools if (thread.researcher or thread.worker) else (),
+            tools=thread.tools if max_tool_rounds else (),
             max_tool_rounds=max_tool_rounds,
             on_first_response=on_first_response,
+            review_source=review_source,
         )
         messages.append(reply)
         thread.messages.extend(messages[history_size:])
@@ -822,7 +845,7 @@ class ApiChat:
             raise ApiError("Research model failed the structured tool handoff probe")
 
     async def check_structured_output(
-        self, model, *, effort=None, worker=False, researcher=False
+        self, model, *, effort=None, worker=False, researcher=False, verifier=False
     ):
         schema = {
             "type": "object",
@@ -834,6 +857,8 @@ class ApiChat:
             tools = self._tools_for_role(researcher=True)
         elif worker:
             tools = (FETCH_HTML_TOOL,)
+        elif verifier:
+            tools = (REVIEW_SOURCE_TOOL,)
         else:
             tools = ()
         _, answer = await self._structured(

@@ -76,7 +76,18 @@ def provider_reply(payload, mode):
         answer = {"summary": "Candidate edit", "files": [{"path": "src/candidate.py", "content": source}]}
     elif "approved" in fields:
         assert "+    value = " in transcript
+        assert tool_names == {"read_review_source"}
         first = "exp_0001" in transcript
+        if first:
+            if messages[-1]["role"] != "tool":
+                return model_choice(None, calls=[{
+                    "id": "source-1", "type": "function",
+                    "function": {"name": "read_review_source", "arguments": json.dumps({
+                        "revision": "candidate", "path": "src/candidate.py", "start_line": 5, "end_line": 5,
+                    })},
+                }])
+            source = json.loads(messages[-1]["content"])
+            assert source["text"] == "5:     value = 1" and source["commit"] in transcript
         decision = True if first else (False if mode == "staged" else "true")
         answer = {"approved": decision, "reason": "Fixture verifier decision"}
     else:
@@ -229,9 +240,9 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         else:
             assert "reasoning" not in request
             efforts.append(request["reasoning_effort"])
-    probe_count = 6 if mixed else 5
+    probe_count = 6
     assert efforts[:probe_count] == (["medium", "medium", "medium", "low", "high", "minimal"]
-                                     if mixed else ["medium", "medium", "medium", "low", "medium"])
+                                     if mixed else ["medium", "medium", "medium", "low", "medium", "medium"])
     researcher_tool_names = [
         "search_experiments",
         "get_literature_context",
@@ -245,9 +256,10 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     assert [tool["function"]["name"] for tool in requests[3]["tools"]] == ["fetch_html_pages"]
     assert requests[3]["response_format"]["type"] == "json_schema"
     assert requests[3]["tool_choice"] == "none"
-    assert "tools" not in requests[4]
-    assert "tool_choice" not in requests[4]
+    assert [tool["function"]["name"] for tool in requests[4]["tools"]] == ["read_review_source"]
+    assert requests[4]["tool_choice"] == "none"
     assert requests[4]["response_format"]["type"] == "json_schema"
+    assert "tools" not in requests[5]
     proposals = []
     initial_worker_prefixes = {}
     verifier_requests = {}
@@ -298,16 +310,11 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
             initial_worker_prefixes.setdefault(exp_id, (instructions, snapshots))
     assert set(initial_worker_prefixes) == {"exp_0001", "exp_0002"}
     assert initial_worker_prefixes["exp_0001"] == initial_worker_prefixes["exp_0002"]
-    verifier_prefixes = [
-        requests[0]["messages"][1]["content"].split("\n\n", 1)[0]
-        for requests in verifier_requests.values()
-    ]
-    assert len(verifier_prefixes) == len(synthesis_prefixes) == 2
-    assert verifier_prefixes[0] == verifier_prefixes[1]
-    assert verifier_prefixes[0].startswith("Baseline file snapshots:")
-    assert set(json.loads(verifier_prefixes[0].split("\n", 1)[1])) == {
-        "baseline/interface.py", "baseline/candidate.py",
-    }
+    assert len(verifier_requests) == len(synthesis_prefixes) == 2
+    for entries in verifier_requests.values():
+        prompt = entries[0]["messages"][1]["content"]
+        assert "Baseline file snapshots:" not in prompt
+        assert "The patch compares the workspace baseline" in prompt
     assert synthesis_prefixes[0] == synthesis_prefixes[1]
     if mode == "staged":
         # exp_0002 goes through 3 verification iterations and reuses both verifier and worker conversations.
@@ -317,7 +324,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         assert exp2_ver[1]["messages"][:2] == exp2_ver[0]["messages"]
         assert exp2_ver[2]["messages"][:4] == exp2_ver[1]["messages"]
         assert "HYPOTHESIS.md" in exp2_ver[0]["messages"][1]["content"]
-        assert "baseline/interface.py" in exp2_ver[0]["messages"][1]["content"]
+        assert "baseline/interface.py" not in exp2_ver[0]["messages"][1]["content"]
         assert "HYPOTHESIS.md" not in exp2_ver[1]["messages"][-1]["content"]
         assert "baseline/interface.py" not in exp2_ver[1]["messages"][-1]["content"]
         assert "Revised diff snapshot:" in exp2_ver[1]["messages"][-1]["content"]
@@ -510,7 +517,7 @@ def test_openrouter_verification_loop_reuses_session_id_across_rounds(workspace,
     assert exp2_verifier[1]["messages"][:2] == exp2_verifier[0]["messages"]
     assert exp2_verifier[2]["messages"][:4] == exp2_verifier[1]["messages"]
     assert "HYPOTHESIS.md" in exp2_verifier[0]["messages"][1]["content"]
-    assert "baseline/interface.py" in exp2_verifier[0]["messages"][1]["content"]
+    assert "baseline/interface.py" not in exp2_verifier[0]["messages"][1]["content"]
     assert "HYPOTHESIS.md" not in exp2_verifier[1]["messages"][-1]["content"]
     assert "baseline/interface.py" not in exp2_verifier[1]["messages"][-1]["content"]
 

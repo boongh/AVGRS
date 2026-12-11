@@ -2,13 +2,15 @@
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from avgrs_workspace.tools import db_cli, submit_benchmark, worktree_cli
+from avgrs_workspace.tools import agy_mcp, db_cli, submit_benchmark, worktree_cli
 from avgrs_workspace.tools.agent_loop import AgentLoop
+from avgrs_workspace.tools.review_source import ReviewSource
 
 
 @pytest.fixture
@@ -92,7 +94,11 @@ def test_missing_or_stale_approval_cannot_queue_a_research_job(tmp_path, candida
 
 
 def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
-    _, parent = candidate
+    parent_tree, _ = candidate
+    (parent_tree / "src" / "inherited.py").write_text(
+        'DATA = """\n' + "inherited source line " * 10_000 + '\n"""\n', encoding="utf-8",
+    )
+    parent = worktree_cli.export_diff("exp_test", commit=True, workspace_root=tmp_path)
     db_cli.propose_experiment(
         "Child", "Change the parent helper", parent="exp_test", exp_id="exp_child",
         workspace_root=tmp_path,
@@ -109,7 +115,9 @@ def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
     parent_path = Path(parent_review["diff_path"])
     assert "-value = 2\n+value = 3" in parent_path.read_text(encoding="utf-8")
     assert "src/candidate.py" not in parent_path.read_text(encoding="utf-8")
-    assert "src/candidate.py" in Path(diff["diff_path"]).read_text(encoding="utf-8")
+    assert Path(diff["diff_path"]).stat().st_size > 150_000
+    assert diff["review_base_commit"] == parent["commit_hash"] and diff["review_has_changes"]
+    assert Path(diff["review_diff_path"]) == parent_path
     loop = AgentLoop(
         tmp_path, None,
         {"paths": {"workspace_dir": tmp_path / "workspace",
@@ -118,11 +126,52 @@ def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
         SimpleNamespace(pro_model="pro", flash_model="flash", agent_timeout_sec=10),
     )
     review_file = Path(diff["review_diff_path"]).name
-    context = {"exp_id": "exp_child", "review_file": review_file, "parent_review_file": parent_path.name}
+    context = {"exp_id": "exp_child", "review_file": review_file}
     for reused in (False, True):
         files = loop.files_for_role("avgrs-verifier", context, reused=reused)
-        assert files[parent_path.name] == parent_path.read_text(encoding="utf-8")
-        assert files[review_file] == Path(diff["diff_path"]).read_text(encoding="utf-8")
+        assert set(files) == ({review_file} if reused else {"HYPOTHESIS.md", review_file})
+        assert files[review_file] == parent_path.read_text(encoding="utf-8")
+
+    # The new helper is visible at the candidate SHA even after the worktree changes.
+    helper.write_text("value = 99\n", encoding="utf-8")
+    repo = tmp_path / "workspace"
+    source = ReviewSource(repo, diff["commit_hash"], diff["review_base_commit"])
+    assert "src/inherited.py" in source.lookup({"revision": "seed"})["text"]
+    args = {"path": "src/helper.py", "start_line": 1, "end_line": 1}
+    assert source.lookup({"revision": "candidate", **args})["text"] == "1: value = 3"
+    assert source.lookup({"revision": "seed", **args})["text"] == "1: value = 2"
+    assert "error" in source.lookup({"revision": parent["commit_hash"], **args})
+    assert "error" in source.lookup({"revision": "seed", "path": "src/../.git/config"})
+    assert "error" in source.lookup({"revision": "seed", "path": ".git/config"})
+    assert "error" in source.lookup({"revision": "seed", **args, "end_line": 1000})
+
+
+def test_antigravity_verifier_mcp_uses_only_the_bound_source(tmp_path, candidate):
+    _, diff = candidate
+    scope = tmp_path / "scope.json"
+    scope.write_text(json.dumps({
+        "repo": str(tmp_path / "workspace"),
+        "candidate": diff["commit_hash"],
+        "seed": diff["review_base_commit"],
+    }), encoding="utf-8")
+    requests = [
+        {"id": 1, "method": "tools/list"},
+        {"id": 2, "method": "tools/call", "params": {
+            "name": "read_review_source",
+            "arguments": {"revision": "candidate", "path": "src/helper.py", "start_line": 1, "end_line": 1},
+        }},
+        {"id": 3, "method": "tools/call", "params": {
+            "name": "search_experiments", "arguments": {"query": "replay"},
+        }},
+    ]
+    response = subprocess.run(
+        [sys.executable, agy_mcp.__file__, str(tmp_path), "verifier", str(scope)],
+        input="\n".join(map(json.dumps, requests)) + "\n", text=True, check=True, capture_output=True,
+    )
+    tools, lookup, denied = [json.loads(line)["result"] for line in response.stdout.splitlines()]
+    assert [tool["name"] for tool in tools["tools"]] == ["read_review_source"]
+    assert json.loads(lookup["content"][0]["text"])["text"] == "1: value = 2"
+    assert denied["isError"]
 
 
 def test_synthesizer_receives_committed_src_tree_after_worktree_cleanup(tmp_path, candidate):

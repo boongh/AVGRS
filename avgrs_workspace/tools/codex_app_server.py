@@ -9,6 +9,7 @@ import os
 import signal
 
 from ._common import AgentError as CodexError
+from .review_source import READ_REVIEW_SOURCE
 from .token_stats import count, current_recorder
 
 MAX_TOOL_OUTPUT_CHARS = 48_000
@@ -22,6 +23,7 @@ def _build_dynamic_tools(
     has_external_search,
     has_fetch_html,
     has_lit_context=False,
+    verifier=False,
 ):
     tools = []
     if researcher:
@@ -108,6 +110,8 @@ def _build_dynamic_tools(
                 "additionalProperties": False,
             },
         })
+    elif verifier:
+        tools.append(READ_REVIEW_SOURCE)
     return tools
 
 
@@ -194,6 +198,7 @@ class CodexAppServer:
         self.turn_events = {}
         self.search_threads = set()
         self.thread_tools: dict[str, set[str]] = {}
+        self.review_sources = {}
         self.thread_usage = {}
         self.request_id = 0
         self.failure = None
@@ -355,6 +360,10 @@ class CodexAppServer:
         if not allowed_tools or tool_name not in allowed_tools:
             return False, "Tool or arguments are unavailable to this role."
 
+        if tool_name == READ_REVIEW_SOURCE["name"] and (source := self.review_sources.get(thread_id)):
+            payload = await asyncio.to_thread(source.lookup, params.get("arguments"))
+            return "error" not in payload, json.dumps(payload, ensure_ascii=False)
+
         cleaned = _validate_codex_tool_args(tool_name, params.get("arguments"))
         if cleaned is None:
             return False, "Tool or arguments are unavailable to this role."
@@ -408,7 +417,7 @@ class CodexAppServer:
             }
         await self.send(response)
 
-    async def start_thread(self, instructions, model, *, researcher=False, worker=False):
+    async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False):
         params = {
             "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only",
             "ephemeral": True, "developerInstructions": instructions,
@@ -424,6 +433,7 @@ class CodexAppServer:
             has_external_search=self.external_search is not None,
             has_fetch_html=self.fetch_html is not None,
             has_lit_context=self.lit_context is not None,
+            verifier=verifier,
         )
         if dynamic_tools:
             params["dynamicTools"] = dynamic_tools
@@ -436,9 +446,11 @@ class CodexAppServer:
             self.search_threads.add(thread_id)
         return thread_id
 
-    async def run_turn(self, thread_id, prompt, schema, effort, *, on_first_response=None):
+    async def run_turn(self, thread_id, prompt, schema, effort, *, on_first_response=None, review_source=None):
         events = asyncio.Queue()
         self.turn_events[thread_id] = events
+        if review_source:
+            self.review_sources[thread_id] = review_source
         turn_id = None
         try:
             response = await self.request("turn/start", {
@@ -485,6 +497,7 @@ class CodexAppServer:
                     )
             raise
         finally:
+            self.review_sources.pop(thread_id, None)
             self.turn_events.pop(thread_id, None)
 
     def release_thread(self, thread_id):

@@ -11,7 +11,12 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.codex_app_server import MAX_TOOL_OUTPUT_CHARS, _build_dynamic_tools, _validate_codex_tool_args
+from tools.codex_app_server import (
+    MAX_TOOL_OUTPUT_CHARS,
+    _build_dynamic_tools,
+    _validate_codex_tool_args,
+)
+from tools.review_source import READ_REVIEW_SOURCE, ReviewSource
 
 TOOL_SCRIPT = {
     "search_experiments": "db_cli",
@@ -39,6 +44,7 @@ def role_tools(role):
         has_external_search=True,
         has_fetch_html=True,
         has_lit_context=True,
+        verifier=role == "verifier",
     )
 
 
@@ -73,7 +79,7 @@ def run_tool(root, name, arguments):
     return completed.stdout[:MAX_TOOL_OUTPUT_CHARS]
 
 
-def serve(root, role):
+def serve(root, role, review_scope=None):
     tools = role_tools(role)
     allowed = {tool["name"] for tool in tools}
     for line in sys.stdin.buffer:
@@ -99,12 +105,22 @@ def serve(root, role):
             response["result"] = {"tools": tools}
         elif method == "tools/call" and isinstance(params, dict):
             name = params.get("name")
-            args = (_validate_codex_tool_args(name, params.get("arguments"))
-                    if isinstance(name, str) and name in allowed else None)
+            args = params.get("arguments")
             try:
-                if args is None:
+                if not isinstance(name, str) or name not in allowed:
                     raise ValueError("Tool or arguments are outside the role's evidence scope")
-                result = {"content": [{"type": "text", "text": run_tool(root, name, args)}]}
+                if name == READ_REVIEW_SOURCE["name"] and review_scope is not None:
+                    scope = json.loads(review_scope.read_text(encoding="utf-8"))
+                    payload = ReviewSource(Path(scope["repo"]), scope["candidate"], scope["seed"]).lookup(args)
+                    result = {
+                        "isError": "error" in payload,
+                        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+                    }
+                else:
+                    cleaned = _validate_codex_tool_args(name, args)
+                    if cleaned is None:
+                        raise ValueError("Tool or arguments are outside the role's evidence scope")
+                    result = {"content": [{"type": "text", "text": run_tool(root, name, cleaned)}]}
             except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
                 result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
             response["result"] = result
@@ -114,4 +130,4 @@ def serve(root, role):
 
 
 if __name__ == "__main__":
-    serve(Path(sys.argv[1]).resolve(), sys.argv[2])
+    serve(Path(sys.argv[1]).resolve(), sys.argv[2], Path(sys.argv[3]) if len(sys.argv) > 3 else None)

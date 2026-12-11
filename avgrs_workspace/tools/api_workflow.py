@@ -214,14 +214,15 @@ async def run_api(options):
                 model, effort = options.role_models[role], options.role_efforts[role]
                 researcher = role == "researcher"
                 worker = role == "worker"
-                mode = "researcher" if researcher else "worker" if worker else "structured"
+                verifier = role == "verifier"
+                mode = role if role in {"researcher", "worker", "verifier"} else "structured"
                 check = (options.role_routes[role], role_providers.get(role, ((), ())), model, effort, mode)
                 try:
                     if researcher:
                         await client.check_research_tools(model, effort=effort)
                     if check not in checked:
                         await client.check_structured_output(
-                            model, effort=effort, worker=worker, researcher=researcher,
+                            model, effort=effort, worker=worker, researcher=researcher, verifier=verifier,
                         )
                         checked.add(check)
                 except ApiError as exc:

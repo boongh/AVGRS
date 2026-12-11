@@ -28,12 +28,17 @@ def send(**message):
 
 next_thread = 0
 pending = {}
+thread_tools = {}
 for line in sys.stdin:
     message = json.loads(line)
     if 'method' not in message:
         run = pending.pop(message['id'])
         assert message['result']['success']
-        assert message['result']['contentItems'][0]['text'] == 'matched records'
+        content = message['result']['contentItems'][0]['text']
+        if thread_tools[run] == 'read_review_source':
+            assert json.loads(content)['text'] == '3: pinned source'
+        else:
+            assert content == 'matched records'
         send(method='item/completed', params={'threadId': run, 'turnId': run,
              'item': {'type': 'agentMessage', 'text': '{"answer": "ok"}'}})
         send(method='turn/completed', params={'threadId': run,
@@ -52,8 +57,10 @@ for line in sys.stdin:
     elif method == 'thread/start':
         assert params['approvalPolicy'] == 'never' and params['ephemeral']
         assert params['environments'] == []
-        assert params['dynamicTools'][0]['name'] == 'search_experiments'
         next_thread += 1
+        names = [tool['name'] for tool in params['dynamicTools']]
+        assert names in (['search_experiments'], ['read_review_source'])
+        thread_tools[str(next_thread)] = names[0]
         send(id=call, result={'thread': {'id': str(next_thread)}})
     elif method == 'turn/start':
         thread = params['threadId']
@@ -72,8 +79,11 @@ for line in sys.stdin:
                  'tokenUsage': {'last': {'inputTokens': 123}}})
             request_id = 'search-' + thread
             pending[request_id] = thread
+            tool = thread_tools[thread]
+            args = {'query': 'replay'} if tool == 'search_experiments' else {
+                'revision': 'candidate', 'path': 'src/candidate.py', 'start_line': 3, 'end_line': 3}
             send(id=request_id, method='item/tool/call', params={'threadId': thread,
-                 'tool': 'search_experiments', 'arguments': {'query': 'replay'}})
+                 'tool': tool, 'arguments': args})
 """
 
 
@@ -128,6 +138,23 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(CodexError, "requires ChatGPT OAuth"):
                 async with CodexAppServer("fake-codex", scratch, lambda query: ""):
                     self.fail("API-key authentication must not start a batch")
+
+    async def test_verifier_source_lookup_is_scoped_to_its_turn(self):
+        schema = workflow.strict_schema({"type": "object", "properties": {"answer": {"type": "string"}}})
+        source = Mock()
+        source.lookup.return_value = {"text": "3: pinned source"}
+        with tempfile.TemporaryDirectory() as scratch, self.mock_process("chatgpt"):
+            async with CodexAppServer("fake-codex", scratch, self.fail) as server:
+                thread_id = await server.start_thread("Verify", None, verifier=True)
+                self.assertEqual(await server.run_turn(thread_id, "review", schema, "high",
+                                                       review_source=source), {"answer": "ok"})
+                allowed, _ = await server._dispatch_tool_call({
+                    "threadId": thread_id, "tool": "read_review_source", "arguments": {"revision": "seed"},
+                })
+                self.assertFalse(allowed)
+        source.lookup.assert_called_once_with({
+            "revision": "candidate", "path": "src/candidate.py", "start_line": 3, "end_line": 3,
+        })
 
     async def test_close_terminates_process_group_when_grandchild_holds_stdout_open(self):
         hanging_server = (
