@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from avgrs_workspace.tools import codex_workflow as workflow
 from tools import _common
 from tools.codex_app_server import CodexAppServer, CodexError
+from tools.token_stats import record_for, snapshot
 
 
 FAKE_SERVER = """
@@ -61,7 +62,7 @@ for line in sys.stdin:
         names = [tool['name'] for tool in params['dynamicTools']]
         assert names in (['search_experiments'], ['read_review_source'])
         thread_tools[str(next_thread)] = names[0]
-        send(id=call, result={'thread': {'id': str(next_thread)}})
+        send(id=call, result={'thread': {'id': str(next_thread)}, 'reasoningEffort': 'low'})
     elif method == 'turn/start':
         thread = params['threadId']
         assert params['outputSchema']['additionalProperties'] is False
@@ -70,13 +71,15 @@ for line in sys.stdin:
         # Events may arrive before the reply to turn/start.
         send(method='item/completed', params={'threadId': thread, 'turnId': thread,
              'item': {'type': 'agentMessage', 'text': 'thinking', 'phase': 'commentary'}})
+        if params['input'][0]['text'] != 'failed':
+            send(method='thread/tokenUsage/updated', params={'threadId': thread, 'turnId': thread,
+                 'tokenUsage': {'last': {'inputTokens': 123},
+                                'total': {'inputTokens': 123, 'outputTokens': 45}}})
         send(id=call, result={'turn': {'id': thread}})
         if params['input'][0]['text'] == 'failed':
             send(method='turn/completed', params={'threadId': thread,
                  'turn': {'id': thread, 'status': 'failed', 'error': {'message': 'mock failure'}}})
         else:
-            send(method='thread/tokenUsage/updated', params={'threadId': thread, 'turnId': thread,
-                 'tokenUsage': {'last': {'inputTokens': 123}}})
             request_id = 'search-' + thread
             pending[request_id] = thread
             tool = thread_tools[thread]
@@ -117,21 +120,31 @@ class CodexProtocolTests(unittest.IsolatedAsyncioTestCase):
 
         domain = {"type": "object", "properties": {"answer": {"type": "string"}}}
         with tempfile.TemporaryDirectory() as scratch, self.mock_process("chatgpt"):
+            state = Path(scratch)
             async with CodexAppServer("fake-codex", scratch, search) as server:
-                async def run(prompt, reply_event):
-                    thread_id = await server.start_thread("role", None, researcher=True)
-                    return await server.run_turn(
-                        thread_id, prompt, workflow.strict_schema(domain), "high",
-                        on_first_response=reply_event.set,
-                    )
+                async def run(prompt, reply_event, effort):
+                    with record_for(state, self.fail, batch_id="batch", workflow_id="batch", harness="codex",
+                                    role="researcher", assignment=prompt):
+                        thread_id = await server.start_thread("role", None, researcher=True)
+                        try:
+                            return await server.run_turn(
+                                thread_id, prompt, workflow.strict_schema(domain), effort,
+                                on_first_response=reply_event.set,
+                            )
+                        finally:
+                            server.release_thread(thread_id)
 
                 answers = await asyncio.wait_for(
-                    asyncio.gather(run("ok", first_reply), run("failed", failed_reply), return_exceptions=True), 10,
+                    asyncio.gather(run("ok", first_reply, "high"), run("failed", failed_reply, None),
+                                   return_exceptions=True), 10,
                 )
+            events = {event["assignment"]: event for event in snapshot(state)["events"]}
         self.assertEqual(answers[0], {"answer": "ok"})
         self.assertRegex(str(answers[1]), "mock failure")
         self.assertEqual(search_queries, ["replay"])
         self.assertFalse(failed_reply.is_set())
+        self.assertEqual((events["ok"]["reasoning_effort"], events["ok"]["input_tokens"]), ("high", 123))
+        self.assertEqual((events["failed"]["reasoning_effort"], events["failed"]["input_tokens"]), ("low", None))
 
     async def test_api_key_account_is_rejected_before_any_role_runs(self):
         with tempfile.TemporaryDirectory() as scratch, self.mock_process("apiKey"):

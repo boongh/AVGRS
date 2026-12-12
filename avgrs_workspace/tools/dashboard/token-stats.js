@@ -292,6 +292,7 @@ function renderRoles(data, all) {
 function barList(box, items, { emptyText, name, small, color, isOn, onClick }) {
   if (!items.length) { empty(box, emptyText); return; }
   box.classList.remove("tk-loading");
+  const scrollTop = box.scrollTop;
   const max = Math.max(...items.map((d) => d.total), 1);
   box.replaceChildren(...items.map((d) => {
     const row = el("div", `tk-bar${onClick ? " is-click" : ""}${isOn && isOn(d) ? " is-on" : ""}`);
@@ -314,6 +315,7 @@ function barList(box, items, { emptyText, name, small, color, isOn, onClick }) {
     }
     return row;
   }));
+  box.scrollTop = scrollTop;
 }
 const withTotal = (r) => Object.assign({}, r, { total: (r.input_tokens ?? 0) + (r.output_tokens ?? 0) });
 
@@ -360,7 +362,7 @@ function cell(primary, secondary, className) {
 function renderEvents(data, all) {
   const body = byId("events");
   if (!data.events.length) {
-    const td = cell("No usage events to show.", null, "tk-empty"); td.colSpan = 8;
+    const td = cell("No usage events to show.", null, "tk-empty"); td.colSpan = 9;
     const tr = el("tr"); tr.append(td); body.replaceChildren(tr);
   } else {
     const maxTokens = Math.max(...data.events.map((e) => (e.input_tokens || 0) + (e.output_tokens || 0)), 1);
@@ -385,7 +387,8 @@ function renderEvents(data, all) {
       const output = cell(int(e.output_tokens), null, "num");
       if (e.output_tokens == null) output.classList.add("tk-warn");
       tr.append(when, role, batchCell, cell(e.experiment || "—", null, "mono"),
-        cell(e.model, `${e.provider} · ${e.harness}`), input, output, cell(int(e.cached_tokens), null, "num"));
+        cell(e.model, `${e.provider} · ${e.harness}`), cell(e.reasoning_effort ?? "—"),
+        input, output, cell(int(e.cached_tokens), null, "num"));
       return tr;
     }));
   }

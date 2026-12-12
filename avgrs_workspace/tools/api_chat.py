@@ -541,6 +541,7 @@ class ApiChat:
                 metrics.get("prompt_tokens"),
                 metrics.get("completion_tokens"),
                 details.get("cached_tokens") if isinstance(details, dict) else None,
+                reasoning_effort=effort or "default",
             )
         missing_usage = False
         for name in ("prompt_tokens", "completion_tokens"):

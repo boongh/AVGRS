@@ -1,9 +1,12 @@
 """Token ledger attribution, cumulative updates, and preview isolation."""
 
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -13,7 +16,7 @@ from tools._common import load_config
 from tools.codex_app_server import CodexAppServer
 
 
-class TokenStatsTests(unittest.TestCase):
+class TokenStatsTests(unittest.IsolatedAsyncioTestCase):
     def test_batch_totals_include_deferred_synthesis_and_exclude_preview(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
@@ -53,16 +56,45 @@ class TokenStatsTests(unittest.TestCase):
             self.assertGreater(live["timeline"]["step_sec"], 0)
             self.assertTrue(live["timeline"]["buckets"])
 
-    def test_codex_cumulative_updates_only_record_increments(self):
+    def test_migrate_existing_ledger_with_concurrent_writers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+
+            def write(effort=None):
+                with token_stats.record_for(state, self.fail, role="worker", assignment="Worker",
+                                            batch_id="first", workflow_id="first", harness="api"):
+                    token_stats.current_recorder.get()("worker-model", "OpenRouter", 100, 20, 50,
+                                                       reasoning_effort=effort)
+
+            write()
+            with closing(sqlite3.connect(state / "token_stats.db")) as conn, conn:
+                conn.execute("ALTER TABLE token_events DROP COLUMN reasoning_effort")
+            (legacy_event,) = token_stats.snapshot(state)["events"]
+            self.assertIsNone(legacy_event["reasoning_effort"])
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                efforts = ["low", "medium", "high", "none"]
+                list(pool.map(write, efforts))
+            *new_events, old_event = token_stats.snapshot(state)["events"]
+            self.assertEqual(old_event, legacy_event)
+            self.assertCountEqual([event["reasoning_effort"] for event in new_events], efforts)
+
+    async def test_codex_cumulative_updates_only_record_increments(self):
         server = CodexAppServer("codex", ".", None)
         recorder = Mock()
-        server.thread_usage["thread"] = (recorder, "codex-model", [None] * 3)
+        token = token_stats.current_recorder.set(recorder)
+        try:
+            with patch.object(server, "request", return_value={"thread": {"id": "thread"}, "reasoningEffort": "medium"}):
+                await server.start_thread("role", "codex-model")
+        finally:
+            token_stats.current_recorder.reset(token)
         for first, second, cached in ((100, 20, 10), (100, 20, 10), (240, 35, 100)):
             server.record_usage({"threadId": "thread", "tokenUsage": {"total": {
                 "inputTokens": first, "outputTokens": second, "cachedInputTokens": cached,
             }}})
         server.release_thread("thread")
         self.assertEqual([call.args[-3:] for call in recorder.call_args_list], [(100, 20, 10), (140, 15, 90)])
+        self.assertEqual([call.kwargs["reasoning_effort"] for call in recorder.call_args_list], ["medium", "medium"])
 
     def test_dashboard_serves_page_and_filtered_preview(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(dashboard, "ThreadingHTTPServer") as http:
@@ -83,6 +115,7 @@ class TokenStatsTests(unittest.TestCase):
             self.assertEqual(status, 200)
             payload = json.loads(body)
             self.assertEqual(len(payload["events"]), 44)
+            self.assertTrue(all(event["reasoning_effort"] for event in payload["events"]))
             self.assertEqual(
                 sum(role["cached_tokens"] for role in payload["roles"]),
                 sum(event["cached_tokens"] for event in payload["events"]),

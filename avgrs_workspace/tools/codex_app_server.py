@@ -7,6 +7,8 @@ import contextlib
 import json
 import os
 import signal
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from ._common import AgentError as CodexError
 from .review_source import READ_REVIEW_SOURCE
@@ -184,6 +186,14 @@ def _validate_codex_tool_args(tool_name, arguments):
     return None
 
 
+@dataclass
+class _ThreadUsage:
+    record: Callable[..., None]
+    model: str
+    reasoning_effort: str
+    totals: list[int | None] = field(default_factory=lambda: [None] * 3)
+
+
 class CodexAppServer:
     def __init__(self, executable, cwd, search, *, external_search=None, fetch_html=None, lit_context=None):
         self.executable = executable
@@ -341,15 +351,16 @@ class CodexAppServer:
         total = usage.get("total") if isinstance(usage, dict) else None
         if not isinstance(total, dict):
             return
-        record, model, previous = self.thread_usage[thread_id]
+        tracked = self.thread_usage[thread_id]
+        previous = tracked.totals
         values = [count(total.get(key)) for key in ("inputTokens", "outputTokens", "cachedInputTokens")]
         deltas = [value - (old or 0) if value is not None and value >= (old or 0) else None
                   for value, old in zip(values, previous)]
         if any(delta for delta in deltas) or (all(old is None for old in previous) and 0 in deltas):
-            record(model, "Codex App Server", *deltas)
-        self.thread_usage[thread_id] = (record, model, [
+            tracked.record(tracked.model, "Codex App Server", *deltas, reasoning_effort=tracked.reasoning_effort)
+        tracked.totals = [
             value if delta is not None else old for value, old, delta in zip(values, previous, deltas)
-        ])
+        ]
 
     async def _dispatch_tool_call(self, params):
         thread_id = params.get("threadId")
@@ -440,7 +451,9 @@ class CodexAppServer:
         response = await self.request("thread/start", params)
         thread_id = response["thread"]["id"]
         if record := current_recorder.get():
-            self.thread_usage[thread_id] = (record, response.get("model") or model or "Codex default", [None] * 3)
+            self.thread_usage[thread_id] = _ThreadUsage(
+                record, response.get("model") or model or "Codex default", response.get("reasoningEffort") or "default",
+            )
         self.thread_tools[thread_id] = {tool["name"] for tool in dynamic_tools}
         if researcher:
             self.search_threads.add(thread_id)
@@ -451,6 +464,9 @@ class CodexAppServer:
         self.turn_events[thread_id] = events
         if review_source:
             self.review_sources[thread_id] = review_source
+        # Usage notifications may arrive before turn/start replies. A null effort keeps the thread's setting.
+        if effort is not None and (tracked := self.thread_usage.get(thread_id)) is not None:
+            tracked.reasoning_effort = effort
         turn_id = None
         try:
             response = await self.request("turn/start", {
@@ -501,9 +517,8 @@ class CodexAppServer:
             self.turn_events.pop(thread_id, None)
 
     def release_thread(self, thread_id):
-        if thread_id in self.thread_usage:
-            record, model, totals = self.thread_usage.pop(thread_id)
-            if all(value is None for value in totals):
-                record(model, "Codex App Server", None, None)
+        tracked = self.thread_usage.pop(thread_id, None)
+        if tracked is not None and all(value is None for value in tracked.totals):
+            tracked.record(tracked.model, "Codex App Server", None, None, reasoning_effort=tracked.reasoning_effort)
         self.thread_tools.pop(thread_id, None)
         self.search_threads.discard(thread_id)

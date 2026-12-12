@@ -46,17 +46,18 @@ async def chat(handler, *, base_url=OPENROUTER, search=None, **options):
             yield session
 
 
-async def review(session):
+async def review(session, effort=None):
     thread = await session.start_thread("Verify.", "test-model")
     try:
-        return await session.run_turn(thread, "Review this experiment.", VERDICT, None)
+        return await session.run_turn(thread, "Review this experiment.", VERDICT, effort)
     finally:
         session.release_thread(thread)
 
 
 class ApiChatTests(unittest.IsolatedAsyncioTestCase):
     async def test_request_routing_and_usage(self):
-        for endpoint in (OPENROUTER, "https://models.example.org/v1"):
+        for endpoint, effort in ((OPENROUTER, "high"), ("https://models.example.org/v1", "none"),
+                                 ("https://models.example.org/v1", None)):
             with self.subTest(endpoint=endpoint):
                 requests = []
 
@@ -69,12 +70,13 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                     with record_for(state, self.fail, batch_id="batch", workflow_id="batch", harness="api",
                                     role="verifier", assignment="Verifier exp_0001", experiment="exp_0001"):
                         async with chat(handler, base_url=endpoint, zdr=endpoint == OPENROUTER) as session:
-                            self.assertEqual(await review(session), {"approved": False})
+                            self.assertEqual(await review(session, effort), {"approved": False})
                             self.assertEqual(session.usage["prompt_tokens"], 5)
                             self.assertEqual(session.usage["completion_tokens"], 2)
                     (event,) = snapshot(state)["events"]
                     self.assertEqual((event["role"], event["model"]), ("verifier", "served-model"))
                     self.assertEqual((event["input_tokens"], event["output_tokens"]), (5, 2))
+                    self.assertEqual(event["reasoning_effort"], effort or "default")
                 (req,) = requests
                 self.assertEqual(str(req.url), endpoint + "/chat/completions")
                 self.assertEqual(req.headers["Authorization"], f"Bearer {KEY}")
@@ -83,10 +85,12 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(body["response_format"]["json_schema"]["schema"], VERDICT)
                 self.assertNotIn("tools", body)
                 if endpoint == OPENROUTER:
+                    self.assertEqual(body["reasoning"], {"effort": effort})
                     self.assertIs(body["provider"]["require_parameters"], True)
                     self.assertIs(body["provider"]["allow_fallbacks"], False)
                     self.assertIs(body["provider"]["zdr"], True)
                 else:
+                    self.assertEqual(body.get("reasoning_effort"), effort)
                     self.assertNotIn("provider", body)
                     self.assertNotIn("session_id", body)
 

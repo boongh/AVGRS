@@ -82,15 +82,15 @@
       <section class="tk-grid3">
         <article class="tk-card" aria-labelledby="models-title">
           <div class="tk-card-head"><div><h2 class="tk-h2" id="models-title">By model</h2><p class="tk-sub">Colour shows the harness: green for API, lavender for Codex, amber for Antigravity.</p></div></div>
-          <div class="tk-bars tk-loading" id="models"></div>
+          <div class="tk-bars tk-loading" id="models" tabindex="0" role="region" aria-labelledby="models-title"></div>
         </article>
         <article class="tk-card" aria-labelledby="exps-title">
           <div class="tk-card-head"><div><h2 class="tk-h2" id="exps-title">Costliest experiments</h2><p class="tk-sub">Tokens spent on calls tied to each experiment.</p></div></div>
-          <div class="tk-bars tk-loading" id="experiments"></div>
+          <div class="tk-bars tk-loading" id="experiments" tabindex="0" role="region" aria-labelledby="exps-title"></div>
         </article>
         <article class="tk-card" aria-labelledby="batches-title">
           <div class="tk-card-head"><div><h2 class="tk-h2" id="batches-title">Batches</h2><p class="tk-sub">Click a batch to filter the whole page.</p></div><button type="button" class="tk-btn" id="clear-batch">All</button></div>
-          <div class="tk-bars tk-loading" id="batches"></div>
+          <div class="tk-bars tk-loading" id="batches" tabindex="0" role="region" aria-labelledby="batches-title"></div>
         </article>
       </section>
 
@@ -101,7 +101,7 @@
         </div>
         <div id="event-list" class="tk-tablewrap" tabindex="0" role="region" aria-label="Token usage event details">
           <table class="tk-table">
-            <thead><tr><th scope="col">Recorded</th><th scope="col">Role / assignment</th><th scope="col">Batch / workflow</th><th scope="col">Experiment</th><th scope="col">Model / provider</th><th scope="col" class="num">Input</th><th scope="col" class="num">Output</th><th scope="col" class="num">Cached</th></tr></thead>
+            <thead><tr><th scope="col">Recorded</th><th scope="col">Role / assignment</th><th scope="col">Batch / workflow</th><th scope="col">Experiment</th><th scope="col">Model / provider</th><th scope="col">Reasoning effort</th><th scope="col" class="num">Input</th><th scope="col" class="num">Output</th><th scope="col" class="num">Cached</th></tr></thead>
             <tbody id="events"></tbody>
           </table>
         </div>
