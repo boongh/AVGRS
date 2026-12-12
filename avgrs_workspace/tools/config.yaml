@@ -31,10 +31,10 @@ api_max_tokens: 32768
 api_request_timeout_sec: 300
 
 codex_models:
-    researcher: gpt-6.2-sol
-    worker: gpt-6.1-terra
-    verifier: gpt-6.2-sol
-    synthesizer: gpt-6.2-sol
+    researcher: gpt-6.3-astra
+    worker: gpt-6.3-astra
+    verifier: gpt-6.3-astra
+    synthesizer: gpt-6.3-astra
 
 # ACP model IDs or advertised labels. Null uses the Antigravity agent's tier.
 agy_models:
@@ -52,10 +52,10 @@ api_models:
 # Shared by Codex, Antigravity, and the API. Null uses the backend default.
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
-    researcher: xhigh
-    worker: high
-    verifier: high
-    synthesizer: xhigh
+    researcher: high # bump to xhigh if you're under ~12%/day
+    worker: medium # or low if you want max stretch (watch failure rate)
+    verifier: medium # 88% cached + 0.7% crash rate, don't touch it
+    synthesizer: high
 
 api_base_urls:
     researcher: https://generativelanguage.googleapis.com/v1beta/openai/
