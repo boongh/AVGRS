@@ -53,7 +53,7 @@ api_models:
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
     researcher: high # bump to xhigh if you're under ~12%/day
-    worker: medium # or low if you want max stretch (watch failure rate)
+    worker: low # or low if you want max stretch (watch failure rate)
     verifier: medium # 88% cached + 0.7% crash rate, don't touch it
     synthesizer: high
 

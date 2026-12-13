@@ -83,11 +83,11 @@ def provider_reply(payload, mode):
                 return model_choice(None, calls=[{
                     "id": "source-1", "type": "function",
                     "function": {"name": "read_review_source", "arguments": json.dumps({
-                        "revision": "candidate", "path": "src/candidate.py", "start_line": 5, "end_line": 5,
+                        "revision": "seed", "path": "src/candidate.py", "start_line": 5, "end_line": 5,
                     })},
                 }])
             source = json.loads(messages[-1]["content"])
-            assert source["text"] == "5:     value = 1" and source["commit"] in transcript
+            assert source["text"] == "5:     value = 0" and source["commit"] in transcript
         decision = True if first else (False if mode == "staged" else "true")
         answer = {"approved": decision, "reason": "Fixture verifier decision"}
     else:
@@ -311,10 +311,13 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     assert set(initial_worker_prefixes) == {"exp_0001", "exp_0002"}
     assert initial_worker_prefixes["exp_0001"] == initial_worker_prefixes["exp_0002"]
     assert len(verifier_requests) == len(synthesis_prefixes) == 2
-    for entries in verifier_requests.values():
+    for exp_id, entries in verifier_requests.items():
         prompt = entries[0]["messages"][1]["content"]
         assert "Baseline file snapshots:" not in prompt
         assert "The patch compares the workspace baseline" in prompt
+        snapshots = json.loads(prompt.split("Local file snapshots:\n", 1)[1])
+        assert snapshots["src/candidate.py"] == CANDIDATE.format(1 if exp_id == "exp_0001" else 2)
+        assert snapshots["src/interface.py"] == "class BaseLearner:\n    pass\n"
     assert synthesis_prefixes[0] == synthesis_prefixes[1]
     if mode == "staged":
         # exp_0002 goes through 3 verification iterations and reuses both verifier and worker conversations.
@@ -326,7 +329,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         assert "HYPOTHESIS.md" in exp2_ver[0]["messages"][1]["content"]
         assert "baseline/interface.py" not in exp2_ver[0]["messages"][1]["content"]
         assert "HYPOTHESIS.md" not in exp2_ver[1]["messages"][-1]["content"]
-        assert "baseline/interface.py" not in exp2_ver[1]["messages"][-1]["content"]
+        assert '"src/interface.py"' not in exp2_ver[1]["messages"][-1]["content"]
         assert "Revised diff snapshot:" in exp2_ver[1]["messages"][-1]["content"]
         exp2_wrk = worker_requests["exp_0002"]
         assert len(exp2_wrk) == 3

@@ -10,10 +10,12 @@ from pathlib import Path, PurePosixPath
 MAX_LINES = 120
 MAX_EXCERPT_CHARS = 12_000
 MAX_BLOB_BYTES = 2_000_000
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 READ_REVIEW_SOURCE = {
     "name": "read_review_source",
     "description": (
-        "Read numbered lines from a committed src/ file at the candidate or seed commit. "
+        "Read numbered lines from a committed src/ file when the supplied review context is missing evidence. "
+        "Choose the candidate or seed commit. "
         "Omit path to list committed source files. Use next_line to page through results."
     ),
     "inputSchema": {
@@ -45,11 +47,17 @@ class ReviewSource:
             raise ValueError("Unable to read the pinned Git source.")
         return result.stdout
 
+    def diff_from(self, previous: str) -> bytes:
+        """Show changes between verifier turns, including edits reverted to the seed."""
+        if not COMMIT_SHA.fullmatch(previous) or not COMMIT_SHA.fullmatch(self.candidate):
+            raise ValueError("Review source requires pinned commits.")
+        return self._git("diff", "--no-ext-diff", "--no-textconv", previous, self.candidate, "--", "src/")
+
     def read(self, revision, path=None, start_line=1, end_line=None):
         if revision not in ("candidate", "seed"):
             raise ValueError("revision must be candidate or seed.")
         commit = self.candidate if revision == "candidate" else self.seed
-        if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit):
+        if not COMMIT_SHA.fullmatch(commit):
             raise ValueError("Review source requires a pinned commit.")
         if end_line is None and type(start_line) is int:
             end_line = start_line + MAX_LINES - 1

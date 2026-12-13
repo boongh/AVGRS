@@ -126,17 +126,22 @@ def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
         SimpleNamespace(pro_model="pro", flash_model="flash", agent_timeout_sec=10),
     )
     review_file = Path(diff["review_diff_path"]).name
-    context = {"exp_id": "exp_child", "review_file": review_file}
-    for reused in (False, True):
-        files = loop.files_for_role("avgrs-verifier", context, reused=reused)
-        assert set(files) == ({review_file} if reused else {"HYPOTHESIS.md", review_file})
-        assert files[review_file] == parent_path.read_text(encoding="utf-8")
-
     # The new helper is visible at the candidate SHA even after the worktree changes.
     helper.write_text("value = 99\n", encoding="utf-8")
+    context = {"exp_id": "exp_child", "review_file": review_file, "commit_hash": diff["commit_hash"]}
+    files = loop.files_for_role("avgrs-verifier", context)
+    assert set(files) == {"HYPOTHESIS.md", review_file, "src/candidate.py", "src/helper.py", "src/inherited.py"}
+    assert files[review_file] == parent_path.read_text(encoding="utf-8")
+    assert files["src/candidate.py"] == "from src.helper import value\n"
+    assert files["src/helper.py"] == "value = 3\n"
+    assert "omitted" in files["src/inherited.py"]
+    assert loop.files_for_role("avgrs-verifier", context, reused=True) == {review_file: files[review_file]}
+
     repo = tmp_path / "workspace"
     source = ReviewSource(repo, diff["commit_hash"], diff["review_base_commit"])
     assert "src/inherited.py" in source.lookup({"revision": "seed"})["text"]
+    excerpt = source.lookup({"revision": "candidate", "path": "src/inherited.py", "start_line": 2, "end_line": 2})
+    assert excerpt["text"].startswith("2: inherited source line ")
     args = {"path": "src/helper.py", "start_line": 1, "end_line": 1}
     assert source.lookup({"revision": "candidate", **args})["text"] == "1: value = 3"
     assert source.lookup({"revision": "seed", **args})["text"] == "1: value = 2"

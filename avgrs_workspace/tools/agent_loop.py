@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import closing, suppress
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from tools._common import AgentError
@@ -147,6 +148,13 @@ def apply_worker_files(worktree, files):
             temporary.unlink(missing_ok=True)
 
 
+@dataclass
+class _RoleThread:
+    server: object
+    thread_id: str
+    reviewed_commit: str | None = None
+
+
 class AgentLoop:
     """Bind one role conversation to its snapshots, output schema and worker gates."""
 
@@ -178,8 +186,7 @@ class AgentLoop:
         for role_name in ("worker", "verifier"):
             entry = self._persistent_threads.pop((role_name, exp_id), None)
             if entry is not None:
-                server, thread_id = entry
-                await self._release_thread(server, thread_id)
+                await self._release_thread(entry.server, entry.thread_id)
 
     def role_instructions(self, role):
         path = self.root / ".agents" / "agents" / f"{role.removeprefix('avgrs-')}.md"
@@ -191,8 +198,9 @@ class AgentLoop:
             else ""
         )
         verifier_note = (
-            " Use read_review_source to inspect scoped, committed source when the patch "
-            "does not show the callers or dependencies needed for review."
+            " Review the supplied candidate source and seed-relative diff first. "
+            "Use read_review_source only when a decision depends on a specific excerpt missing from "
+            "the supplied context, such as omitted source or details from the seed revision."
             if role == "avgrs-verifier" else ""
         )
         return (
@@ -226,7 +234,10 @@ class AgentLoop:
         if role == "avgrs-verifier":
             review_file = context["review_file"]
             names = (review_file,) if reused else ("HYPOTHESIS.md", review_file)
-            return self.experiment_artifacts(exp_id, names, require=names)
+            snapshots = self.experiment_artifacts(exp_id, names, require=names)
+            if not reused and (commit_hash := context.get("commit_hash")):
+                snapshots.update(self._committed_src_snapshots(exp_id, commit_hash=commit_hash))
+            return snapshots
         return self._synthesizer_snapshots(exp_id, commit_hash=context.get("commit_hash"))
 
     def _synthesizer_snapshots(self, exp_id: str, *, commit_hash: str | None = None) -> dict[str, str | None]:
@@ -377,14 +388,23 @@ class AgentLoop:
         try:
             async with asyncio.timeout(self.timeout):
                 existing = self._persistent_threads.get(session_key) if session_key is not None else None
-                reused = existing is not None and existing[0] is server
+                reused = existing is not None and existing.server is server
                 if existing is not None and not reused:
                     self._persistent_threads.pop(session_key, None)
-                    await self._release_thread(*existing)
+                    await self._release_thread(existing.server, existing.thread_id)
                 if reused:
-                    thread_id = existing[1]
+                    thread_id = existing.thread_id
                     if not worker:
                         files = self.files_for_role(type_name, context, reused=True)
+                        prompt += "\n\nEarlier source snapshots refer to the commits from their review rounds."
+                        if review_source and existing.reviewed_commit:
+                            with suppress(ValueError, OSError, subprocess.TimeoutExpired):
+                                changes = review_source.diff_from(existing.reviewed_commit)
+                                if 0 < len(changes) <= MAX_ARTIFACT_BYTES:
+                                    prompt += (
+                                        "\n\nSource changes since the previous review:\n"
+                                        + json.dumps(changes.decode("utf-8", errors="replace"))
+                                    )
                         prompt = f"{prompt}\n\nRevised diff snapshot:\n{json.dumps(files)}"
                     elif revision_feedback := context.get("revision_feedback"):
                         prompt = (
@@ -418,7 +438,7 @@ class AgentLoop:
                         **thread_options,
                     )
                     if session_key is not None:
-                        self._persistent_threads[session_key] = (server, thread_id)
+                        self._persistent_threads[session_key] = _RoleThread(server, thread_id)
                 release = session_key is None
                 try:
                     if worker:
@@ -426,11 +446,14 @@ class AgentLoop:
                             thread_id, context["exp_id"], prompt, effort, server=server,
                             reused=reused, revision=bool(context.get("revision_feedback") or context.get("revision_file")),
                         )
-                    return await self.turn(
+                    result = await self.turn(
                         thread_id, prompt, schema, effort, server=server,
                         on_first_response=context.get("on_first_response"),
                         review_source=review_source,
                     )
+                    if session_key is not None and review_source:
+                        self._persistent_threads[session_key].reviewed_commit = review_source.candidate
+                    return result
                 except BaseException:
                     if session_key is not None:
                         self._persistent_threads.pop(session_key, None)

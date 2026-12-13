@@ -385,7 +385,8 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     return test.proposal(prompt, "Bounded replay")
                 if "files" in fields:
                     iteration = len(reviewed_commits) + 1
-                    files = [{"path": "src/candidate.py", "content": f"value = {iteration}\n"}]
+                    value = 0 if iteration == 2 else iteration
+                    files = [{"path": "src/candidate.py", "content": f"value = {value}\n"}]
                     if iteration > 1:
                         test.assertNotIn("# fixed learner API", prompt)
                         test.assertNotIn("Hypothesis snapshot:", prompt)
@@ -397,18 +398,29 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     return {"summary": "Use replay", "files": files}
                 if "approved" in fields:
                     iteration = len(reviewed_commits) + 1
-                    test.assertIn(f"+value = {iteration}", prompt)
+                    value = 0 if iteration == 2 else iteration
                     args = {"path": "src/candidate.py", "start_line": 1, "end_line": 1}
                     test.assertEqual(review_source.lookup({"revision": "candidate", **args})["text"],
-                                     f"1: value = {iteration}")
+                                     f"1: value = {value}")
                     test.assertEqual(review_source.lookup({"revision": "seed", **args})["text"], "1: value = 0")
                     if iteration == 1:
-                        test.assertIn("HYPOTHESIS.md", prompt)
-                        test.assertNotIn("baseline/interface.py", prompt)
+                        snapshots = json.loads(prompt.split("Local file snapshots:\n", 1)[1])
+                        test.assertIn("HYPOTHESIS.md", snapshots)
+                        test.assertEqual(snapshots["src/interface.py"], "# fixed learner API\n")
+                        test.assertEqual(snapshots["src/candidate.py"], "value = 1\n")
+                        test.assertEqual(snapshots["src/helper.py"], "scale = 2\n")
+                        test.assertIn("+value = 1", prompt)
                     else:
                         test.assertNotIn("HYPOTHESIS.md", prompt)
-                        test.assertNotIn("baseline/interface.py", prompt)
-                        test.assertIn("Revised diff snapshot:", prompt)
+                        test.assertNotIn("# fixed learner API", prompt)
+                        delta, revised = prompt.split("Source changes since the previous review:\n", 1)[1].split(
+                            "Revised diff snapshot:\n", 1,
+                        )
+                        if iteration == 2:
+                            test.assertIn("-value = 1\n+value = 0", json.loads(delta))
+                            test.assertNotIn("a/src/candidate.py", next(iter(json.loads(revised).values())))
+                        else:
+                            test.assertIn("-value = 0\n+value = 3", json.loads(delta))
                     reviewed_commits.append(re.search(r"for commit ([0-9a-f]{40}) against", prompt)[1])
                     test.assertFalse((test.heartbeat.parent / "pending" / "exp_0001.json").exists())
                     return {"approved": iteration == 3, "reason": f"Mock rejection {iteration}" if iteration < 3 else "Ready"}

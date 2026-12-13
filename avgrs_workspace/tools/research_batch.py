@@ -927,8 +927,7 @@ class ResearchBatch:
             )
             verify_prompt += (
                 f"\nThe patch compares {base_label} at {base_commit} to the candidate at {commit_hash}. "
-                "Use read_review_source to inspect relevant callers, dependencies, or surrounding code "
-                "at either pinned revision. The tool's seed revision is the base of this patch."
+                "If you need source outside the supplied context, the tool's seed revision is the base of this patch."
             )
             review, error = await self.call_agent(
                 "avgrs-verifier",
