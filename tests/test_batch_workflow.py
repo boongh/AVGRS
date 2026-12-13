@@ -112,6 +112,145 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.db("set-status", "--exp-id", exp_id, "--status", status)
         return exp_id
 
+    async def test_pipelined_resume_preserves_revision_and_partial_work(self):
+        workers = 0
+
+        async def interrupt(role, assignment, prompt):
+            nonlocal workers
+            if role == "avgrs-researcher":
+                return self.proposal(prompt, "Resume the same branch")
+            if role == "avgrs-verifier":
+                return {"approved": False, "reason": "Repair the counts"}
+            workers += 1
+            if workers == 1:
+                self.finish_worker(prompt, "IMPL_READY")
+                return "ready"
+            (self.root / "worktrees/exp_0001/src/partial.py").write_text("partial = True\n")
+            with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                conn.execute("UPDATE experiments SET worker_session_id='abandoned',worker_attempts=2")
+            raise asyncio.CancelledError()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await self.run_workflow(interrupt, batch_size=1, mode="pipelined")
+        # Simulate Git pruning a worktree registered under another mount.
+        admin = self.root / "workspace/.git/worktrees/exp_0001"
+        admin.rename(self.root / "previous-registration")
+        calls = []
+
+        async def resume(role, assignment, prompt):
+            calls.append(role)
+            if role == "avgrs-worker":
+                self.assertIn("Repair the counts", prompt)
+                self.assertEqual(self.rows("SELECT worker_session_id,worker_attempts FROM experiments"), [(None, 2)])
+                self.assertTrue((self.root / "worktrees/exp_0001/src/partial.py").is_file())
+                self.finish_worker(prompt, "IMPL_READY")
+                return "ready"
+            self.assertIn("iteration 2/3", prompt)
+            return {"approved": True, "reason": "fixed"}
+
+        result = await self.run_workflow(resume, batch_size=1, mode="pipelined", detach_benchmark=True)
+        self.assertEqual(calls, ["avgrs-worker", "avgrs-verifier"])
+        self.assertEqual(result["experiments"], {"exp_0001": "QUEUED"})
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM synthesis_jobs"), [(1,)])
+        self.assertEqual(Path((admin / "gitdir").read_text().strip()), self.root / "worktrees/exp_0001/.git")
+
+    async def test_staged_resume_at_verifier_then_deferred_submission(self):
+        async def interrupt(role, assignment, prompt):
+            if role == "avgrs-researcher":
+                return self.proposal(prompt, "Interrupted verification")
+            if role == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "ready"
+            raise asyncio.CancelledError()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await self.run_workflow(interrupt, batch_size=1)
+        old_sha = self.rows("SELECT commit_hash FROM experiments")[0][0]
+        calls = []
+
+        async def review(role, assignment, prompt):
+            calls.append(role)
+            self.assertIn(old_sha, prompt)
+            self.heartbeat.unlink()
+            return {"approved": True, "reason": "Reviewed existing revision"}
+
+        result = await self.run_workflow(review, batch_size=1, detach_benchmark=True)
+        self.assertEqual(calls, ["avgrs-verifier"])
+        self.assertEqual(result["experiments"], {"exp_0001": "IMPL_READY"})
+        self.heartbeat.touch()
+        result = await self.run_workflow(review, batch_size=1, detach_benchmark=True)
+        self.assertEqual(calls, ["avgrs-verifier"])
+        self.assertEqual(result["experiments"], {"exp_0001": "QUEUED"})
+        self.assertEqual(self.rows("SELECT commit_hash FROM synthesis_jobs"), [(old_sha,)])
+
+    async def test_revised_orphan_shares_staged_batch_with_new_proposal(self):
+        async def interrupt(role, assignment, prompt):
+            if role == "avgrs-researcher":
+                return self.proposal(prompt, "Interrupted after revision")
+            if role == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                if "Prior defect" in prompt:
+                    (self.root / "worktrees/exp_0001/src/fix.py").write_text("fixed = True\n")
+                return "ready"
+            if "revised diff" in prompt:
+                raise asyncio.CancelledError()
+            return {"approved": False, "reason": "Prior defect"}
+
+        with self.assertRaises(asyncio.CancelledError):
+            await self.run_workflow(interrupt, batch_size=1)
+        calls = []
+
+        async def resume(role, assignment, prompt):
+            calls.append(assignment)
+            if role == "avgrs-researcher":
+                return self.proposal(prompt, "Unrelated new direction")
+            if role == "avgrs-worker":
+                self.assertEqual(self.finish_worker(prompt, "IMPL_READY"), "exp_0002")
+                return "ready"
+            if assignment.endswith("exp_0001"):
+                self.assertIn("Prior defect", prompt)
+                self.assertIn("iteration 2/3", prompt)
+            return {"approved": True, "reason": "accepted"}
+
+        result = await self.run_workflow(resume, batch_size=2, detach_benchmark=True)
+        self.assertEqual(result["experiments"], {"exp_0001": "QUEUED", "exp_0002": "QUEUED"})
+        self.assertNotIn("Worker exp_0001", calls)
+        self.assertEqual(calls.count("Verifier exp_0001"), 1)
+        self.assertEqual(len(calls), 4)
+
+    async def test_sweep_respects_active_owners_stale_pulses_and_manual_rows(self):
+        from avgrs_workspace.tools.research_batch import ResearchBatch
+
+        def batch():
+            return ResearchBatch(self.root, {
+                "args": {}, "log": self.logs.append, "phase": self.phases.append,
+                "parallel": None, "agent": None,
+            })
+
+        self.db("init")
+        for exp_id in ("exp_0001", "exp_0002"):
+            self.db("propose", "--exp-id", exp_id, "--title", exp_id, "--hypothesis", "test")
+        owner = batch()
+        owner.live.select([{"slot_index": 1, "strategy": "NOVEL_ROOT"}])
+        owner.live.branch(1, "preparing_worktree", "exp_0001")
+        contender = batch()
+        contender.sweep_orphans(2)
+        self.assertFalse(contender.resumed)
+        self.assertTrue(owner.live.claim("exp_0001"))
+        record = json.loads(owner.live.path.read_text())
+        record["heartbeat_at"] = time.time() - 600
+        owner.live.path.write_text(json.dumps(record))
+        contender.sweep_orphans(2)
+        self.assertFalse(contender.resumed)
+        owner.live.locks.pop("exp_0001").close()
+        contender.sweep_orphans(2)
+        self.assertEqual(list(contender.resumed), ["exp_0001"])
+        other = batch()
+        other.sweep_orphans(2)
+        self.assertFalse(other.resumed)
+        self.assertEqual(self.rows("SELECT status FROM experiments ORDER BY exp_id"), [("IN_PROGRESS",), ("PROPOSED",)])
+        contender.live.finish("interrupted")
+
     async def test_sibling_failures_and_duplicates_leave_verified_branch_running(self):
         titles = {
             1: "Bounded memory replay",

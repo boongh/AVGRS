@@ -234,6 +234,7 @@ class RunStatus:
         self.path = state_dir / "runs" / f"{run_id}.json"
         self.log = log
         self.write_failed = False
+        self.locks = {}
         self.exp_slots = {}
         self.branches = {}
         self.data = {
@@ -245,6 +246,29 @@ class RunStatus:
             "phase": "Preflight",
             "started_at": time.time(),
         }
+
+    def claim(self, exp_id):
+        """Hold an advisory lock through final publication, even if the pulse stalls."""
+        if exp_id in self.locks:
+            return True
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", exp_id):
+            raise ValueError("Invalid experiment ID")
+        directory = self.path.parent / "locks"
+        directory.mkdir(parents=True, exist_ok=True)
+        handle = (directory / f"{exp_id}.lock").open("a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError):
+            handle.close()
+            return False
+        self.locks[exp_id] = handle
+        return True
 
     def publish(self):
         self.data["heartbeat_at"] = time.time()
@@ -322,7 +346,12 @@ class RunStatus:
     def finish(self, state):
         self.data["state"] = state
         self.data["finished_at"] = time.time()
-        self.publish()
+        try:
+            self.publish()
+        finally:
+            for handle in self.locks.values():
+                handle.close()
+            self.locks.clear()
 
 
 class ResearchBatch:
@@ -356,6 +385,7 @@ class ResearchBatch:
         self.deferred = {}
         self.issues = {}
         self.direct_retries = {}
+        self.resumed = {}
 
     def phase(self, name):
         self.live.phase(name)
@@ -751,6 +781,8 @@ class ResearchBatch:
                 options += ["--secondary-parent", secondary]
             options += [f"--lit-ids={lit_id}" for lit_id in sorted(lit_ids)]
             exp_id = self.cli("db_cli", *options)["exp_id"]
+            if not self.live.claim(exp_id):
+                raise RuntimeError("New experiment is already owned")
             self.live.branch(slot_index, "preparing_worktree", exp_id=exp_id)
             registered.append(exp_id)
             accepted_tokens.append(tokens)
@@ -793,6 +825,9 @@ class ResearchBatch:
         """Reopen an IMPL_FAILED experiment in place and rebuild its isolated worktree."""
         slot_index = slot["slot_index"]
         exp_id = slot["primary_exp_id"]
+        if not self.live.claim(exp_id):
+            self.live.branch(slot_index, "proposal_skipped")
+            return None
         self.live.branch(slot_index, "preparing_worktree", exp_id=exp_id)
         try:
             reopened = self.cli("db_cli", "reopen-for-retry", "--exp-id", exp_id)
@@ -867,6 +902,11 @@ class ResearchBatch:
                 "Call finish with a short account of the changes to trigger the Stop checks."
             )
         prompt += f"\n\n{IMPORT_GUIDANCE}"
+        if exp_id in self.resumed:
+            prompt += (
+                "\nThis experiment was interrupted. Continue from the existing files, "
+                "preserve partial work, and run the normal completion checks."
+            )
         revision_prompt = ""
         retry_prompt = ""
         context = {"exp_id": exp_id, "keep_session": keep_session}
@@ -911,6 +951,10 @@ class ResearchBatch:
 
     async def verify_and_queue(self, exp_id, iteration, *, keep_session=False):
         """Return whether a benchmark was queued and any feedback for a worker retry."""
+        resume = self.resumed.get(exp_id, {})
+        if iteration == 1 and resume.get("approved_commit"):
+            return self.submit_verified(exp_id, resume["approved_commit"])
+        iteration += resume.get("iteration", 1) - 1
         self.live.experiment(exp_id, "verifying")
         try:
             diff = self.cli(
@@ -934,6 +978,8 @@ class ResearchBatch:
                     f"Review the revised diff {review_path} for commit {commit_hash} against "
                     f"the hypothesis and prior feedback (iteration {iteration}/{self.max_verification_iterations})."
                 )
+            if iteration == resume.get("iteration") and resume.get("prior_feedback"):
+                verify_prompt += f"\nPrevious verifier feedback:\n{resume['prior_feedback']}"
             parent_review = diff.get("parent_review")
             base_label = (
                 f"primary seed {parent_review['exp_id']}"
@@ -1004,6 +1050,9 @@ class ResearchBatch:
             self.live.experiment(exp_id, "verification_failed")
             return False, None
 
+        return self.submit_verified(exp_id, commit_hash)
+
+    def submit_verified(self, exp_id, commit_hash):
         self.live.experiment(exp_id, "submitting")
         try:
             self.cli(
@@ -1303,7 +1352,7 @@ class ResearchBatch:
     async def run_experiment(self, exp_id, poll_sec, timeout_sec):
         try:
             status = self.statuses([exp_id]).get(exp_id)
-            revision = None
+            revision = self.resumed.get(exp_id, {}).get("revision")
             queued = False
             try:
                 for iteration in range(1, self.max_verification_iterations + 1):
@@ -1426,6 +1475,58 @@ class ResearchBatch:
                     continue
             await asyncio.sleep(min(poll_sec, max(0, deadline - time.monotonic())))
 
+    def sweep_orphans(self, size):
+        """Resume workflow-owned pre-submission rows, never arbitrary manual work."""
+        self.resumed = {}
+        rows = self.rows(
+            """SELECT exp_id FROM experiments
+               WHERE status IN ('PROPOSED','IN_PROGRESS','IMPL_READY')
+               ORDER BY updated_at, exp_id"""
+        )
+        if not rows:
+            return
+        active, abandoned = set(), set()
+        for path in self.live.path.parent.glob("*.json"):
+            try:
+                run = json.loads(path.read_bytes())
+                if not isinstance(run, dict) or not isinstance(run.get("branches"), list):
+                    continue
+                fresh = run.get("state") == "active" and time.time() - float(run["heartbeat_at"]) <= 120
+                for branch in run["branches"]:
+                    if not isinstance(branch, dict) or branch.get("strategy") == "SYNTHESIS":
+                        continue
+                    exp_id = branch.get("exp_id")
+                    if not isinstance(exp_id, str):
+                        continue
+                    if fresh:
+                        active.add(exp_id)
+                    elif run.get("state") in {"active", "failed", "interrupted", "deferred"} or (
+                        branch.get("stage") in {"processing_failed", "submission_deferred"}
+                    ):
+                        abandoned.add(exp_id)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        for row in rows:
+            exp_id = row["exp_id"]
+            if exp_id in active or exp_id not in abandoned:
+                continue
+            try:
+                if not self.live.claim(exp_id):
+                    continue
+                info = self.cli("resume_experiment", "--exp-id", exp_id)
+                if not info:
+                    continue
+                if info["iteration"] > self.max_verification_iterations:
+                    self.fail(exp_id, "FAILED", "Verifier rejected the final allowed revision before interruption")
+                    continue
+            except (OSError, RuntimeError, ValueError) as exc:
+                self.record_issue(exp_id, f"Could not resume interrupted experiment: {exc}")
+                continue
+            self.resumed[exp_id] = info
+            self.log(f"Resuming {exp_id} at {info['status']} (review {info['iteration']})")
+            if len(self.resumed) == size:
+                break
+
     async def run_batch(self, *, check_runtime=True):
         poll_sec = positive_number(self.options, "poll_sec", 5)
         timeout_sec = positive_number(self.options, "poll_timeout_sec", 3600)
@@ -1437,11 +1538,19 @@ class ResearchBatch:
             await self.check_runtime()
 
         self.phase("Select Seeds")
-        options = ["--batch-size", str(size)]
+        self.sweep_orphans(size)
+        remaining = size - len(self.resumed)
+        options = ["--batch-size", str(remaining)]
         if "ucb_c" in self.options:
             options += ["--ucb-c", str(self.options["ucb_c"])]
-        slots = self.cli("selector", *options)
+        slots = self.cli("selector", *options) if remaining else []
+        for exp_id in self.resumed:
+            slots.append({"slot_index": len(slots) + 1, "strategy": "RESUME",
+                          "primary_exp_id": exp_id, "skip_research": True})
         self.live.select(slots)
+        for exp_id, info in self.resumed.items():
+            if info["status"] == "IMPL_READY":
+                self.live.experiment(exp_id, "verifier_pending")
         self.log(f"Selected {len(slots)} research slots")
 
         literature = {
@@ -1516,7 +1625,10 @@ class ResearchBatch:
 
             async def run_slot(slot):
                 try:
-                    if self._is_direct_retry_slot(slot):
+                    if slot["strategy"] == "RESUME":
+                        exp_id = slot["primary_exp_id"]
+                        reg_state["registered"].append(exp_id)
+                    elif self._is_direct_retry_slot(slot):
                         exp_id = self.prepare_direct_retry(slot, reg_state)
                     else:
                         _, proposal = await research(slot)
@@ -1536,7 +1648,8 @@ class ResearchBatch:
             results = await self.parallel(research_slots, research) if research_slots else []
             registered = self.register(results, literature)
             for slot in retry_slots:
-                exp_id = self.prepare_direct_retry(slot)
+                exp_id = (slot["primary_exp_id"] if slot["strategy"] == "RESUME"
+                          else self.prepare_direct_retry(slot))
                 if exp_id is not None:
                     registered.append(exp_id)
             statuses = await self.run_staged(registered, poll_sec, timeout_sec)
@@ -1564,7 +1677,7 @@ class ResearchBatch:
             exp_id for exp_id in registered if prepared.get(exp_id) == "IN_PROGRESS"
         ]
 
-        revisions = {}
+        revisions = {exp_id: info.get("revision") for exp_id, info in self.resumed.items()}
 
         async def implement(exp_id):
             try:

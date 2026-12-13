@@ -109,6 +109,16 @@ When the semantic verifier rejects a candidate, a worker receives the feedback a
 
 The benchmark polling timeout starts after all submissions in staged mode and after each experiment's submission in pipelined mode. If a benchmark is still pending at the deadline, the workflow reports it as deferred and retains the worktree.
 
+## Resume interrupted experiments
+
+Before selecting new seeds, each research round checks for interrupted work in both scheduling modes. The oldest eligible experiments take slots within `--batch-size`. For example, a five-slot batch with two resumable experiments launches three new proposals. The dashboard labels resumed slots `RESUME`. Recovery continues the original hypothesis even if the new batch has a different goal.
+
+- A new worker takes over unfinished implementation using the existing files, attempt count and any applicable verifier feedback.
+- A ready implementation goes straight to review. An approved, unchanged commit can retry submission without repeating review.
+- The daemon retains queued and running benchmarks. The synthesis queue retains its separate completion and cleanup process.
+
+The workflow checks run records and holds a per-experiment lock. A crash can leave an active heartbeat for up to 120 seconds. A later round can reclaim the branch once the heartbeat expires and the lock is free. Manual experiments without a matching abandoned workflow remain untouched. If the recorded commit conflicts with the local branch, the workflow reports the issue and leaves the checkout for inspection.
+
 ## Resume synthesis after the batch exits
 
 Every verifier-approved benchmark submission records a synthesis job in SQLite. It becomes ready when the GPU daemon records the benchmark's terminal status. The same job can be consumed by the original batch or by a later workflow. A consumer that stops mid-job releases its claim on shutdown or loses it when the lease expires.
