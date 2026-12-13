@@ -8,24 +8,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-if __package__ in {None, ""}:
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools import tool_registry
 from tools._common import load_config
 from tools.agent_limits import AgentBudget
-from tools.codex_app_server import (
-    _build_dynamic_tools,
-    _validate_codex_tool_args,
-)
 from tools.review_source import READ_REVIEW_SOURCE, ReviewSource
 from tools.tool_pages import OUTPUT_NOTICE, PAGE_NAME
 
-TOOL_SCRIPT = {
-    "search_experiments": "db_cli",
-    "get_literature_context": "db_cli",
-    "search_external_literature": "external_search",
-    "fetch_html_pages": "html_fetch",
-}
 SECRET_NAMES = {
     "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_OAUTH_ACCESS_TOKEN",
     "OPENAI_API_KEY", "CODEX_API_KEY", "OPENROUTER_API_KEY",
@@ -40,39 +31,14 @@ def helper_environment():
 
 
 def role_tools(role):
-    return _build_dynamic_tools(
-        role == "researcher",
-        role == "worker",
-        has_external_search=True,
-        has_fetch_html=True,
-        has_lit_context=True,
-        verifier=role == "verifier",
-    )
+    return tool_registry.role_tools(role == "researcher", role == "worker", verifier=role == "verifier")
 
 
 def run_tool(root, name, arguments):
-    if name == "search_experiments":
-        args = ["search", f"--query={arguments['query']}", "--limit", "10"]
-    elif name == "get_literature_context":
-        args = [
-            "lit-context",
-            f"--lit-id={arguments['lit_id']}",
-            "--hops",
-            str(arguments["hops"]),
-            "--max-nodes",
-            str(arguments["max_nodes"]),
-        ]
-    elif name == "search_external_literature":
-        args = [f"--query={arguments['query']}", "--limit", str(arguments["limit"])]
-        if arguments["sources"]:
-            args.append(f"--sources={','.join(arguments['sources'])}")
-    else:
-        args = [f"--url={url}" for url in arguments["urls"]]
-        if arguments["max_chars"] is not None:
-            args.extend(["--max-chars", str(arguments["max_chars"])])
+    script, args = tool_registry.helper_command(name, arguments)
     env = helper_environment() | {"AVGRS_WORKSPACE": str(root), "PYTHONIOENCODING": "utf-8"}
     completed = subprocess.run(
-        [sys.executable, "-m", f"tools.{TOOL_SCRIPT[name]}", *args],
+        [sys.executable, "-m", f"tools.{script}", *args],
         cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True,
         text=True, encoding="utf-8", timeout=90, check=False,
     )
@@ -130,9 +96,7 @@ def serve(root, role, review_scope=None):
                         payload = ReviewSource(Path(scope["repo"]), scope["candidate"], scope["seed"]).lookup(args)
                         text = budget.pages.render(payload)
                     else:
-                        cleaned = _validate_codex_tool_args(name, args)
-                        if cleaned is None:
-                            raise ValueError("Tool or arguments are outside the role's evidence scope")
+                        cleaned = tool_registry.validate_arguments(name, args)
                         text = budget.pages.render(run_tool(root, name, cleaned))
                 result = {"content": [{"type": "text", "text": text}]}
                 if text.startswith("{") and "error" in json.loads(text):

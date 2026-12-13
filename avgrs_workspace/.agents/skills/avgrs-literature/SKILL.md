@@ -22,12 +22,12 @@ Queries free public academic APIs in parallel with per-source error isolation an
 Default sources: `arxiv`, `techrxiv`, `semantic_scholar`, `openalex`, `europe_pmc`.
 
 ### Usage
-- **Antigravity CLI**:
+- **Operator CLI**:
   ```sh
   python3 tools/external_search.py --query "<keywords>" [--sources arxiv,techrxiv,semantic_scholar,openalex,europe_pmc,crossref] [--limit 5] [--timeout 15.0]
   ```
   `--sources` accepts comma-separated or repeated flags; `--limit` accepts `1..20`. Emits JSON containing `query`, `sources_requested`, `sources_succeeded`, `errors`, `count`, `results`, and `hint`.
-- **Codex & API tool**: `search_external_literature` (`query`, optional `sources`, optional `limit`).
+- **Codex, API and ACP tool**: `search_external_literature` (`query`, optional `sources`, optional `limit`).
 
 > Note: External search results are not automatically inserted into the SQLite `literature` table on search. When writing a proposal, `lit_ids` must still reference existing `lit_id` rows in `state/state.db`, while the researcher can emit reviewed paper summaries in `new_literature` (`title`, `category`, `summary`, `source_ref`) so the workflow persists them into `state/state.db` via `add-lit` (deduplicating matching `source_ref` or `title`) and links them to the experiment automatically.
 
@@ -50,7 +50,7 @@ Fetches one or more web pages, strips HTML tags into clean plain text via Python
 - **Technical documentation**: Official HTML docs (e.g., PyTorch, torchvision, NumPy, Python stdlib)
 
 ### Usage
-- **Antigravity CLI (Researcher / Operator)**:
+- **Operator CLI**:
   ```sh
   python3 tools/html_fetch.py --url "<html_url>" [--url "<html_url_2>" ...] [--max-chars 50000] [--timeout 20.0] [--force-refresh]
   ```
@@ -74,5 +74,4 @@ Fetched pages are cached locally before future network fetches:
 ## 4. Worker Documentation Lookup Usage
 
 During implementation, `avgrs-worker` has scoped read-only internet access exclusively for technical documentation:
-- **Legacy Antigravity**: Run `python3 tools/html_fetch.py --url "<doc_url>" [--max-chars <100..100000>]` (or multiple `--url` / bare HTTP(S) URLs). `tools/pre_tool_guard.py` permits **only** this invocation and denies all other shell commands, shell metacharacters (`;`, `&&`, `||`, `|`, backticks, `$(`, `>`, `<`, `&`), `.pdf`/non-HTTP(S) URLs, and override flags (`--db`, `--workspace`, `--cache-dir`, `--force-refresh`).
 - **Codex, API and ACP** use `fetch_html_pages` with `urls` and optional `max_chars`.

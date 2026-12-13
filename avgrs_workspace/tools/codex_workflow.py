@@ -24,6 +24,7 @@ from tools.agent_loop import (  # noqa: E402
     validate_answer,
 )
 from tools.codex_app_server import CodexAppServer, CodexError  # noqa: E402
+from tools.tool_registry import WorkspaceTools  # noqa: E402
 from tools.workflow_cli import (  # noqa: E402
     add_batch_arguments,
     create_role_batch,
@@ -84,35 +85,7 @@ async def run_codex(options):
     root = options.workspace.resolve()
     config = load_config(root)
 
-    def search(query):
-        result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
-        return json.dumps(result)
-
-    def lit_context(lit_id, hops=1, max_nodes=15):
-        result = batch.cli(
-            "db_cli",
-            "lit-context",
-            f"--lit-id={lit_id}",
-            "--hops",
-            str(hops),
-            "--max-nodes",
-            str(max_nodes),
-        )
-        return json.dumps(result)
-
-    def external_search(query, sources=None, limit=5):
-        cmd = ["external_search", f"--query={query}", "--limit", str(limit)]
-        if sources:
-            cmd.append(f"--sources={','.join(sources)}")
-        result = batch.cli(*cmd)
-        return json.dumps(result)
-
-    def fetch_html(urls, max_chars=None):
-        cmd = ["html_fetch", *(f"--url={u}" for u in urls)]
-        if max_chars is not None:
-            cmd.extend(["--max-chars", str(max_chars)])
-        result = batch.cli(*cmd)
-        return json.dumps(result)
+    tools = WorkspaceTools(lambda *args: batch.cli(*args))
 
     # Keep Codex outside the research repository. It receives only scoped data through stdio.
     with tempfile.TemporaryDirectory(prefix="avgrs-codex-") as scratch:
@@ -120,11 +93,11 @@ async def run_codex(options):
         async with CodexAppServer(
             executable,
             scratch,
-            search,
+            tools.search,
             config=config,
-            external_search=external_search,
-            fetch_html=fetch_html,
-            lit_context=lit_context,
+            external_search=tools.external_search,
+            fetch_html=tools.fetch_html,
+            lit_context=tools.lit_context,
         ) as server:
             if options.check_auth:
                 return {"auth": "chatgpt", "status": "ready"}

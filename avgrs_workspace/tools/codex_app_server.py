@@ -14,179 +14,17 @@ from ._common import AgentError as CodexError
 from .agent_limits import FINAL_ANSWER, AgentBudget, tool_instructions
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import count, current_recorder
-from .tool_pages import OUTPUT_NOTICE, PAGE_NAME, PAGE_TOOL
+from .tool_pages import OUTPUT_NOTICE, PAGE_NAME
+from .tool_registry import role_tools, validate_arguments
 
 READ_ONLY_PROFILE = "avgrs_read_only"
 
 
-def _build_dynamic_tools(
-    researcher,
-    worker,
-    *,
-    has_external_search,
-    has_fetch_html,
-    has_lit_context=False,
-    verifier=False,
-):
-    tools = []
-    if researcher:
-        tools.append({
-            "name": "search_experiments",
-            "description": "Read-only keyword search over AVGRS experiments and cached literature.",
-            "inputSchema": {
-                "type": "object", "properties": {"query": {"type": "string"}},
-                "required": ["query"], "additionalProperties": False,
-            },
-        })
-        if has_lit_context:
-            tools.append({
-                "name": "get_literature_context",
-                "description": (
-                    "Read-only N-hop traversal of the AVGRS literature graph starting from a lit_id. "
-                    "Returns neighboring literature records, typed literature_edges, and linked experiments."
-                ),
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "lit_id": {"type": "string"},
-                        "hops": {"type": "integer"},
-                        "max_nodes": {"type": "integer"},
-                    },
-                    "required": ["lit_id"],
-                    "additionalProperties": False,
-                },
-            })
-        if has_external_search:
-            tools.append({
-                "name": "search_external_literature",
-                "description": (
-                    "Search external free preprint and paper aggregators (arXiv, TechRxiv, Semantic Scholar, "
-                    "OpenAlex, Europe PMC, Crossref). Returns metadata, abstracts, and HTML URLs "
-                    "(such as https://arxiv.org/html/<id>) that can be read with fetch_html_pages."
-                ),
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "query": {"type": "string"},
-                        "sources": {"type": "array", "items": {"type": "string"}},
-                        "limit": {"type": "integer"},
-                    },
-                    "required": ["query"],
-                    "additionalProperties": False,
-                },
-            })
-        if has_fetch_html:
-            tools.append({
-                "name": "fetch_html_pages",
-                "description": (
-                    "Fetch one or more non-PDF HTML web or literature pages (e.g., arXiv experimental HTML "
-                    "https://arxiv.org/html/<id>, PMC HTML, or PyTorch/Python documentation pages), strip HTML tags, "
-                    "and return plain text via the local read-through cache. ONLY useful for pages likely NOT to be "
-                    "PDF (do not pass URLs ending with .pdf)."
-                ),
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "urls": {"type": "array", "items": {"type": "string"}},
-                        "max_chars": {"type": "integer"},
-                    },
-                    "required": ["urls"],
-                    "additionalProperties": False,
-                },
-            })
-    elif worker and has_fetch_html:
-        tools.append({
-            "name": "fetch_html_pages",
-            "description": (
-                "Fetch one or more non-PDF HTML web or literature pages (e.g., arXiv experimental HTML "
-                "https://arxiv.org/html/<id>, PMC HTML, or PyTorch/Python documentation pages), strip HTML tags, "
-                "and return plain text via the local read-through cache. ONLY useful for pages likely NOT to be "
-                "PDF (do not pass URLs ending with .pdf)."
-            ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "urls": {"type": "array", "items": {"type": "string"}},
-                    "max_chars": {"type": "integer"},
-                },
-                "required": ["urls"],
-                "additionalProperties": False,
-            },
-        })
-    elif verifier:
-        tools.append(READ_REVIEW_SOURCE)
-    if tools:
-        tools.append(PAGE_TOOL)
-    return tools
-
-
 def _validate_codex_tool_args(tool_name, arguments):
-    if not isinstance(arguments, dict):
+    try:
+        return validate_arguments(tool_name, arguments)
+    except ValueError:
         return None
-    if tool_name == "search_experiments":
-        if arguments.keys() != {"query"} or not isinstance(arguments["query"], str):
-            return None
-        query = arguments["query"].strip()
-        return {"query": query} if 0 < len(query) <= 500 else None
-    if tool_name == "get_literature_context":
-        if set(arguments) - {"lit_id", "hops", "max_nodes"} or "lit_id" not in arguments:
-            return None
-        if not isinstance(arguments["lit_id"], str):
-            return None
-        lit_id = arguments["lit_id"].strip()
-        if not 0 < len(lit_id) <= 64:
-            return None
-        cleaned = {"lit_id": lit_id, "hops": 1, "max_nodes": 15}
-        if "hops" in arguments:
-            hops = arguments["hops"]
-            if type(hops) is not int or not 0 <= hops <= 3:
-                return None
-            cleaned["hops"] = hops
-        if "max_nodes" in arguments:
-            max_nodes = arguments["max_nodes"]
-            if type(max_nodes) is not int or not 1 <= max_nodes <= 30:
-                return None
-            cleaned["max_nodes"] = max_nodes
-        return cleaned
-    if tool_name == "search_external_literature":
-        if set(arguments) - {"query", "sources", "limit"} or "query" not in arguments:
-            return None
-        if not isinstance(arguments["query"], str):
-            return None
-        query = arguments["query"].strip()
-        if not 0 < len(query) <= 500:
-            return None
-        cleaned = {"query": query, "sources": None, "limit": 5}
-        if "sources" in arguments:
-            sources = arguments["sources"]
-            if not isinstance(sources, list) or not all(isinstance(s, str) and s.strip() for s in sources):
-                return None
-            cleaned["sources"] = [s.strip() for s in sources] or None
-        if "limit" in arguments:
-            limit = arguments["limit"]
-            if type(limit) is not int or not 1 <= limit <= 20:
-                return None
-            cleaned["limit"] = limit
-        return cleaned
-    if tool_name == "fetch_html_pages":
-        if set(arguments) - {"urls", "max_chars"} or "urls" not in arguments:
-            return None
-        urls = arguments["urls"]
-        if not isinstance(urls, list) or not 1 <= len(urls) <= 5:
-            return None
-        cleaned_urls = []
-        for url in urls:
-            if not isinstance(url, str) or not 0 < len(url.strip()) <= 2000:
-                return None
-            cleaned_urls.append(url.strip())
-        cleaned = {"urls": cleaned_urls, "max_chars": None}
-        if "max_chars" in arguments:
-            max_chars = arguments["max_chars"]
-            if type(max_chars) is not int or not 500 <= max_chars <= 5 * 1024 * 1024:
-                return None
-            cleaned["max_chars"] = max_chars
-        return cleaned
-    return None
 
 
 @dataclass
@@ -482,7 +320,7 @@ class CodexAppServer:
         }
         if model:
             params["model"] = model
-        dynamic_tools = _build_dynamic_tools(
+        dynamic_tools = role_tools(
             researcher,
             worker,
             has_external_search=self.external_search is not None,

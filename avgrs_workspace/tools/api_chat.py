@@ -14,18 +14,16 @@ from ipaddress import ip_address
 
 import httpx
 
+from . import tool_registry
 from .agent_limits import FINAL_ANSWER, AgentBudget, tool_instructions
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import current_recorder
 from .tool_pages import OUTPUT_NOTICE, PAGE_NAME, PAGE_TOOL
+from .tool_registry import validate_arguments as _validate_tool_arguments
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_TOOL_CALLS_PER_REPLY = 32
-PAGE_FUNCTION = {
-    "type": "function",
-    "function": {"name": PAGE_NAME, "description": PAGE_TOOL["description"], "parameters": PAGE_TOOL["inputSchema"]},
-}
 HTTP_ERRORS = {
     400: "check the model's support for the requested parameters and context size",
     401: "check the configured API key",
@@ -35,89 +33,19 @@ HTTP_ERRORS = {
     413: "request exceeded the provider's input limit",
     429: "rate limit reached",
 }
-SEARCH_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "search_experiments",
-        "description": "Search local AVGRS experiments and cached literature by keyword.",
-        "parameters": {
-            "type": "object",
-            "properties": {"query": {"type": "string"}},
-            "required": ["query"],
-            "additionalProperties": False,
-        },
-    },
-}
-LIT_CONTEXT_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "get_literature_context",
-        "description": (
-            "Traverse the local AVGRS literature graph starting from a lit_id. "
-            "Returns neighboring literature records, typed literature_edges, and linked experiments."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "lit_id": {"type": "string"},
-                "hops": {"type": "integer"},
-                "max_nodes": {"type": "integer"},
-            },
-            "required": ["lit_id"],
-            "additionalProperties": False,
-        },
-    },
-}
-EXTERNAL_SEARCH_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "search_external_literature",
-        "description": (
-            "Search external free preprint and paper aggregators (arXiv, TechRxiv, Semantic Scholar, "
-            "OpenAlex, Europe PMC, Crossref). Returns paper metadata, abstracts, and HTML URLs "
-            "(such as https://arxiv.org/html/<id>) that can be read with fetch_html_pages."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string"},
-                "sources": {"type": "array", "items": {"type": "string"}},
-                "limit": {"type": "integer"},
-            },
-            "required": ["query"],
-            "additionalProperties": False,
-        },
-    },
-}
-FETCH_HTML_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "fetch_html_pages",
-        "description": (
-            "Fetch one or more non-PDF HTML web or literature pages (e.g., arXiv experimental HTML "
-            "https://arxiv.org/html/<id>, PMC HTML, or PyTorch/Python documentation pages), strip HTML tags, "
-            "and return plain text via the local read-through cache. ONLY useful for pages likely NOT to be "
-            "PDF (do not pass URLs ending with .pdf)."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "urls": {"type": "array", "items": {"type": "string"}},
-                "max_chars": {"type": "integer"},
-            },
-            "required": ["urls"],
-            "additionalProperties": False,
-        },
-    },
-}
-REVIEW_SOURCE_TOOL = {
-    "type": "function",
-    "function": {
-        "name": READ_REVIEW_SOURCE["name"],
-        "description": READ_REVIEW_SOURCE["description"],
-        "parameters": READ_REVIEW_SOURCE["inputSchema"],
-    },
-}
+
+
+def _function(tool):
+    return {"type": "function", "function": {
+        "name": tool["name"], "description": tool["description"], "parameters": tool["inputSchema"],
+    }}
+
+
+SEARCH_TOOL = _function(tool_registry.SEARCH_TOOL)
+EXTERNAL_SEARCH_TOOL = _function(tool_registry.EXTERNAL_SEARCH_TOOL)
+FETCH_HTML_TOOL = _function(tool_registry.FETCH_HTML_TOOL)
+REVIEW_SOURCE_TOOL = _function(READ_REVIEW_SOURCE)
+PAGE_FUNCTION = _function(PAGE_TOOL)
 
 
 class ApiError(RuntimeError):
@@ -192,91 +120,6 @@ def read_json(raw, label):
         )
     except (ValueError, TypeError, RecursionError) as exc:
         raise ApiError(f"{label} is not valid JSON") from exc
-
-
-def _validate_tool_arguments(name, args):
-    if not isinstance(args, dict):
-        raise ValueError(f"Arguments for {name} must be a JSON object")
-    if name == "search_experiments":
-        if args.keys() != {"query"} or not isinstance(args["query"], str):
-            raise ValueError("Expected a single string query for search_experiments")
-        query = args["query"].strip()
-        if not 0 < len(query) <= 500:
-            raise ValueError("Search query must contain 1 to 500 characters")
-        return {"query": query}
-    if name == "get_literature_context":
-        extra = set(args) - {"lit_id", "hops", "max_nodes"}
-        if extra or "lit_id" not in args or not isinstance(args["lit_id"], str):
-            raise ValueError(
-                "Expected lit_id and optional hops/max_nodes for get_literature_context"
-            )
-        lit_id = args["lit_id"].strip()
-        if not 0 < len(lit_id) <= 64:
-            raise ValueError("lit_id must contain 1 to 64 characters")
-        cleaned = {"lit_id": lit_id, "hops": 1, "max_nodes": 15}
-        if "hops" in args:
-            hops = args["hops"]
-            if type(hops) is not int or not 0 <= hops <= 3:
-                raise ValueError("hops must be an integer between 0 and 3")
-            cleaned["hops"] = hops
-        if "max_nodes" in args:
-            max_nodes = args["max_nodes"]
-            if type(max_nodes) is not int or not 1 <= max_nodes <= 30:
-                raise ValueError("max_nodes must be an integer between 1 and 30")
-            cleaned["max_nodes"] = max_nodes
-        return cleaned
-    if name == "search_external_literature":
-        extra = set(args) - {"query", "sources", "limit"}
-        if extra or "query" not in args or not isinstance(args["query"], str):
-            raise ValueError(
-                "Expected query and optional sources/limit for search_external_literature"
-            )
-        query = args["query"].strip()
-        if not 0 < len(query) <= 500:
-            raise ValueError("External search query must contain 1 to 500 characters")
-        cleaned = {"query": query}
-        if "sources" in args:
-            sources = args["sources"]
-            if not isinstance(sources, list) or not all(
-                isinstance(s, str) and s.strip() for s in sources
-            ):
-                raise ValueError("sources must be a list of non-empty strings")
-            cleaned_sources = [s.strip() for s in sources]
-            if cleaned_sources:
-                cleaned["sources"] = cleaned_sources
-        if "limit" in args:
-            limit = args["limit"]
-            if type(limit) is not int or not 1 <= limit <= 20:
-                raise ValueError("limit must be an integer between 1 and 20")
-            cleaned["limit"] = limit
-        return cleaned
-    if name == "fetch_html_pages":
-        extra = set(args) - {"urls", "max_chars"}
-        if extra or "urls" not in args:
-            raise ValueError(
-                "Expected urls and optional max_chars for fetch_html_pages"
-            )
-        urls = args["urls"]
-        if not isinstance(urls, list) or not 1 <= len(urls) <= 5:
-            raise ValueError("urls must be a list of 1 to 5 URLs")
-        cleaned_urls = []
-        for url in urls:
-            if not isinstance(url, str):
-                raise ValueError("Each URL must be a string")
-            stripped = url.strip()
-            if not 0 < len(stripped) <= 2000:
-                raise ValueError("Each URL must contain 1 to 2000 characters")
-            cleaned_urls.append(stripped)
-        cleaned = {"urls": cleaned_urls}
-        if "max_chars" in args:
-            max_chars = args["max_chars"]
-            if type(max_chars) is not int or not 500 <= max_chars <= 5 * 1024 * 1024:
-                raise ValueError("max_chars must be an integer between 500 and 5242880")
-            cleaned["max_chars"] = max_chars
-        return cleaned
-    if name in {PAGE_NAME, READ_REVIEW_SOURCE["name"]}:
-        return args  # The scoped source lookup validates arguments and returns actionable errors.
-    raise ValueError(f"Unknown tool: {name}")
 
 
 def read_tool_calls(message, allowed_names, *, limit=MAX_TOOL_CALLS_PER_REPLY):
@@ -418,20 +261,13 @@ class ApiChat:
         await self.client.aclose()
 
     def _tools_for_role(self, *, researcher=False, worker=False, verifier=False):
-        if researcher:
-            tools = [SEARCH_TOOL]
-            if self.lit_context is not None:
-                tools.append(LIT_CONTEXT_TOOL)
-            if self.external_search is not None:
-                tools.append(EXTERNAL_SEARCH_TOOL)
-            if self.fetch_html is not None:
-                tools.append(FETCH_HTML_TOOL)
-            return (*tools, PAGE_FUNCTION)
-        if worker:
-            return (FETCH_HTML_TOOL, PAGE_FUNCTION) if self.fetch_html is not None else ()
-        if verifier:
-            return (REVIEW_SOURCE_TOOL, PAGE_FUNCTION)
-        return ()
+        tools = tool_registry.role_tools(
+            researcher, worker, verifier=verifier,
+            has_lit_context=self.lit_context is not None,
+            has_external_search=self.external_search is not None,
+            has_fetch_html=self.fetch_html is not None,
+        )
+        return tuple(map(_function, tools))
 
     async def start_thread(
         self,

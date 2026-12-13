@@ -25,6 +25,7 @@ from tools.api_chat import (  # noqa: E402
     endpoint_url,
     normalize_provider_slugs,
 )
+from tools.tool_registry import WorkspaceTools  # noqa: E402
 from tools.workflow_cli import (  # noqa: E402
     ROLE_TIERS,
     add_batch_arguments,
@@ -161,35 +162,7 @@ async def run_api(options):
     child_env = {name: value for name, value in os.environ.items()
                  if name.upper() not in secret_names and value not in secret_values}
 
-    def search(query):
-        result = batch.cli("db_cli", "search", f"--query={query}", "--limit", "10")
-        return json.dumps(result)
-
-    def lit_context(lit_id, hops=1, max_nodes=15):
-        result = batch.cli(
-            "db_cli",
-            "lit-context",
-            f"--lit-id={lit_id}",
-            "--hops",
-            str(hops),
-            "--max-nodes",
-            str(max_nodes),
-        )
-        return json.dumps(result)
-
-    def external_search(query, sources=None, limit=5):
-        cmd = ["external_search", f"--query={query}", "--limit", str(limit)]
-        if sources:
-            cmd.append(f"--sources={','.join(sources)}")
-        result = batch.cli(*cmd)
-        return json.dumps(result)
-
-    def fetch_html(urls, max_chars=None):
-        cmd = ["html_fetch", *(f"--url={u}" for u in urls)]
-        if max_chars is not None:
-            cmd.extend(["--max-chars", str(max_chars)])
-        result = batch.cli(*cmd)
-        return json.dumps(result)
+    tools = WorkspaceTools(lambda *args: batch.cli(*args))
 
     role_providers = getattr(options, "role_providers", {})
     async with AsyncExitStack() as sessions:
@@ -201,8 +174,8 @@ async def run_api(options):
             if client_key not in clients:
                 base_url, key_env = route
                 clients[client_key] = await sessions.enter_async_context(ApiChat(
-                    base_url, keys[key_env], search, config=config, external_search=external_search, fetch_html=fetch_html,
-                    lit_context=lit_context, zdr=options.zdr, max_tokens=options.max_tokens,
+                    base_url, keys[key_env], tools.search, config=config, external_search=tools.external_search, fetch_html=tools.fetch_html,
+                    lit_context=tools.lit_context, zdr=options.zdr, max_tokens=options.max_tokens,
                     timeout=options.request_timeout_sec,
                     provider_order=order, provider_ignore=ignore, allow_fallbacks=False,
                 ))
