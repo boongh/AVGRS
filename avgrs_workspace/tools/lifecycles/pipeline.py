@@ -59,7 +59,9 @@ async def run_slot(
             if state == "submit":
                 outcome = benchmark.submit_verified(batch, exp_id, commit)
             elif state == "wait":
-                outcome = await benchmark.wait_for_result(batch, exp_id, poll_sec, timeout_sec)
+                outcome = await benchmark.wait_for_result(
+                    batch, exp_id, poll_sec, timeout_sec
+                )
             else:
                 raise ValueError(f"Unknown benchmark action {state}")
             state = BENCHMARK[state][outcome]
