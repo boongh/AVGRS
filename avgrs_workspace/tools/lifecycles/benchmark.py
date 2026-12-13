@@ -14,7 +14,7 @@ def submit_verified(batch, exp_id, commit_hash):
             "submit_benchmark", "--exp-id", exp_id, "--approved-commit", commit_hash,
             "--batch-id", batch.live.data["run_id"],
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - reconcile the ticket before retrying a failed submission
         status = batch.statuses([exp_id]).get(exp_id)
         if status not in (BENCHMARK_TERMINAL | {"QUEUED", "RUNNING"}):
             if evidence_failure(str(exc)):

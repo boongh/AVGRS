@@ -17,6 +17,12 @@ except ImportError:
     yaml = None
 
 
+def require_field_type(value: Any, expected: type | tuple[type, ...], message: str) -> None:
+    """Validate decoded fields. CLI and transport callers handle malformed documents as ValueError."""
+    if not isinstance(value, expected):
+        raise ValueError(message)  # noqa: TRY004 - preserve the payload validation contract
+
+
 class AgentError(RuntimeError):
     """A role failed or returned an invalid response."""
 

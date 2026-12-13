@@ -17,12 +17,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-_TOOLS_PARENT = Path(__file__).resolve().parent.parent
-if str(_TOOLS_PARENT) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_PARENT))
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import AgentError, load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
-from tools.db_cli import get_connection, get_experiment, init_db  # noqa: E402
+from tools._common import (
+    AgentError,
+    load_config,
+    resolve_path,
+    resolve_workspace_root,
+    utc_now_iso,
+)
+from tools.db_cli import get_connection, get_experiment, init_db
 from tools.source_limits import check_sizes, committed_files
 
 

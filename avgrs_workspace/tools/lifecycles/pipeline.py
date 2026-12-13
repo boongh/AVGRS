@@ -47,7 +47,7 @@ async def run_slot(batch, slot, registration, propose, poll_sec, timeout_sec):
             status = batch.statuses([exp_id])[exp_id]
             return await synthesis.finish_experiment(batch, exp_id, status)
         return state
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - isolate unexpected failures to this slot
         batch.live.branch(slot["slot_index"], "processing_failed")
         key = exp_id or f"Slot {slot['slot_index']}"
         batch.record_issue(key, f"Experiment processing failed: {exc}")

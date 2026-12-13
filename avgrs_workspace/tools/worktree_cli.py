@@ -14,12 +14,11 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Any
 
-_TOOLS_PARENT = Path(__file__).resolve().parent.parent
-if str(_TOOLS_PARENT) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_PARENT))
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
-from tools.db_cli import bind_session, get_connection, get_experiment, set_status  # noqa: E402
+from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso
+from tools.db_cli import bind_session, get_connection, get_experiment, set_status
 
 EXP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 

@@ -12,13 +12,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-_TOOLS_PARENT = Path(__file__).resolve().parent.parent
-if str(_TOOLS_PARENT) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_PARENT))
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root  # noqa: E402
-from tools.db_cli import init_db, list_all_edges, list_all_literature, list_experiments  # noqa: E402
-from tools.score_evidence import REAL_SOURCES, load_telemetry, verified_tier_scores  # noqa: E402
+from tools._common import load_config, resolve_path, resolve_workspace_root
+from tools.db_cli import init_db, list_all_edges, list_all_literature, list_experiments
+from tools.score_evidence import REAL_SOURCES, load_telemetry, verified_tier_scores
 
 ACTIVE_STATUSES = {"PROPOSED", "IN_PROGRESS", "IMPL_READY", "QUEUED", "RUNNING"}
 

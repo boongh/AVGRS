@@ -47,7 +47,7 @@ async def research(batch, slot, dead_ends, literature, *, on_first_response=None
                     "--hops",
                     "1",
                 )
-            except Exception:
+            except (OSError, RuntimeError, ValueError, KeyError):
                 target_lit_context = None
         orthogonal_line = ""
         if slot["strategy"] == "NOVEL_ROOT":
@@ -102,7 +102,7 @@ async def research(batch, slot, dead_ends, literature, *, on_first_response=None
             "avgrs-researcher", role, "pro", PROPOSAL_SCHEMA, prompt, **context,
         )
         return slot, proposal
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - always resolve the first-response gate
         batch.record_issue(role, f"Research failed: {exc}")
         return slot, None
 
@@ -112,7 +112,7 @@ def _resolve_parent_commit(batch, primary_exp_id):
         return None
     try:
         record = batch.cli("db_cli", "get", "--exp-id", primary_exp_id)["experiment"]
-    except Exception:
+    except (OSError, RuntimeError, ValueError, KeyError):
         return None
     commit_hash = record.get("commit_hash")
     if not isinstance(commit_hash, str) or not commit_hash.strip():
@@ -264,7 +264,7 @@ def register_proposal(batch, slot, proposal, state):
         batch.cli(*create_args)
         batch.live.experiment(exp_id, "worker_pending")
         return exp_id
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - handle partial registration after a worktree failure
         if exp_id is None:
             batch.live.branch(slot_index, "proposal_skipped")
             batch.log(f"Skipped slot {slot['slot_index']}: {exc}")
@@ -284,7 +284,7 @@ def prepare_direct_retry(batch, slot, state):
     batch.live.branch(slot_index, "preparing_worktree", exp_id=exp_id)
     try:
         reopened = batch.cli("db_cli", "reopen-for-retry", "--exp-id", exp_id)
-    except Exception as exc:
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
         batch.live.branch(slot_index, "proposal_skipped")
         batch.log(f"Skipped direct retry slot {slot_index} ({exp_id}): {exc}")
         return None
@@ -322,7 +322,7 @@ def prepare_direct_retry(batch, slot, state):
         state["registered"].append(exp_id)
         batch.live.experiment(exp_id, "worker_pending")
         return exp_id
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - persist failed worktree recovery
         state["registered"].append(exp_id)
         batch.live.experiment(exp_id, "implementation_failed")
         batch.fail(exp_id, "IMPL_FAILED", f"Worktree setup failed: {exc}")

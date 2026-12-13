@@ -9,7 +9,6 @@ from contextvars import ContextVar
 
 from ._common import load_config
 
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS token_events (
     id INTEGER PRIMARY KEY,

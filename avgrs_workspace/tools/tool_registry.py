@@ -2,6 +2,7 @@
 
 import json
 
+from ._common import require_field_type
 from .review_source import READ_REVIEW_SOURCE
 from .tool_pages import PAGE_NAME, PAGE_TOOL
 
@@ -98,8 +99,7 @@ def role_tools(
 
 
 def validate_arguments(name, args):
-    if not isinstance(args, dict):
-        raise ValueError(f"Arguments for {name} must be a JSON object")
+    require_field_type(args, dict, f"Arguments for {name} must be a JSON object")
     if name == "search_experiments":
         if args.keys() != {"query"} or not isinstance(args["query"], str):
             raise ValueError("Expected a single string query for search_experiments")
@@ -156,8 +156,7 @@ def validate_arguments(name, args):
             raise ValueError("urls must be a list of 1 to 5 URLs")
         cleaned_urls = []
         for url in urls:
-            if not isinstance(url, str):
-                raise ValueError("Each URL must be a string")
+            require_field_type(url, str, "Each URL must be a string")
             stripped = url.strip()
             if not 0 < len(stripped) <= 2000:
                 raise ValueError("Each URL must contain 1 to 2000 characters")

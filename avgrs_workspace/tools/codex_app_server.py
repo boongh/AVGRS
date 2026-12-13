@@ -185,7 +185,7 @@ class CodexAppServer:
                     if events is not None:
                         events.put_nowait((method, params))
             self.failure = CodexError("Codex App Server closed its stdio connection")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - wake every pending request when the protocol reader fails
             self.failure = CodexError(f"Codex App Server protocol error ({type(exc).__name__})")
         if self.failure:
             for future in self.pending.values():
@@ -289,7 +289,7 @@ class CodexAppServer:
                 )
             else:
                 return False, json.dumps({"error": "Tool or arguments are unavailable to this role."})
-        except Exception:
+        except Exception:  # noqa: BLE001 - keep tool failures local to this request
             if tool_name == "search_experiments":
                 return False, json.dumps({"error": "The local experiment search failed."})
             return False, json.dumps({"error": f"The {tool_name} tool failed."})

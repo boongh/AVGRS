@@ -15,6 +15,7 @@ from ipaddress import ip_address
 import httpx
 
 from . import tool_registry
+from ._common import require_field_type
 from .agent_limits import FINAL_ANSWER, AgentBudget, tool_instructions
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import current_recorder
@@ -160,13 +161,11 @@ PROVIDER_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 def normalize_provider_slugs(values, label):
     if values is None:
         return ()
-    if not isinstance(values, (list, tuple)):
-        raise ValueError(f"{label} must be a list of provider slugs")
+    require_field_type(values, (list, tuple), f"{label} must be a list of provider slugs")
     cleaned = []
     seen = set()
     for item in values:
-        if not isinstance(item, str):
-            raise ValueError(f"{label} entries must be non-empty strings")
+        require_field_type(item, str, f"{label} entries must be non-empty strings")
         slug = item.strip()
         if not slug or not PROVIDER_SLUG.fullmatch(slug):
             raise ValueError(f"Invalid provider slug in {label}: {item!r}")

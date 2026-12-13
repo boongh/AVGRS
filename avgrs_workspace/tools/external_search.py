@@ -17,6 +17,11 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from typing import Any
 
+if __package__:
+    from ._common import require_field_type
+else:
+    from _common import require_field_type
+
 DEFAULT_SOURCES: tuple[str, ...] = (
     "arxiv",
     "techrxiv",
@@ -109,9 +114,7 @@ def _is_pdf_url(url: str | None) -> bool:
         return True
     if (host_lower == "arxiv.org" or host_lower.endswith(".arxiv.org")) and path_lower.startswith("/pdf/"):
         return True
-    if "/doi/pdf/" in path_lower or "/doi/epdf/" in path_lower or "/content/pdf/" in path_lower:
-        return True
-    return False
+    return any(marker in path_lower for marker in ("/doi/pdf/", "/doi/epdf/", "/content/pdf/"))
 
 
 def _extract_arxiv_id(raw: Any, *, allow_bare: bool = True) -> str | None:
@@ -201,7 +204,7 @@ def _html_url_rank(url: str | None) -> int:
         return 4
     if host == "pmc.ncbi.nlm.nih.gov" and path.startswith("/articles/pmc"):
         return 4
-    if host.endswith("europepmc.org") or host.endswith("techrxiv.org"):
+    if host.endswith(("europepmc.org", "techrxiv.org")):
         return 3
     if host in ("doi.org", "dx.doi.org", "www.semanticscholar.org", "semanticscholar.org", "openalex.org"):
         return 1
@@ -288,8 +291,7 @@ def _fetch_json(
 ) -> dict[str, Any]:
     raw = _fetch_bytes(url, headers, timeout, fetcher)
     data = json.loads(raw.decode("utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("Expected JSON object response")
+    require_field_type(data, dict, "Expected JSON object response")
     return data
 
 
@@ -376,7 +378,7 @@ def _search_arxiv(
                 url=abs_url,
                 html_url=html_url,
                 pdf_url=pdf_url,
-                likely_html=True if html_url else False,
+                likely_html=bool(html_url),
                 arxiv_id=arxiv_id,
                 doi=_normalize_doi(doi_text),
             )
@@ -428,11 +430,9 @@ def _parse_crossref_items(
     if payload.get("status") == "failed":
         raise RuntimeError(f"Crossref API error: {payload.get('message')}")
     message = payload.get("message")
-    if not isinstance(message, dict):
-        raise ValueError("Invalid Crossref response: missing message object")
+    require_field_type(message, dict, "Invalid Crossref response: missing message object")
     items = message.get("items")
-    if not isinstance(items, list):
-        raise ValueError("Invalid Crossref response: missing message.items list")
+    require_field_type(items, list, "Invalid Crossref response: missing message.items list")
 
     results: list[dict[str, Any]] = []
     for item in items:
@@ -562,8 +562,7 @@ def _search_semantic_scholar(
         err_msg = payload.get("error") or payload.get("message") or "missing data field"
         raise RuntimeError(f"Semantic Scholar API error: {err_msg}")
     items = payload.get("data")
-    if not isinstance(items, list):
-        raise ValueError("Invalid Semantic Scholar response: data is not a list")
+    require_field_type(items, list, "Invalid Semantic Scholar response: data is not a list")
 
     results: list[dict[str, Any]] = []
     for item in items:
@@ -657,8 +656,7 @@ def _search_openalex(
         err_msg = payload.get("error") or payload.get("message") or "missing results field"
         raise RuntimeError(f"OpenAlex API error: {err_msg}")
     items = payload.get("results")
-    if not isinstance(items, list):
-        raise ValueError("Invalid OpenAlex response: results is not a list")
+    require_field_type(items, list, "Invalid OpenAlex response: results is not a list")
 
     results: list[dict[str, Any]] = []
     for item in items:
@@ -807,13 +805,11 @@ def _search_europe_pmc(
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     payload = _fetch_json(url, headers, timeout, fetcher)
     result_list = payload.get("resultList")
-    if not isinstance(result_list, dict):
-        raise ValueError("Invalid Europe PMC response: missing resultList object")
+    require_field_type(result_list, dict, "Invalid Europe PMC response: missing resultList object")
     items = result_list.get("result")
     if items is None:
         items = []
-    if not isinstance(items, list):
-        raise ValueError("Invalid Europe PMC response: resultList.result is not a list")
+    require_field_type(items, list, "Invalid Europe PMC response: resultList.result is not a list")
 
     results: list[dict[str, Any]] = []
     for item in items:
@@ -928,10 +924,10 @@ def _has_identifier_conflict(existing: dict[str, Any], incoming: dict[str, Any])
     if ex_doi and in_doi:
         d1 = ex_doi.strip().lower()
         d2 = in_doi.strip().lower()
-        if d1 != d2 and not (d1.startswith("10.48550/arxiv.") or d2.startswith("10.48550/arxiv.")):
-            # Different non-arXiv DOIs should only merge if they explicitly share an arXiv ID.
-            if not (ex_arxiv and in_arxiv and _dedup_arxiv_id(ex_arxiv) == _dedup_arxiv_id(in_arxiv)):
-                return True
+        # Different non-arXiv DOIs should only merge if they explicitly share an arXiv ID.
+        if (d1 != d2 and not (d1.startswith("10.48550/arxiv.") or d2.startswith("10.48550/arxiv."))
+                and not (ex_arxiv and in_arxiv and _dedup_arxiv_id(ex_arxiv) == _dedup_arxiv_id(in_arxiv))):
+            return True
     return False
 
 
@@ -1115,7 +1111,7 @@ def search_external_literature(
             src = future_to_source[fut]
             try:
                 per_source_results[src] = fut.result()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - one failed provider must not discard other search results
                 errors[src] = str(exc) or type(exc).__name__
 
         for fut in not_done:

@@ -19,8 +19,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import db_cli, html_fetch, token_stats  # noqa: E402
-from tools._common import load_config  # noqa: E402
+from tools import db_cli, html_fetch, token_stats
+from tools._common import load_config
 from tools.score_evidence import current_result
 
 ASSETS = {

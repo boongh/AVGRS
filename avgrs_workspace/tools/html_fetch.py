@@ -21,12 +21,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-_TOOLS_PARENT = Path(__file__).resolve().parent.parent
-if str(_TOOLS_PARENT) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_PARENT))
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import db_cli  # noqa: E402
-from tools._common import load_config, resolve_path, resolve_workspace_root  # noqa: E402
+from tools import db_cli
+from tools._common import (
+    load_config,
+    require_field_type,
+    resolve_path,
+    resolve_workspace_root,
+)
 
 MAX_URLS_PER_CALL = 10
 DEFAULT_MAX_CHARS = 50_000
@@ -247,10 +251,10 @@ def is_likely_pdf_url(url: str) -> bool:
     if path.lower().endswith(".pdf"):
         return True
     host = (parts.hostname or "").rstrip(".").lower()
-    if host == "arxiv.org" or host.endswith(".arxiv.org"):
-        if path.lower().startswith("/pdf/") and path[5:].strip("/"):
-            return True
-    return False
+    return bool(
+        (host == "arxiv.org" or host.endswith(".arxiv.org"))
+        and path.lower().startswith("/pdf/") and path[5:].strip("/")
+    )
 
 
 def suggest_arxiv_html_url(url: str) -> str | None:
@@ -314,8 +318,7 @@ def validate_fetch_url(
     resolve_dns: bool = False,
 ) -> str:
     """Validate URL scheme, host, absence of userinfo, and SSRF IP/hostname rules."""
-    if not isinstance(url, str):
-        raise ValueError("URL must be a string")
+    require_field_type(url, str, "URL must be a string")
     raw = url.strip()
     if not raw or any(ch in raw for ch in ("\r", "\n", "\x00")):
         raise ValueError("Invalid or empty URL")
@@ -342,11 +345,8 @@ def validate_fetch_url(
 
     if not allow_private:
         if (
-            host_clean == "localhost"
-            or host_clean.endswith(".localhost")
-            or host_clean.endswith(".local")
-            or host_clean.endswith(".internal")
-            or host_clean in ("local", "internal")
+            host_clean in ("localhost", "local", "internal")
+            or host_clean.endswith((".localhost", ".local", ".internal"))
         ):
             raise ValueError(f"Blocked private/internal hostname: {host}")
 
@@ -448,14 +448,8 @@ def _coerce_fetcher_response(
     else:
         raise ValueError("Custom fetcher must return (status_code, final_url, content_type, raw_bytes) or dict")
 
-    if isinstance(raw_payload, bytes):
-        raw_bytes = raw_payload
-    elif isinstance(raw_payload, bytearray):
-        raw_bytes = bytes(raw_payload)
-    elif isinstance(raw_payload, str):
-        raw_bytes = raw_payload.encode("utf-8")
-    else:
-        raise ValueError("Response raw_bytes must be bytes or str")
+    require_field_type(raw_payload, (bytes, bytearray, str), "Response raw_bytes must be bytes or str")
+    raw_bytes = raw_payload.encode("utf-8") if isinstance(raw_payload, str) else bytes(raw_payload)
 
     if len(raw_bytes) > MAX_HTML_BYTES:
         raise ValueError(f"Response body exceeded maximum size of {MAX_HTML_BYTES} bytes")
@@ -473,9 +467,7 @@ def _is_non_html_response(content_type: str, raw_bytes: bytes) -> bool:
             return False
         if media_type in _ALLOWED_APP_MIME_TYPES:
             return False
-        if media_type.startswith("application/") and media_type.endswith("+xml"):
-            return False
-        return True
+        return not (media_type.startswith("application/") and media_type.endswith("+xml"))
     return b"\x00" in raw_bytes[:1024]
 
 
@@ -744,7 +736,7 @@ def fetch_html_urls(
                 fetcher=fetcher,
                 allow_private=allow_private,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - report each URL independently, including custom fetcher failures
             res = {
                 "url": item_url,
                 "ok": False,

@@ -210,6 +210,7 @@ class ResearchBatch:
         command = [sys.executable, str(self.root / "tools" / f"{tool}.py"), *options]
         result = subprocess.run(
             command,
+            check=False,
             cwd=self.root,
             capture_output=True,
             encoding="utf-8",
@@ -307,7 +308,7 @@ class ResearchBatch:
                 schema=schema,
                 context=context,
             ), None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate failures from third-party agent runtimes
             self.log(f"{role} failed: {exc}")
             if evidence_failure(str(exc)) and type_name in {"avgrs-researcher", "avgrs-synthesizer"}:
                 self.record_issue(context.get("exp_id", role), f"{role} handoff failed: {exc}")

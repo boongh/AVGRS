@@ -127,7 +127,7 @@ def _validate_provenance(telemetry: dict[str, Any], benchmark_mode: str) -> None
         raise ValueError("Benchmark telemetry did not report a valid runner status")
     tiers = telemetry.get("tiers")
     if not isinstance(tiers, dict):
-        raise ValueError("Benchmark telemetry must report a tiers object")
+        raise ValueError("Benchmark telemetry must report a tiers object")  # noqa: TRY004 - invalid telemetry follows the ValueError recovery path
     tier_reached = telemetry.get("tier_reached")
     if (
         type(tier_reached) is not int
@@ -139,7 +139,7 @@ def _validate_provenance(telemetry: dict[str, Any], benchmark_mode: str) -> None
         raise ValueError("Completed benchmark telemetry must report at least one scored tier")
     for tier_name, tier in tiers.items():
         if not isinstance(tier, dict):
-            raise ValueError(f"Invalid benchmark telemetry tier: {tier_name}")
+            raise ValueError(f"Invalid benchmark telemetry tier: {tier_name}")  # noqa: TRY004 - invalid telemetry follows the ValueError recovery path
         data_source = "synthetic" if benchmark_mode == "synthetic" else REAL_DATA_SOURCES[tier_name]
         threshold = tier.get("pass_threshold")
         epochs = tier.get("epochs_per_task")

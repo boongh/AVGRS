@@ -12,11 +12,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-_TOOLS_PARENT = Path(__file__).resolve().parent.parent
-if str(_TOOLS_PARENT) not in sys.path:
-    sys.path.insert(0, str(_TOOLS_PARENT))
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
+from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso
 
 VALID_RELATIONS = ("EXTENDS", "PIVOTS_FROM", "CONTRADICTS", "COMBINES")
 VALID_LIT_RELATIONS = ("EXTENDS", "CITES", "CONTRADICTS", "COMPLEMENTS")

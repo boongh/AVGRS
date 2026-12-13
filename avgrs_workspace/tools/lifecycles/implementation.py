@@ -162,7 +162,7 @@ async def verify(batch, exp_id, iteration):
             batch.log(f"{exp_id}: {rejection}. Returning to the worker.")
             batch.live.experiment(exp_id, "worker_pending")
             return None, {"reason": feedback, "review_file": review_path.name}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fail closed on any incomplete review
         batch.fail(exp_id, "FAILED", f"Verification failed: {exc}")
         batch.live.experiment(exp_id, "verification_failed")
         return None, None

@@ -2,6 +2,7 @@
 
 import re
 
+from .._common import require_field_type
 from .contracts import LIT_CATEGORIES, LIT_RELATIONS
 
 
@@ -33,12 +34,10 @@ def _index_literature_record(lit_id, record, lit_by_source_ref, lit_by_title):
 def _parse_new_literature(raw_entries):
     if raw_entries is None:
         return []
-    if not isinstance(raw_entries, list):
-        raise ValueError("new_literature must be a list")
+    require_field_type(raw_entries, list, "new_literature must be a list")
     parsed = []
     for entry in raw_entries:
-        if not isinstance(entry, dict):
-            raise ValueError("Each new_literature entry must be an object")
+        require_field_type(entry, dict, "Each new_literature entry must be an object")
         raw_title = entry.get("title")
         raw_summary = entry.get("summary")
         raw_category = entry.get("category")
@@ -60,12 +59,10 @@ def _parse_new_literature(raw_entries):
 def _parse_literature_links(raw_links):
     if raw_links is None:
         return []
-    if not isinstance(raw_links, list):
-        raise ValueError("literature_links must be a list")
+    require_field_type(raw_links, list, "literature_links must be a list")
     parsed = []
     for entry in raw_links:
-        if not isinstance(entry, dict):
-            raise ValueError("Each literature_links entry must be an object")
+        require_field_type(entry, dict, "Each literature_links entry must be an object")
         raw_src = entry.get("src")
         raw_dst = entry.get("dst")
         raw_rel = entry.get("relation")
@@ -155,6 +152,6 @@ def _record_literature_links(
                 *([f"--rationale={rationale}"] if rationale else []),
             )
             recorded.append(edge)
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError, KeyError) as exc:
             batch.log(f"Could not save literature link {src_id}->{dst_id}: {exc}")
     return recorded
