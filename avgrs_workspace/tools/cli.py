@@ -2,7 +2,10 @@
 
 import argparse
 import json
+import os
+import shutil
 import sys
+import textwrap
 from importlib import import_module
 from pathlib import Path
 
@@ -21,13 +24,80 @@ COMMANDS = {
 }
 
 
-def main(argv=None):
+def format_help(width: int, *, color: bool = False) -> str:
+    """Render a terminal-sized overview without loading a backend or opening state."""
+    width = max(32, min(width, 88))
+    lines = []
+
+    def heading(title: str) -> None:
+        """Separate sections with a rule that fits the available columns."""
+        line = title + "  " + "─" * (width - len(title) - 2)
+        lines.append(f"\033[1;36m{line}\033[0m" if color else line)
+
+    def row(label: str, description: str) -> None:
+        """Stack names above descriptions on small screens."""
+        if width < 54:
+            lines.append(f"  {label}")
+            prefix = indent = "    "
+        else:
+            prefix = f"  {label:<13}"
+            indent = " " * len(prefix)
+        lines.append(textwrap.fill(description, width, initial_indent=prefix,
+                                   subsequent_indent=indent, break_on_hyphens=False))
+
+    heading("AVGRS")
+    lines.append(textwrap.fill("Autonomous Verifier-Gated Research Swarm", width,
+                               initial_indent="  ", subsequent_indent="  "))
+    lines.append("")
+    heading("QUICK START")
+    lines.extend([
+        "  avgrs status",
+        "  avgrs check --backend codex",
+    ])
+    run = '  avgrs run --backend codex --goal "Test replay"'
+    if len(run) > width:
+        lines.extend(["  avgrs run --backend codex \\", '    --goal "Test replay"'])
+    else:
+        lines.append(run)
+    lines.append("")
+    heading("RESEARCH  ·  use --backend")
+    for name in ("run", "resume", "check", "synthesize"):
+        row(name, COMMANDS[name])
+    lines.append("")
+    heading("BACKENDS")
+    row("codex", "Codex App Server with ChatGPT login")
+    row("agy", "Antigravity ACP for Neon. Sign in with agy acp --login")
+    row("api", "OpenRouter or a compatible API. Model checks use paid requests.")
+    lines.append("")
+    heading("MONITORING")
+    for name in ("status", "dashboard", "report"):
+        row(name, COMMANDS[name])
+    lines.append("")
+    heading("MORE HELP")
+    lines.extend(["  avgrs help run --backend agy", "  avgrs help dashboard", "  Config in tools/config.yaml"])
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Show help or dispatch the requested AVGRS command."""
     args = list(sys.argv[1:] if argv is None else argv)
-    parser = argparse.ArgumentParser(
-        prog="avgrs", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="\n".join(f"  {name:12} {text}" for name, text in COMMANDS.items())
-        + "\n\nUse avgrs run --backend {codex,agy,api} --help for backend options.",
-    )
+    if not args or args in (["help"], ["--help"], ["-h"], ["help", "--help"]):
+        color = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb"
+        print(format_help(shutil.get_terminal_size().columns, color=color))
+        return 0
+    parser = argparse.ArgumentParser(prog="avgrs", description=__doc__)
+    if args[0] == "help":
+        # Accept only help topics and backend names, never execution flags.
+        topic = argparse.ArgumentParser(prog="avgrs help")
+        topic.add_argument("command", choices=COMMANDS)
+        topic.add_argument("--backend", choices=BACKENDS)
+        options = topic.parse_args(args[1:])
+        args = [options.command]
+        if options.backend:
+            if options.command in {"status", "dashboard", "report"}:
+                topic.error("Monitoring commands do not use a backend")
+            args.extend(["--backend", options.backend])
+        args.append("--help")
     parser.add_argument("command", choices=COMMANDS)
     command = parser.parse_args(args[:1]).command
     rest = args[1:]

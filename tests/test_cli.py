@@ -66,3 +66,29 @@ def test_workspace_script_and_read_only_status(tmp_path):
     )
     assert json.loads(result.stdout)["database"]["health"] == "missing"
     assert not list(tmp_path.iterdir())
+
+
+def test_overview_aliases_are_plain_and_offline(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "import_module", lambda name: pytest.fail(name))
+    monkeypatch.setenv("COLUMNS", "80")
+    for args in ([], ["help"], ["-h"], ["--help"]):
+        assert cli.main(args) == 0
+        assert capsys.readouterr().out == cli.format_help(80) + "\n"
+
+
+@pytest.mark.parametrize("width", [32, 48, 60, 88])
+def test_overview_fits_terminal(width):
+    page = cli.format_help(width)
+    assert max(map(len, page.splitlines())) <= width
+    assert all(name in page for name in (*cli.COMMANDS, *cli.BACKENDS))
+    assert "paid requests" in " ".join(page.split())
+
+
+def test_backend_help_never_launches(monkeypatch, capsys):
+    from avgrs_workspace.tools import agy_workflow
+
+    monkeypatch.setattr(agy_workflow, "run_agy", lambda _: pytest.fail("launched"))
+    with pytest.raises(SystemExit) as result:
+        cli.main(["help", "run", "--backend", "agy"])
+    assert result.value.code == 0
+    assert "--agy-bin" in capsys.readouterr().out

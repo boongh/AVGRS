@@ -16,6 +16,8 @@ AVGRS (Autonomous Verifier-Gated Research Swarm) runs continual-learning experim
 
 ## AVGRS command line
 
+Run `avgrs help` for the command overview or `avgrs help run --backend agy` for backend-specific flags.
+
 Rebuild the dev container to install `avgrs`. In an existing container, substitute `python3 tools/cli.py` from `avgrs_workspace/`. The repository's editable Python installation also exposes `avgrs`. The command requires a checkout because the tools, agent instructions, configuration and inner repository live together.
 
 ```sh
