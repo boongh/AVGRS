@@ -226,6 +226,10 @@ def _resolve_lit_ref(ref, literature, lit_by_source_ref, lit_by_title):
     return None
 
 
+def evidence_failure(reason):
+    return any(code in reason for code in ("_SIZE_EXCEEDED", "ARTIFACT_READ_FAILED"))
+
+
 class RunStatus:
     """Publish observational state from one workflow to the dashboard."""
 
@@ -438,6 +442,11 @@ class ResearchBatch:
 
     def record_issue(self, exp_id, reason):
         self.issues.setdefault(exp_id, []).append(reason)
+        if evidence_failure(reason):
+            detail = f"{exp_id} · {reason}"[:600]
+            failures = self.live.data.setdefault("evidence_failures", [])
+            failures.append(detail)
+            self.live.publish()
         self.log(f"{exp_id}: {reason}")
 
     def fail(self, exp_id, status, reason):
@@ -492,6 +501,8 @@ class ResearchBatch:
             ), None
         except Exception as exc:
             self.log(f"{role} failed: {exc}")
+            if evidence_failure(str(exc)) and type_name in {"avgrs-researcher", "avgrs-synthesizer"}:
+                self.record_issue(context.get("exp_id", role), f"{role} handoff failed: {exc}")
             return None, str(exc)
 
     async def research(self, slot, dead_ends, literature, *, on_first_response=None):
@@ -506,6 +517,10 @@ class ResearchBatch:
                 for exp_id in seeds
                 if exp_id
             ]
+            for seed in filter(None, seeds):
+                diff_path = self.artifact(seed, "candidate.diff")
+                if diff_path.exists():
+                    self.check_diff(diff_path)
             target_lit = literature.get(slot["target_lit_id"])
             target_lit_context = None
             if slot["target_lit_id"]:
@@ -590,7 +605,7 @@ class ResearchBatch:
             )
             return slot, proposal
         except Exception as exc:
-            self.log(f"{role} failed: {exc}")
+            self.record_issue(role, f"Research failed: {exc}")
             return slot, None
 
     def _record_new_literature(
@@ -959,6 +974,16 @@ class ResearchBatch:
             "verifier_pending" if status == "IMPL_READY" else "implementation_failed",
         )
 
+    def check_diff(self, path):
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            raise ValueError(f"ARTIFACT_READ_FAILED {path}: {exc}") from exc
+        limit = self.config["max_diff_bytes"]
+        if size > limit:
+            raise ValueError(f"DIFF_SIZE_EXCEEDED artifact={path.parent.name}/{path.name} "
+                             f"actual_bytes={size} limit_bytes={limit}")
+
     async def verify_and_queue(self, exp_id, iteration, *, keep_session=False):
         """Return whether a benchmark was queued and any feedback for a worker retry."""
         resume = self.resumed.get(exp_id, {})
@@ -970,6 +995,8 @@ class ResearchBatch:
             diff = self.cli(
                 "worktree_cli", "export-diff", "--exp-id", exp_id, "--commit"
             )
+            for artifact in (Path(diff["diff_path"]), Path(diff["review_diff_path"])):
+                self.check_diff(artifact)
             if not diff["review_has_changes"]:
                 raise ValueError("Candidate diff is empty against the review base")
             review_path = Path(diff["review_diff_path"])
@@ -1109,6 +1136,8 @@ class ResearchBatch:
             await asyncio.sleep(min(poll_sec, remaining))
 
     def should_synthesize(self, exp_id, status):
+        if any(evidence_failure(reason) for reason in self.issues.get(exp_id, [])):
+            return False
         if status != "FAILED":
             return status in SYNTHESIS_STATUSES
         try:
@@ -1127,6 +1156,8 @@ class ResearchBatch:
         self.live.experiment(exp_id, "synthesizing")
         directory = self.artifact(exp_id, "HYPOTHESIS.md").parent
         run_context = f" Benchmark run ID: {run_id}." if run_id else ""
+        if (directory / "candidate.diff").exists():
+            self.check_diff(directory / "candidate.diff")
         result, error = await self.call_agent(
             "avgrs-synthesizer",
             f"Synthesizer {exp_id}",
@@ -1143,6 +1174,8 @@ class ResearchBatch:
             exp_id=exp_id,
             origin_batch_id=origin_batch_id,
         )
+        if error and evidence_failure(error):
+            raise RuntimeError(error)
         self.live.experiment(exp_id, "synthesis_pending_save")
         return exp_id, status, result, error
 

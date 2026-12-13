@@ -17,6 +17,13 @@ max_source_file_bytes: 100000
 # Combined size of editable src/ files, including inherited code and excluding src/interface.py.
 max_repo_bytes: 200000
 
+# Required evidence fails explicitly if oversized. Optional logs retain their omission limits.
+max_diff_bytes: 500000
+max_telemetry_bytes: 150000
+max_error_log_bytes: 150000
+max_hypothesis_bytes: 50000
+max_hypothesis_attempts: 3
+
 # API and Codex limits. An agent turn is one assignment, repair or re-review
 # in the same conversation. Workers can make 5 attempts across each of 3 reviews.
 max_agent_turns:

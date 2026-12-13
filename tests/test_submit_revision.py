@@ -130,13 +130,16 @@ def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
     # The new helper is visible at the candidate SHA even after the worktree changes.
     helper.write_text("value = 99\n", encoding="utf-8")
     context = {"exp_id": "exp_child", "review_file": review_file, "commit_hash": diff["commit_hash"]}
+    with pytest.raises(RuntimeError, match="SOURCE_FILE_SIZE_EXCEEDED"):
+        loop.files_for_role("avgrs-verifier", context)
+    loop.max_source_file_bytes = loop.max_repo_bytes = 300_000
     files = loop.files_for_role("avgrs-verifier", context)
     assert set(files) == {"HYPOTHESIS.md", review_file, "src/candidate.py", "src/helper.py", "src/inherited.py"}
     assert files[review_file] == parent_path.read_text(encoding="utf-8")
     assert files["src/candidate.py"] == "from src.helper import value\n"
     assert files["src/helper.py"] == "value = 3\n"
-    assert "omitted" in files["src/inherited.py"]
-    assert loop.files_for_role("avgrs-verifier", context, reused=True) == {review_file: files[review_file]}
+    assert files["src/inherited.py"] == (parent_tree / "src/inherited.py").read_text()
+    assert loop.files_for_role("avgrs-verifier", context, reused=True) == {k: v for k, v in files.items() if k != "HYPOTHESIS.md"}
 
     repo = tmp_path / "workspace"
     source = ReviewSource(repo, diff["commit_hash"], diff["review_base_commit"])
@@ -209,9 +212,7 @@ def test_synthesizer_receives_committed_src_tree_after_worktree_cleanup(tmp_path
     assert "notes.txt" not in files
 
 
-def test_synthesizer_handles_uncommitted_experiment_and_source_limits(tmp_path, monkeypatch, candidate):
-    from avgrs_workspace.tools import agent_loop
-
+def test_synthesizer_handles_uncommitted_experiment_and_source_limits(tmp_path, candidate):
     _, diff = candidate
     db_cli.propose_experiment("Uncommitted", "Never passed gate", exp_id="exp_uncommitted", workspace_root=tmp_path)
     art_dir = tmp_path / "state" / "artifacts" / "experiments" / "exp_uncommitted"
@@ -234,14 +235,18 @@ def test_synthesizer_handles_uncommitted_experiment_and_source_limits(tmp_path, 
         "error.log": None,
     }
 
-    monkeypatch.setattr(agent_loop, "MAX_ARTIFACT_BYTES", 20)
-    monkeypatch.setattr(agent_loop, "MAX_SOURCE_BYTES", 25)
-    capped = loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test", "commit_hash": diff["commit_hash"]})
-    assert capped["src/candidate.py"] == "[Artifact omitted because it exceeds the input limit.]"
-    assert capped["src/helper.py"] == "value = 2\n"
-
-    monkeypatch.setattr(agent_loop, "MAX_ARTIFACT_BYTES", 100)
-    monkeypatch.setattr(agent_loop, "MAX_SOURCE_BYTES", 30)
-    total_capped = loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test"})
-    assert total_capped["src/candidate.py"] == "from src.helper import value\n"
-    assert total_capped["src/helper.py"] == "[Committed source file omitted because the source snapshot limit was reached.]"
+    loop.max_source_file_bytes = 20
+    with pytest.raises(RuntimeError, match="SOURCE_FILE_SIZE_EXCEEDED"):
+        loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test", "commit_hash": diff["commit_hash"]})
+    loop.max_source_file_bytes = 100
+    loop.max_repo_bytes = 30
+    with pytest.raises(RuntimeError, match="REPO_SIZE_EXCEEDED"):
+        loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test"})
+    loop.limits["max_diff_bytes"] = 5
+    for read in (lambda: loop.parent_diff("exp_test"),
+                 lambda: loop.files_for_role("avgrs-synthesizer", {"exp_id": "exp_test"})):
+        with pytest.raises(RuntimeError, match=r"DIFF_SIZE_EXCEEDED.*exp_test/candidate.diff.*limit_bytes=5"):
+            read()
+    Path(diff["diff_path"]).unlink()
+    with pytest.raises(RuntimeError, match="ARTIFACT_READ_FAILED"):
+        loop.parent_diff("exp_test")

@@ -335,7 +335,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         assert "HYPOTHESIS.md" in exp2_ver[0]["messages"][1]["content"]
         assert "baseline/interface.py" not in exp2_ver[0]["messages"][1]["content"]
         assert "HYPOTHESIS.md" not in exp2_ver[1]["messages"][-1]["content"]
-        assert '"src/interface.py"' not in exp2_ver[1]["messages"][-1]["content"]
+        assert '"src/interface.py"' in exp2_ver[1]["messages"][-1]["content"]
         assert "Revised diff snapshot:" in exp2_ver[1]["messages"][-1]["content"]
         exp2_wrk = worker_requests["exp_0002"]
         assert len(exp2_wrk) == 3

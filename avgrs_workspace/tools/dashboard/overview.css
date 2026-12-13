@@ -355,3 +355,5 @@ button.lg-title:hover, a.lg-title:hover { text-decoration:underline; text-decora
 /* Keep scrolling inside the modal reader */
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+
+.av-evidence-error { color:var(--red); font-size:13px; overflow-wrap:anywhere; margin:8px 0; }

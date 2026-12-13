@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 from tools._common import DEFAULT_CONFIG, AgentError
 from tools._hook_context import claim_worker_session
 from tools.review_source import ReviewSource
-from tools.source_limits import check_sizes, source_sizes
+from tools.source_limits import check_sizes, committed_files, source_sizes
 
 WORKER_SCHEMA = {
     "type": "object",
@@ -42,8 +42,6 @@ WORKER_SCHEMA = {
 }
 SOURCE_PATH = re.compile(r"src/(?:[a-zA-Z_][a-zA-Z_0-9]*/)*[a-zA-Z_][a-zA-Z_0-9]*\.py")
 WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{prefix}{i}" for prefix in ("COM", "LPT") for i in range(1, 10))}
-MAX_SOURCE_BYTES = 200_000
-MAX_ARTIFACT_BYTES = 150_000
 
 
 def strict_schema(schema):
@@ -83,20 +81,23 @@ def validate_answer(value, schema, path="answer"):
             validate_answer(item, schema["items"], f"{path}[{index}]")
 
 
-def read_snapshot(path, root, *, optional=False):
+def read_snapshot(path, root, *, optional=False, limit=None):
     if not path.resolve().is_relative_to(root.resolve()):
         raise AgentError(f"Artifact escapes its assigned directory: {path.name}")
     try:
         with path.open("rb") as handle:
-            data = handle.read(MAX_ARTIFACT_BYTES + 1)
-    except FileNotFoundError:
-        if optional:
+            data = handle.read(limit + 1 if limit is not None else -1)
+            size = os.fstat(handle.fileno()).st_size
+    except OSError as exc:
+        if optional and isinstance(exc, FileNotFoundError):
             return None
-        raise
-    if len(data) > MAX_ARTIFACT_BYTES:
-        if optional:
+        raise AgentError(f"ARTIFACT_READ_FAILED {path.parent.name}/{path.name}: {exc}") from exc
+    if limit is not None and len(data) > limit:
+        if optional and path.name in {"telemetry.json", "error.log"}:
             return "[Artifact omitted because it exceeds the input limit.]"
-        raise AgentError(f"Required artifact exceeds the input limit: {path.name}")
+        kind = "DIFF" if path.suffix == ".diff" else "HYPOTHESIS" if path.name == "HYPOTHESIS.md" else "SOURCE_FILE"
+        raise AgentError(f"{kind}_SIZE_EXCEEDED artifact={path.parent.name}/{path.name} "
+                         f"actual_bytes={size} limit_bytes={limit}")
     return data.decode("utf-8", errors="replace")
 
 
@@ -213,6 +214,7 @@ class AgentLoop:
         self.role_models = getattr(options, "role_models", {})
         self.role_efforts = getattr(options, "role_efforts", {})
         self.max_attempts = int(config["max_worker_attempts"])
+        self.limits = {**DEFAULT_CONFIG, **config}
         self.max_source_file_bytes = config.get("max_source_file_bytes", DEFAULT_CONFIG["max_source_file_bytes"])
         self.max_repo_bytes = config.get("max_repo_bytes", DEFAULT_CONFIG["max_repo_bytes"])
         self.timeout = options.agent_timeout_sec
@@ -244,17 +246,20 @@ class AgentLoop:
         directory = self.paths["experiments_artifacts_dir"] / exp_id
         if directory.resolve().parent != self.paths["experiments_artifacts_dir"].resolve():
             raise AgentError("Experiment artifact directory escapes the configured artifact root")
-        return {name: read_snapshot(directory / name, directory, optional=name not in require)
+        limits = {"HYPOTHESIS.md": self.limits["max_hypothesis_bytes"],
+                  "telemetry.json": self.limits["max_telemetry_bytes"], "error.log": self.limits["max_error_log_bytes"]}
+        return {name: read_snapshot(directory / name, directory, optional=name not in require,
+                                    limit=limits.get(name, self.limits["max_diff_bytes"]))
                 for name in names}
 
     def files_for_role(self, role, context, *, reused=False):
         if role == "avgrs-researcher":
             source = self.paths["workspace_dir"] / "src"
             return {
-                "interface.py": read_snapshot(source / "interface.py", source),
-                "candidate.py": read_snapshot(source / "candidate.py", source),
+                "interface.py": read_snapshot(source / "interface.py", source, limit=self.max_repo_bytes),
+                "candidate.py": read_snapshot(source / "candidate.py", source, limit=self.max_repo_bytes),
                 "parent_diffs": {
-                    exp_id: self.experiment_artifacts(exp_id, ("candidate.diff",))["candidate.diff"]
+                    exp_id: self.parent_diff(exp_id)
                     for exp_id in context["seed_ids"]
                 },
             }
@@ -263,126 +268,53 @@ class AgentLoop:
             review_file = context["review_file"]
             names = (review_file,) if reused else ("HYPOTHESIS.md", review_file)
             snapshots = self.experiment_artifacts(exp_id, names, require=names)
-            if not reused and (commit_hash := context.get("commit_hash")):
+            if commit_hash := context.get("commit_hash"):
                 snapshots.update(self._committed_src_snapshots(exp_id, commit_hash=commit_hash))
             return snapshots
         return self._synthesizer_snapshots(exp_id, commit_hash=context.get("commit_hash"))
 
-    def _synthesizer_snapshots(self, exp_id: str, *, commit_hash: str | None = None) -> dict[str, str | None]:
-        snapshots: dict[str, str | None] = self.experiment_artifacts(
+    def recorded_commit(self, exp_id):
+        db_path = self.paths.get("db_path")
+        if not db_path or not Path(db_path).is_file():
+            return None
+        with closing(sqlite3.connect(str(db_path))) as conn:
+            row = conn.execute("SELECT commit_hash FROM experiments WHERE exp_id = ?", (exp_id,)).fetchone()
+        return row[0] if row else None
+
+    def parent_diff(self, exp_id):
+        # A failed, never-committed seed may have no diff.
+        required = ("candidate.diff",) if self.recorded_commit(exp_id) else ()
+        return self.experiment_artifacts(exp_id, ("candidate.diff",), require=required)["candidate.diff"]
+
+    def _synthesizer_snapshots(self, exp_id, *, commit_hash=None):
+        revision = commit_hash or self.recorded_commit(exp_id)
+        snapshots = self.experiment_artifacts(
             exp_id, ("HYPOTHESIS.md", "candidate.diff", "telemetry.json", "error.log"),
+            require=("candidate.diff",) if revision else (),
         )
-        snapshots.update(self._committed_src_snapshots(exp_id, commit_hash=commit_hash))
+        if revision:
+            snapshots.update(self._committed_src_snapshots(exp_id, commit_hash=revision))
         return snapshots
 
-    def _committed_src_snapshots(self, exp_id: str, *, commit_hash: str | None = None) -> dict[str, str]:
-        """Read committed regular files under src/ for an experiment when its Git commit exists."""
-        if not commit_hash:
-            db_path = self.paths.get("db_path")
-            if not db_path or not Path(db_path).is_file():
-                return {}
-            try:
-                with closing(sqlite3.connect(str(db_path))) as conn:
-                    row = conn.execute(
-                        "SELECT commit_hash FROM experiments WHERE exp_id = ?",
-                        (exp_id,),
-                    ).fetchone()
-            except sqlite3.Error:
-                return {}
-            commit_hash = row[0] if row else None
-        if not isinstance(commit_hash, str):
-            return {}
-        commit_hash = commit_hash.strip()
+    def _committed_src_snapshots(self, exp_id, *, commit_hash):
         if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit_hash):
-            return {}
-        workspace_dir = self.paths.get("workspace_dir")
-        if not workspace_dir:
-            return {}
-        repo = Path(workspace_dir)
-        if not (repo / ".git").exists():
-            return {}
-        rev_proc = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "--no-replace-objects",
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                f"{commit_hash}^{{commit}}",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        resolved = rev_proc.stdout.strip() if rev_proc.returncode == 0 else ""
-        if not resolved:
-            return {}
-        tree_proc = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "--no-replace-objects",
-                "-c",
-                "core.longpaths=true",
-                "--literal-pathspecs",
-                "ls-tree",
-                "-rz",
-                resolved,
-                "--",
-                "src/",
-            ],
-            capture_output=True,
-            check=False,
-        )
-        if tree_proc.returncode != 0:
-            return {}
-        entries: list[tuple[str, str]] = []
-        for record in tree_proc.stdout.split(b"\0"):
-            if not record or b"\t" not in record:
-                continue
-            metadata, raw_name = record.split(b"\t", 1)
-            parts = metadata.split()
-            if len(parts) != 3:
-                continue
-            mode, kind, oid = parts
-            if mode not in (b"100644", b"100755") or kind != b"blob":
-                continue
-            rel_name = raw_name.decode("utf-8", errors="replace")
-            posix_path = PurePosixPath(rel_name)
-            if (
-                posix_path.parts[:1] != ("src",)
-                or ".." in posix_path.parts
-                or "__pycache__" in posix_path.parts
-                or posix_path.suffix == ".pyc"
-                or posix_path.as_posix() != rel_name
-            ):
-                continue
-            entries.append((rel_name, oid.decode("ascii")))
-        priority = {"src/interface.py": 0, "src/candidate.py": 1}
-        entries.sort(key=lambda item: (priority.get(item[0], 2), item[0]))
-        snapshots: dict[str, str] = {}
-        total_bytes = 0
-        for rel_name, oid in entries:
-            blob_proc = subprocess.run(
-                ["git", "-C", str(repo), "--no-replace-objects", "cat-file", "blob", oid],
-                capture_output=True,
-                check=False,
-            )
-            if blob_proc.returncode != 0:
-                continue
-            data = blob_proc.stdout
-            if len(data) > MAX_ARTIFACT_BYTES:
-                snapshots[rel_name] = "[Artifact omitted because it exceeds the input limit.]"
-                continue
-            if total_bytes + len(data) > MAX_SOURCE_BYTES:
-                snapshots[rel_name] = "[Committed source file omitted because the source snapshot limit was reached.]"
-                continue
-            total_bytes += len(data)
-            snapshots[rel_name] = data.decode("utf-8", errors="replace")
-        return snapshots
+            raise AgentError(f"ARTIFACT_READ_FAILED {exp_id} invalid source revision")
+        repo = self.paths["workspace_dir"]
+        try:
+            entries = committed_files(repo, commit_hash)
+            if "src/candidate.py" not in entries:
+                raise AgentError(f"ARTIFACT_READ_FAILED {exp_id} missing committed candidate.py")
+            check_sizes({name: size for name, (_, size) in entries.items()},
+                        self.max_source_file_bytes, self.max_repo_bytes)
+            return {
+                name: subprocess.run(
+                    ["git", "-C", str(repo), "--no-replace-objects", "cat-file", "blob", oid],
+                    capture_output=True, check=True,
+                ).stdout.decode("utf-8", errors="replace")
+                for name, (oid, _) in entries.items()
+            }
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise AgentError(f"ARTIFACT_READ_FAILED {exp_id} source at {commit_hash}: {exc}") from exc
 
     async def __call__(self, prompt, *, type_name, role, model, schema, context):
         role_name = type_name.removeprefix("avgrs-")
@@ -425,13 +357,18 @@ class AgentLoop:
                         files = self.files_for_role(type_name, context, reused=True)
                         prompt += "\n\nEarlier source snapshots refer to the commits from their review rounds."
                         if review_source and existing.reviewed_commit:
-                            with suppress(ValueError, OSError, subprocess.TimeoutExpired):
+                            try:
                                 changes = review_source.diff_from(existing.reviewed_commit)
-                                if 0 < len(changes) <= MAX_ARTIFACT_BYTES:
+                                if len(changes) > self.limits["max_diff_bytes"]:
+                                    raise AgentError(f"DIFF_SIZE_EXCEEDED artifact=revision.diff actual_bytes={len(changes)} "
+                                                     f"limit_bytes={self.limits['max_diff_bytes']}")
+                                if changes:
                                     prompt += (
                                         "\n\nSource changes since the previous review:\n"
                                         + json.dumps(changes.decode("utf-8", errors="replace"))
                                     )
+                            except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+                                raise AgentError(f"ARTIFACT_READ_FAILED revision.diff: {exc}") from exc
                         prompt = f"{prompt}\n\nRevised diff snapshot:\n{json.dumps(files)}"
                     elif revision_feedback := context.get("revision_feedback"):
                         prompt = (
@@ -566,10 +503,7 @@ class AgentLoop:
                     "to implement the hypothesis delta."
                 )
                 continue
-            try:
-                diff_text = self.experiment_artifacts(parent_id, ("candidate.diff",)).get("candidate.diff")
-            except AgentError:
-                diff_text = None
+            diff_text = self.parent_diff(parent_id)
             if diff_text:
                 parent_diffs[parent_id] = diff_text
         return base_note, parent_diffs
@@ -588,7 +522,7 @@ class AgentLoop:
                 if extra not in files:
                     files.append(extra)
             snapshot = {name: read_snapshot(worktree / name, worktree) for name in files}
-            hypothesis = read_snapshot(worktree / "HYPOTHESIS.md", worktree)
+            hypothesis = read_snapshot(worktree / "HYPOTHESIS.md", worktree, limit=self.limits["max_hypothesis_bytes"])
             base_note, parent_diffs = self._worker_parent_context(exp_id, worktree)
             sizes = source_sizes(worktree)
             inherited = sum(size for name, size in sizes.items() if name != "src/interface.py")

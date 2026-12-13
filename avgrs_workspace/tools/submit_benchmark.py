@@ -174,6 +174,16 @@ def submit_benchmark(
             raise ValueError("Verifier approval no longer matches the requested commit")
         if commit_hash != exp_record.get("commit_hash"):
             raise ValueError("Experiment revision has changed since verifier approval; obtain a new review")
+        names = ["candidate.diff"]
+        if approval.get("review_file"):
+            names.append(Path(approval["review_file"]).name)
+        for name in names:
+            path = verification.parent / name
+            if not path.is_file():
+                raise ValueError(f"ARTIFACT_READ_FAILED {exp_id}/{name}")
+            if (size := path.stat().st_size) > cfg["max_diff_bytes"]:
+                raise ValueError(f"DIFF_SIZE_EXCEEDED artifact={exp_id}/{name} actual_bytes={size} "
+                                 f"limit_bytes={cfg['max_diff_bytes']}")
     if not isinstance(commit_hash, str) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit_hash):
         raise ValueError("Benchmark source requires a full Git commit hash")
     if _git(repo, "cat-file", "-t", commit_hash) != "commit":

@@ -98,12 +98,14 @@ class DashboardTests(unittest.TestCase):
         with patch("tools.research_batch.time.time", return_value=self.now - 130):
             run = RunStatus(self.paths["state_dir"], "codex", "pipelined", self.fail)
             run.select([{"slot_index": 1, "strategy": "ROOT"}])
+            run.data["evidence_failures"] = ["DIFF_SIZE_EXCEEDED exp_0123/candidate.diff"]
             run.branch(1, "researching")
         self.write_json(run.path.with_name("a" * 32 + ".json"), [])
         workflows = self.snapshot()["workflows"]
         self.assertEqual(workflows["health"], "partial")
         self.assertEqual(len(workflows["runs"]), 1)
         saved = workflows["runs"][0]
+        self.assertEqual(saved["evidence_failures"], run.data["evidence_failures"])
         self.assertEqual(saved["mode"], "pipelined")
         self.assertEqual(saved["state"], "stale")
         self.assertEqual(saved["branches"][0]["stage"], "researching")

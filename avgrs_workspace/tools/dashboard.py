@@ -781,6 +781,8 @@ def swarm_runs(directory, now):
             runs.append({
                 "run_id": path.stem, "harness": short_text(data.get("harness"), 30),
                 "mode": short_text(data.get("mode"), 30),
+                "evidence_failures": [short_text(msg, 600) for msg in data.get("evidence_failures", [])
+                                      if isinstance(msg, str)],
                 "phase": short_text(data.get("phase")), "age_sec": elapsed,
                 "state": "stale" if state == "active" and elapsed > RUN_TTL else state,
                 "started_at": timestamp(data.get("started_at")), "branch_count": len(branches),

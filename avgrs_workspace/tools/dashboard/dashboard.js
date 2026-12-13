@@ -1017,6 +1017,8 @@ function renderRuns() {
     name.append(el("strong", null, `${label(run.harness)} · ${run.run_id.slice(0, 8)}`),
       el("small", null, [run.mode && label(run.mode), run.phase, `${run.branch_count} ${run.branch_count === 1 ? "branch" : "branches"}`, `${duration(run.age_sec)} ago`].filter(Boolean).join(" · ")));
     name.title = run.run_id;
+    const failures = run.evidence_failures || [];
+    if (failures.length) name.append(el("small", "av-evidence-error", "Evidence handoff failed"));
     sum.append(name, pill(run.state));
     det.append(sum);
     const stopped = ["stale", "failed", "interrupted", "deferred"].includes(run.state);
@@ -1041,6 +1043,7 @@ function renderRuns() {
       slots.append(slot);
     });
     det.append(slots);
+    for (const message of failures) det.append(el("p", "av-evidence-error", message));
     if (run.branch_count !== run.branches.length || run.branch_count === 0) {
       det.append(el("p", "av-limit", run.branch_count === 0 ? "No branches recorded." : `Showing ${run.branches.length} of ${run.branch_count} branches`));
     }
