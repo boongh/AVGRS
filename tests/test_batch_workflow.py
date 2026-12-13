@@ -112,6 +112,47 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.db("set-status", "--exp-id", exp_id, "--status", status)
         return exp_id
 
+    async def test_oversized_diff_is_visible_and_never_becomes_a_dead_end(self):
+        (self.tools / "config.yaml").write_text("max_diff_bytes: 10\n", encoding="utf-8")
+
+        async def fake_agent(role, assignment, prompt):
+            if role == "avgrs-researcher":
+                return self.proposal(prompt, "Review a small edit")
+            if role == "avgrs-worker":
+                self.finish_worker(prompt, "IMPL_READY")
+                return "Done"
+            self.fail("An oversized diff must stop before review or synthesis")
+
+        result = await self.run_workflow(fake_agent, batch_size=1)
+        self.assertEqual(result["experiments"], {"exp_0001": "FAILED"})
+        error = (self.artifact_dir("exp_0001") / "error.log").read_text()
+        self.assertRegex(error, r"DIFF_SIZE_EXCEEDED.*candidate.diff.*actual_bytes=\d+ limit_bytes=10")
+        run = json.loads(next((self.root / "state/runs").glob("*.json")).read_text())
+        self.assertIn("DIFF_SIZE_EXCEEDED", run["evidence_failures"][0])
+        self.assertFalse((self.heartbeat.parent / "pending/exp_0001.json").exists())
+        self.assertEqual(self.rows("SELECT category FROM literature"), [])
+
+    async def test_rejected_hypothesis_does_not_register_findings(self):
+        (self.tools / "config.yaml").write_text("max_hypothesis_bytes: 5\n", encoding="utf-8")
+        original = None
+
+        async def fake_agent(role, assignment, prompt):
+            nonlocal original
+            self.assertEqual(role, "avgrs-researcher")
+            if original is None:
+                original = self.proposal(prompt, "Too long")
+                original["new_literature"] = [{"title": "Unused", "category": "KNOWN_BASELINE",
+                                               "summary": "Unused", "source_ref": None}]
+            else:
+                self.assertIn("condense", prompt)
+            return original
+
+        result = await self.run_workflow(fake_agent, batch_size=1)
+        self.assertEqual(len(self.agent_calls), 3)
+        self.assertIn("HYPOTHESIS_SIZE_EXCEEDED", str(result["issues"]))
+        self.assertEqual(self.rows("SELECT title FROM experiments"), [])
+        self.assertEqual(self.rows("SELECT title FROM literature"), [])
+
     async def test_pipelined_resume_preserves_revision_and_partial_work(self):
         workers = 0
 

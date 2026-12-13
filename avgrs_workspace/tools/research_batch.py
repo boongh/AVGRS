@@ -934,7 +934,8 @@ class ResearchBatch:
                 "Use read_file only in this worktree and edit_file only under src/ excluding src/interface.py. "
                 "The only run_command allowed by tools/pre_tool_guard.py is "
                 "python3 tools/html_fetch.py --url <url> for non-PDF HTML documentation. "
-                f"Keep each source file within {self.config['max_source_file_bytes']} bytes. "
+                f"Keep each editable file within {self.config['max_source_file_bytes']} bytes and the combined "
+                f"editable src tree within {self.config['max_repo_bytes']} bytes. "
                 f"Validation allows {self.config['max_worker_attempts']} failed attempts. "
                 "Call finish with a short account of the changes to trigger the Stop checks."
             )
@@ -1110,6 +1111,10 @@ class ResearchBatch:
         except Exception as exc:
             status = self.statuses([exp_id]).get(exp_id)
             if status not in (BENCHMARK_TERMINAL | {"QUEUED", "RUNNING"}):
+                if evidence_failure(str(exc)):
+                    self.fail(exp_id, "FAILED", f"Submission validation failed: {exc}")
+                    self.live.experiment(exp_id, "verification_failed")
+                    return False, None
                 self.deferred[exp_id] = str(exc)
                 self.live.experiment(exp_id, "submission_deferred")
                 self.log(f"{exp_id}: submission deferred; worktree retained. {exc}")

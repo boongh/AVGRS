@@ -14,10 +14,9 @@ _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
-from tools.source_limits import check_sizes, source_sizes
 from tools._common import (
-    AgentError,
     DEFAULT_CONFIG,
+    AgentError,
     load_config,
     resolve_path,
     resolve_python_tool,
@@ -26,6 +25,7 @@ from tools._common import (
 )
 from tools._hook_context import is_native_payload, resolve_worker
 from tools.db_cli import increment_attempt, set_status
+from tools.source_limits import check_sizes, source_sizes
 
 FORBIDDEN_IMPORT_ROOTS = {
     "os",

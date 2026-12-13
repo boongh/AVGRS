@@ -1,7 +1,7 @@
 """Size accounting shared by worker edits, Stop checks, and committed handoffs."""
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from ._common import AgentError
 

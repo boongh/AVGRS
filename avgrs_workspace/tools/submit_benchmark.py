@@ -21,9 +21,9 @@ _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
-from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
-from tools.source_limits import check_sizes, committed_files
+from tools._common import AgentError, load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
 from tools.db_cli import get_connection, get_experiment, init_db  # noqa: E402
+from tools.source_limits import check_sizes, committed_files
 
 
 def _parse_heartbeat_epoch(hb_path: Path) -> float:
@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
             approved_commit=args.approved_commit,
             batch_id=args.batch_id,
         )
-    except (TypeError, ValueError, KeyError, OSError, sqlite3.Error) as exc:
+    except (AgentError, TypeError, ValueError, KeyError, OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
         return 1
 
