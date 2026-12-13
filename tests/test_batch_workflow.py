@@ -551,7 +551,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                         test.assertIn("+value = 1", prompt)
                     else:
                         test.assertNotIn("HYPOTHESIS.md", prompt)
-                        test.assertNotIn("# fixed learner API", prompt)
+                        test.assertIn("# fixed learner API", prompt)
                         delta, revised = prompt.split("Source changes since the previous review:\n", 1)[1].split(
                             "Revised diff snapshot:\n", 1,
                         )

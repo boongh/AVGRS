@@ -604,6 +604,8 @@ class ResearchBatch:
                 )
                 if proposal is None:
                     return slot, None
+                if on_first_response is not None and not self.uses_snapshots:
+                    on_first_response()
                 size = len((proposal["hypothesis_markdown"].strip() + "\n").encode())
                 if size <= limit:
                     return slot, proposal
@@ -1660,7 +1662,11 @@ class ResearchBatch:
                     result = await self.research(
                         slot, dead_ends, literature, on_first_response=mark_first_response,
                     )
-                    if result[1] is not None:
+                    # A local evidence error does not indicate a provider outage.
+                    if result[1] is not None or any(
+                        evidence_failure(reason) for key, reasons in self.issues.items()
+                        if key.startswith(f"Researcher {index} ") for reason in reasons
+                    ):
                         mark_first_response()
                 finally:
                     if not first_response.done():
