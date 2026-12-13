@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import math
 import sys
 from pathlib import Path
@@ -57,29 +58,62 @@ def resolve_reasoning_effort(config, *, legacy_key=None, legacy_defaults=(None, 
     return {role: efforts.get(role, efforts.get(tier)) for role, tier in ROLE_TIERS.items()}
 
 
-def add_batch_arguments(parser):
+def workflow_parser(backend, description, command=None):
+    """Expose the legacy script flags or the options for one canonical command."""
+    prog = f"avgrs {command} --backend {backend}" if command else None
+    parser = argparse.ArgumentParser(prog=prog, description=description, allow_abbrev=False)
     parser.add_argument("--workspace", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--goal")
-    parser.add_argument("--batch-size", type=int, default=3)
-    parser.add_argument("--rounds", type=int, default=1,
-                        help="Number of complete research batches to run in sequence (positive integer, default: 1)")
-    parser.add_argument("--mode", choices=("pipelined",), default="pipelined", help=argparse.SUPPRESS)
-    parser.add_argument("--ucb-c", type=float)
-    parser.add_argument("--require-daemon", action="store_true")
-    parser.add_argument("--poll-sec", type=float, default=5)
-    parser.add_argument("--poll-timeout-sec", type=float, default=3600)
-    parser.add_argument("--report", action="store_true")
+    parser.set_defaults(
+        goal=None, rounds=1, batch_size=3, ucb_c=None, poll_sec=5, poll_timeout_sec=3600,
+        mode="pipelined", detach_benchmark=False, synthesis_only=command == "synthesize",
+        watch_synthesis=False, resume_only=command == "resume",
+        check_auth=command == "check" and backend != "api",
+        check_models=command == "check" and backend == "api",
+    )
+    if command in (None, "run"):
+        parser.add_argument("--goal", required=command == "run")
+        parser.add_argument("--rounds", type=int, help="Number of complete batches (default 1)")
+        parser.add_argument("--ucb-c", type=float)
+        parser.add_argument("--mode", choices=("pipelined",), help=argparse.SUPPRESS)
+    if command in (None, "run", "resume"):
+        parser.add_argument("--batch-size", type=int, help="Maximum slots per round (default 3)")
+        parser.add_argument("--require-daemon", action="store_true")
+        parser.add_argument("--poll-timeout-sec", type=float)
+    if command != "check":
+        parser.add_argument("--poll-sec", type=float)
+        parser.add_argument("--report", action="store_true")
     parser.add_argument("--pro-model", help="Model for research, verification, and synthesis")
     parser.add_argument("--flash-model", help="Model for implementation")
     for role in ROLE_TIERS:
         parser.add_argument(f"--{role}-model", help=f"Override the model for the {role}")
     parser.add_argument("--max-parallel", type=int, default=3, help="Maximum concurrent agent roles")
     parser.add_argument("--agent-timeout-sec", type=float, default=1800, help="Time budget per role")
-    handoff = parser.add_mutually_exclusive_group()
-    handoff.add_argument("--detach-benchmark", action="store_true",
-                         help="Return after benchmark submission so synthesis can be consumed separately")
-    handoff.add_argument("--synthesis-only", action="store_true", help="Drain ready synthesis jobs and exit")
-    handoff.add_argument("--watch-synthesis", action="store_true", help="Keep polling for ready synthesis jobs")
+    if command in (None, "run", "resume"):
+        handoff = parser.add_mutually_exclusive_group()
+        handoff.add_argument("--detach-benchmark", action="store_true",
+                             help="Return after submission and consume synthesis separately")
+        if command is None:
+            handoff.add_argument("--synthesis-only", action="store_true", help="Drain ready jobs and exit")
+            handoff.add_argument("--watch-synthesis", action="store_true", help="Poll for ready jobs")
+            if backend == "api":
+                handoff.add_argument("--check-models", action="store_true", help="Run billable model checks")
+            else:
+                handoff.add_argument("--check-auth", action="store_true", help="Check login without a batch")
+    if command == "synthesize":
+        parser.add_argument("--watch", dest="watch_synthesis", action="store_true", help="Keep polling for jobs")
+    return parser
+
+
+def run_workflow(operation, options):
+    try:
+        result = asyncio.run(operation(options))
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"AVGRS: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2))
+    return int(result.get("rounds_completed") != result.get("rounds_requested"))
 
 
 def validate_batch_arguments(parser, options):
@@ -87,6 +121,11 @@ def validate_batch_arguments(parser, options):
         validate_rounds(vars(options))
     except ValueError as exc:
         parser.error(str(exc))
+    if options.watch_synthesis:
+        options.synthesis_only = False
+    if not (options.check_models or options.check_auth or options.synthesis_only or options.watch_synthesis
+            or options.resume_only or (options.goal or "").strip()):
+        parser.error("--goal is required for a batch")
     if options.batch_size < 1 or options.max_parallel < 1:
         parser.error("--batch-size and --max-parallel must be positive")
     for name in ("agent_timeout_sec", "poll_sec", "poll_timeout_sec"):

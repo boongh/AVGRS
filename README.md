@@ -12,7 +12,31 @@ AVGRS (Autonomous Verifier-Gated Research Swarm) runs continual-learning experim
     python3 -m hidden_benchmark.daemon --workspace avgrs_workspace --data-dir /path/to/datasets
     ```
 
-3. Run one of the standalone launchers below. Run `python3 tools/report.py` from the agent workspace to generate an HTML report.
+3. In the agent container, choose a backend and run a batch with the commands below.
+
+## AVGRS command line
+
+Rebuild the dev container to install `avgrs`. In an existing container, substitute `python3 tools/cli.py` from `avgrs_workspace/`. The repository's editable Python installation also exposes `avgrs`. The command requires a checkout because the tools, agent instructions, configuration and inner repository live together.
+
+```sh
+avgrs run --backend codex --goal "Test bounded replay" --require-daemon
+avgrs run --backend agy --goal "Test bounded replay" --require-daemon
+avgrs run --backend api --goal "Test bounded replay" --require-daemon
+```
+
+Choose exactly one backend per invocation. `agy` uses the standalone Antigravity ACP client and `agy_models`. It never falls back to the API. The three transports share the [AVGRS evidence tools](avgrs_workspace/tools/tool_registry.py). Provider features such as Codex cached web search can still differ. Runs in the same workspace share experiment history and recovery, so consecutive invocations can receive different seeds or resume each other's work.
+
+| Command | Behavior |
+| --- | --- |
+| `avgrs run --backend agy --help` | Show the selected backend's flags. |
+| `avgrs check --backend codex` | Check login. Use `agy` for an ACP session check. The `api` check sends billable requests. |
+| `avgrs resume --backend agy --batch-size 3` | Recover up to three interrupted pre-submission experiments without starting new proposals. Backend preflight still runs. |
+| `avgrs synthesize --backend codex` | Drain ready results. Add `--watch` to keep polling. |
+| `avgrs status` | Read the dashboard snapshot as JSON. |
+| `avgrs dashboard` | Serve the local dashboard. |
+| `avgrs report` | Write the offline HTML report. |
+
+The standalone API, Codex and AGY ACP scripts remain available. Existing `--mode pipelined` arguments are accepted. The staged scheduler, Dynamic Workflow script and old research slash command have been removed.
 
 ## Benchmark and report behavior
 
@@ -41,10 +65,10 @@ In a Bash terminal inside the agent container, set your key. Rebuild an existing
 ```bash
 read -rs -p 'OpenRouter API key: ' OPENROUTER_API_KEY && echo
 export OPENROUTER_API_KEY
-python3 tools/api_workflow.py --goal "Test bounded replay" --batch-size 1 --require-daemon
+avgrs run --backend api --goal "Test bounded replay" --batch-size 1 --require-daemon
 ```
 
-The launcher sends role instructions, scoped source, and experiment snapshots to each role's endpoint. Before the first batch registers experiments, the launcher makes billable capability checks for the configured routes. These cover a simulated research tool round trip, strict JSON Schema output, and the worker's combined tools and schema request. To run just those checks, use `python3 tools/api_workflow.py --check-models`. The researcher can search local experiments, query external paper aggregators, and fetch non-PDF HTML pages. Workers can fetch non-PDF HTML documentation and receive their own test feedback. Only approved commits enter the benchmark queue.
+The launcher sends role instructions, scoped source, and experiment snapshots to each role's endpoint. Before the first batch registers experiments, the launcher makes billable capability checks for the configured routes. These cover a simulated research tool round trip, strict JSON Schema output, and the worker's combined tools and schema request. To run just those checks, use `avgrs check --backend api`. The researcher can search local experiments, query external paper aggregators, and fetch non-PDF HTML pages. Workers can fetch non-PDF HTML documentation and receive their own test feedback. Only approved commits enter the benchmark queue.
 
 | Option                                                                            | Use                                                                                                                                                                                                                                          |
 | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -62,8 +86,8 @@ The dashboard's **Token Stats** tab shows reported API completion usage and Code
 Install a current Codex CLI in the agent container and run `codex login` with your ChatGPT account. This local entry point uses managed OAuth through the [Codex App Server](https://developers.openai.com/codex/app-server#auth-endpoints). Codex owns token storage and refresh. Set `--codex-bin` if the executable is outside your PATH.
 
 ```sh
-python3 tools/codex_workflow.py --check-auth
-python3 tools/codex_workflow.py --goal "Test bounded replay for class-incremental learning" --require-daemon
+avgrs check --backend codex
+avgrs run --backend codex --goal "Test bounded replay for class-incremental learning" --require-daemon
 ```
 
 All three entry points share `research_batch.py` and the same database, seed selector, verifier gate, queue, synthesis, and cleanup. Codex uses a fresh thread per role and runs parallel roles up to `--max-parallel` (default 3). It reads the four model IDs from `codex_models` in `tools/config.yaml` and sends the role's shared `reasoning_effort` value with each turn. The same role and tier model flags described above also work for Codex.
@@ -82,8 +106,8 @@ All three routes report deferred worktree IDs on submission failure or polling t
 Install a current Antigravity CLI inside the dev container. Sign in once with `agy acp --login` and run these commands from `avgrs_workspace/`.
 
 ```sh
-python3 tools/agy_workflow.py --check-auth
-python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon
+avgrs check --backend agy
+avgrs run --backend agy --goal "Test bounded replay" --require-daemon
 ```
 
 The launcher starts `agy acp` itself. Set `--agy-bin` if it is outside your PATH. Set `agy_models` in `tools/config.yaml` to ACP model IDs or advertised model names for each role. With a null model, Antigravity chooses the session default. A configured effort requires the selected model to advertise that value through ACP. Set the role's effort to `null` to use the model's default or selected variant. The same role and tier model flags also work for Antigravity.
@@ -137,15 +161,15 @@ Each selected slot advances independently through research, registration, implem
 Use `--rounds N` to run multiple batches with the same goal. `N` must be a positive integer and defaults to `1`. The next round starts with fresh seed selection only after the current round's synthesis and cleanup finish. `--batch-size` applies per round. All three launchers accept the flag.
 
 ```sh
-python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon --rounds 5
+avgrs run --backend codex --goal "Test bounded replay" --require-daemon --rounds 5
 ```
 
 For more than one round, use the full research workflow. A benchmark timeout or unresolved synthesis or cleanup stops the loop and preserves queued jobs for recovery. `--poll-timeout-sec` also bounds the wait for pending synthesis after the round's initial synthesis attempts. The multi-round JSON includes `rounds_requested`, `rounds_completed`, and the ordered `rounds` results, including any deferred experiment IDs. The standalone launchers exit with status `1` for an incomplete multi-round run.
 
 When the semantic verifier rejects a candidate, a worker receives the feedback and revises the same worktree. Each revision passes the Stop checks before review. An experiment gets up to three implementation and review rounds, including the initial attempt. A third rejection marks it `FAILED`.
 
-- **Antigravity:** Run `python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon` from `avgrs_workspace/`.
-- **Codex:** Run `python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon` from `avgrs_workspace/`. Waiting for a GPU result leaves `--max-parallel` capacity available for other roles.
+- **Antigravity:** Run `avgrs run --backend agy --goal "Test bounded replay" --require-daemon` from `avgrs_workspace/`.
+- **Codex:** Run `avgrs run --backend codex --goal "Test bounded replay" --require-daemon` from `avgrs_workspace/`. Waiting for a GPU result leaves `--max-parallel` capacity available for other roles.
 
 The benchmark polling timeout starts after each experiment's submission. If a benchmark is still pending at the deadline, the workflow reports it as deferred and retains the worktree.
 
@@ -166,11 +190,11 @@ Every verifier-approved benchmark submission records a synthesis job in SQLite. 
 From `avgrs_workspace/`, use Codex to submit a batch and return after queueing, then start a separate consumer.
 
 ```sh
-python3 tools/codex_workflow.py --goal "Test bounded replay" --detach-benchmark
-python3 tools/codex_workflow.py --watch-synthesis
+avgrs run --backend codex --goal "Test bounded replay" --detach-benchmark
+avgrs synthesize --backend codex --watch
 ```
 
-Use `--synthesis-only` to process currently ready jobs and exit. The OpenRouter and Antigravity ACP launchers accept the same flags. Synthesis-only runs can start with the GPU daemon offline.
+Use `avgrs synthesize --backend codex` to process ready jobs once. The standalone scripts also accept `--synthesis-only` and `--watch-synthesis`. The OpenRouter and Antigravity ACP launchers accept the same flags. Synthesis-only runs can start with the GPU daemon offline.
 
 Writeups and their telemetry are archived per run under `state/artifacts/experiments/<id>/runs/<run_id>/`. The latest writeup remains at `writeup.md` in the experiment directory. A transient synthesis or cleanup failure leaves the job open for retry, and a failed cleanup can reuse the saved synthesis. Resubmission of the same experiment waits for its open synthesis job to finish so the benchmark artifacts stay available. Synthetic benchmark jobs only need cleanup. Older verifier-approved results with matching telemetry and no writeup can be recovered in synthesis-only mode.
 
@@ -194,6 +218,7 @@ The dashboard uses only Python's standard library. It reads the shared SQLite da
 
 | Path                                       | Role                                                                                    |
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `avgrs_workspace/tools/cli.py` | Canonical workspace command. |
 | `avgrs_workspace/tools/research_batch.py`  | Round scheduling and recovery.                                                             |
 | `avgrs_workspace/tools/agy_workflow.py`    | Standalone Antigravity ACP entry point.                                                 |
 | `avgrs_workspace/tools/codex_workflow.py`  | Codex App Server entry point.                                                           |

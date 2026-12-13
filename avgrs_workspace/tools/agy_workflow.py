@@ -2,41 +2,35 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
-import json
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 
-TOOL_ROOT = str(Path(__file__).resolve().parents[1])
-if TOOL_ROOT not in sys.path:
-    sys.path.insert(0, TOOL_ROOT)
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import load_config  # noqa: E402
-from tools.agent_loop import AgentLoop  # noqa: E402
-from tools.agy_acp import AgyAcp  # noqa: E402
-from tools.agy_mcp import helper_environment  # noqa: E402
-from tools.workflow_cli import (  # noqa: E402
-    add_batch_arguments,
+from tools._common import load_config
+from tools.agent_loop import AgentLoop
+from tools.agy_acp import AgyAcp
+from tools.agy_mcp import helper_environment
+from tools.workflow_cli import (
     create_role_batch,
     resolve_reasoning_effort,
     resolve_role_models,
+    run_workflow,
     validate_batch_arguments,
+    workflow_parser,
 )
 
 
-def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_batch_arguments(parser)
+def parse_args(argv=None, *, command=None):
+    parser = workflow_parser("agy", __doc__, command)
     parser.add_argument("--agy-bin", default="agy", help="Antigravity CLI executable")
     parser.add_argument("--model", help="Override the configured ACP model for all roles")
-    parser.add_argument("--check-auth", action="store_true", help="Open an ACP session without running a batch")
     options = parser.parse_args(argv)
     validate_batch_arguments(parser, options)
-    if not (options.check_auth or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
-        parser.error("--goal is required for a batch")
     config = load_config(options.workspace)
     try:
         options.role_models = resolve_role_models(config, options, "agy_models")
@@ -80,17 +74,8 @@ async def run_agy(options):
         return await batch.run()
 
 
-def main(argv=None):
-    options = parse_args(argv)
-    try:
-        result = asyncio.run(run_agy(options))
-    except KeyboardInterrupt:
-        return 130
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(f"AVGRS: {exc}", file=sys.stderr)
-        return 1
-    print(json.dumps(result, indent=2))
-    return int(result.get("rounds_completed") != result.get("rounds_requested"))
+def main(argv=None, *, command=None):
+    return run_workflow(run_agy, parse_args(argv, command=command))
 
 
 if __name__ == "__main__":

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import json
 import math
 import os
 import re
@@ -12,29 +9,29 @@ import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
 
-TOOL_ROOT = str(Path(__file__).resolve().parents[1])
-if TOOL_ROOT not in sys.path:
-    sys.path.insert(0, TOOL_ROOT)
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import load_config  # noqa: E402
-from tools.agent_loop import AgentLoop  # noqa: E402
-from tools.api_chat import (  # noqa: E402
+from tools._common import load_config
+from tools.agent_loop import AgentLoop
+from tools.api_chat import (
     OPENROUTER_BASE_URL,
     ApiChat,
     ApiError,
     endpoint_url,
     normalize_provider_slugs,
 )
-from tools.tool_registry import WorkspaceTools  # noqa: E402
-from tools.workflow_cli import (  # noqa: E402
+from tools.tool_registry import WorkspaceTools
+from tools.workflow_cli import (
     ROLE_TIERS,
-    add_batch_arguments,
     create_role_batch,
     log,
     resolve_reasoning_effort,
     resolve_role_models,
     role_config,
+    run_workflow,
     validate_batch_arguments,
+    workflow_parser,
 )
 
 
@@ -103,21 +100,17 @@ def resolve_api_providers(config, routes):
     return providers
 
 
-def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_batch_arguments(parser)
+def parse_args(argv=None, *, command=None):
+    parser = workflow_parser("api", __doc__, command)
     parser.add_argument("--base-url", help="Override the API base URL for all roles (default: OpenRouter)")
     parser.add_argument("--api-key-env", metavar="NAME", help="Override the API key environment variable for a single endpoint")
     parser.add_argument("--model", help="Override the configured model for all roles")
     parser.add_argument("--zdr", action="store_true", help="Request OpenRouter zero-data-retention routing")
-    parser.add_argument("--check-models", action="store_true", help="Only run the billable model capability checks")
     parser.add_argument("--max-tokens", type=int, help="Maximum output tokens per request (overrides api_max_tokens in config.yaml)")
     parser.add_argument("--request-timeout-sec", type=float,
                         help="Timeout per HTTP request in seconds (overrides api_request_timeout_sec in config.yaml)")
     options = parser.parse_args(argv)
     validate_batch_arguments(parser, options)
-    if not (options.check_models or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
-        parser.error("--goal is required for a batch")
     config = load_config(options.workspace)
     if options.max_tokens is None:
         options.max_tokens = config.get("api_max_tokens", 8192)
@@ -236,17 +229,8 @@ async def run_api(options):
         return {**result, "usage": usage}
 
 
-def main(argv=None):
-    options = parse_args(argv)
-    try:
-        result = asyncio.run(run_api(options))
-    except KeyboardInterrupt:
-        return 130
-    except (ValueError, RuntimeError, OSError) as exc:
-        print(f"AVGRS: {exc}", file=sys.stderr)
-        return 1
-    print(json.dumps(result, indent=2))
-    return int(result.get("rounds_completed") != result.get("rounds_requested"))
+def main(argv=None, *, command=None):
+    return run_workflow(run_api, parse_args(argv, command=command))
 
 
 if __name__ == "__main__":

@@ -526,7 +526,7 @@ class ResearchBatch:
 
         self.phase("Select Seeds")
         self.sweep_orphans(size)
-        remaining = size - len(self.resumed)
+        remaining = 0 if self.options.get("resume_only") else size - len(self.resumed)
         options = ["--batch-size", str(remaining)]
         if "ucb_c" in self.options:
             options += ["--ucb-c", str(self.options["ucb_c"])]

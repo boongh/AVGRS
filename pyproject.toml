@@ -1,11 +1,11 @@
 [project]
 name = "avgrs"
 version = "0.1.0"
-description = "Add your description here"
+description = "Verifier-gated continual learning research pipelines"
 readme = "README.md"
 authors = [{ name = "boongh", email = "boonsvj2016@gmail.com" }]
 requires-python = ">=3.14"
-dependencies = ["pytest"]
+dependencies = ["httpx>=0.27,<1", "pytest", "pyyaml", "ruff"]
 
 [project.scripts]
 avgrs = "avgrs:main"

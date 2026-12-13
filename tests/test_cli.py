@@ -1,0 +1,68 @@
+"""Dispatch the real command parsers without authentication or model calls."""
+
+import json
+import subprocess
+import sys
+from importlib import import_module
+from pathlib import Path
+
+import pytest
+
+from avgrs_workspace.tools import cli
+
+
+@pytest.mark.parametrize("backend", cli.BACKENDS)
+@pytest.mark.parametrize("command", ["run", "resume", "check", "synthesize"])
+def test_backend_dispatch(monkeypatch, capsys, command, backend):
+    module = import_module(f"avgrs_workspace.tools.{backend}_workflow")
+
+    async def simulate(options):
+        assert options.mode == "pipelined"
+        assert options.check_models == (command == "check" and backend == "api")
+        assert options.check_auth == (command == "check" and backend != "api")
+        assert options.resume_only == (command == "resume")
+        assert options.synthesis_only == (command == "synthesize")
+        assert options.goal == ("replay" if command == "run" else None)
+        if command == "synthesize" and backend == "api":
+            assert list(options.role_routes) == ["synthesizer"]
+        return {"backend": backend}
+
+    monkeypatch.setattr(module, f"run_{backend}", simulate)
+    args = ["--goal", "replay"] if command == "run" else []
+    assert cli.main([command, "--backend", backend, *args]) == 0
+    assert json.loads(capsys.readouterr().out) == {"backend": backend}
+
+
+@pytest.mark.parametrize("args", [
+    ["run", "--goal", "test"],
+    ["run", "--backend", "agy", "--backend", "api", "--goal", "test"],
+    ["run", "--backend", "codex", "--goal", "test", "--mode", "staged"],
+    ["run", "--backend", "agy"],
+    ["resume", "--backend", "api", "--rounds", "2"],
+    ["synthesize", "--backend", "codex", "--detach-benchmark"],
+])
+def test_reject_ambiguous_or_incompatible_invocations(args):
+    with pytest.raises(SystemExit) as error:
+        cli.main(args)
+    assert error.value.code == 2
+
+
+def test_watch_and_interrupted_round_exit_codes(monkeypatch):
+    from avgrs_workspace.tools import agy_workflow
+
+    async def simulate(options):
+        assert options.watch_synthesis and not options.synthesis_only
+        return {"rounds_completed": 1, "rounds_requested": 2}
+
+    monkeypatch.setattr(agy_workflow, "run_agy", simulate)
+    assert cli.main(["synthesize", "--watch", "--backend", "agy"]) == 1
+
+
+def test_workspace_script_and_read_only_status(tmp_path):
+    script = Path(cli.__file__)
+    result = subprocess.run(
+        [sys.executable, str(script), "status", "--workspace", str(tmp_path)],
+        cwd=tmp_path, capture_output=True, text=True, check=True,
+    )
+    assert json.loads(result.stdout)["database"]["health"] == "missing"
+    assert not list(tmp_path.iterdir())

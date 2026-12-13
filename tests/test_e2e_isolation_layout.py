@@ -184,12 +184,13 @@ def test_avgrs_workspace_directory_tree_complete() -> None:
         ".devcontainer/Dockerfile",
         ".agents/hooks.json",
         ".agents/rules/interface-lock.md",
-        ".agents/agents/orchestrator.md",
+        "tools/cli.py",
+        "tools/lifecycles/transitions.py",
         ".agents/agents/researcher.md",
         ".agents/agents/worker.md",
         ".agents/agents/verifier.md",
         ".agents/agents/synthesizer.md",
-        ".agents/workflows/run-research-batch.md",
+        "tools/agy_workflow.py",
         ".agents/workflows/status-report.md",
         ".agents/skills/avgrs-db/SKILL.md",
         ".agents/skills/avgrs-worktree/SKILL.md",
@@ -381,12 +382,10 @@ def test_agents_worker_shellless_and_hooks_bindings() -> None:
     assert "pre_tool_guard.py" not in worker_text and "html_fetch.py" not in worker_text
 
     for rel in (
-        "agents/orchestrator.md",
         "agents/researcher.md",
         "agents/verifier.md",
         "agents/synthesizer.md",
         "rules/interface-lock.md",
-        "workflows/run-research-batch.md",
         "workflows/status-report.md",
         "skills/avgrs-db/SKILL.md",
         "skills/avgrs-worktree/SKILL.md",

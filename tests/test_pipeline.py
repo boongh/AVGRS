@@ -176,7 +176,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("iteration 2/3", prompt)
             return {"approved": True, "reason": "fixed"}
 
-        result = await self.run_workflow(resume, batch_size=1, mode="pipelined", detach_benchmark=True)
+        result = await self.run_workflow(resume, batch_size=3, resume_only=True, detach_benchmark=True)
         self.assertEqual(calls, ["avgrs-worker", "avgrs-verifier"])
         self.assertEqual(result["experiments"], {"exp_0001": "QUEUED"})
         self.assertEqual(self.rows("SELECT COUNT(*) FROM synthesis_jobs"), [(1,)])
@@ -1603,6 +1603,11 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_b["removed_links"], [unshared_lit])
         self.assertEqual(res_b["deleted_literature"], [unshared_lit])
         self.assertEqual(self.rows(f"SELECT 1 FROM literature WHERE lit_id='{unshared_lit}'"), [])
+
+    async def test_resume_only_does_not_fill_spare_slots(self):
+        result = await self.run_workflow(None, resume_only=True)
+        self.assertEqual(result, {"experiments": {}, "deferred": {}, "issues": {}})
+        self.assertEqual(self.agent_calls, [])
 
     async def test_retired_mode_is_rejected_before_startup(self):
         with self.assertRaisesRegex(ValueError, "pipelined"):

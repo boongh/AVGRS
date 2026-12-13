@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import json
 import sys
 import tempfile
 from copy import copy
 from pathlib import Path
 
-TOOL_ROOT = str(Path(__file__).resolve().parent.parent)
-if TOOL_ROOT not in sys.path:
-    sys.path.insert(0, TOOL_ROOT)
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._common import load_config  # noqa: E402
-from tools.agent_loop import (  # noqa: E402
+from tools._common import load_config
+from tools.agent_loop import (
     WORKER_SCHEMA,
     AgentLoop,
     apply_worker_files,
@@ -23,14 +19,15 @@ from tools.agent_loop import (  # noqa: E402
     strict_schema,
     validate_answer,
 )
-from tools.codex_app_server import CodexAppServer, CodexError  # noqa: E402
-from tools.tool_registry import WorkspaceTools  # noqa: E402
-from tools.workflow_cli import (  # noqa: E402
-    add_batch_arguments,
+from tools.codex_app_server import CodexAppServer, CodexError
+from tools.tool_registry import WorkspaceTools
+from tools.workflow_cli import (
     create_role_batch,
     resolve_reasoning_effort,
     resolve_role_models,
+    run_workflow,
     validate_batch_arguments,
+    workflow_parser,
 )
 
 __all__ = [
@@ -68,16 +65,12 @@ class CodexAgentLoop(AgentLoop):
         )
 
 
-def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_batch_arguments(parser)
+def parse_args(argv=None, *, command=None):
+    parser = workflow_parser("codex", __doc__, command)
     parser.add_argument("--model", help="Override the configured Codex model for all roles")
     parser.add_argument("--codex-bin", default="codex", help="Codex CLI executable")
-    parser.add_argument("--check-auth", action="store_true", help="Verify ChatGPT login without a batch")
     options = parser.parse_args(argv)
     validate_batch_arguments(parser, options)
-    if not (options.check_auth or options.synthesis_only or options.watch_synthesis or (options.goal or "").strip()):
-        parser.error("--goal is required for a batch")
     return options
 
 
@@ -107,17 +100,8 @@ async def run_codex(options):
             return await batch.run()
 
 
-def main(argv=None):
-    options = parse_args(argv)
-    try:
-        result = asyncio.run(run_codex(options))
-    except KeyboardInterrupt:
-        return 130
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(f"AVGRS: {exc}", file=sys.stderr)
-        return 1
-    print(json.dumps(result, indent=2))
-    return int(result.get("rounds_completed") != result.get("rounds_requested"))
+def main(argv=None, *, command=None):
+    return run_workflow(run_codex, parse_args(argv, command=command))
 
 
 if __name__ == "__main__":
