@@ -39,7 +39,7 @@ for line in sys.stdin:
         if thread_tools[run] == 'read_review_source':
             assert json.loads(content)['text'] == '3: pinned source'
         else:
-            assert content == 'matched records'
+            assert json.loads(content) == 'matched records'
         send(method='item/completed', params={'threadId': run, 'turnId': run,
              'item': {'type': 'agentMessage', 'text': '{"answer": "ok"}'}})
         send(method='turn/completed', params={'threadId': run,
@@ -60,7 +60,7 @@ for line in sys.stdin:
         assert params['environments'] == []
         next_thread += 1
         names = [tool['name'] for tool in params['dynamicTools']]
-        assert names in (['search_experiments'], ['read_review_source'])
+        assert names in (['search_experiments', 'read_tool_page'], ['read_review_source', 'read_tool_page'])
         thread_tools[str(next_thread)] = names[0]
         send(id=call, result={'thread': {'id': str(next_thread)}, 'reasoningEffort': 'low'})
     elif method == 'turn/start':

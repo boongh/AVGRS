@@ -14,8 +14,8 @@ from ._common import AgentError as CodexError
 from .agent_limits import FINAL_ANSWER, AgentBudget, tool_instructions
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import count, current_recorder
+from .tool_pages import OUTPUT_NOTICE, PAGE_NAME, PAGE_TOOL
 
-MAX_TOOL_OUTPUT_CHARS = 48_000
 READ_ONLY_PROFILE = "avgrs_read_only"
 
 
@@ -115,6 +115,8 @@ def _build_dynamic_tools(
         })
     elif verifier:
         tools.append(READ_REVIEW_SOURCE)
+    if tools:
+        tools.append(PAGE_TOOL)
     return tools
 
 
@@ -180,7 +182,7 @@ def _validate_codex_tool_args(tool_name, arguments):
         cleaned = {"urls": cleaned_urls, "max_chars": None}
         if "max_chars" in arguments:
             max_chars = arguments["max_chars"]
-            if type(max_chars) is not int or not 500 <= max_chars <= 100_000:
+            if type(max_chars) is not int or not 500 <= max_chars <= 5 * 1024 * 1024:
                 return None
             cleaned["max_chars"] = max_chars
         return cleaned
@@ -395,12 +397,12 @@ class CodexAppServer:
         if allowed_tools is None and thread_id in self.search_threads:
             allowed_tools = {"search_experiments"}
         if not allowed_tools or tool_name not in allowed_tools:
-            return False, "Tool or arguments are unavailable to this role."
+            return False, json.dumps({"error": "Tool or arguments are unavailable to this role."})
 
         budget = self.budgets.get(thread_id)
         if budget:
             if thread_id not in self.turn_events:
-                return False, "Tool call outside an active turn."
+                return False, json.dumps({"error": "Tool call outside an active turn."})
             if not budget.take_call():
                 if budget.exhausted:
                     # Give the model one reply to recover, then stop repeated tool-only replies.
@@ -408,18 +410,21 @@ class CodexAppServer:
                     if thread_id in self.denied_replies and self.denied_replies[thread_id] != total:
                         self.turn_events[thread_id].put_nowait(("budget/exceeded", params))
                     self.denied_replies[thread_id] = total
-                    return False, FINAL_ANSWER
-                return False, "Per-reply tool budget reached. Retry only if needed."
+                    return False, OUTPUT_NOTICE if not budget.pages.remaining else json.dumps({"error": FINAL_ANSWER})
+                return False, json.dumps({"error": "Per-reply tool budget reached. Retry only if needed."})
 
+        if budget is None:
+            return False, json.dumps({"error": "No active tool budget."})
+        notice = FINAL_ANSWER if budget.exhausted else None
+        if tool_name == PAGE_NAME:
+            return True, budget.pages.read(params.get("arguments"), notice=notice)
         if tool_name == READ_REVIEW_SOURCE["name"] and (source := self.review_sources.get(thread_id)):
             payload = await asyncio.to_thread(source.lookup, params.get("arguments"))
-            if budget and budget.exhausted:
-                payload = {**payload, "notice": FINAL_ANSWER}
-            return "error" not in payload, json.dumps(payload, ensure_ascii=False)
+            return "error" not in payload, budget.pages.render(payload, notice=notice)
 
         cleaned = _validate_codex_tool_args(tool_name, params.get("arguments"))
         if cleaned is None:
-            return False, "Tool or arguments are unavailable to this role."
+            return False, json.dumps({"error": "Tool or arguments are unavailable to this role."})
 
         try:
             if tool_name == "search_experiments":
@@ -445,19 +450,13 @@ class CodexAppServer:
                     max_chars=cleaned["max_chars"],
                 )
             else:
-                return False, "Tool or arguments are unavailable to this role."
+                return False, json.dumps({"error": "Tool or arguments are unavailable to this role."})
         except Exception:
             if tool_name == "search_experiments":
-                return False, "The local experiment search failed."
-            return False, f"The {tool_name} tool failed."
+                return False, json.dumps({"error": "The local experiment search failed."})
+            return False, json.dumps({"error": f"The {tool_name} tool failed."})
 
-        if not isinstance(payload, str):
-            payload = json.dumps(payload)
-        if len(payload) > MAX_TOOL_OUTPUT_CHARS:
-            payload = payload[:MAX_TOOL_OUTPUT_CHARS] + "\n[Tool output truncated.]"
-        if budget and budget.exhausted:
-            payload += f"\n\n[AVGRS] {FINAL_ANSWER}"
-        return True, payload
+        return True, budget.pages.render(payload, notice=notice)
 
     async def handle_server_request(self, message):
         params = message.get("params", {})

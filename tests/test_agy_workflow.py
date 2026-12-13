@@ -34,7 +34,7 @@ assert "mcp_avgrs_fetch_html_pages" not in frontmatter
 assert "mcp_avgrs_fetch_html_pages" in body
 assert "search_experiments" not in body
 config = json.loads(Path(".agents/mcp_config.json").read_text())
-assert config["mcpServers"]["avgrs"]["enabledTools"] == ["fetch_html_pages"]
+assert config["mcpServers"]["avgrs"]["enabledTools"] == ["fetch_html_pages", "read_tool_page"]
 turn = 0
 effort_set = False
 effort_config = {"id": "thinking", "category": "thought_level", "type": "select", "currentValue": "low",
@@ -48,7 +48,7 @@ for line in sys.stdin:
     elif method == "session/new":
         servers = message["params"]["mcpServers"]
         assert len(servers) == 1 and servers[0]["name"] == "avgrs"
-        assert servers[0]["args"][-1] == "worker" and servers[0]["env"] == []
+        assert servers[0]["args"][-2] == "worker" and servers[0]["env"] == []
         result = {"sessionId": "worker-thread", "models": {
             "currentModelId": "default", "availableModels": [{"modelId": "test-model", "name": "Test Model"}],
         }, "configOptions": [effort_config]}
@@ -211,6 +211,9 @@ class AntigravityWorkflowTests(unittest.IsolatedAsyncioTestCase):
         server = AgyAcp("fake-agy", Path("."), Path("."))
         fake = FakeSession()
         server.sessions["t1"] = (fake, True)
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        server.review_scopes["t1"] = Path(scratch.name) / "turn.json"
         schema = {
             "type": "object",
             "properties": {"a": {"type": "string"}, "b": {"type": "string"}},

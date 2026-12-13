@@ -37,6 +37,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "max_worker_attempts": 5,
     "max_source_file_bytes": 100_000,
     "max_repo_bytes": 200_000,
+    "max_tool_output_chars": 128_000,
+    "max_tool_output_chars_per_turn": {"researcher": 512_000, "worker": 256_000, "verifier": 256_000, "synthesizer": 0},
     "max_diff_bytes": 500_000,
     "max_telemetry_bytes": 150_000,
     "max_error_log_bytes": 150_000,
@@ -167,7 +169,8 @@ def load_config(
             loaded = yaml.safe_load(raw_text) if yaml is not None else _parse_yaml_fallback(raw_text)
             if isinstance(loaded, dict):
                 for key, value in loaded.items():
-                    if key in ("max_agent_turns", "max_tool_rounds", "max_tools_per_round", "max_tool_calls"):
+                    if key in ("max_agent_turns", "max_tool_rounds", "max_tools_per_round", "max_tool_calls",
+                               "max_tool_output_chars_per_turn"):
                         if not isinstance(value, dict):
                             raise ValueError(f"config.yaml: {key} must be a role mapping")
                         minimum = 1 if key == "max_agent_turns" else 0
@@ -184,7 +187,7 @@ def load_config(
                         cfg[key] = value
             break
 
-    for key in ("max_source_file_bytes", "max_repo_bytes", "max_diff_bytes", "max_hypothesis_bytes",
+    for key in ("max_tool_output_chars", "max_source_file_bytes", "max_repo_bytes", "max_diff_bytes", "max_hypothesis_bytes",
                 "max_hypothesis_attempts", "max_telemetry_bytes", "max_error_log_bytes"):
         if type(cfg[key]) is not int or cfg[key] < 1:
             raise ValueError(f"config.yaml: {key} must be a positive integer")

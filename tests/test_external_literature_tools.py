@@ -1036,21 +1036,21 @@ for line in sys.stdin:
         meta = pending.pop(f'meta-{thread}')
         if mode == 'researcher':
             assert meta['web_search'] == 'cached'
-            assert meta['tools'] == ['search_experiments', 'search_external_literature', 'fetch_html_pages']
+            assert meta['tools'] == ['search_experiments', 'search_external_literature', 'fetch_html_pages', 'read_tool_page']
             rid = 'ext-' + thread
             pending[rid] = thread
             send(id=rid, method='item/tool/call', params={'threadId': thread,
                  'tool': 'search_external_literature', 'arguments': {'query': 'replay', 'sources': ['arxiv'], 'limit': 3}})
         elif mode == 'worker_ok':
             assert meta['web_search'] == 'disabled'
-            assert meta['tools'] == ['fetch_html_pages']
+            assert meta['tools'] == ['fetch_html_pages', 'read_tool_page']
             rid = 'html-' + thread
             pending[rid] = thread
             send(id=rid, method='item/tool/call', params={'threadId': thread,
                  'tool': 'fetch_html_pages', 'arguments': {'urls': ['https://pytorch.org/docs/stable/nn.html']}})
         elif mode == 'worker_disallowed':
             assert meta['web_search'] == 'disabled'
-            assert meta['tools'] == ['fetch_html_pages']
+            assert meta['tools'] == ['fetch_html_pages', 'read_tool_page']
             rid = 'bad-' + thread
             pending[rid] = thread
             send(id=rid, method='item/tool/call', params={'threadId': thread,
@@ -1157,9 +1157,9 @@ class HarnessWiringTests(unittest.IsolatedAsyncioTestCase):
 
                     self.assertEqual(
                         server.thread_tools[t_res],
-                        {"search_experiments", "search_external_literature", "fetch_html_pages"},
+                        {"search_experiments", "search_external_literature", "fetch_html_pages", "read_tool_page"},
                     )
-                    self.assertEqual(server.thread_tools[t_wrk1], {"fetch_html_pages"})
+                    self.assertEqual(server.thread_tools[t_wrk1], {"fetch_html_pages", "read_tool_page"})
                     self.assertEqual(server.thread_tools[t_ver], set())
 
                     res_out, wrk1_out, wrk2_out, ver_out = await asyncio.wait_for(
@@ -1191,17 +1191,7 @@ class HarnessWiringTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-        # Verify payload truncation helper directly.
-        with patch.object(server, "fetch_html", fetch_html):
-            server.thread_tools["t-trunc"] = {"fetch_html_pages"}
-            ok, text = await server._dispatch_tool_call({
-                "threadId": "t-trunc",
-                "tool": "fetch_html_pages",
-                "arguments": {"urls": ["https://example.org"]},
-            })
-            self.assertTrue(ok)
-            self.assertTrue(text.endswith("[Tool output truncated.]"))
-            self.assertLessEqual(len(text), codex_app_server.MAX_TOOL_OUTPUT_CHARS + 32)
+        self.assertIn("X" * 30, wrk1_out["fetched"])
 
 
 class ApiChatTests(unittest.IsolatedAsyncioTestCase):
@@ -1255,7 +1245,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                 },
             ]
         }
-        parsed = api_chat.read_tool_calls(valid_msg, {"search_external_literature", "fetch_html_pages"})
+        parsed = api_chat.read_tool_calls(valid_msg, {"search_external_literature", "fetch_html_pages", "read_tool_page"})
         self.assertEqual(
             parsed,
             {
@@ -1345,7 +1335,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                     }],
                 })
 
-            if tools == [api_chat.FETCH_HTML_TOOL]:
+            if tools == [api_chat.FETCH_HTML_TOOL, api_chat.PAGE_FUNCTION]:
                 assert body["response_format"]["type"] == "json_schema"
                 if (
                     any(m["role"] == "tool" for m in messages)
@@ -1408,9 +1398,9 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(
                 [t["function"]["name"] for t in chat.threads[t_res].tools],
-                ["search_experiments", "search_external_literature", "fetch_html_pages"],
+                ["search_experiments", "search_external_literature", "fetch_html_pages", "read_tool_page"],
             )
-            self.assertEqual([t["function"]["name"] for t in chat.threads[t_wrk].tools], ["fetch_html_pages"])
+            self.assertEqual([t["function"]["name"] for t in chat.threads[t_wrk].tools], ["fetch_html_pages", "read_tool_page"])
             self.assertEqual(chat.threads[t_ver].tools, ())
 
             await chat.run_turn(t_res, "Propose", schema)
@@ -1422,19 +1412,19 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(html_calls, [(["https://pytorch.org/docs/stable/nn.html"], 2000)])
         worker_requests = [
             r for r in requests
-            if r.get("tools") == [api_chat.FETCH_HTML_TOOL]
+            if r.get("tools") == [api_chat.FETCH_HTML_TOOL, api_chat.PAGE_FUNCTION]
             and r["messages"][0]["role"] == "system"
         ]
         self.assertEqual(len(worker_requests), 3)
         first, follow_up, skipped = [r["messages"] for r in worker_requests]
         self.assertEqual(first[0]["role"], "system")
-        self.assertTrue(first[0]["content"].startswith("W Available tools: fetch_html_pages."))
+        self.assertTrue(first[0]["content"].startswith("W Available tools: fetch_html_pages, read_tool_page."))
         self.assertIn("non-PDF", first[0]["content"])
         self.assertEqual(first[1:], [{"role": "user", "content": "Implement with docs"}])
         self.assertEqual(follow_up[:2], first)
         self.assertEqual(len(follow_up), 4)
         self.assertEqual(follow_up[2]["tool_calls"][0]["id"], "doc-1")
-        self.assertEqual(follow_up[3], {"role": "tool", "tool_call_id": "doc-1", "content": '{"count": 1}'})
+        self.assertEqual(follow_up[3], {"role": "tool", "tool_call_id": "doc-1", "content": '{"count":1}'})
         self.assertEqual(skipped, [first[0], {"role": "user", "content": "skip-docs"}])
 
     async def test_api_workflow_wires_external_search_and_fetch_html(self) -> None:

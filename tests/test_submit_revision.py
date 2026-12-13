@@ -152,7 +152,7 @@ def test_parent_review_is_separate_from_cumulative_export(tmp_path, candidate):
     assert "error" in source.lookup({"revision": parent["commit_hash"], **args})
     assert "error" in source.lookup({"revision": "seed", "path": "src/../.git/config"})
     assert "error" in source.lookup({"revision": "seed", "path": ".git/config"})
-    assert "error" in source.lookup({"revision": "seed", **args, "end_line": 1000})
+    assert source.lookup({"revision": "seed", **args, "end_line": 1000})["text"] == "1: value = 2"
 
 
 def test_antigravity_verifier_mcp_uses_only_the_bound_source(tmp_path, candidate):
@@ -178,7 +178,7 @@ def test_antigravity_verifier_mcp_uses_only_the_bound_source(tmp_path, candidate
         input="\n".join(map(json.dumps, requests)) + "\n", text=True, check=True, capture_output=True,
     )
     tools, lookup, denied = [json.loads(line)["result"] for line in response.stdout.splitlines()]
-    assert [tool["name"] for tool in tools["tools"]] == ["read_review_source"]
+    assert [tool["name"] for tool in tools["tools"]] == ["read_review_source", "read_tool_page"]
     assert json.loads(lookup["content"][0]["text"])["text"] == "1: value = 2"
     assert denied["isError"]
 

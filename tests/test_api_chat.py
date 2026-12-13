@@ -259,7 +259,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"approved": True})
         worker_probe, research_probe, verifier_probe, *worker_turns = requests
         self.assertEqual(worker_probe["tool_choice"], "none")
-        self.assertEqual(len(worker_probe["tools"]), 1)
+        self.assertEqual(len(worker_probe["tools"]), 2)
         self.assertEqual(research_probe["tool_choice"], "none")
         self.assertTrue(research_probe["tools"])
         self.assertNotIn("tool_choice", verifier_probe)

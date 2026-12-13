@@ -51,6 +51,14 @@ max_tool_calls:
     verifier: 999999
     synthesizer: 0
 
+# Serialized AVGRS evidence characters, including page metadata. Each page uses a tool call.
+max_tool_output_chars: 128000
+max_tool_output_chars_per_turn:
+    researcher: 512000
+    worker: 256000
+    verifier: 256000
+    synthesizer: 0
+
 heartbeat_ttl_sec: 120
 vram_cap_fraction: 0.25
 min_steps_per_sec: 1.0

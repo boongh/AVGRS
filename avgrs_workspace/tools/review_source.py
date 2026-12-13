@@ -7,8 +7,6 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-MAX_LINES = 120
-MAX_EXCERPT_CHARS = 12_000
 MAX_BLOB_BYTES = 2_000_000
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 READ_REVIEW_SOURCE = {
@@ -59,11 +57,9 @@ class ReviewSource:
         commit = self.candidate if revision == "candidate" else self.seed
         if not COMMIT_SHA.fullmatch(commit):
             raise ValueError("Review source requires a pinned commit.")
-        if end_line is None and type(start_line) is int:
-            end_line = start_line + MAX_LINES - 1
-        if (type(start_line) is not int or type(end_line) is not int
-                or not 1 <= start_line <= end_line < start_line + MAX_LINES):
-            raise ValueError(f"Request a positive, inclusive range of at most {MAX_LINES} lines.")
+        if (type(start_line) is not int or start_line < 1
+                or end_line is not None and (type(end_line) is not int or end_line < start_line)):
+            raise ValueError("Request a positive, inclusive line range.")
         if path is not None:
             if not isinstance(path, str) or len(path) > 1024 or any(
                 ord(char) < 32 or char == "\\" for char in path
@@ -96,15 +92,7 @@ class ReviewSource:
                 raise ValueError("The selected source file is binary.")
             lines = blob.removesuffix(b"\n").decode("utf-8", errors="replace").split("\n") if blob else []
 
-        excerpt = []
-        chars = 0
-        for number, line in enumerate(lines[start_line - 1:end_line], start_line):
-            if excerpt and chars + len(line) > MAX_EXCERPT_CHARS:
-                break
-            if len(line) > MAX_EXCERPT_CHARS:
-                line = line[:MAX_EXCERPT_CHARS] + " [line truncated]"
-            excerpt.append(f"{number}: {line}")
-            chars += len(line)
+        excerpt = [f"{number}: {line}" for number, line in enumerate(lines[start_line - 1:end_line], start_line)]
         next_line = start_line + len(excerpt)
         return {
             "revision": revision, "commit": commit, "path": path, "total_lines": len(lines),

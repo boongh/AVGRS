@@ -17,12 +17,15 @@ import httpx
 from .agent_limits import FINAL_ANSWER, AgentBudget, tool_instructions
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import current_recorder
+from .tool_pages import OUTPUT_NOTICE, PAGE_NAME, PAGE_TOOL
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_TOOL_CALLS_PER_REPLY = 32
-MAX_SEARCH_CHARS = 16_000
-MAX_TOOL_CHARS = 100_000
+PAGE_FUNCTION = {
+    "type": "function",
+    "function": {"name": PAGE_NAME, "description": PAGE_TOOL["description"], "parameters": PAGE_TOOL["inputSchema"]},
+}
 HTTP_ERRORS = {
     400: "check the model's support for the requested parameters and context size",
     401: "check the configured API key",
@@ -267,11 +270,11 @@ def _validate_tool_arguments(name, args):
         cleaned = {"urls": cleaned_urls}
         if "max_chars" in args:
             max_chars = args["max_chars"]
-            if type(max_chars) is not int or not 500 <= max_chars <= 100_000:
-                raise ValueError("max_chars must be an integer between 500 and 100000")
+            if type(max_chars) is not int or not 500 <= max_chars <= 5 * 1024 * 1024:
+                raise ValueError("max_chars must be an integer between 500 and 5242880")
             cleaned["max_chars"] = max_chars
         return cleaned
-    if name == READ_REVIEW_SOURCE["name"]:
+    if name in {PAGE_NAME, READ_REVIEW_SOURCE["name"]}:
         return args  # The scoped source lookup validates arguments and returns actionable errors.
     raise ValueError(f"Unknown tool: {name}")
 
@@ -423,11 +426,11 @@ class ApiChat:
                 tools.append(EXTERNAL_SEARCH_TOOL)
             if self.fetch_html is not None:
                 tools.append(FETCH_HTML_TOOL)
-            return tuple(tools)
+            return (*tools, PAGE_FUNCTION)
         if worker:
-            return (FETCH_HTML_TOOL,) if self.fetch_html is not None else ()
+            return (FETCH_HTML_TOOL, PAGE_FUNCTION) if self.fetch_html is not None else ()
         if verifier:
-            return (REVIEW_SOURCE_TOOL,)
+            return (REVIEW_SOURCE_TOOL, PAGE_FUNCTION)
         return ()
 
     async def start_thread(
@@ -619,7 +622,6 @@ class ApiChat:
                 result = await asyncio.to_thread(self.search, args["query"])
             except (OSError, RuntimeError, ValueError):
                 result = "Local experiment search failed."
-            limit = MAX_SEARCH_CHARS
             entry = {"query": args["query"]}
         elif name == "get_literature_context":
             try:
@@ -631,7 +633,6 @@ class ApiChat:
                 )
             except (OSError, RuntimeError, ValueError):
                 result = "Local literature graph lookup failed."
-            limit = MAX_SEARCH_CHARS
             entry = {"tool": name, "lit_id": args["lit_id"]}
         elif name == "search_external_literature":
             try:
@@ -643,7 +644,6 @@ class ApiChat:
                 )
             except (OSError, RuntimeError, ValueError):
                 result = "External literature search failed."
-            limit = MAX_TOOL_CHARS
             entry = {"tool": name, "query": args["query"]}
         elif name == "fetch_html_pages":
             try:
@@ -654,16 +654,10 @@ class ApiChat:
                 )
             except (OSError, RuntimeError, ValueError):
                 result = "HTML page fetch failed."
-            limit = MAX_TOOL_CHARS
             entry = {"tool": name, "urls": args["urls"]}
         else:
             raise ApiError(f"Unsupported tool: {name}")
 
-        if not isinstance(result, str):
-            result = json.dumps(result)
-        if len(result) > limit:
-            result = result[:limit] + "\n[Search results truncated.]"
-        entry["result"] = result
         return result, entry
 
     async def _append_tool_results(
@@ -675,23 +669,22 @@ class ApiChat:
         budget.next_reply()
         for ident, (name, args) in calls.items():
             if budget.take_call():
-                if name == READ_REVIEW_SOURCE["name"] and review_source is not None:
+                notice = FINAL_ANSWER if budget.exhausted else None
+                if name == PAGE_NAME:
+                    result = budget.pages.read(args, notice=notice)
+                elif name == READ_REVIEW_SOURCE["name"] and review_source is not None:
                     source = await asyncio.to_thread(review_source.lookup, args)
-                    result = json.dumps(source, ensure_ascii=False)
+                    result = budget.pages.render(source, notice=notice)
                 else:
-                    result, entry = await self._run_tool(name, args)
-                    evidence.append(entry)
+                    payload, entry = await self._run_tool(name, args)
+                    result = budget.pages.render(payload, notice=notice)
+                    evidence.append({**entry, "result": result})
+            elif not budget.pages.remaining:
+                result = OUTPUT_NOTICE
             else:
-                result = json.dumps(
-                    {
-                        "error": "Per-reply tool budget reached. Retry this call only if needed."
-                    }
-                )
+                reason = FINAL_ANSWER if budget.exhausted else "Per-reply tool budget reached. Retry only if needed."
+                result = json.dumps({"error": reason})
             messages.append({"role": "tool", "tool_call_id": ident, "content": result})
-        if budget.exhausted:
-            # Attach the budget notice to the final tool response instead of adding a new user turn,
-            # so thinking models (e.g. Gemini) keep prior thought signatures and KV-cache intact.
-            messages[-1]["content"] += f"\n\n[AVGRS] {FINAL_ANSWER}"
         return evidence
 
     async def _structured(
@@ -734,6 +727,8 @@ class ApiChat:
             ):
                 break
             if budget.exhausted:
+                if not budget.pages.remaining:
+                    await self._append_tool_results(messages, reply, allowed_names, budget=budget)
                 # Model ignored the budget nudge; enforce termination with tool_choice="none".
                 reply = await self._completion(
                     model,
@@ -855,9 +850,9 @@ class ApiChat:
         elif researcher:
             tools = self._tools_for_role(researcher=True)
         elif worker:
-            tools = (FETCH_HTML_TOOL,)
+            tools = (FETCH_HTML_TOOL, PAGE_FUNCTION)
         elif verifier:
-            tools = (REVIEW_SOURCE_TOOL,)
+            tools = (REVIEW_SOURCE_TOOL, PAGE_FUNCTION)
         else:
             tools = ()
         _, answer = await self._structured(

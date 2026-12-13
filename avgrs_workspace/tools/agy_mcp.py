@@ -11,12 +11,14 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools._common import load_config
+from tools.agent_limits import AgentBudget
 from tools.codex_app_server import (
-    MAX_TOOL_OUTPUT_CHARS,
     _build_dynamic_tools,
     _validate_codex_tool_args,
 )
 from tools.review_source import READ_REVIEW_SOURCE, ReviewSource
+from tools.tool_pages import OUTPUT_NOTICE, PAGE_NAME
 
 TOOL_SCRIPT = {
     "search_experiments": "db_cli",
@@ -76,11 +78,13 @@ def run_tool(root, name, arguments):
     )
     if completed.returncode:
         raise ValueError((completed.stderr or "Evidence tool failed").strip()[:2000])
-    return completed.stdout[:MAX_TOOL_OUTPUT_CHARS]
+    return completed.stdout
 
 
 def serve(root, role, review_scope=None):
-    tools = role_tools(role)
+    budget = AgentBudget.for_role(load_config(root), "synthesizer" if role == "analysis" else role)
+    turn = None
+    tools = role_tools(role) if budget.pages.remaining else []
     allowed = {tool["name"] for tool in tools}
     for line in sys.stdin.buffer:
         try:
@@ -109,20 +113,32 @@ def serve(root, role, review_scope=None):
             try:
                 if not isinstance(name, str) or name not in allowed:
                     raise ValueError("Tool or arguments are outside the role's evidence scope")
-                if name == READ_REVIEW_SOURCE["name"] and review_scope is not None:
-                    scope = json.loads(review_scope.read_text(encoding="utf-8"))
-                    payload = ReviewSource(Path(scope["repo"]), scope["candidate"], scope["seed"]).lookup(args)
-                    result = {
-                        "isError": "error" in payload,
-                        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
-                    }
+                scope = json.loads(review_scope.read_text(encoding="utf-8")) if review_scope else {}
+                if turn != scope.get("turn"):
+                    turn = scope.get("turn")
+                    budget.pages.reset()
+                    budget.calls = 0
+                if scope.get("disabled") or not budget.pages.remaining:
+                    text = OUTPUT_NOTICE
+                elif budget.calls >= budget.max_calls:
+                    text = json.dumps({"error": "Tool lookup budget reached. Return the final answer."})
                 else:
-                    cleaned = _validate_codex_tool_args(name, args)
-                    if cleaned is None:
-                        raise ValueError("Tool or arguments are outside the role's evidence scope")
-                    result = {"content": [{"type": "text", "text": run_tool(root, name, cleaned)}]}
-            except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
-                result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+                    budget.calls += 1
+                    if name == PAGE_NAME:
+                        text = budget.pages.read(args)
+                    elif name == READ_REVIEW_SOURCE["name"] and review_scope is not None:
+                        payload = ReviewSource(Path(scope["repo"]), scope["candidate"], scope["seed"]).lookup(args)
+                        text = budget.pages.render(payload)
+                    else:
+                        cleaned = _validate_codex_tool_args(name, args)
+                        if cleaned is None:
+                            raise ValueError("Tool or arguments are outside the role's evidence scope")
+                        text = budget.pages.render(run_tool(root, name, cleaned))
+                result = {"content": [{"type": "text", "text": text}]}
+                if text.startswith("{") and "error" in json.loads(text):
+                    result["isError"] = True
+            except (ValueError, OSError, KeyError, subprocess.TimeoutExpired) as exc:
+                result = {"isError": True, "content": [{"type": "text", "text": json.dumps({"error": str(exc)})}]}
             response["result"] = result
         else:
             response["error"] = {"code": -32601, "message": "Unsupported method"}

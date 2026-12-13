@@ -55,7 +55,7 @@ def provider_reply(payload, mode):
             "search_experiments",
             "get_literature_context",
             "search_external_literature",
-            "fetch_html_pages",
+            "fetch_html_pages", "read_tool_page",
         }
         slot = json.loads(re.search(r"^Assigned slot: (.+)$", transcript, re.MULTILINE)[1])
         title = "Memory replay" if slot["slot_index"] == 1 else "Gradient projection"
@@ -66,7 +66,7 @@ def provider_reply(payload, mode):
             "lit_ids": [], "new_literature": [], "literature_links": [], "mechanism_tags": [],
         }
     elif "files" in fields:
-        assert tool_names == {"fetch_html_pages"}
+        assert tool_names == {"fetch_html_pages", "read_tool_page"}
         ids = set(re.findall(r"\[AVGRS_EXP_ID: (exp_\d+)\]", transcript))
         assert len(ids) == 1, "worker conversations must be isolated"
         first = ids == {"exp_0001"}
@@ -76,7 +76,7 @@ def provider_reply(payload, mode):
         answer = {"summary": "Candidate edit", "files": [{"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": source}]}
     elif "approved" in fields:
         assert "+    value = " in transcript
-        assert tool_names == {"read_review_source"}
+        assert tool_names == {"read_review_source", "read_tool_page"}
         first = "exp_0001" in transcript
         if first:
             if messages[-1]["role"] != "tool":
@@ -247,16 +247,16 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         "search_experiments",
         "get_literature_context",
         "search_external_literature",
-        "fetch_html_pages",
+        "fetch_html_pages", "read_tool_page",
     ]
     for idx in range(3):
         assert [tool["function"]["name"] for tool in requests[idx]["tools"]] == researcher_tool_names
         assert requests[idx]["response_format"]["type"] == "json_schema"
     assert requests[2]["tool_choice"] == "none"
-    assert [tool["function"]["name"] for tool in requests[3]["tools"]] == ["fetch_html_pages"]
+    assert [tool["function"]["name"] for tool in requests[3]["tools"]] == ["fetch_html_pages", "read_tool_page"]
     assert requests[3]["response_format"]["type"] == "json_schema"
     assert requests[3]["tool_choice"] == "none"
-    assert [tool["function"]["name"] for tool in requests[4]["tools"]] == ["read_review_source"]
+    assert [tool["function"]["name"] for tool in requests[4]["tools"]] == ["read_review_source", "read_tool_page"]
     assert requests[4]["tool_choice"] == "none"
     assert requests[4]["response_format"]["type"] == "json_schema"
     assert "tools" not in requests[5]
@@ -277,7 +277,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         for message in request["messages"]:
             if message["role"] in {"system", "user"}:
                 assert not re.search(r"\bfinish\b|python3 tools/|run_command", message["content"])
-        assert (tools == {"fetch_html_pages"}) == worker
+        assert (tools == {"fetch_html_pages", "read_tool_page"}) == worker
         assert (tools == set(researcher_tool_names)) == researcher
         if mixed:
             role = ("worker" if worker else "verifier" if "approved" in properties else
