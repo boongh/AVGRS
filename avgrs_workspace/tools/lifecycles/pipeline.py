@@ -1,10 +1,31 @@
 """Drive one bounded slot. Each action returns an outcome from transitions.py."""
 
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
+
 from . import benchmark, implementation, research, synthesis
+from .contracts import Record
 from .transitions import BENCHMARK, IMPLEMENTATION, RESEARCH
 
+if TYPE_CHECKING:
+    from ..research_batch import ResearchBatch
 
-async def run_slot(batch, slot, registration, propose, poll_sec, timeout_sec):
+
+async def run_slot(
+    batch: ResearchBatch,
+    slot: Record,
+    registration: Record,
+    propose: Callable[[Record], Awaitable[tuple[Record, Record | None]]],
+    poll_sec: float,
+    timeout_sec: float,
+) -> str:
+    """Drive one selected slot to finished, skipped or deferred.
+
+    The proposal callback receives a seed slot and returns the slot and its proposal.
+    Registration indexes are shared across this round. Poll and timeout values are seconds.
+    """
     exp_id = None
     try:
         state = "select"
@@ -56,7 +77,8 @@ async def run_slot(batch, slot, registration, propose, poll_sec, timeout_sec):
         return "deferred"
 
 
-async def prepare_candidate(batch, exp_id, state):
+async def prepare_candidate(batch: ResearchBatch, exp_id: str, state: str) -> tuple[str, str | None]:
+    """Run worker and verifier actions from state. Return the next state and the approved commit, if any."""
     resume = batch.resumed.get(exp_id, {})
     revision = resume.get("revision")
     iteration = resume.get("iteration", 1)

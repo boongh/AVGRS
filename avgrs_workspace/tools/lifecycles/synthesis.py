@@ -1,10 +1,19 @@
 """Publish results and clean up, with renewable leases for submitted jobs."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 from contextlib import suppress
+from typing import TYPE_CHECKING, Any
 
-from .contracts import EVIDENCE_GUIDANCE, SYNTH_SCHEMA, evidence_failure
+from .contracts import (
+    EVIDENCE_GUIDANCE,
+    SYNTH_SCHEMA,
+    Record,
+    SynthesisResult,
+    evidence_failure,
+)
 from .literature import (
     _normalize_lit_title,
     _normalize_source_ref,
@@ -13,8 +22,12 @@ from .literature import (
 )
 from .transitions import SYNTHESIS, SYNTHESIS_STATUSES
 
+if TYPE_CHECKING:
+    from ..research_batch import ResearchBatch
 
-def should_synthesize(batch, exp_id, status):
+
+def should_synthesize(batch: ResearchBatch, exp_id: str, status: str) -> bool:
+    """Decide whether the outcome and available evidence warrant a writeup."""
     if any(evidence_failure(reason) for reason in batch.issues.get(exp_id, [])):
         return False
     if status != "FAILED":
@@ -31,7 +44,14 @@ def should_synthesize(batch, exp_id, status):
     )
 
 
-async def synthesize(batch, item, *, run_id=None, origin_batch_id=None):
+async def synthesize(
+    batch: ResearchBatch,
+    item: tuple[str, str],
+    *,
+    run_id: str | None = None,
+    origin_batch_id: str | None = None,
+) -> SynthesisResult:
+    """Return experiment ID, status, findings and error for one terminal experiment."""
     exp_id, status = item
     batch.live.experiment(exp_id, "synthesizing")
     directory = batch.artifact(exp_id, "HYPOTHESIS.md").parent
@@ -60,7 +80,14 @@ async def synthesize(batch, item, *, run_id=None, origin_batch_id=None):
     return exp_id, status, result, error
 
 
-def save_synthesis(batch, exp_id, status, result, error):
+def save_synthesis(
+    batch: ResearchBatch,
+    exp_id: str,
+    status: str,
+    result: Record | None,
+    error: str | None,
+) -> None:
+    """Persist inline findings and literature for an experiment without a queue job."""
     if error:
         batch.record_issue(exp_id, f"Synthesis agent failed: {error}")
     result = result or {}
@@ -135,7 +162,8 @@ def save_synthesis(batch, exp_id, status, result, error):
             _record_literature_links(batch, parsed_links, all_lit, lit_by_ref, lit_by_title)
 
 
-async def renew_synthesis(batch, keys):
+async def renew_synthesis(batch: ResearchBatch, keys: tuple[str, str]) -> None:
+    """Renew the lease using the run ID and claim token until ownership ends or the task is cancelled."""
     while True:
         await asyncio.sleep(30)
         try:
@@ -145,15 +173,18 @@ async def renew_synthesis(batch, keys):
             batch.log(f"Could not renew synthesis lease: {exc}")
 
 
-async def finish_experiment(batch, exp_id, status, *, queued_only=False):
-    """Consume one result, releasing any unfinished lease on failure or cancellation."""
+async def finish_experiment(batch: ResearchBatch, exp_id: str, status: str, *, queued_only: bool = False) -> str:
+    """Claim, publish and clean up one result. With queued_only, skip untracked work. Return the
+    terminal slot state.
+    """
     state = "claim"
     heartbeat = None
     job = None
     result = None
     error = None
 
-    def update(action, payload=None):
+    def update(action: str, payload: Any = None) -> None:
+        """Apply a lease-protected queue action and raise if ownership was lost."""
         stdin = json.dumps(payload) if action in ("save", "release") else None
         if not batch.cli("synthesis_queue", action, job["run_id"], job["token"], stdin=stdin)["owned"]:
             raise RuntimeError("Synthesis lease expired or was reclaimed")

@@ -1,13 +1,24 @@
 """Worker and verifier actions. Only approved commit identities cross into submission."""
 
+from __future__ import annotations
+
 import json
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .contracts import IMPORT_GUIDANCE, VERIFY_SCHEMA
+from .contracts import (
+    IMPORT_GUIDANCE,
+    VERIFY_SCHEMA,
+    Record,
+)
+
+if TYPE_CHECKING:
+    from ..research_batch import ResearchBatch
 
 
-async def implement(batch, exp_id, *, revision=None):
+async def implement(batch: ResearchBatch, exp_id: str, *, revision: Record | None = None) -> None:
+    """Run the worker with optional revision feedback. Read the resulting gate status from SQLite."""
     batch.live.experiment(exp_id, "implementing")
     worktree = batch.paths["worktrees_dir"] / exp_id
     assignment = f"[AVGRS_EXP_ID: {exp_id}]"
@@ -68,8 +79,10 @@ async def implement(batch, exp_id, *, revision=None):
     )
 
 
-async def verify(batch, exp_id, iteration):
-    """Return the approved revision or feedback for the next worker turn."""
+async def verify(batch: ResearchBatch, exp_id: str, iteration: int) -> tuple[str | None, Record | None]:
+    """Review iteration starts at one. Return (approved commit, revision feedback). Both are None on
+    failure or a changed revision.
+    """
     resume = batch.resumed.get(exp_id, {})
     batch.live.experiment(exp_id, "verifying")
     try:

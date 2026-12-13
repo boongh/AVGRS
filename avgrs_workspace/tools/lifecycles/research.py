@@ -1,14 +1,19 @@
 """Build the research assignment, register unique proposals, or reopen failed work."""
 
+from __future__ import annotations
+
 import json
 import re
 import subprocess
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from .contracts import (
     EVIDENCE_GUIDANCE,
     IMPORT_GUIDANCE,
     INITIAL_CONTEXT_TOP_K,
     PROPOSAL_SCHEMA,
+    Record,
 )
 from .literature import (
     _index_literature_record,
@@ -18,8 +23,19 @@ from .literature import (
     _record_new_literature,
 )
 
+if TYPE_CHECKING:
+    from ..research_batch import ResearchBatch
 
-async def research(batch, slot, dead_ends, literature, *, on_first_response=None):
+
+async def research(
+    batch: ResearchBatch,
+    slot: Record,
+    dead_ends: list[Record],
+    literature: dict[str, Record],
+    *,
+    on_first_response: Callable[[], None] | None = None,
+) -> tuple[Record, Record | None]:
+    """Return the assigned slot and its proposal, or None in place of a failed proposal."""
     role = f"Researcher {slot['slot_index']} ({slot['strategy']})"
     try:
         seeds = [slot["primary_exp_id"], slot["secondary_exp_id"]]
@@ -107,7 +123,8 @@ async def research(batch, slot, dead_ends, literature, *, on_first_response=None
         return slot, None
 
 
-def _resolve_parent_commit(batch, primary_exp_id):
+def _resolve_parent_commit(batch: ResearchBatch, primary_exp_id: str | None) -> str | None:
+    """Return the primary parent's commit if it exists in the workspace repository."""
     if not primary_exp_id:
         return None
     try:
@@ -134,8 +151,8 @@ def _resolve_parent_commit(batch, primary_exp_id):
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
-def prepare_registration(literature):
-    """Initialize batch-scoped deduplication and literature lookup state."""
+def prepare_registration(literature: dict[str, Record]) -> Record:
+    """Build the shared registration and deduplication indexes for this round."""
     lit_by_source_ref = {}
     lit_by_title = {}
     for lit_id, record in literature.items():
@@ -149,8 +166,8 @@ def prepare_registration(literature):
     }
 
 
-def register_proposal(batch, slot, proposal, state):
-    """Atomically validate, register, and create a worktree for one proposal."""
+def register_proposal(batch: ResearchBatch, slot: Record, proposal: Record | None, state: Record) -> str | None:
+    """Register a proposal and prepare its worktree. Return its ID even if setup fails, or None if skipped."""
     if proposal is None:
         return None
     literature = state["literature"]
@@ -274,8 +291,8 @@ def register_proposal(batch, slot, proposal, state):
         return exp_id
 
 
-def prepare_direct_retry(batch, slot, state):
-    """Reopen an IMPL_FAILED experiment in place and rebuild its isolated worktree."""
+def prepare_direct_retry(batch: ResearchBatch, slot: Record, state: Record) -> str | None:
+    """Reopen failed work under the same ID, returning None if the slot cannot be claimed or reopened."""
     slot_index = slot["slot_index"]
     exp_id = slot["primary_exp_id"]
     if not batch.live.claim(exp_id):

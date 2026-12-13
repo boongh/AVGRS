@@ -1,12 +1,25 @@
 """Shared proposal and synthesis literature parsing, identity and linking."""
 
+from __future__ import annotations
+
 import re
+from typing import TYPE_CHECKING
 
 from .._common import require_field_type
-from .contracts import LIT_CATEGORIES, LIT_RELATIONS
+from .contracts import (
+    LIT_CATEGORIES,
+    LIT_RELATIONS,
+    Finding,
+    Link,
+    Record,
+)
+
+if TYPE_CHECKING:
+    from ..research_batch import ResearchBatch
 
 
-def _normalize_source_ref(value):
+def _normalize_source_ref(value: object) -> str:
+    """Canonicalize an arXiv or DOI reference for deduplication."""
     ref = value.strip().casefold() if isinstance(value, str) else ""
     arxiv = re.fullmatch(
         r"(?:arxiv:\s*|https?://(?:[a-z0-9-]+\.)?arxiv\.org/(?:abs|pdf|html|e-print)/)?"
@@ -20,18 +33,26 @@ def _normalize_source_ref(value):
     return doi.group(1) if doi else ref
 
 
-def _normalize_lit_title(value):
+def _normalize_lit_title(value: object) -> str:
+    """Collapse whitespace and case differences in a literature title."""
     return " ".join(value.casefold().split()) if isinstance(value, str) else ""
 
 
-def _index_literature_record(lit_id, record, lit_by_source_ref, lit_by_title):
+def _index_literature_record(
+    lit_id: str,
+    record: Record,
+    lit_by_source_ref: dict[str, str],
+    lit_by_title: dict[str, str],
+) -> None:
+    """Index the first matching literature ID by normalized reference and title."""
     if ref_key := _normalize_source_ref(record.get("source_ref")):
         lit_by_source_ref.setdefault(ref_key, lit_id)
     if title_key := _normalize_lit_title(record.get("title")):
         lit_by_title.setdefault(title_key, lit_id)
 
 
-def _parse_new_literature(raw_entries):
+def _parse_new_literature(raw_entries: object) -> list[Finding]:
+    """Validate proposal findings and return title, category, summary and optional source tuples."""
     if raw_entries is None:
         return []
     require_field_type(raw_entries, list, "new_literature must be a list")
@@ -56,7 +77,8 @@ def _parse_new_literature(raw_entries):
     return parsed
 
 
-def _parse_literature_links(raw_links):
+def _parse_literature_links(raw_links: object) -> list[Link]:
+    """Validate edges and return source, destination, relation and optional rationale tuples."""
     if raw_links is None:
         return []
     require_field_type(raw_links, list, "literature_links must be a list")
@@ -81,7 +103,13 @@ def _parse_literature_links(raw_links):
     return parsed
 
 
-def _resolve_lit_ref(ref, literature, lit_by_source_ref, lit_by_title):
+def _resolve_lit_ref(
+    ref: str,
+    literature: dict[str, Record],
+    lit_by_source_ref: dict[str, str],
+    lit_by_title: dict[str, str],
+) -> str | None:
+    """Resolve an ID, source reference or title to a literature ID when possible."""
     if ref in literature:
         return ref
     ref_key = _normalize_source_ref(ref)
@@ -94,8 +122,13 @@ def _resolve_lit_ref(ref, literature, lit_by_source_ref, lit_by_title):
 
 
 def _record_new_literature(
-    batch, entries, literature, lit_by_source_ref, lit_by_title
-):
+    batch: ResearchBatch,
+    entries: list[Finding],
+    literature: dict[str, Record],
+    lit_by_source_ref: dict[str, str],
+    lit_by_title: dict[str, str],
+) -> list[str]:
+    """Reuse or insert findings and return their IDs in input order."""
     added_ids = []
     for item_title, category, item_summary, source_ref in entries:
         ref_key = _normalize_source_ref(source_ref)
@@ -125,8 +158,13 @@ def _record_new_literature(
 
 
 def _record_literature_links(
-    batch, links, literature, lit_by_source_ref, lit_by_title
-):
+    batch: ResearchBatch,
+    links: list[Link],
+    literature: dict[str, Record],
+    lit_by_source_ref: dict[str, str],
+    lit_by_title: dict[str, str],
+) -> list[Record]:
+    """Persist resolvable edges and return the successfully recorded relationships."""
     recorded = []
     for src_ref, dst_ref, relation, rationale in links:
         src_id = _resolve_lit_ref(src_ref, literature, lit_by_source_ref, lit_by_title)

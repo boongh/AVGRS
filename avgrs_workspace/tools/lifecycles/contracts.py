@@ -1,5 +1,12 @@
 """Schemas and common evidence constraints for all backends."""
 
+from typing import Any
+
+Record = dict[str, Any]
+Finding = tuple[str, str, str, str | None]
+Link = tuple[str, str, str, str | None]
+SynthesisResult = tuple[str, str, Record | None, str | None]
+
 LIT_CATEGORIES = ("KNOWN_BASELINE", "KNOWN_DEAD_END", "RELATED_PRIOR_ART")
 LIT_RELATIONS = ("EXTENDS", "CITES", "CONTRADICTS", "COMPLEMENTS")
 LITERATURE_LINK_SCHEMA = {
@@ -96,5 +103,6 @@ IMPORT_GUIDANCE = (
 INITIAL_CONTEXT_TOP_K = 3
 
 
-def evidence_failure(reason):
+def evidence_failure(reason: str) -> bool:
+    """Identify size or read failures that make evidence unsuitable for synthesis."""
     return any(code in reason for code in ("_SIZE_EXCEEDED", "ARTIFACT_READ_FAILED"))

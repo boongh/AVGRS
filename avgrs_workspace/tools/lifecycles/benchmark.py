@@ -1,13 +1,20 @@
 """Submit a pinned revision and observe the host daemon without occupying an agent."""
 
+from __future__ import annotations
+
 import asyncio
 import time
+from typing import TYPE_CHECKING
 
 from .contracts import evidence_failure
 from .transitions import BENCHMARK_TERMINAL
 
+if TYPE_CHECKING:
+    from ..research_batch import ResearchBatch
 
-def submit_verified(batch, exp_id, commit_hash):
+
+def submit_verified(batch: ResearchBatch, exp_id: str, commit_hash: str) -> str:
+    """Submit the approved commit and report submitted, invalid or deferred after reconciling SQLite."""
     batch.live.experiment(exp_id, "submitting")
     try:
         batch.cli(
@@ -30,7 +37,8 @@ def submit_verified(batch, exp_id, commit_hash):
 
 
 
-async def wait_for_result(batch, exp_id, poll_sec, timeout_sec):
+async def wait_for_result(batch: ResearchBatch, exp_id: str, poll_sec: float, timeout_sec: float) -> str:
+    """Poll at poll_sec intervals for up to timeout_sec seconds. Return a daemon status, detached or timeout."""
     if batch.options.get("detach_benchmark"):
         batch.deferred[exp_id] = "Benchmark submitted for independent completion"
     else:
