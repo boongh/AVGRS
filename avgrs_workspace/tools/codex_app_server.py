@@ -309,14 +309,14 @@ class CodexAppServer:
             }
         await self.send(response)
 
-    async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False):
+    async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False, probe=False):
         budget = AgentBudget.for_thread(self.config, researcher=researcher, worker=worker, verifier=verifier)
         params = {
             "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only",
             "ephemeral": True,
             # AVGRS supplies file snapshots and handles tools without a local execution environment.
             "environments": [],
-            "config": {"web_search": "cached" if researcher and not budget.exhausted else "disabled"},
+            "config": {"web_search": "cached" if researcher and not probe and not budget.exhausted else "disabled"},
         }
         if model:
             params["model"] = model
@@ -328,7 +328,7 @@ class CodexAppServer:
             has_lit_context=self.lit_context is not None,
             verifier=verifier,
         )
-        if budget.exhausted:
+        if probe or budget.exhausted:
             dynamic_tools = []
         guidance = tool_instructions(
             [tool["name"] for tool in dynamic_tools], cached_search=params["config"]["web_search"] == "cached",

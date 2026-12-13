@@ -102,3 +102,50 @@ def test_backend_help_never_launches(monkeypatch, capsys):
         cli.main(["help", "run", "--backend", "agy"])
     assert result.value.code == 0
     assert "--agy-bin" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("backend", cli.BACKENDS)
+@pytest.mark.parametrize(("flags", "roles"), [
+    (["--response"], ["researcher"]),
+    (["--role", "worker"], ["worker"]),
+    (["--full"], ["researcher", "worker", "verifier", "synthesizer"]),
+])
+def test_response_checks(monkeypatch, capsys, backend, flags, roles):
+    from unittest.mock import AsyncMock, MagicMock
+
+    module = import_module(f"avgrs_workspace.tools.{backend}_workflow")
+    server = MagicMock()
+    server.__aenter__.return_value = server
+    server.start_thread = AsyncMock(return_value="thread")
+    server.run_turn = AsyncMock(return_value={"ok": True})
+    server.check_structured_output = AsyncMock(return_value={"ok": True})
+    server.check_research_tools = AsyncMock()
+    server.usage = {}
+    transport = {"api": "ApiChat", "agy": "AgyAcp", "codex": "CodexAppServer"}[backend]
+    monkeypatch.setattr(module, transport, lambda *args, **kwargs: server)
+    monkeypatch.setenv("TEST_CHECK_KEY", "fake")
+    extra = {"agy": ["--agy-bin", sys.executable], "codex": [],
+             "api": ["--api-key-env", "TEST_CHECK_KEY", "--base-url", "https://openrouter.ai/api/v1"]}
+    assert cli.main(["check", "--backend", backend, "--model", "test", *extra[backend], *flags]) == 0
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert list(checks) == roles
+    assert all(result == {"model": "test", "response": {"ok": True}} for result in checks.values())
+    if backend == "api":
+        assert server.check_research_tools.await_count == int("--full" in flags)
+        assert server.check_structured_output.await_count == len(roles)
+    else:
+        assert server.release_thread.call_count == len(roles)
+        assert all(call.kwargs["probe"] for call in server.start_thread.await_args_list)
+
+
+def test_invalid_response_releases_session(monkeypatch, capsys):
+    from unittest.mock import AsyncMock
+
+    from avgrs_workspace.tools import agy_workflow
+
+    session = AsyncMock()
+    session.run_turn.return_value = {"ok": 1}
+    monkeypatch.setattr(agy_workflow, "AgyAcp", lambda *args: session)
+    assert cli.main(["check", "--backend", "agy", "--agy-bin", sys.executable, "--response"]) == 1
+    assert "researcher response check failed" in capsys.readouterr().err
+    session.release_thread.assert_awaited_once()

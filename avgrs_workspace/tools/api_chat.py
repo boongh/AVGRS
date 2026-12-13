@@ -705,6 +705,7 @@ class ApiChat:
             or answer["ok"] is not True
         ):
             raise ApiError("Model failed the structured output probe")
+        return answer
 
     async def check_capabilities(
         self, pro_model, flash_model, *, pro_effort=None, flash_effort=None

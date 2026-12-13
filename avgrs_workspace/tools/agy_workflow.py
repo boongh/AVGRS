@@ -16,6 +16,7 @@ from tools.agent_loop import AgentLoop
 from tools.agy_acp import AgyAcp
 from tools.agy_mcp import helper_environment
 from tools.workflow_cli import (
+    check_responses,
     create_role_batch,
     resolve_reasoning_effort,
     resolve_role_models,
@@ -63,6 +64,8 @@ async def run_agy(options):
                 raise RuntimeError("Antigravity ACP session setup timed out") from exc
             return {"transport": "acp", "status": "ready"}
 
+        if options.check_level in ("response", "full"):
+            return await check_responses(server, options, options.role_models, options.role_efforts)
         if options.check_auth:
             return await check_session()
         agent = AgentLoop(

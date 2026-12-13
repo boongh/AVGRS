@@ -49,6 +49,8 @@ def resolve_api_routes(config, options):
         raise ValueError("--api-key-env takes an environment variable name")
     synthesis_mode = options.synthesis_only or options.watch_synthesis
     roles = ("synthesizer",) if synthesis_mode and not options.check_models else ROLE_TIERS
+    if options.role:
+        roles = (options.role,)
     routes = {}
     for role in roles:
         configured_url = configured_urls.get(role)
@@ -176,6 +178,7 @@ async def run_api(options):
 
         async def check_models():
             log("Checking model capabilities with billable API requests")
+            replies = {}
             checked = set()
             for role, client in role_clients.items():
                 model, effort = options.role_models[role], options.role_efforts[role]
@@ -185,17 +188,20 @@ async def run_api(options):
                 mode = role if role in {"researcher", "worker", "verifier"} else "structured"
                 check = (options.role_routes[role], role_providers.get(role, ((), ())), model, effort, mode)
                 try:
-                    if researcher:
+                    if researcher and options.check_level != "response":
                         await client.check_research_tools(model, effort=effort)
                     if check not in checked:
-                        await client.check_structured_output(
+                        answer = await client.check_structured_output(
                             model, effort=effort, worker=worker, researcher=researcher, verifier=verifier,
                         )
+                        replies[role] = {"model": model, "response": answer}
                         checked.add(check)
                 except ApiError as exc:
                     message = f"{role.capitalize()} capability check failed ({model}): {exc}"
                     log(f"Preflight failed: {message}")
                     raise ApiError(message) from exc
+            if options.check_level:
+                return {"status": "ready", "checks": replies}
             return {"status": "ready", "pro_model": options.pro_model, "flash_model": options.flash_model,
                     "models": options.role_models}
 

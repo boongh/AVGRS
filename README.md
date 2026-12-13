@@ -40,6 +40,20 @@ Choose exactly one backend per invocation. `agy` uses the standalone Antigravity
 
 The standalone API, Codex and AGY ACP scripts remain available. Existing `--mode pipelined` arguments are accepted. The staged scheduler, Dynamic Workflow script and old research slash command have been removed.
 
+## Checking model replies
+
+```sh
+avgrs check --backend agy --response
+avgrs check --backend codex --response --role worker
+avgrs check --backend api --full
+```
+
+All three backends support `--response`. It uses quota to request exactly `{"ok": true}` from the researcher. Select another role with `--role worker`, `--role verifier`, or `--role synthesizer`. A role alone implies `--response`. The command prints the configured model and validated reply per role, exits on the first failure, and never starts a batch.
+
+Use `--full` to check all four roles or combine it with `--role` to limit the check. API full checks also simulate a tool round trip for the researcher. Codex and AGY check structured replies with workspace tools disabled. A passing reply confirms basic inference and JSON formatting only.
+
+With no flags, Codex and AGY use `--auth` and skip inference. API defaults to the billable full check and has no auth-only mode.
+
 ## Benchmark and report behavior
 
 The daemon mounts the dataset root read-only at `/data`. Each tier loads local data only and fails if its dataset is missing or unreadable. `telemetry.json` records the benchmark mode and each evaluated tier's data source, accuracy threshold, and epochs per task. Runs saved before provenance was recorded need a real-data rerun to establish their dataset source.

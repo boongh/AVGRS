@@ -85,7 +85,8 @@ def format_help(width: int, *, color: bool = False) -> str:
     lines.append("  avgrs check --backend agy")
     lines.append(textwrap.fill(
         "Codex checks ChatGPT login. AGY opens an ACP session with the researcher model. "
-        "Neither tests model responses.",
+        "Add --response for a real reply (uses quota), --role worker to select a role, "
+        "or --full for all roles. API --response skips the researcher tool test.",
         width, initial_indent="  ", subsequent_indent="  ",
     ))
     lines.append("")

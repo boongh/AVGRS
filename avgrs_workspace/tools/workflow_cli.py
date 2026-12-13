@@ -2,10 +2,12 @@
 
 import argparse
 import asyncio
+import inspect
 import json
 import math
 import sys
 from pathlib import Path
+from typing import Any
 
 from tools.research_batch import ResearchBatch, validate_rounds
 from tools.token_stats import record_for
@@ -70,6 +72,18 @@ def workflow_parser(backend, description, command=None):
         check_auth=command == "check" and backend != "api",
         check_models=command == "check" and backend == "api",
     )
+    parser.set_defaults(check_level=None, role=None)
+    if command == "check":
+        levels = parser.add_mutually_exclusive_group()
+        if backend != "api":
+            levels.add_argument("--auth", dest="check_level", action="store_const", const="auth",
+                                help="Check connection without inference (default)")
+        levels.add_argument("--response", dest="check_level", action="store_const", const="response",
+                            help="Request a structured reply from one role (default researcher, uses quota)")
+        levels.add_argument("--full", dest="check_level", action="store_const", const="full",
+                            help=("Billable role checks including researcher tools (default)" if backend == "api"
+                                  else "Request structured replies from every role (uses quota)"))
+        parser.add_argument("--role", choices=ROLE_TIERS, help="Limit inference to this role (implies --response)")
     if command in (None, "run"):
         parser.add_argument("--goal", required=command == "run")
         parser.add_argument("--rounds", type=int, help="Number of complete batches (default 1)")
@@ -104,6 +118,36 @@ def workflow_parser(backend, description, command=None):
     return parser
 
 
+async def check_responses(
+    server: Any, options: argparse.Namespace, models: dict[str, str | None], efforts: dict[str, str | None],
+) -> dict[str, Any]:
+    """Probe selected subscription roles sequentially and return their validated replies."""
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}},
+              "required": ["ok"], "additionalProperties": False}
+    replies = {}
+    for role in ([options.role] if options.role else ROLE_TIERS):
+        model = models[role]
+        try:
+            async with asyncio.timeout(options.agent_timeout_sec):
+                thread = await server.start_thread(
+                    "Answer in the requested format.", model, probe=True, worker=role == "worker",
+                    researcher=role == "researcher", verifier=role == "verifier",
+                )
+                try:
+                    answer = await server.run_turn(thread, "Return ok as true.", schema, efforts[role])
+                    if not isinstance(answer, dict) or answer.keys() != {"ok"} or answer["ok"] is not True:
+                        raise ValueError('Expected {"ok": true}')
+                    replies[role] = {"model": model, "response": answer}
+                finally:
+                    closing = server.release_thread(thread)
+                    if inspect.isawaitable(closing):
+                        await closing
+        except (RuntimeError, ValueError, OSError) as exc:
+            reason = "timed out" if isinstance(exc, TimeoutError) else str(exc)
+            raise RuntimeError(f"{role} response check failed ({model or 'default'}): {reason}") from exc
+    return {"status": "ready", "checks": replies}
+
+
 def run_workflow(operation, options):
     try:
         result = asyncio.run(operation(options))
@@ -121,6 +165,12 @@ def validate_batch_arguments(parser, options):
         validate_rounds(vars(options))
     except ValueError as exc:
         parser.error(str(exc))
+    if options.role:
+        if options.check_level == "auth":
+            parser.error("--role requires inference and cannot be used with --auth")
+        options.check_level = options.check_level or "response"
+    if options.check_level == "response":
+        options.role = options.role or "researcher"
     if options.watch_synthesis:
         options.synthesis_only = False
     if not (options.check_models or options.check_auth or options.synthesis_only or options.watch_synthesis

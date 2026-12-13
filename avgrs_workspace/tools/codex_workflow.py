@@ -22,6 +22,7 @@ from tools.agent_loop import (
 from tools.codex_app_server import CodexAppServer, CodexError
 from tools.tool_registry import WorkspaceTools
 from tools.workflow_cli import (
+    check_responses,
     create_role_batch,
     resolve_reasoning_effort,
     resolve_role_models,
@@ -92,6 +93,9 @@ async def run_codex(options):
             fetch_html=tools.fetch_html,
             lit_context=tools.lit_context,
         ) as server:
+            if options.check_level in ("response", "full"):
+                agent = CodexAgentLoop(root, server, config, options)
+                return await check_responses(server, options, agent.role_models, agent.role_efforts)
             if options.check_auth:
                 return {"auth": "chatgpt", "status": "ready"}
             agent = CodexAgentLoop(root, server, config, options)

@@ -264,10 +264,10 @@ class AgyAcp:
         self.sessions = {}
         self.review_scopes = {}
 
-    async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False):
+    async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False, probe=False):
         role = "researcher" if researcher else "worker" if worker else "verifier" if verifier else "analysis"
         budget = AgentBudget.for_role(self.config, "synthesizer" if role == "analysis" else role)
-        names = [tool["name"] for tool in role_tools(role)] if budget.pages.remaining else []
+        names = [tool["name"] for tool in role_tools(role)] if budget.pages.remaining and not probe else []
         scoped_tools = [f"mcp_avgrs_{name}" for name in names]
         instructions += tool_instructions(names, prefix="mcp_avgrs_")
         if names:
