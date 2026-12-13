@@ -11,20 +11,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from ipaddress import ip_address
-from itertools import count
 
 import httpx
 
+from .agent_limits import FINAL_ANSWER, AgentBudget
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import current_recorder
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
-MAX_TOOLS_PER_ROUND = 8
 MAX_TOOL_CALLS_PER_REPLY = 32
-MAX_RESEARCHER_TOOL_ROUNDS = 99999
-MAX_WORKER_TOOL_ROUNDS = 9999
-MAX_VERIFIER_TOOL_ROUNDS = 8
 MAX_SEARCH_CHARS = 16_000
 MAX_TOOL_CHARS = 100_000
 HTTP_ERRORS = {
@@ -129,8 +125,7 @@ class ApiError(RuntimeError):
 class Conversation:
     model: str
     messages: list[dict]
-    researcher: bool
-    worker: bool = False
+    budget: AgentBudget
     tools: tuple[dict, ...] = ()
 
 
@@ -281,7 +276,7 @@ def _validate_tool_arguments(name, args):
     raise ValueError(f"Unknown tool: {name}")
 
 
-def read_tool_calls(message, allowed_names, *, limit=MAX_TOOLS_PER_ROUND):
+def read_tool_calls(message, allowed_names, *, limit=MAX_TOOL_CALLS_PER_REPLY):
     allowed = set(allowed_names)
     calls = message.get("tool_calls") if isinstance(message, dict) else None
     if not isinstance(calls, list) or not 1 <= len(calls) <= limit:
@@ -351,7 +346,9 @@ class ApiChat:
         provider_order=(),
         provider_ignore=(),
         allow_fallbacks=False,
+        config=None,
     ):
+        self.config = config or {}
         self.base_url = endpoint_url(base_url)
         self.is_openrouter = self.base_url == OPENROUTER_BASE_URL
         self.provider_order = normalize_provider_slugs(provider_order, "provider_order")
@@ -446,15 +443,15 @@ class ApiChat:
         if not isinstance(model, str) or not model.strip():
             raise ValueError("A model ID is required")
         thread_tools = self._tools_for_role(researcher=researcher, worker=worker, verifier=verifier)
-        messages = [{"role": "system", "content": instructions}]
+        budget = AgentBudget.for_thread(self.config, researcher=researcher, worker=worker, verifier=verifier)
+        messages = [{"role": "system", "content": instructions + budget.instructions()}]
         if opening_prompt is not None:
             messages.append({"role": "user", "content": opening_prompt})
         ident = uuid.uuid4().hex
         self.threads[ident] = Conversation(
             model,
             messages,
-            researcher,
-            worker=worker,
+            budget,
             tools=thread_tools,
         )
         return ident
@@ -667,13 +664,14 @@ class ApiChat:
         return result, entry
 
     async def _append_tool_results(
-        self, messages, reply, allowed_names, *, final_round=False, review_source=None
+        self, messages, reply, allowed_names, *, budget, review_source=None
     ):
-        calls = read_tool_calls(reply, allowed_names, limit=MAX_TOOL_CALLS_PER_REPLY)
+        calls = read_tool_calls(reply, allowed_names, limit=max(MAX_TOOL_CALLS_PER_REPLY, budget.per_round))
         messages.append(reply)
         evidence = []
-        for index, (ident, (name, args)) in enumerate(calls.items()):
-            if index < MAX_TOOLS_PER_ROUND:
+        budget.next_reply()
+        for ident, (name, args) in calls.items():
+            if budget.take_call():
                 if name == READ_REVIEW_SOURCE["name"] and review_source is not None:
                     source = await asyncio.to_thread(review_source.lookup, args)
                     result = json.dumps(source, ensure_ascii=False)
@@ -687,13 +685,10 @@ class ApiChat:
                     }
                 )
             messages.append({"role": "tool", "tool_call_id": ident, "content": result})
-        if final_round:
+        if budget.exhausted:
             # Attach the budget notice to the final tool response instead of adding a new user turn,
             # so thinking models (e.g. Gemini) keep prior thought signatures and KV-cache intact.
-            messages[-1]["content"] += (
-                "\n\n[AVGRS] Tool lookup budget reached. Do not call any more tools; "
-                "return your final answer directly in the requested JSON schema now."
-            )
+            messages[-1]["content"] += f"\n\n[AVGRS] {FINAL_ANSWER}"
         return evidence
 
     async def _structured(
@@ -705,7 +700,7 @@ class ApiChat:
         session_id=None,
         effort=None,
         tools=(),
-        max_tool_rounds=MAX_WORKER_TOOL_ROUNDS,
+        budget=None,
         execute_tools=True,
         tool_choice=None,
         on_first_response=None,
@@ -713,11 +708,10 @@ class ApiChat:
     ):
         format_spec = {"name": "avgrs_answer", "schema": schema, "strict": True}
         allowed_names = {tool["function"]["name"] for tool in tools}
-        rounds = max_tool_rounds if tools and execute_tools else 0
         tool_options = {"tools": list(tools)} if tools else {}
         if tools and tool_choice is not None:
             tool_options["tool_choice"] = tool_choice
-        for tool_round in count():
+        while True:
             reply = await self._completion(
                 model,
                 messages,
@@ -736,7 +730,7 @@ class ApiChat:
                 or tool_options.get("tool_choice") == "none"
             ):
                 break
-            if tool_round >= rounds:
+            if budget.exhausted:
                 # Model ignored the budget nudge; enforce termination with tool_choice="none".
                 reply = await self._completion(
                     model,
@@ -752,7 +746,7 @@ class ApiChat:
                 messages,
                 reply,
                 allowed_names,
-                final_round=math.isfinite(rounds) and tool_round == rounds - 1,
+                budget=budget,
                 review_source=review_source,
             )
         if reply.get("tool_calls") or not isinstance(reply.get("content"), str):
@@ -765,21 +759,17 @@ class ApiChat:
         thread = self.threads[thread_id]
         history_size = len(thread.messages)
         messages = [*thread.messages, {"role": "user", "content": prompt}]
-        max_tool_rounds = (
-            MAX_RESEARCHER_TOOL_ROUNDS
-            if thread.researcher
-            else MAX_WORKER_TOOL_ROUNDS
-            if thread.worker
-            else MAX_VERIFIER_TOOL_ROUNDS if review_source else 0
-        )
+        budget = thread.budget
+        budget.begin_turn()
+        tools_enabled = not budget.exhausted and (budget.role != "verifier" or review_source is not None)
         reply, answer = await self._structured(
             thread.model,
             messages,
             schema,
             session_id=thread_id,
             effort=effort,
-            tools=thread.tools if max_tool_rounds else (),
-            max_tool_rounds=max_tool_rounds,
+            tools=thread.tools if tools_enabled else (),
+            budget=budget,
             on_first_response=on_first_response,
             review_source=review_source,
         )
@@ -789,6 +779,8 @@ class ApiChat:
 
     async def check_research_tools(self, model, *, effort=None):
         """Check a synthetic researcher tool round trip ending in strict structured JSON."""
+        if AgentBudget.for_role(self.config, "researcher").exhausted:
+            return
         schema = {
             "type": "object",
             "properties": {"ok": {"type": "boolean"}},
@@ -854,7 +846,10 @@ class ApiChat:
             "required": ["ok"],
             "additionalProperties": False,
         }
-        if researcher:
+        budget = AgentBudget.for_thread(self.config, researcher=researcher, worker=worker, verifier=verifier)
+        if budget.exhausted:
+            tools = ()
+        elif researcher:
             tools = self._tools_for_role(researcher=True)
         elif worker:
             tools = (FETCH_HTML_TOOL,)

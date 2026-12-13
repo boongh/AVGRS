@@ -10,6 +10,27 @@ from typing import Any
 REAL_SOURCES = {1: "mnist", 2: "cifar10", 3: "cifar100"}
 
 
+def current_result(directory: Path, telemetry: dict[str, Any]) -> bool:
+    """Never fall back to a superseded run, even if its score happens to match."""
+    marker = directory / "loader_recovery.json"
+    if not marker.exists():
+        return True
+    try:
+        recovery = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return False
+    run_id = telemetry.get("run_id")
+    if not isinstance(recovery, dict) or not run_id or run_id == recovery.get("original_run_id"):
+        return False
+    # Failures during import can lack provenance. Keep their diagnostics available
+    # for synthesis, but only accept scored results from the corrected loader.
+    if telemetry.get("status") in ("FAILED", "ABORTED"):
+        return True
+    provenance = telemetry.get("provenance")
+    version = provenance.get("loader_version") if isinstance(provenance, dict) else None
+    return isinstance(version, int) and version >= 2
+
+
 def load_telemetry(exp: dict[str, Any], workspace: Path, artifacts: Path) -> dict[str, Any]:
     paths = [artifacts / exp["exp_id"] / "telemetry.json"]
     if exp.get("telemetry_path"):
@@ -19,7 +40,7 @@ def load_telemetry(exp: dict[str, Any], workspace: Path, artifacts: Path) -> dic
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError):
             continue
-        if isinstance(data, dict):
+        if isinstance(data, dict) and current_result(artifacts / exp["exp_id"], data):
             return data
     return {}
 

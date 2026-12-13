@@ -309,8 +309,8 @@ button.lg-title:hover, a.lg-title:hover { text-decoration:underline; text-decora
 .av-flight-head { padding:0 12px 8px; font-size:12.5px; color:var(--faint); border-bottom:1px solid var(--line-soft); }
 .av-steps-head, .av-steps { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; }
 .av-steps-head span { padding-left:1px; }
-.av-flight-list { display:flex; flex-direction:column; }
-.av-flight-row { appearance:none; width:100%; text-align:left; font:inherit; color:inherit; background:none; border:0; border-bottom:1px solid var(--line-soft); padding:12px; cursor:pointer; transition:background-color .3s; }
+.av-flight-list { display:flex; flex-direction:column; max-height:calc(6 * 66px); overflow-y:auto; }
+.av-flight-row { flex:none; appearance:none; width:100%; text-align:left; font:inherit; color:inherit; background:none; border:0; border-bottom:1px solid var(--line-soft); padding:12px; cursor:pointer; transition:background-color .3s; }
 .av-flight-row:last-child { border-bottom:0; }
 .av-flight-row:hover, .av-flight-row.is-focus { background:var(--raised); }
 .av-flight-row.is-focus { box-shadow:inset 3px 0 0 var(--fg); }
@@ -335,6 +335,7 @@ button.lg-title:hover, a.lg-title:hover { text-decoration:underline; text-decora
 @keyframes avBreathe { 50% { opacity:.5; } }
 @media (max-width:800px) {
   .av-flight-head { display:none; }
+  .av-flight-list { max-height:calc(6 * 150px); }
   .av-flight-row { grid-template-columns:minmax(0,1fr); gap:8px; }
   .av-step-label { display:block; font-size:12px; color:var(--faint); margin-top:4px; }
 }

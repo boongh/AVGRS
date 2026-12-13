@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import inspect
 import json
@@ -35,9 +36,9 @@ if _BENCH_ROOT.name != "hidden_benchmark":
     sys.modules["hidden_benchmark"] = _package
     _package_spec.loader.exec_module(_package)
 
-from hidden_benchmark.guardrails import GuardrailMonitor, GuardrailViolation  # noqa: E402
-from hidden_benchmark.metrics import compute_cl_metrics  # noqa: E402
-from hidden_benchmark.tiers import (  # noqa: E402
+from hidden_benchmark.guardrails import GuardrailMonitor, GuardrailViolation
+from hidden_benchmark.metrics import compute_cl_metrics
+from hidden_benchmark.tiers import (
     TierBenchmark,
     resolve_data_dir,
     tier1_split_mnist,
@@ -52,64 +53,116 @@ TIER_LOADERS = {
 }
 
 
-def _load_interface_module(candidate_path: Path) -> types.ModuleType:
-    """Locate and register src.interface so candidate.py imports resolve cleanly."""
-    candidates = [
-        candidate_path.parent / "interface.py",
-        _PROJECT_ROOT / "avgrs_workspace" / "workspace" / "src" / "interface.py",
-    ]
-    if candidate_path.is_relative_to(Path("/candidate")):
-        candidates.insert(0, Path("/candidate/interface.py"))
-    iface_file = next((p for p in candidates if p.is_file()), None)
-    if iface_file is None:
-        raise FileNotFoundError(
-            f"Could not locate interface.py alongside {candidate_path} or in avgrs_workspace."
-        )
+LOADER_VERSION = 2
 
-    # A CPU caller may run more than one candidate in this interpreter. Resolve
-    # all intra-src imports from this candidate's source tree on every load.
-    for name in list(sys.modules):
-        if name.startswith("src."):
-            del sys.modules[name]
-    pkg = types.ModuleType("src")
-    pkg.__path__ = [str(iface_file.parent if candidate_path.is_relative_to(iface_file.parent) else candidate_path.parent)]
-    sys.modules["src"] = pkg
 
-    spec = importlib.util.spec_from_file_location("src.interface", str(iface_file))
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Unable to load interface module from {iface_file}")
-    iface_mod = importlib.util.module_from_spec(spec)
-    sys.modules["src.interface"] = iface_mod
-    spec.loader.exec_module(iface_mod)
-    return iface_mod
+def _source_root(candidate_path: Path) -> Path:
+    if candidate_path.is_relative_to("/candidate"):
+        return Path("/candidate")
+    # CPU callers may select a module nested under the snapshot's src/.
+    return next(
+        (p for p in candidate_path.parents if p.name == "src" and (p / "interface.py").is_file()),
+        candidate_path.parent,
+    )
 
 
 def _load_candidate_class(candidate_path: Path) -> type[Any]:
-    """Import candidate.py and locate its concrete BaseLearner subclass."""
-    iface_mod = _load_interface_module(candidate_path)
-    base_cls = iface_mod.BaseLearner
+    """Import the snapshot as src, just as the experiment's smoke test does."""
+    candidate_path = candidate_path.resolve()
+    root = _source_root(candidate_path)
+    for name in list(sys.modules):
+        if name == "src" or name.startswith("src."):
+            del sys.modules[name]
+    importlib.invalidate_caches()
 
-    source_root = sys.modules["src"].__path__[0]
-    module_path = candidate_path.relative_to(source_root).with_suffix("")
-    module_name = ".".join(("src", *module_path.parts))
-    spec = importlib.util.spec_from_file_location(module_name, str(candidate_path))
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Unable to load candidate module from {candidate_path}")
-    cand_mod = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = cand_mod
-    spec.loader.exec_module(cand_mod)
+    init = root / "__init__.py"
+    if init.is_file():
+        spec = importlib.util.spec_from_file_location("src", init, submodule_search_locations=[str(root)])
+        if spec is None or spec.loader is None:
+            raise ImportError(f"Unable to load package from {init}")
+        package = importlib.util.module_from_spec(spec)
+        sys.modules["src"] = package
+        spec.loader.exec_module(package)
+    else:
+        # Standalone CPU candidates and namespace packages have no initializer.
+        package = types.ModuleType("src")
+        package.__path__ = [str(root)]
+        sys.modules["src"] = package
+        if not (root / "interface.py").is_file() and root != Path("/candidate"):
+            fallback = _PROJECT_ROOT / "avgrs_workspace/workspace/src/interface.py"
+            spec = importlib.util.spec_from_file_location("src.interface", fallback)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"Unable to load interface from {fallback}")
+            package.interface = importlib.util.module_from_spec(spec)
+            sys.modules["src.interface"] = package.interface
+            spec.loader.exec_module(package.interface)
 
-    subclasses = [
-        obj
-        for _, obj in inspect.getmembers(cand_mod, inspect.isclass)
-        if issubclass(obj, base_cls) and obj is not base_cls and not inspect.isabstract(obj)
-    ]
-    if not subclasses:
-        raise TypeError(f"No concrete BaseLearner subclass found in {candidate_path}")
-    for cls in subclasses:
-        if cls.__name__ == "CandidateLearner":
+    base_cls = importlib.import_module("src.interface").BaseLearner
+    parts = candidate_path.relative_to(root).with_suffix("").parts
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    # __init__ may already have imported and customized the entry module.
+    # Re-executing the file would silently discard those changes.
+    entry = importlib.import_module(".".join(("src", *parts)))
+    if Path(entry.__file__).resolve() != candidate_path:
+        raise ImportError(f"Imported entry does not match {candidate_path}")
+    if parts == ("candidate",) and package.candidate is not entry:
+        raise ImportError("from src import candidate resolves to a different entry")
+
+    def concrete(cls: Any) -> bool:
+        return (
+            inspect.isclass(cls)
+            and issubclass(cls, base_cls)
+            and cls is not base_cls
+            and not inspect.isabstract(cls)
+        )
+
+    # Match tests/smoke_test.py, including aliases such as CandidateLearner = Foo.
+    exported = getattr(entry, "CandidateLearner", None)
+    if concrete(exported):
+        return exported
+    for _, cls in inspect.getmembers(entry, inspect.isclass):
+        if concrete(cls):
             return cls
-    return subclasses[0]
+    raise TypeError(f"No concrete BaseLearner subclass found in {candidate_path}")
+
+
+def _runtime_provenance(candidate_path: Path, learner_cls: type[Any]) -> dict[str, Any]:
+    """Identify the selected learner and fingerprint the imported source files."""
+    root = _source_root(candidate_path.resolve())
+
+    def relative(path: Path) -> str:
+        return (Path("src") / path.resolve().relative_to(root)).as_posix()
+
+    hashes = {}
+    for name, module in sys.modules.copy().items():
+        if name != "src" and not name.startswith("src."):
+            continue
+        filename = getattr(module, "__file__", None)
+        if filename is None:  # namespace package
+            continue
+        path = Path(filename)
+        if name == "src.interface" and not (root / "interface.py").is_file():
+            key = "src/interface.py"  # standalone CPU fallback
+        else:
+            key = relative(path)
+        hashes[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    entry = relative(candidate_path)
+    learner = relative(Path(inspect.getfile(learner_cls)))
+    required = {entry, learner, "src/interface.py"}
+    if (root / "__init__.py").is_file():
+        required.add("src/__init__.py")
+    if missing := required.difference(hashes):
+        raise ImportError(f"Missing required modules in loaded source: {sorted(missing)}")
+    return {
+        "loader_version": LOADER_VERSION,
+        "source_entry": entry,
+        "learner_module": learner_cls.__module__,
+        "learner_qualname": learner_cls.__qualname__,
+        "learner_file": learner,
+        "source_hashes": hashes,
+    }
 
 
 def _evaluate_tier(
@@ -234,10 +287,12 @@ def run_benchmark(
     tier_reached = 0
     tiers_out: dict[str, Any] = {}
     last_primary_score: float | None = None
+    provenance = None
 
     try:
         data_dir = resolve_data_dir(data_dir, synthetic=synthetic)
         learner_cls = _load_candidate_class(candidate_path)
+        provenance = _runtime_provenance(candidate_path, learner_cls)
         clamped_max_tier = max(1, min(3, int(max_tier)))
         for tier_id in range(1, clamped_max_tier + 1):
             loader = TIER_LOADERS[tier_id]
@@ -263,6 +318,8 @@ def run_benchmark(
                 last_primary_score = float(tier_res["primary_score"])
             if not tier_res["passed"]:
                 break
+        # Include imports deferred to training or prediction.
+        provenance = _runtime_provenance(candidate_path, learner_cls)
     except torch.cuda.OutOfMemoryError as exc:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -273,6 +330,8 @@ def run_benchmark(
         abort_reason = exc.reason
     except (
         RuntimeError,
+        SyntaxError,
+        AssertionError,
         ValueError,
         TypeError,
         ImportError,
@@ -293,6 +352,7 @@ def run_benchmark(
     telemetry = {
         "experiment_id": exp_id,
         "commit_hash": commit_hash,
+        "provenance": provenance,
         "benchmark_mode": "synthetic" if synthetic else "real",
         "status": status,
         "abort_reason": abort_reason,

@@ -129,8 +129,8 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json=completion('{"approved":true}'))
 
         async with chat(handler) as session:
-            first = await session.start_thread("Verify.", "test-model")
-            second = await session.start_thread("Verify.", "test-model")
+            first = await session.start_thread("Verify.", "test-model", verifier=True)
+            second = await session.start_thread("Verify.", "test-model", verifier=True)
             await session.run_turn(first, "Review this experiment.", VERDICT)
             await session.run_turn(second, "Review this experiment.", VERDICT)
             await session.run_turn(first, "Review again.", VERDICT)

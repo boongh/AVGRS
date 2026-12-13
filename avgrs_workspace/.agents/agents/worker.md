@@ -25,11 +25,13 @@ You can fetch these entry points directly (and follow their preserved Markdown l
 - **NumPy**: `https://numpy.org/doc/stable/reference/index.html`
 - **JAX** (algorithmic reference): `https://docs.jax.dev/en/latest/index.html`
 
+The benchmark and smoke test import the entire `src` package. Check inherited registrations in `src/__init__.py` before changing the learner. Prefer an explicit export of `CandidateLearner` in `candidate.py` and avoid adding import-time class replacements.
+
 ## Mandatory Rules
 1. Read ONLY inside your assigned worktree (`worktrees/<exp_id>/`):
    - `worktrees/<exp_id>/HYPOTHESIS.md`
    - `worktrees/<exp_id>/src/interface.py`
-   - `worktrees/<exp_id>/src/candidate.py`
+   - `worktrees/<exp_id>/src/candidate.py`, `src/__init__.py` and relevant local source modules
    - `worktrees/<exp_id>/tests/smoke_test.py`
 2. Edit ONLY files under `worktrees/<exp_id>/src/` (primarily `src/candidate.py`). NEVER modify `src/interface.py` or `tests/smoke_test.py`.
 3. Implement a concrete subclass of `BaseLearner` (`from src.interface import BaseLearner, TaskSpec`) fulfilling `on_task_start`, `train_step`, `predict` (handling both `task_id: int` and `task_id=None`), and `on_task_end`.

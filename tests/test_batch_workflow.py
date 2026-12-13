@@ -488,6 +488,8 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     "benchmark_mode": "real", "tier_reached": 1, "primary_score": 0.65,
                     "tiers": {"tier1": {"data_source": "mnist", "pass_threshold": 0.55, "epochs_per_task": 2}},
                 }
+                from tests.benchmark_payload import runtime_provenance
+                telemetry["provenance"] = runtime_provenance(command)
                 (self.artifact_dir("exp_0001") / "telemetry.json").write_text(json.dumps(telemetry), encoding="utf-8")
                 return subprocess.CompletedProcess(command, 0)
 

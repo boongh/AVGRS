@@ -96,13 +96,24 @@ SYNTH_SCHEMA = {
     "required": ["writeup_markdown", "literature", "literature_links"],
 }
 BENCHMARK_TERMINAL = {"COMPLETED", "ABORTED", "FAILED", "SYNTHETIC"}
+EVIDENCE_GUIDANCE = (
+    "A past benchmark loader skipped src/__init__.py. Treat historical writeups, comparisons "
+    "and dead-end claims as provisional until checked against current real COMPLETED telemetry. "
+    "For experiments with loader_recovery.json, use only corrected results from loader version 2 "
+    "or later. Archived runs and pending recovery jobs cannot support recommendations. "
+)
+IMPORT_GUIDANCE = (
+    "The benchmark imports src as a package, including src/__init__.py. Follow inherited "
+    "registrations and verify that src.candidate.CandidateLearner resolves to the intended "
+    "implementation after package initialization. Prefer explicit exports in candidate.py "
+    "and avoid adding monkey patches in __init__.py."
+)
 # Researcher lineage context keeps only the best and worst N scored neighbors so
 # heavily-branched seeds don't inflate the uncached prompt.
 INITIAL_CONTEXT_TOP_K = 3
 SYNTHESIS_STATUSES = (BENCHMARK_TERMINAL - {"SYNTHETIC"}) | {"IMPL_FAILED"}
 FINISHED_STATUSES = BENCHMARK_TERMINAL | {"IMPL_FAILED"}
 SCHEDULING_MODES = ("staged", "pipelined")
-MAX_VERIFICATION_ITERATIONS = 3
 
 
 def positive_number(options, name, default):
@@ -333,6 +344,7 @@ class ResearchBatch:
         if self.child_env is None:
             self.child_env = os.environ
         self.config = self.cli("_common")
+        self.max_verification_iterations = self.config["max_agent_turns"]["verifier"]
         self.paths = {key: Path(value) for key, value in self.config["paths"].items()}
         self.db_path = self.paths["db_path"]
         self.live = RunStatus(
@@ -498,6 +510,7 @@ class ResearchBatch:
                 )
             )
             instructions = (
+                f"{EVIDENCE_GUIDANCE}{IMPORT_GUIDANCE} "
                 f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and any "
                 "available parent candidate.diff. Search for related experiments and prior art; "
                 "you can traverse the literature graph via tools/db_cli.py lit-context (or "
@@ -516,8 +529,8 @@ class ResearchBatch:
                 "EXTENDS|CITES|CONTRADICTS|COMPLEMENTS, rationale or null; src/dst may be an existing "
                 "lit_id or the title/source_ref of a new_literature entry; use [] if none). "
                 "When a slot has a primary parent with a recorded commit, the worker's worktree "
-                "branches directly from that commit (so src/candidate.py already contains the "
-                "primary parent's implementation); specify the exact delta from the primary parent "
+                "branches directly from that commit and inherits the entire src package. "
+                "Specify the exact delta from the primary parent "
                 "(and any mechanisms to carry over from a secondary parent) without instructing the "
                 "worker to manually apply a parent diff file. For root slots or parents without a "
                 "recorded commit, the worker begins at the baseline, so include enough "
@@ -853,6 +866,7 @@ class ResearchBatch:
                 "src/candidate.py, and HYPOTHESIS.md in that order, then implement the hypothesis. "
                 "Call finish with a short account of the changes to trigger the Stop checks."
             )
+        prompt += f"\n\n{IMPORT_GUIDANCE}"
         revision_prompt = ""
         retry_prompt = ""
         context = {"exp_id": exp_id, "keep_session": keep_session}
@@ -918,7 +932,7 @@ class ResearchBatch:
                     "Return approval and concrete reasoning via finish. The script submits "
                     "approved candidates to the host daemon. "
                     f"Review the revised diff {review_path} for commit {commit_hash} against "
-                    f"the hypothesis and prior feedback (iteration {iteration}/{MAX_VERIFICATION_ITERATIONS})."
+                    f"the hypothesis and prior feedback (iteration {iteration}/{self.max_verification_iterations})."
                 )
             parent_review = diff.get("parent_review")
             base_label = (
@@ -926,6 +940,7 @@ class ResearchBatch:
                 if parent_review and parent_review["commit_hash"] else "the workspace baseline"
             )
             verify_prompt += (
+                f"\n{IMPORT_GUIDANCE}"
                 f"\nThe patch compares {base_label} at {base_commit} to the candidate at {commit_hash}. "
                 "If you need source outside the supplied context, the tool's seed revision is the base of this patch."
             )
@@ -972,8 +987,8 @@ class ResearchBatch:
                 raise ValueError(error)
             if not approved:
                 feedback = reason.strip() or "Verifier did not provide a reason for rejection"
-                rejection = f"Semantic verifier rejected iteration {iteration}/{MAX_VERIFICATION_ITERATIONS}: {feedback}"
-                if iteration >= MAX_VERIFICATION_ITERATIONS:
+                rejection = f"Semantic verifier rejected iteration {iteration}/{self.max_verification_iterations}: {feedback}"
+                if iteration >= self.max_verification_iterations:
                     raise ValueError(rejection)
                 reopened = self.cli(
                     "db_cli", "reopen-for-revision", "--exp-id", exp_id, "--commit-hash", commit_hash,
@@ -1059,6 +1074,7 @@ class ResearchBatch:
             f"Synthesizer {exp_id}",
             "pro",
             SYNTH_SCHEMA,
+            f"{EVIDENCE_GUIDANCE}"
             "Return a Markdown writeup and any generalizable literature or dead ends via finish. Distinguish "
             "implementation errors from benchmark evidence. Treat any synthetic telemetry as "
             "an infrastructure diagnostic. The script persists the analysis. "
@@ -1290,7 +1306,7 @@ class ResearchBatch:
             revision = None
             queued = False
             try:
-                for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
+                for iteration in range(1, self.max_verification_iterations + 1):
                     if status == "IN_PROGRESS":
                         await self.implement(exp_id, revision=revision, keep_session=True)
                         status = self.statuses([exp_id]).get(exp_id)
@@ -1434,8 +1450,19 @@ class ResearchBatch:
                 "SELECT * FROM literature ORDER BY created_at DESC, lit_id DESC",
             )
         }
+        # Do not feed a pending recovery run's old synthesis back into the next round.
+        provisional = {
+            row["lit_id"] for row in self.rows(
+                """SELECT l.lit_id, e.exp_id FROM experiment_literature l
+                   JOIN experiments e USING (exp_id)
+                   JOIN literature USING (lit_id)
+                   WHERE e.status != 'COMPLETED' AND literature.category = 'KNOWN_DEAD_END'"""
+            )
+            if self.artifact(row["exp_id"], "loader_recovery.json").exists()
+        }
         dead_ends = [
-            row for row in literature.values() if row["category"] == "KNOWN_DEAD_END"
+            row for row in literature.values()
+            if row["category"] == "KNOWN_DEAD_END" and row["lit_id"] not in provisional
         ][:12]
 
         research_slots = [
@@ -1553,7 +1580,7 @@ class ResearchBatch:
 
             self.phase("Verify & Queue")
             candidates = registered
-            for iteration in range(1, MAX_VERIFICATION_ITERATIONS + 1):
+            for iteration in range(1, self.max_verification_iterations + 1):
                 statuses = self.statuses(candidates)
                 revisions = {}
                 for exp_id in candidates:

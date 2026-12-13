@@ -39,6 +39,25 @@ def experiment(queue, exp_id, *, status="QUEUED", job=True, approval_mode="verif
     return artifact
 
 
+def test_recovery_revokes_old_synthesis_and_allows_only_corrected_run(queue):
+    artifact = experiment(queue, "old", status="COMPLETED")
+    job = queue.claim("old")["job"]
+    (artifact / "loader_recovery.json").write_text(json.dumps({"original_run_id": "old", "run_id": "new"}))
+    assert not queue.update("old", job["token"], "save", None)["owned"]
+    with closing(db_cli.get_connection(db_path=queue.db)) as conn, conn:
+        conn.execute("UPDATE synthesis_jobs SET completed_at = 1 WHERE run_id = 'old'")
+        conn.execute("""INSERT INTO synthesis_jobs (run_id, exp_id, commit_hash, created_at, available_at)
+                        SELECT 'new', exp_id, commit_hash, 2, 2 FROM experiments WHERE exp_id='old'""")
+    assert queue.ready() == []
+    assert queue.claim("old").get("pending")
+    path = artifact / "telemetry.json"
+    data = json.loads(path.read_text())
+    data.update(run_id="new", provenance={"loader_version": 2})
+    path.write_text(json.dumps(data))
+    assert queue.ready() == ["old"]
+    assert queue.claim("old")["job"]["run_id"] == "new"
+
+
 def test_claim_only_after_gpu_terminal_and_expired_owner_cannot_write(queue):
     experiment(queue, "exp_1")
     assert queue.ready() == []

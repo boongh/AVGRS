@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import pickle
+import sys
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import patch
 
 import pytest
 
@@ -34,18 +36,30 @@ def test_unreadable_real_data_never_falls_back(
         tier_module.load_tier(data_dir=tmp_path)
 
 
+@pytest.fixture
+def candidate_path(tmp_path: Path):
+    (tmp_path / "interface.py").write_text("class BaseLearner: pass\n")
+    candidate = tmp_path / "candidate.py"
+    candidate.write_text(
+        "from src.interface import BaseLearner\n"
+        "class CandidateLearner(BaseLearner):\n"
+        "    def __init__(self, **kwargs): pass\n"
+    )
+    with patch.dict(sys.modules):
+        yield candidate
+
+
 @pytest.mark.parametrize("synthetic", [False, True])
 def test_runner_records_actual_source_and_effective_policy(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, synthetic: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, synthetic: bool, candidate_path: Path
 ) -> None:
-    monkeypatch.setattr(runner, "_load_candidate_class", lambda _: lambda **_: None)
     monkeypatch.setattr(tier1_split_mnist, "_load_local_split_mnist", lambda *a, **kw: [])
     monkeypatch.setattr(tier1_split_mnist, "build_synthetic_split_tasks", lambda **_: [])
 
     telemetry = runner.run_benchmark(
         exp_id="exp_provenance",
         commit_hash="abc1234",
-        candidate_path=tmp_path / "candidate.py",
+        candidate_path=candidate_path,
         output_path=tmp_path / "telemetry.json",
         device="cpu",
         synthetic=synthetic,
@@ -64,18 +78,17 @@ def test_runner_records_actual_source_and_effective_policy(
 
 
 def test_runner_writes_failure_for_unloadable_dataset(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, candidate_path: Path
 ) -> None:
     def corrupt_dataset(*_args: object, **_kwargs: object) -> None:
         raise pickle.UnpicklingError("Corrupt local dataset")
 
-    monkeypatch.setattr(runner, "_load_candidate_class", lambda _: lambda **_: None)
     monkeypatch.setattr(tier1_split_mnist, "_load_local_split_mnist", corrupt_dataset)
 
     telemetry = runner.run_benchmark(
         exp_id="exp_corrupt_data",
         commit_hash="abc1234",
-        candidate_path=tmp_path / "candidate.py",
+        candidate_path=candidate_path,
         output_path=tmp_path / "telemetry.json",
         device="cpu",
         data_dir=tmp_path,

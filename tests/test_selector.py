@@ -82,6 +82,38 @@ class SelectorTests(unittest.TestCase):
         self.assertEqual(len({slot["directive"] for slot in slots}), 15)
         self.assertTrue(all(slot["primary_exp_id"] is None for slot in slots))
 
+    def test_recovery_supersedes_old_scores_and_blocks_revival_until_validated(self):
+        valid = self.experiment("Valid")
+        old = self.experiment("Superseded", score=0.95)
+        path = self.telemetry_path(old)
+        marker = path.with_name("loader_recovery.json")
+        marker.write_text(json.dumps({"original_run_id": "old", "run_id": "new"}))
+        data = json.loads(path.read_text())
+        data["run_id"] = "old"
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.select(1)[0]["primary_exp_id"], valid)
+        retry = self.experiment("Child", status="IMPL_FAILED", parent=old)
+        for i in range(5):
+            self.experiment(f"Active {i}", status="IN_PROGRESS")
+        for status in ("QUEUED", "RUNNING", "FAILED", "ABORTED"):
+            with self.conn:
+                self.conn.execute("UPDATE experiments SET status=? WHERE exp_id=?", (status, old))
+            if status in ("QUEUED", "RUNNING"):
+                with self.assertRaisesRegex(ValueError, "awaiting a benchmark"):
+                    db_cli.propose_experiment("Stale", "Proposal", parent=valid, secondary_parent=old,
+                                              relation="COMBINES", workspace_root=self.workspace)
+                self.assertFalse(db_cli.reopen_for_retry(retry, workspace_root=self.workspace)["reopened"])
+            for slot in self.select(6):
+                self.assertTrue({old, retry}.isdisjoint({slot["primary_exp_id"], slot["secondary_exp_id"]}))
+        with self.conn:
+            self.conn.execute("UPDATE experiments SET status='COMPLETED' WHERE exp_id=?", (old,))
+        data["run_id"] = "new"
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.select(1)[0]["primary_exp_id"], valid)
+        data["provenance"] = {"loader_version": 2}
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.select(1)[0]["primary_exp_id"], old)
+
     def test_higher_tier_wins_exploitation_with_lower_raw_score(self):
         self.experiment("Higher raw score", tier=1, score=0.8)
         tier_two = self.experiment("Higher tier", tier=2, score=0.4)

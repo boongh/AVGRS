@@ -23,3 +23,4 @@ avgrs_workspace/state/reports/*
 avgrs_workspace/state/runs/
 
 avgrs-datasets/*
+/avgrs_workspace/state/queue/recovery/

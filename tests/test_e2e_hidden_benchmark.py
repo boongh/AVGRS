@@ -715,6 +715,8 @@ def test_daemon_end_to_end_mocked_docker_isolation_and_state_update(
                     }
                 },
             }
+        from tests.benchmark_payload import runtime_provenance
+        payload["provenance"] = runtime_provenance(cmd_list)
         tel_path.write_text(json.dumps(payload), encoding="utf-8")
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 

@@ -287,6 +287,12 @@ def propose_experiment(
             (chosen_id, title, hypothesis, hypothesis_path, now, now),
         )
         for parent_id in filter(None, (parent, secondary_parent)):
+            # Selection can predate an invalidation. Recheck inside the write transaction.
+            if conn.execute(
+                "SELECT 1 FROM experiments WHERE exp_id = ? AND status IN ('QUEUED', 'RUNNING')",
+                (parent_id,),
+            ).fetchone():
+                raise ValueError(f"Parent {parent_id} is awaiting a benchmark result")
             conn.execute(
                 """
                 INSERT INTO edges (src_exp_id, dst_exp_id, relation, rationale, created_at)
@@ -945,6 +951,11 @@ def reopen_for_retry(
             (exp_id,),
         ).fetchone()
         parent_exp_id = str(parent["src_exp_id"]) if parent is not None else None
+        if conn.execute(
+            "SELECT 1 FROM experiments WHERE exp_id = ? AND status IN ('QUEUED', 'RUNNING')",
+            (parent_exp_id,),
+        ).fetchone():
+            return {"reopened": False, "exp_id": exp_id, "status": row["status"]}
         conn.execute(
             """
             UPDATE experiments

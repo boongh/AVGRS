@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from avgrs_workspace.tools import db_cli, submit_benchmark
 from hidden_benchmark import daemon
+from tests.benchmark_payload import runtime_provenance
 
 
 class BenchmarkDaemonModeTests(unittest.TestCase):
@@ -110,6 +111,7 @@ class BenchmarkDaemonModeTests(unittest.TestCase):
             workspace = Path(tmp).resolve()
             repo = workspace / "workspace"
             (repo / "src" / "helpers").mkdir(parents=True)
+            (repo / "src" / "interface.py").touch()
             (repo / "src" / "candidate.py").write_bytes(b"from src.helpers.weight import WEIGHT\n")
             (repo / "src" / "helpers" / "weight.py").write_bytes(b"WEIGHT = 42\n")
             def git(*args: str) -> str:
@@ -153,6 +155,7 @@ class BenchmarkDaemonModeTests(unittest.TestCase):
                 payload = {"experiment_id": exp_id, "commit_hash": commit, "benchmark_mode": "synthetic",
                            "status": "COMPLETED", "tier_reached": 1,
                            "tiers": {"tier1": {"data_source": "synthetic", "pass_threshold": 0.2, "epochs_per_task": 1}}}
+                payload["provenance"] = runtime_provenance(cmd)
                 (artifacts / "telemetry.json").write_text(json.dumps(payload))
                 return subprocess.CompletedProcess(cmd, 0)
 
@@ -212,10 +215,16 @@ class BenchmarkDaemonModeTests(unittest.TestCase):
                 payload["benchmark_mode"] = reported_mode
 
             def fake_docker(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+                payload["provenance"] = runtime_provenance(cmd)
                 telemetry_path.write_text(json.dumps(payload), encoding="utf-8")
                 return subprocess.CompletedProcess(cmd, 1 if runner_status == "FAILED" else 0)
 
-            with (patch.object(daemon, "_stage_source", side_effect=lambda job, repo, snapshot, artifact: snapshot / "candidate.py"),
+            def stage(job, repo, snapshot, artifact):
+                (snapshot / "interface.py").touch()
+                (snapshot / "candidate.py").touch()
+                return snapshot / "candidate.py"
+
+            with (patch.object(daemon, "_stage_source", side_effect=stage),
                   patch.object(daemon.subprocess, "run", side_effect=fake_docker) as run):
                 [telemetry] = daemon.run_once(workspace, data_dir=None if synthetic else data_dir, synthetic=synthetic)
                 cmd = run.call_args.args[0]

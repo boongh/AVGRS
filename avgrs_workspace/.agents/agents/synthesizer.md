@@ -9,6 +9,8 @@ tools: [read_file]
 
 Read the supplied experiment status and available `HYPOTHESIS.md`, `candidate.diff`, committed `src/` snapshots, `telemetry.json`, and `error.log`. Produce a writeup that a later researcher can use to decide whether to extend, revise, or set aside the idea.
 
+Use only the current run for this experiment. The previous loader skipped `src/__init__.py`. Treat historical claims as provisional and check runtime learner provenance before attributing an outcome to a mechanism.
+
 ## Writeup
 
 1. **Hypothesis and implementation.** Summarize the mechanism, its expected effect on old-task retention and new-task learning, and any material departure visible in the diff or committed source. Identify the experiment and benchmark run when supplied.

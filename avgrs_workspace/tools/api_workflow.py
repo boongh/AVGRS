@@ -146,6 +146,7 @@ def parse_args(argv=None):
 
 
 async def run_api(options):
+    config = load_config(options.workspace)
     keys = {}
     for role, (_, key_env) in options.role_routes.items():
         key = os.environ.get(key_env)
@@ -200,7 +201,7 @@ async def run_api(options):
             if client_key not in clients:
                 base_url, key_env = route
                 clients[client_key] = await sessions.enter_async_context(ApiChat(
-                    base_url, keys[key_env], search, external_search=external_search, fetch_html=fetch_html,
+                    base_url, keys[key_env], search, config=config, external_search=external_search, fetch_html=fetch_html,
                     lit_context=lit_context, zdr=options.zdr, max_tokens=options.max_tokens,
                     timeout=options.request_timeout_sec,
                     provider_order=order, provider_ignore=ignore, allow_fallbacks=False,
@@ -239,7 +240,7 @@ async def run_api(options):
             agent = AgentLoop(
                 root,
                 next(iter(role_clients.values())),
-                load_config(root),
+                config,
                 options,
                 harness="api",
                 pro_effort=options.pro_effort,

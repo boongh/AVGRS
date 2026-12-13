@@ -35,6 +35,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "html_cache_dir": "state/artifacts/html_cache",
     "reports_dir": "state/reports",
     "max_worker_attempts": 5,
+    "max_source_file_bytes": 100_000,
+    "max_worker_edit_bytes": 200_000,
+    "max_agent_turns": {"researcher": 1, "worker": 15, "verifier": 3, "synthesizer": 1},
+    "max_tool_rounds": {"researcher": 5, "worker": 3, "verifier": 8, "synthesizer": 0},
+    "max_tools_per_round": {"researcher": 4, "worker": 4, "verifier": 4, "synthesizer": 0},
+    "max_tool_calls": {"researcher": 20, "worker": 12, "verifier": 32, "synthesizer": 0},
     "heartbeat_ttl_sec": 120,
     "vram_cap_fraction": 0.25,
     "min_steps_per_sec": 1.0,
@@ -156,6 +162,13 @@ def load_config(
             loaded = yaml.safe_load(raw_text) if yaml is not None else _parse_yaml_fallback(raw_text)
             if isinstance(loaded, dict):
                 for key, value in loaded.items():
+                    if key in ("max_agent_turns", "max_tool_rounds", "max_tools_per_round", "max_tool_calls"):
+                        if not isinstance(value, dict):
+                            raise ValueError(f"config.yaml: {key} must be a role mapping")
+                        minimum = 1 if key == "max_agent_turns" else 0
+                        for role, limit in value.items():
+                            if role not in cfg[key] or type(limit) is not int or limit < minimum:
+                                raise ValueError(f"config.yaml: invalid {key}.{role}, expected a known role and integer >= {minimum}")
                     if isinstance(cfg.get(key), dict):
                         if isinstance(value, dict):
                             cfg[key] = {
@@ -165,6 +178,10 @@ def load_config(
                     else:
                         cfg[key] = value
             break
+
+    for key in ("max_source_file_bytes", "max_worker_edit_bytes"):
+        if type(cfg[key]) is not int or cfg[key] < 1:
+            raise ValueError(f"config.yaml: {key} must be a positive integer")
 
     resolved_paths: dict[str, Path] = {}
     for key in PATH_KEYS:

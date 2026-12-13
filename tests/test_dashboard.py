@@ -70,6 +70,22 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(queue["health"], "inconsistent")
         self.assertIsNone(queue["oldest_wait_sec"])
 
+    def test_large_recovery_queue_keeps_new_tickets_and_results_visible(self):
+        waiting = [f"exp_{i:04d}" for i in range(1, 80)]
+        self.experiments([(exp_id, "QUEUED") for exp_id in waiting] + [("exp_0000", "COMPLETED")])
+        pending = self.paths["queue_pending_dir"]
+        for i, exp_id in enumerate(waiting):
+            directory = pending if i == 0 else pending.parent / "recovery"
+            self.write_json(directory / f"{exp_id}.json", {"exp_id": exp_id, "submitted_at": self.now - i})
+        view = dashboard.telemetry_snapshot(self.config, self.now)
+        queue = view["queue"]
+        self.assertEqual(queue["health"], "ready")
+        self.assertEqual(queue["waiting"], 79)
+        self.assertEqual(queue["low_priority_waiting"], 78)
+        self.assertEqual(queue["pending_tickets"][0]["exp_id"], "exp_0001")
+        self.assertEqual(queue["pending_tickets"][1]["exp_id"], "exp_0079")
+        self.assertIn("exp_0000", {e["exp_id"] for e in view["experiments"]})
+
     def test_unreadable_database_leaves_daemon_health_available(self):
         self.write_json(self.paths["heartbeat_path"], {"epoch": self.now - 180})
         self.paths["db_path"].write_bytes(b"bad database")

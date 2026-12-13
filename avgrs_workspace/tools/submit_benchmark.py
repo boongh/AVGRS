@@ -188,6 +188,7 @@ def submit_benchmark(
         "run_id": run_id,
         "commit_hash": commit_hash,
         "source_version": 2,
+        "benchmark_priority": "normal",
         "source_entry": source_entry,
         "approval_mode": "manual" if force else "verifier",
         # An older daemon rejects this as an invalid Python path rather than running live files.

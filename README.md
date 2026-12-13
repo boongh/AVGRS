@@ -20,7 +20,9 @@ The daemon mounts the dataset root read-only at `/data`. Each tier loads local d
 
 The verifier reviews a diff generated from a specific commit. The workflow saves its decision in the experiment's `verification.json`. Submission pins the commit in the inner Git repository, and the host stages its committed `src/` tree for the GPU. Editing a candidate or helper after submission cannot change the queued run. For a manual benchmark, `submit_benchmark.py --force` explicitly records an operator override and still requires committed source.
 
-When upgrading, let the old daemon drain pending jobs and restart it before submitting new ones. The updated daemon rejects legacy live-path tickets with a resubmission diagnostic. Already completed results with matching real-data telemetry remain eligible for ranking.
+Loader version 2 imports the committed `src` package, including its initializer, and reuses its entry module. Scored telemetry includes the resolved learner and SHA-256 hashes of imported source files. The daemon checks these against the staged snapshot. Legacy live-path tickets require resubmission.
+
+The real-data daemon runs one job at a time. It checks the normal queue before each low-priority recovery and uses submission order within each priority. An active job runs to completion. Synthetic mode skips recovery. See the [loader incident report and recovery procedure](AVGRS-Loader-Incident-Postmortem.md) for the affected runs, archives and migration commands.
 
 The HTML report shows a separate leaderboard for each tier. An experiment that evaluates on both MNIST and CIFAR-10 can appear in both, with its score on each dataset. The report and research selector use the same eligibility check against the experiment's telemetry. Completed manual runs can qualify when their real-data measurements pass this check. Historical results with missing or inconsistent provenance remain visible as unranked history. The selector retains its tier-aware choice of research parents.
 
@@ -162,7 +164,6 @@ Run `python3 -m pytest tests/` from the checkout root for the repository tests. 
 
 ## TODO: follow-up fixes
 
-- Add exclusive GPU benchmark claims so multiple daemons cannot process the same ticket concurrently.
 - Improve GPU daemon crash recovery and reconciliation across benchmark tickets, Git references, telemetry, and SQLite. Until then, run only one GPU daemon per workspace.
 - Expand `ABORTED` recovery in `selector.py`: `FAILED` and `IMPL_FAILED` experiments are already revived periodically via `REVIVE_FAILED` (every `REVIVE_FAILED_EVERY = 8` total experiments, farthest-first by undirected graph distance from the top node when `batch_size >= 2`, with `IMPL_FAILED` setting `skip_research=True` so `research_batch.py` `prepare_direct_retry` reopens the experiment in place and passes the prior `error.log` directly to the Worker), while `ABORTED` recovery remains limited to narrow OOM/timeout fallback cases.
 - Add per-tier GPU VRAM caps (e.g., tighter cap for Tier 1 Split-MNIST vs. Tiers 2–3 Split-CIFAR-10/100) instead of a single global `vram_cap_fraction`.

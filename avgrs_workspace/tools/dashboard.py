@@ -21,6 +21,7 @@ if __package__ in (None, ""):
 
 from tools import db_cli, html_fetch, token_stats  # noqa: E402
 from tools._common import load_config  # noqa: E402
+from tools.score_evidence import current_result
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -677,12 +678,18 @@ def _snapshot_db_state(path, now, *, workspace_root=None, allowed_roots=None):
         return "unavailable", [], None, None, _empty_literature()
 
 
+def _pending_paths(directory):
+    for queue in (directory, directory.parent / "recovery"):
+        if queue != directory and not queue.exists():
+            continue
+        for path in queue.iterdir():
+            if path.suffix == ".json" and EXP_ID.fullmatch(path.stem):
+                yield path
+
+
 def pending_status(directory, jobs, now):
     try:
-        pending = {
-            path.stem: path for path in directory.iterdir()
-            if path.suffix == ".json" and EXP_ID.fullmatch(path.stem)
-        }
+        pending = {path.stem: path for path in _pending_paths(directory)}
         health = "ready"
     except FileNotFoundError:
         pending, health = {}, "missing"
@@ -696,6 +703,7 @@ def pending_status(directory, jobs, now):
     running = [{"exp_id": job["exp_id"], "age_sec": age(job["updated_at"], now)}
                for job in jobs if job["status"] == "RUNNING"]
     ages = []
+    low = 0
     inconsistencies = 0
     if pending is not None:
         inconsistencies = len(pending.keys() - {job["exp_id"] for job in jobs})
@@ -705,6 +713,8 @@ def pending_status(directory, jobs, now):
                 elapsed = age(ticket.get("submitted_at"), now)
                 if ticket.get("exp_id") == exp_id and elapsed is not None:
                     ages.append(elapsed)
+                    if pending[exp_id].parent != directory or ticket.get("benchmark_priority") == "low":
+                        low += 1
                 else:
                     inconsistencies += 1
             except (KeyError, OSError, ValueError, TypeError, RecursionError):
@@ -712,6 +722,7 @@ def pending_status(directory, jobs, now):
     return {
         "health": "inconsistent" if inconsistencies else health,
         "waiting": len(waiting),
+        "low_priority_waiting": low if len(ages) == len(waiting) else None,
         "running": running[:HISTORY_LIMIT],
         "running_count": len(running),
         "oldest_wait_sec": max(ages) if ages and len(ages) == len(waiting) else None,
@@ -727,7 +738,11 @@ def benchmark_mode(row, artifacts):
         try:
             directory = artifacts / row["exp_id"]
             if directory.resolve().parent == artifacts.resolve():
-                mode = read_object(directory / "telemetry.json", 2 * 1024 * 1024).get("benchmark_mode")
+                payload = read_object(directory / "telemetry.json", 2 * 1024 * 1024)
+                if not current_result(directory, payload):
+                    row["primary_score"] = None
+                    return "unknown"
+                mode = payload.get("benchmark_mode")
                 if mode in ("real", "synthetic"):
                     return mode
         except (OSError, ValueError, TypeError, RecursionError):
@@ -929,7 +944,9 @@ def _inspect_experiment_artifacts(exp_id, artifacts_dir):
     if _regular_size(tel_path) is not None:
         meta["has_telemetry"] = True
         try:
-            telemetry = _sanitize_telemetry(read_object(tel_path, 2 * 1024 * 1024))
+            payload = read_object(tel_path, 2 * 1024 * 1024)
+            if current_result(directory, payload):
+                telemetry = _sanitize_telemetry(payload)
         except (OSError, ValueError, TypeError, RecursionError):
             telemetry = None
     return meta, telemetry
@@ -949,12 +966,13 @@ def _queue_details(pending_dir, done_dir, now):
 
     tickets = []
     try:
-        for path in pending_dir.iterdir():
-            if path.suffix != ".json" or not EXP_ID.fullmatch(path.stem):
-                continue
+        for path in _pending_paths(pending_dir):
             try:
                 ticket = read_object(path, 64 * 1024)
+                low = path.parent != pending_dir or ticket.get("benchmark_priority") == "low"
                 tickets.append({
+                    "benchmark_priority": "low" if low else "normal",
+                    "_order": (low, str(ticket.get("submitted_at") or ""), path.stat().st_mtime_ns, path.name),
                     "exp_id": short_text(ticket.get("exp_id"), 30) or path.stem,
                     "age_sec": age(ticket.get("submitted_at"), now),
                     "commit_hash": short_text(ticket.get("commit_hash"), 12),
@@ -963,7 +981,7 @@ def _queue_details(pending_dir, done_dir, now):
                 tickets.append({"exp_id": path.stem, "age_sec": None, "commit_hash": ""})
     except OSError:
         pass
-    tickets.sort(key=lambda item: item["age_sec"] if item["age_sec"] is not None else -1, reverse=True)
+    tickets.sort(key=lambda item: item.pop("_order", (True, "invalid")))
     return done_count, tickets[:20]
 
 
@@ -986,7 +1004,7 @@ def _worktree_status(worktrees_dir):
         return {"active_count": None, "ids": []}
 
 
-def _telemetry_db_snapshot(db_path, now, *, workspace_root=None, allowed_roots=None):
+def _telemetry_db_snapshot(db_path, now, *, workspace_root=None, allowed_roots=None, queued_ids=()):
     values = ", ".join("?" for _ in ACTIVE)
     empty_db = {
         "health": "missing",
@@ -1011,13 +1029,18 @@ def _telemetry_db_snapshot(db_path, now, *, workspace_root=None, allowed_roots=N
                 "SELECT exp_id, status, updated_at FROM experiments WHERE status IN ('QUEUED', 'RUNNING')",
             )]
             count = conn.execute("SELECT COUNT(*) FROM experiments").fetchone()[0]
+            # A long recovery backlog must not crowd all results out of the live history.
+            queue_filter = ""
+            if queued_ids:
+                placeholders = ",".join("?" for _ in queued_ids)
+                queue_filter = f"WHERE status != 'QUEUED' OR exp_id IN ({placeholders})"
             rows = [dict(row) for row in conn.execute(
                 f"""SELECT exp_id, title, status, created_at, updated_at, worker_attempts,
                            primary_score, tier_reached, wall_clock_sec, peak_vram_mb,
                            commit_hash, telemetry_path IS NOT NULL AS has_telemetry
-                    FROM experiments ORDER BY status IN ({values}) DESC, updated_at DESC, exp_id DESC
+                    FROM experiments {queue_filter} ORDER BY status IN ({values}) DESC, updated_at DESC, exp_id DESC
                     LIMIT ?""",
-                (*ACTIVE, HISTORY_LIMIT),
+                (*queued_ids, *ACTIVE, HISTORY_LIMIT),
             )]
             status_counts = {
                 str(r["status"]): int(r["cnt"])
@@ -1036,13 +1059,13 @@ def _telemetry_db_snapshot(db_path, now, *, workspace_root=None, allowed_roots=N
             ).fetchone()
 
             best_row = conn.execute(
-                """SELECT exp_id, primary_score FROM experiments
-                   WHERE status != 'SYNTHETIC' AND primary_score IS NOT NULL
+                """SELECT exp_id, primary_score, tier_reached FROM experiments
+                   WHERE status = 'COMPLETED' AND primary_score IS NOT NULL
                    ORDER BY tier_reached DESC, primary_score DESC LIMIT 1"""
             ).fetchone()
             mean_row = conn.execute(
                 """SELECT AVG(primary_score) AS avg_score FROM experiments
-                   WHERE status != 'SYNTHETIC' AND primary_score IS NOT NULL"""
+                   WHERE status = 'COMPLETED' AND primary_score IS NOT NULL"""
             ).fetchone()
 
             edges = []
@@ -1112,6 +1135,10 @@ def _telemetry_db_snapshot(db_path, now, *, workspace_root=None, allowed_roots=N
             "tier_counts": tier_counts,
             "total_gate_failures": int(agg["gate_fails"] or 0),
             "best_score": number(best_row["primary_score"]) if best_row else None,
+            "best_tier": best_row["tier_reached"] if best_row else None,
+            "best_composite_score": (
+                round(best_row["tier_reached"] - 1 + best_row["primary_score"], 6) if best_row else None
+            ),
             "best_exp_id": short_text(best_row["exp_id"], 30) if best_row else None,
             "mean_score": number(mean_row["avg_score"]) if mean_row else None,
             "peak_vram_mb": number(agg["max_vram"]),
@@ -1235,11 +1262,13 @@ def _build_events(experiments, workflows, edges, synthesis, literature, now):
 def telemetry_snapshot(config, now=None):
     now = time.time() if now is None else now
     paths = config["paths"]
+    done_count, pending_tickets = _queue_details(paths["queue_pending_dir"], paths["queue_done_dir"], now)
     db_summary, rows, in_flight, edges, literature, synthesis = _telemetry_db_snapshot(
         paths["db_path"],
         now,
         workspace_root=config.get("workspace_root"),
         allowed_roots=_allowed_cache_roots(config),
+        queued_ids=[ticket["exp_id"] for ticket in pending_tickets],
     )
     artifacts_dir = paths["experiments_artifacts_dir"]
     best_real_score = None
@@ -1269,7 +1298,7 @@ def telemetry_snapshot(config, now=None):
         row["composite_score"] = None
         if (
             row["benchmark_mode"] != "synthetic"
-            and row["status"] != "SYNTHETIC"
+            and row["status"] == "COMPLETED"
             and row["primary_score"] is not None
         ):
             real_scores.append(row["primary_score"])
@@ -1281,7 +1310,7 @@ def telemetry_snapshot(config, now=None):
                 best_real_score = row["primary_score"]
                 best_real_exp = row["exp_id"]
 
-    if best_real_score is not None:
+    if best_real_score is not None and len(rows) == db_summary["experiment_count"]:
         db_summary["best_score"] = best_real_score
         db_summary["best_tier"] = best_real_tier
         db_summary["best_composite_score"] = (
@@ -1289,7 +1318,7 @@ def telemetry_snapshot(config, now=None):
         )
         db_summary["best_exp_id"] = best_real_exp
         db_summary["mean_score"] = round(sum(real_scores) / len(real_scores), 6)
-    elif db_summary["experiment_count"] is not None and db_summary["experiment_count"] <= HISTORY_LIMIT:
+    elif len(rows) == db_summary["experiment_count"]:
         db_summary["best_score"] = None
         db_summary["best_tier"] = None
         db_summary["best_composite_score"] = None
@@ -1297,7 +1326,6 @@ def telemetry_snapshot(config, now=None):
         db_summary["mean_score"] = None
 
     queue = pending_status(paths["queue_pending_dir"], in_flight, now)
-    done_count, pending_tickets = _queue_details(paths["queue_pending_dir"], paths["queue_done_dir"], now)
     queue["done_count"] = done_count
     queue["pending_tickets"] = pending_tickets
 

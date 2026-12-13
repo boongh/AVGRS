@@ -16,8 +16,9 @@ from contextlib import closing, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from tools._common import AgentError
+from tools._common import DEFAULT_CONFIG, AgentError
 from tools._hook_context import claim_worker_session
+from tools.agent_limits import AgentBudget
 from tools.review_source import ReviewSource
 
 
@@ -116,7 +117,7 @@ def _worktree_head_commit(worktree: Path) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
-def apply_worker_files(worktree, files):
+def apply_worker_files(worktree, files, *, max_bytes=DEFAULT_CONFIG["max_worker_edit_bytes"]):
     """Validate every edit before applying UTF-8 Python replacements."""
     updates = {}
     total_bytes = 0
@@ -133,8 +134,8 @@ def apply_worker_files(worktree, files):
             raise AgentError(f"Worker path must not traverse a link: {name!r}")
         contents = item["content"].encode("utf-8")
         total_bytes += len(contents)
-        if total_bytes > MAX_SOURCE_BYTES:
-            raise AgentError("Worker edits exceed the per-turn source limit")
+        if total_bytes > max_bytes:
+            raise AgentError(f"Worker edits exceed the per-turn source limit of {max_bytes} bytes")
         updates[key] = (path, contents)
     for path, contents in updates.values():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,6 +174,16 @@ class AgentLoop:
         self.role_models = getattr(options, "role_models", {})
         self.role_efforts = getattr(options, "role_efforts", {})
         self.max_attempts = int(config["max_worker_attempts"])
+        self.tool_enabled = {
+            role: harness == "agy-acp" or not AgentBudget.for_role(config, role).exhausted
+            for role in ("researcher", "worker", "verifier")
+        }
+        self.max_source_file_bytes = config.get("max_source_file_bytes", DEFAULT_CONFIG["max_source_file_bytes"])
+        self.max_worker_edit_bytes = config.get("max_worker_edit_bytes", DEFAULT_CONFIG["max_worker_edit_bytes"])
+        if not self.tool_enabled["researcher"]:
+            self.researcher_tools = "none"
+        if not self.tool_enabled["worker"]:
+            self.worker_tools = "none"
         self.timeout = options.agent_timeout_sec
         self._persistent_threads = {}
 
@@ -201,7 +212,7 @@ class AgentLoop:
             " Review the supplied candidate source and seed-relative diff first. "
             "Use read_review_source only when a decision depends on a specific excerpt missing from "
             "the supplied context, such as omitted source or details from the seed revision."
-            if role == "avgrs-verifier" else ""
+            if role == "avgrs-verifier" and self.tool_enabled["verifier"] else ""
         )
         return (
             f"{body}\n\n"
@@ -370,10 +381,10 @@ class AgentLoop:
             review_source = ReviewSource(
                 Path(self.paths["workspace_dir"]), context["commit_hash"], context["review_base_commit"],
             )
-        if researcher:
+        if researcher and self.tool_enabled["researcher"]:
             instructions += (
                 " Before returning your final JSON proposal, use your available search tools to check "
-                "relevant local experiments and external literature (making at most 4 tool calls per reply). "
+                "relevant local experiments and external literature. "
                 "When your search is complete, return the proposal directly in the requested JSON schema."
             )
         elif worker:
@@ -381,6 +392,8 @@ class AgentLoop:
                 " Implement the supplied hypothesis within the assigned worktree. "
                 "Return files changed in this turn as complete UTF-8 Python source, "
                 "with forward-slash paths under src/. Leave src/interface.py and tests untouched. "
+                f"Keep each source file within {self.max_source_file_bytes} bytes. "
+                f"Return at most {self.max_worker_edit_bytes} UTF-8 bytes across all files in this turn. "
                 "AVGRS applies those edits and returns test feedback."
             )
         keep_session = bool(context.get("keep_session")) and role_name in {"worker", "verifier"} and bool(context.get("exp_id"))
@@ -574,7 +587,7 @@ class AgentLoop:
         is_git_wt = _worktree_head_commit(worktree) is not None
         for _ in range(self.max_attempts):
             proposal = await self.turn(thread_id, prompt, WORKER_SCHEMA, effort, server=server)
-            apply_worker_files(worktree, proposal["files"])
+            apply_worker_files(worktree, proposal["files"], max_bytes=self.max_worker_edit_bytes)
             no_change = (not proposal["files"]) or (
                 not reused and not revision and is_git_wt and _snapshot_src_bytes(worktree) == before_src
             )

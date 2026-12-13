@@ -50,6 +50,7 @@ def test_verified_ticket_pins_reviewed_commit_and_survives_cleanup(tmp_path, can
     ticket = result["job"]
     assert ticket["commit_hash"] == reviewed and ticket["approval_mode"] == "verifier"
     assert ticket["source_entry"] == "src/candidate.py" and ticket["source_version"] == 2
+    assert ticket["benchmark_priority"] == "normal"
     assert ticket["candidate_path"] is None
     with pytest.raises(ValueError, match="QUEUED"):
         worktree_cli.export_diff("exp_test", commit=True, workspace_root=tmp_path)

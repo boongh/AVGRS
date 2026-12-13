@@ -11,7 +11,39 @@ literature_artifacts_dir: state/artifacts/literature
 html_cache_dir: state/artifacts/html_cache
 reports_dir: state/reports
 
+# Failed Stop checks per experiment. Each source file must fit this byte limit.
 max_worker_attempts: 5
+max_source_file_bytes: 100000
+# Combined UTF-8 size of all complete files returned in one worker turn.
+max_worker_edit_bytes: 200000
+
+# API and Codex limits. An agent turn is one assignment, repair or re-review
+# in the same conversation. Workers can make 5 attempts across each of 3 reviews.
+max_agent_turns:
+    researcher: 1
+    worker: 15
+    verifier: 3
+    synthesizer: 1
+
+# Each agent turn gets a fresh tool budget. Zero disables tools for that role.
+# A tool round is one model reply requesting one or more tools.
+max_tool_rounds:
+    researcher: 5
+    worker: 3
+    verifier: 8
+    synthesizer: 0
+max_tools_per_round:
+    researcher: 4
+    worker: 4
+    verifier: 4
+    synthesizer: 0
+# Total tool executions across all rounds in one agent turn.
+max_tool_calls:
+    researcher: 20
+    worker: 12
+    verifier: 32
+    synthesizer: 0
+
 heartbeat_ttl_sec: 120
 vram_cap_fraction: 0.25
 min_steps_per_sec: 1.0

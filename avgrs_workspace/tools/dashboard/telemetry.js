@@ -611,7 +611,7 @@ function drawPhasePortrait(data, timeMs) {
   ctx.clearRect(0, 0, w, h);
 
   const exps = data.experiments || [];
-  const scored = exps.filter((e) => e.primary_score != null && e.benchmark_mode !== "synthetic");
+  const scored = exps.filter((e) => e.status === "COMPLETED" && e.primary_score != null && e.benchmark_mode !== "synthetic");
   const pill = byId("phase-mode-pill");
   const useScoreSpace = scored.length > 0;
   pill.dataset.tone = useScoreSpace ? "live" : "warn";

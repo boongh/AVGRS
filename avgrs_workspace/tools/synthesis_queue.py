@@ -23,6 +23,7 @@ if __package__:
         insert_literature_edge,
     )
     from .research_batch import _normalize_source_ref
+    from .score_evidence import current_result
     from .worktree_cli import cleanup_worktree
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -35,6 +36,7 @@ else:
         insert_literature_edge,
     )
     from tools.research_batch import _normalize_source_ref
+    from tools.score_evidence import current_result
     from tools.worktree_cli import cleanup_worktree
 
 
@@ -88,7 +90,8 @@ class SynthesisQueue:
             telemetry = read_object(self.workspace / row["telemetry_path"])
             approval = read_object(directory / "verification.json")
             if (
-                telemetry.get("approval_mode") == "manual"
+                not current_result(directory, telemetry)
+                or telemetry.get("approval_mode") == "manual"
                 or telemetry.get("experiment_id") != exp_id
                 or telemetry.get("commit_hash") != row["commit_hash"]
                 or not (telemetry.get("approval_mode") == "verifier"
@@ -113,10 +116,17 @@ class SynthesisQueue:
         with closing(get_connection(db_path=self.db)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             self.discover_legacy(conn, now)
-            return [row[0] for row in conn.execute(f"""
-                SELECT j.exp_id FROM synthesis_jobs j JOIN experiments e USING (exp_id)
+            return [row["exp_id"] for row in conn.execute(f"""
+                SELECT j.exp_id, j.run_id, e.telemetry_path FROM synthesis_jobs j JOIN experiments e USING (exp_id)
                 WHERE {READY} ORDER BY j.created_at, j.run_id
-            """, (now, now))]
+            """, (now, now)) if self.current_job(row["exp_id"], row)]
+
+    def current_job(self, exp_id, job):
+        directory = artifacts_for(self.artifacts, exp_id)
+        if not (directory / "loader_recovery.json").exists():
+            return True
+        telemetry = read_object(self.workspace / (job["telemetry_path"] or directory / "telemetry.json"))
+        return telemetry.get("run_id") == job["run_id"] and current_result(directory, telemetry)
 
     def claim(self, exp_id, *, batch_id=None):
         init_db(db_path=self.db)
@@ -137,7 +147,8 @@ class SynthesisQueue:
                     WHERE j.exp_id = ? AND (? IS NULL OR origin.batch_id = ?) LIMIT 1
                 """, (exp_id, batch_id, batch_id)).fetchone()
                 return {"tracked": known is not None}
-            if not row["ready"] or (batch_id is not None and row["batch_id"] != batch_id):
+            if (not row["ready"] or (batch_id is not None and row["batch_id"] != batch_id)
+                    or not self.current_job(exp_id, row)):
                 return {"tracked": True, "pending": True}
             self.result_path(exp_id, row)
             token = uuid.uuid4().hex
@@ -157,7 +168,7 @@ class SynthesisQueue:
                 WHERE j.run_id = ? AND j.claim_token = ? AND j.completed_at IS NULL
                   AND j.lease_until > ? AND e.commit_hash = j.commit_hash AND {TERMINAL}
             """, (run_id, token, now)).fetchone()
-            if row is None:
+            if row is None or not self.current_job(row["exp_id"], row):
                 return {"owned": False}
             if action == "renew":
                 conn.execute("UPDATE synthesis_jobs SET lease_until = ? WHERE run_id = ?",

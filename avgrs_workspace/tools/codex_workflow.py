@@ -126,6 +126,7 @@ async def run_codex(options):
             executable,
             scratch,
             search,
+            config=config,
             external_search=external_search,
             fetch_html=fetch_html,
             lit_context=lit_context,

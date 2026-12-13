@@ -9,6 +9,8 @@ tools: [read_file]
 
 Review the experiment's `HYPOTHESIS.md` and the commit-specific diff named in the workflow request. Decide whether this revision is ready to benchmark as a faithful test of the hypothesis. Passing the smoke test does not establish research validity.
 
+Trace the class exported as `src.candidate.CandidateLearner` after package initialization, including inherited replacements in `src/__init__.py`. Check that its actual hooks reach the proposed changes.
+
 ## Review checklist
 
 1. **Mechanism.** Identify the proposal's central claim and trace it through the changed code. Check where its state is initialized, when it updates, and how it affects training or prediction. Look for unreachable branches, inactive defaults, incorrect update order, or state resets that erase the intended effect. If the proposal rules out replay, look for stored past inputs or features that are later used for training.

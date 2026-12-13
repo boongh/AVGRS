@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ._common import AgentError as CodexError
+from .agent_limits import FINAL_ANSWER, AgentBudget
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import count, current_recorder
 
@@ -195,7 +196,11 @@ class _ThreadUsage:
 
 
 class CodexAppServer:
-    def __init__(self, executable, cwd, search, *, external_search=None, fetch_html=None, lit_context=None):
+    def __init__(self, executable, cwd, search, *, external_search=None, fetch_html=None, lit_context=None, config=None):
+        self.config = config or {}
+        self.budgets = {}
+        self.reply_totals = {}
+        self.denied_replies = {}
         self.executable = executable
         self.cwd = cwd
         self.search = search
@@ -323,9 +328,17 @@ class CodexAppServer:
                     self.record_usage(params)
                     thread_id = params.get("threadId") if isinstance(params, dict) else None
                     if isinstance(thread_id, str):
+                        self._advance_reply(thread_id, params)
                         events = self.turn_events.get(thread_id)
                         if events is not None:
                             events.put_nowait((method, params))
+                elif method == "item/started":
+                    params = message["params"]
+                    if params["item"]["type"] == "webSearch":
+                        thread_id = params["threadId"]
+                        budget = self.budgets.get(thread_id)
+                        if budget and thread_id in self.turn_events and not budget.take_call():
+                            self.turn_events[thread_id].put_nowait(("budget/exceeded", params))
                 elif method in {"item/completed", "turn/completed"}:
                     params = message["params"]
                     events = self.turn_events.get(params.get("threadId"))
@@ -340,6 +353,19 @@ class CodexAppServer:
                     future.set_exception(self.failure)
             for events in self.turn_events.values():
                 events.put_nowait(("connection/closed", {}))
+
+    def _advance_reply(self, thread_id, params):
+        # App Server groups calls by model response, with usage updates between responses.
+        budget = self.budgets.get(thread_id)
+        usage = params.get("tokenUsage")
+        if not budget or thread_id not in self.turn_events or not isinstance(usage, dict):
+            return
+        total = usage.get("total")
+        if isinstance(total, dict):
+            if self.reply_totals.get(thread_id) == total:
+                return
+            self.reply_totals[thread_id] = total
+        budget.next_reply()
 
     def record_usage(self, params):
         if not isinstance(params, dict) or not isinstance(params.get("threadId"), str):
@@ -371,8 +397,24 @@ class CodexAppServer:
         if not allowed_tools or tool_name not in allowed_tools:
             return False, "Tool or arguments are unavailable to this role."
 
+        budget = self.budgets.get(thread_id)
+        if budget:
+            if thread_id not in self.turn_events:
+                return False, "Tool call outside an active turn."
+            if not budget.take_call():
+                if budget.exhausted:
+                    # Give the model one reply to recover, then stop repeated tool-only replies.
+                    total = self.reply_totals.get(thread_id)
+                    if thread_id in self.denied_replies and self.denied_replies[thread_id] != total:
+                        self.turn_events[thread_id].put_nowait(("budget/exceeded", params))
+                    self.denied_replies[thread_id] = total
+                    return False, FINAL_ANSWER
+                return False, "Per-reply tool budget reached. Retry only if needed."
+
         if tool_name == READ_REVIEW_SOURCE["name"] and (source := self.review_sources.get(thread_id)):
             payload = await asyncio.to_thread(source.lookup, params.get("arguments"))
+            if budget and budget.exhausted:
+                payload = {**payload, "notice": FINAL_ANSWER}
             return "error" not in payload, json.dumps(payload, ensure_ascii=False)
 
         cleaned = _validate_codex_tool_args(tool_name, params.get("arguments"))
@@ -413,6 +455,8 @@ class CodexAppServer:
             payload = json.dumps(payload)
         if len(payload) > MAX_TOOL_OUTPUT_CHARS:
             payload = payload[:MAX_TOOL_OUTPUT_CHARS] + "\n[Tool output truncated.]"
+        if budget and budget.exhausted:
+            payload += f"\n\n[AVGRS] {FINAL_ANSWER}"
         return True, payload
 
     async def handle_server_request(self, message):
@@ -429,12 +473,13 @@ class CodexAppServer:
         await self.send(response)
 
     async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False):
+        budget = AgentBudget.for_thread(self.config, researcher=researcher, worker=worker, verifier=verifier)
         params = {
             "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only",
-            "ephemeral": True, "developerInstructions": instructions,
+            "ephemeral": True, "developerInstructions": instructions + budget.instructions(),
             # AVGRS supplies file snapshots and handles tools without a local execution environment.
             "environments": [],
-            "config": {"web_search": "cached" if researcher else "disabled"},
+            "config": {"web_search": "cached" if researcher and not budget.exhausted else "disabled"},
         }
         if model:
             params["model"] = model
@@ -446,10 +491,13 @@ class CodexAppServer:
             has_lit_context=self.lit_context is not None,
             verifier=verifier,
         )
+        if budget.exhausted:
+            dynamic_tools = []
         if dynamic_tools:
             params["dynamicTools"] = dynamic_tools
         response = await self.request("thread/start", params)
         thread_id = response["thread"]["id"]
+        self.budgets[thread_id] = budget
         if record := current_recorder.get():
             self.thread_usage[thread_id] = _ThreadUsage(
                 record, response.get("model") or model or "Codex default", response.get("reasoningEffort") or "default",
@@ -460,6 +508,7 @@ class CodexAppServer:
         return thread_id
 
     async def run_turn(self, thread_id, prompt, schema, effort, *, on_first_response=None, review_source=None):
+        self.budgets[thread_id].begin_turn()
         events = asyncio.Queue()
         self.turn_events[thread_id] = events
         if review_source:
@@ -478,6 +527,8 @@ class CodexAppServer:
             answer = None
             while True:
                 method, params = await events.get()
+                if method == "budget/exceeded":
+                    raise CodexError("Codex exceeded the tool budget")
                 if method == "connection/closed":
                     raise self.failure
                 if (method == "thread/tokenUsage/updated" and on_first_response is not None
@@ -496,6 +547,7 @@ class CodexAppServer:
                             on_first_response = None
                 if method == "turn/completed" and params["turn"]["id"] == turn_id:
                     turn = params["turn"]
+                    turn_id = None
                     if turn["status"] != "completed":
                         error = turn.get("error") or {}
                         raise CodexError(f"Codex turn {turn['status']}: {error.get('message', '')}")
@@ -505,8 +557,8 @@ class CodexAppServer:
                         return json.loads(answer)
                     except ValueError as exc:
                         raise CodexError("Codex answer is not valid JSON") from exc
-        except asyncio.CancelledError:
-            if turn_id is not None:
+        except (asyncio.CancelledError, CodexError):
+            if turn_id is not None and not self.failure:
                 with contextlib.suppress(CodexError, OSError, TimeoutError):
                     await asyncio.wait_for(
                         self.request("turn/interrupt", {"threadId": thread_id, "turnId": turn_id}), 3,
@@ -515,8 +567,11 @@ class CodexAppServer:
         finally:
             self.review_sources.pop(thread_id, None)
             self.turn_events.pop(thread_id, None)
+            self.denied_replies.pop(thread_id, None)
 
     def release_thread(self, thread_id):
+        self.budgets.pop(thread_id, None)
+        self.reply_totals.pop(thread_id, None)
         tracked = self.thread_usage.pop(thread_id, None)
         if tracked is not None and all(value is None for value in tracked.totals):
             tracked.record(tracked.model, "Codex App Server", None, None, reasoning_effort=tracked.reasoning_effort)

@@ -168,9 +168,19 @@ def select_batch_seeds(
                 tier = exp["tier_reached"]
                 quality[exp_id] = tier_composite_score(tier, scores[tier])
 
+    # Failed and aborted branches have their own revival paths outside of quality.
+    # A direct implementation retry also checks out its original parent's commit.
+    recovering = {
+        exp_id for exp_id in experiments
+        if exp_id not in quality and (artifacts / exp_id / "loader_recovery.json").exists()
+    }
     lit_to_exps: dict[str, set[str]] = defaultdict(set)
     for row in exp_lit_rows:
         lit_to_exps[str(row["lit_id"])].add(str(row["exp_id"]))
+    dead_end_lits = {
+        lit_id for lit_id in dead_end_lits
+        if not lit_to_exps[lit_id] or lit_to_exps[lit_id] - recovering
+    }
     lit_degree: Counter[str] = Counter()
     lit_positive_neighbors: dict[str, set[str]] = defaultdict(set)
     lit_contradicted_by_dead_end: set[str] = set()
@@ -222,7 +232,10 @@ def select_batch_seeds(
             pivots.add(src)
             if src in experiments and experiments[src]["status"] in FAILED_STATUSES:
                 revived_failed_targets.add(dst)
-    active_count = sum(exp["status"] in ACTIVE_STATUSES for exp in experiments.values())
+    active_count = sum(
+        exp["status"] in ACTIVE_STATUSES and exp_id not in recovering
+        for exp_id, exp in experiments.items()
+    )
     used: set[str] = set()
     slots: list[dict[str, Any]] = []
 
@@ -330,6 +343,7 @@ def select_batch_seeds(
             for exp_id, exp in experiments.items():
                 if (
                     exp["status"] != "ABORTED"
+                    or exp_id in recovering
                     or exp_id in pivots
                     or parent not in parents[exp_id]
                 ):
@@ -367,6 +381,8 @@ def select_batch_seeds(
                 exp_id
                 for exp_id, exp in experiments.items()
                 if exp["status"] in FAILED_STATUSES
+                and exp_id not in recovering
+                and (exp["status"] != "IMPL_FAILED" or parents.get(exp_id, set()).isdisjoint(recovering))
                 and exp_id not in pivots
                 and exp_id not in has_non_failed_child
                 and exp_id not in direct_revived_ids

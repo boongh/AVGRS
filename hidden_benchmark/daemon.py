@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import os
@@ -13,7 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -24,6 +25,7 @@ BENCH_DIR = Path(__file__).resolve().parent
 DEFAULT_WORKSPACE_DIR = BENCH_DIR.parent / "avgrs_workspace"
 CONTAINER_DATA_DIR = "/data"
 REAL_DATA_SOURCES = {"tier1": "mnist", "tier2": "cifar10", "tier3": "cifar100"}
+LOADER_VERSION = 2
 
 
 class BenchmarkModeError(ValueError):
@@ -78,6 +80,9 @@ def write_heartbeat(workspace_dir: Path, cfg: dict[str, Any] | None = None) -> P
         "ts": _utc_now_iso(),
         "epoch": time.time(),
         "pid": os.getpid(),
+        "loader_version": LOADER_VERSION,
+        "daemon_version": 2,
+        "synthetic": cfg.get("_synthetic"),
     }
     tmp_path = hb_path.parent / f".daemon_heartbeat.tmp.{os.getpid()}"
     tmp_path.write_text(json.dumps(payload), encoding="utf-8")
@@ -148,6 +153,46 @@ def _validate_provenance(telemetry: dict[str, Any], benchmark_mode: str) -> None
             raise ValueError(f"Benchmark telemetry has invalid data provenance or thresholds for {tier_name}")
 
 
+def _validate_runtime(telemetry: dict[str, Any], job: dict[str, Any], snapshot: Path) -> None:
+    """Check the runner's import report against the exact files staged by the host."""
+    if telemetry["status"] == "FAILED" or (telemetry["status"] == "ABORTED" and not telemetry["tiers"]):
+        return  # May have failed during import, with no learner or scores.
+    report = telemetry.get("provenance")
+    if not isinstance(report, dict) or report.get("loader_version") != LOADER_VERSION:
+        raise ValueError("Missing or unsupported runtime loader provenance")
+    hashes = report.get("source_hashes")
+    module = report.get("learner_module")
+    learner_file = report.get("learner_file")
+    if (
+        report.get("source_entry") != job["source_entry"]
+        or not isinstance(module, str)
+        or module.split(".")[0] != "src"
+        or not isinstance(report.get("learner_qualname"), str)
+        or not report["learner_qualname"]
+        or not isinstance(learner_file, str)
+        or not isinstance(hashes, dict)
+    ):
+        raise ValueError("Invalid runtime learner provenance")
+    module_path = module.replace(".", "/")
+    if learner_file not in (f"{module_path}.py", f"{module_path}/__init__.py"):
+        raise ValueError("Runtime learner module does not match its file")
+    expected = {f"src/{path.relative_to(snapshot).as_posix()}": path for path in snapshot.rglob("*.py")}
+    required = {job["source_entry"], learner_file, "src/interface.py"}
+    if "src/__init__.py" in expected:
+        required.add("src/__init__.py")
+    if job.get("rebenchmark_reason") == "loader_semantics_v1":
+        # Every affected snapshot replaces the entry's class with one defined
+        # in the initializer or imported from a sibling module.
+        required.add("src/__init__.py")
+        if learner_file == job["source_entry"]:
+            raise ValueError("Recovery resolved the original learner instead of its package replacement")
+    if not required.issubset(hashes):
+        raise ValueError("Incomplete runtime source hashes")
+    for name, digest in hashes.items():
+        if name not in expected or hashlib.sha256(expected[name].read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Runtime hash mismatch for {name}")
+
+
 def _update_state_db(
     db_path: Path,
     *,
@@ -159,6 +204,7 @@ def _update_state_db(
     peak_vram_mb: float | None = None,
     telemetry_path: str | None = None,
     claim_commit: str | None = None,
+    claim_run: str | None = None,
 ) -> bool:
     if not db_path.is_file():
         return True
@@ -187,6 +233,13 @@ def _update_state_db(
         if claim_commit is not None:
             where += " AND status IN ('QUEUED', 'RUNNING') AND commit_hash = ?"
             params.append(claim_commit)
+            # A replay reuses the same exp_id and commit. Its active synthesis
+            # job distinguishes it from a stale copy of the original ticket.
+            where += """ AND NOT EXISTS (
+                SELECT 1 FROM synthesis_jobs WHERE exp_id = experiments.exp_id
+                AND completed_at IS NULL AND run_id IS NOT ?
+            )"""
+            params.append(claim_run)
         updated = conn.execute(f"UPDATE experiments SET {assignments} WHERE {where}", params)
         return updated.rowcount == 1
 
@@ -340,6 +393,9 @@ def process_ticket(
 ) -> dict[str, Any]:
     """Execute one queued benchmark job sequentially inside a disposable GPU container."""
     job = json.loads(ticket_path.read_text(encoding="utf-8"))
+    recovery = bool(job.get("rebenchmark_reason"))
+    if recovery and data_dir is None:
+        raise BenchmarkModeError("Historical recovery requires a real dataset")
     exp_id = str(job["exp_id"])
     if exp_id != ticket_path.stem:
         raise ValueError(f"Ticket does not match its experiment ID: {ticket_path.name}")
@@ -355,14 +411,12 @@ def process_ticket(
     done_dir.mkdir(parents=True, exist_ok=True)
     done_path = done_dir / ticket_path.name
 
-    claim_error = None
-    if not _update_state_db(db_path, exp_id=exp_id, status="RUNNING", claim_commit=commit_hash):
-        with closing(sqlite3.connect(db_path)) as conn:
-            row = conn.execute("SELECT status FROM experiments WHERE exp_id = ?", (exp_id,)).fetchone()
-        if row is None or row[0] not in ("QUEUED", "RUNNING"):
-            os.replace(ticket_path, done_path)
-            return {"experiment_id": exp_id, "status": "SKIPPED", "reason": "Experiment is no longer queued"}
-        claim_error = "Queued commit does not match the registered experiment; review and resubmit"
+    if not _update_state_db(db_path, exp_id=exp_id, status="RUNNING", claim_commit=commit_hash,
+                            claim_run=job.get("run_id")):
+        # Never overwrite a newer run's DB row, telemetry or archived ticket.
+        if ticket_path.is_file() and json.loads(ticket_path.read_text(encoding="utf-8")) == job:
+            os.replace(ticket_path, done_dir / f"{exp_id}.{time.time_ns()}.stale")
+        return {"experiment_id": exp_id, "status": "SKIPPED", "reason": "Ticket is no longer current"}
 
     artifact_dir = exp_art_root / exp_id
     artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -376,8 +430,6 @@ def process_ticket(
     benchmark_mode = "synthetic" if data_dir is None else "real"
     telemetry: dict[str, Any] | None = None
     try:
-        if claim_error:
-            raise ValueError(claim_error)
         if job.get("source_version") == 2 and not db_path.is_file():
             raise ValueError("Queued source has no registered experiment database")
         stop = threading.Event()
@@ -387,25 +439,32 @@ def process_ticket(
         try:
             repo = _resolve_ws_path(workspace_dir, cfg, "workspace_dir", "workspace")
             with tempfile.TemporaryDirectory(prefix="avgrs-benchmark-") as tmp:
-                snapshot = Path(tmp).resolve()
+                snapshot = Path(tmp).resolve() / "source"
+                snapshot.mkdir()
                 candidate = _stage_source(job, repo, snapshot, artifact_dir)
+                # The replay container should have no write access to the
+                # original result, writeup, verification or recovery marker.
+                output_dir = snapshot.parent / "output" if recovery else artifact_dir
+                output_dir.mkdir(exist_ok=True)
                 cmd = build_docker_command(
                     exp_id=exp_id, commit_hash=commit_hash, candidate_path=candidate, source_root=snapshot,
-                    artifact_dir=artifact_dir, hparams=hparams, max_tier=max_tier, cfg=cfg, data_dir=data_dir,
+                    artifact_dir=output_dir, hparams=hparams, max_tier=max_tier, cfg=cfg, data_dir=data_dir,
                 )
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=total_timeout, check=False)
+                output = output_dir / "telemetry.json"
+                if output.is_file():
+                    telemetry = json.loads(output.read_text(encoding="utf-8"))
+                    if not isinstance(telemetry, dict):
+                        raise ValueError("telemetry.json must contain a JSON object")
+                    if telemetry.get("experiment_id") != exp_id or telemetry.get("commit_hash") != commit_hash:
+                        raise ValueError("Benchmark telemetry identity does not match the queued experiment and commit")
+                    _validate_provenance(telemetry, benchmark_mode)
+                    _validate_runtime(telemetry, job, snapshot)
+                else:
+                    abort_reason = f"Container exited rc={proc.returncode}: {(proc.stderr or 'No telemetry.json produced')[:300]}"
         finally:
             stop.set()
             pulse.join()
-        if telemetry_path.is_file():
-            telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
-            if not isinstance(telemetry, dict):
-                raise ValueError("telemetry.json must contain a JSON object")
-            if telemetry.get("experiment_id") != exp_id or telemetry.get("commit_hash") != commit_hash:
-                raise ValueError("Benchmark telemetry identity does not match the queued experiment and commit")
-            _validate_provenance(telemetry, benchmark_mode)
-        else:
-            abort_reason = f"Container exited rc={proc.returncode}: {(proc.stderr or 'No telemetry.json produced')[:300]}"
     except subprocess.TimeoutExpired:
         status = "ABORTED"
         abort_reason = f"BENCHMARK_TIMEOUT: container exceeded {total_timeout:.1f}s"
@@ -430,6 +489,9 @@ def process_ticket(
     telemetry["approval_mode"] = job.get("approval_mode")
     if "run_id" in job:
         telemetry["run_id"] = job["run_id"]
+    if recovery:
+        telemetry["rebenchmark_reason"] = job["rebenchmark_reason"]
+        telemetry["original_run_id"] = job.get("original_run_id")
     temp_telemetry = telemetry_path.with_name(f".telemetry.tmp.{os.getpid()}")
     try:
         temp_telemetry.write_text(json.dumps(telemetry, indent=2), encoding="utf-8")
@@ -446,7 +508,7 @@ def process_ticket(
         primary_score = None
         tier_reached = 0
     else:
-        primary_score = None if status == "FAILED" else _extract_primary_score(telemetry)
+        primary_score = None if status == "FAILED" or (recovery and status != "COMPLETED") else _extract_primary_score(telemetry)
         tier_reached = int(telemetry["tier_reached"])
     wall_clock = telemetry.get("wall_clock_sec")
     peak_vram = telemetry.get("peak_vram_mb")
@@ -470,6 +532,43 @@ def process_ticket(
     return telemetry
 
 
+@contextmanager
+def _dispatch_lock(pending_dir: Path):
+    """Only one daemon may dispatch at once. Closing the file releases the OS lock on crash."""
+    with (pending_dir / ".daemon.lock").open("a+b") as stream:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError):
+            yield False
+        else:
+            yield True
+
+
+def _ordered_tickets(pending_dir: Path, synthetic: bool) -> list[Path]:
+    # Keep migration tickets invisible to pre-v2 daemons and to synthetic runs.
+    recovery_dir = pending_dir.parent / "recovery"
+    directories = [pending_dir] if synthetic else [pending_dir, recovery_dir]
+    tickets = []
+    for directory in directories:
+        for path in directory.glob("*.json"):
+            try:
+                ticket = json.loads(path.read_text(encoding="utf-8"))
+                mtime = path.stat().st_mtime_ns
+            except FileNotFoundError:
+                continue  # A submitter rolled back publication.
+            if synthetic and ticket.get("rebenchmark_reason"):
+                continue
+            low = directory == recovery_dir or ticket.get("benchmark_priority") == "low"
+            tickets.append((low, ticket.get("submitted_at") or "", mtime, path))
+    return [item[-1] for item in sorted(tickets)]
+
+
 def run_once(
     workspace_dir: str | Path | None = None,
     max_jobs: int | None = None,
@@ -481,17 +580,24 @@ def run_once(
     ws = Path(workspace_dir).resolve() if workspace_dir is not None else DEFAULT_WORKSPACE_DIR
     resolved_data_dir = _resolve_data_dir(ws, data_dir, synthetic)
     cfg = _load_workspace_config(ws)
-    write_heartbeat(ws, cfg)
+    cfg["_synthetic"] = synthetic
 
     pending_dir = _resolve_ws_path(ws, cfg, "queue_pending_dir", "state/queue/pending")
     pending_dir.mkdir(parents=True, exist_ok=True)
-    tickets = sorted(pending_dir.glob("*.json"))
-    if max_jobs is not None:
-        tickets = tickets[: max(0, int(max_jobs))]
-
     results: list[dict[str, Any]] = []
-    for ticket_path in tickets:
-        results.append(process_ticket(ticket_path, ws, cfg, data_dir=resolved_data_dir))
+    with _dispatch_lock(pending_dir) as acquired:
+        if not acquired:
+            return results
+        write_heartbeat(ws, cfg)
+        tickets = _ordered_tickets(pending_dir, synthetic)
+        limit = len(tickets) if max_jobs is None else min(len(tickets), int(max_jobs))
+        for index in range(limit):
+            # New submissions during a multi-minute run outrank the entire backlog.
+            if index:
+                tickets = _ordered_tickets(pending_dir, synthetic)
+            if not tickets:
+                break
+            results.append(process_ticket(tickets[0], ws, cfg, data_dir=resolved_data_dir))
     return results
 
 
@@ -510,10 +616,12 @@ def run_daemon(
 
     processed: list[dict[str, Any]] = []
     while True:
-        batch = run_once(workspace_dir, max_jobs, data_dir=data_dir, synthetic=synthetic)
-        processed.extend(batch)
-        if max_jobs is not None and len(processed) >= max_jobs:
-            break
+        remaining = None if max_jobs is None else max_jobs - len(processed)
+        batch = run_once(workspace_dir, remaining, data_dir=data_dir, synthetic=synthetic)
+        if max_jobs is not None:
+            processed.extend(batch)
+            if len(processed) >= max_jobs:
+                break
         time.sleep(max(0.1, poll_interval_sec))
     return processed
 

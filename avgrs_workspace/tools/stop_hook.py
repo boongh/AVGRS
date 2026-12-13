@@ -1,4 +1,4 @@
-"""Stop hook enforcing AST security scan, ruff lint, CPU smoke_test, and 5-attempt loop breaker."""
+"""Stop hook enforcing source size, AST, Ruff and CPU smoke checks with bounded retries."""
 
 from __future__ import annotations
 
@@ -339,6 +339,25 @@ def _collect_numpy_aliases(tree: ast.AST) -> set[str]:
     return _collect_module_aliases(tree, "numpy", {"numpy", "np"})
 
 
+def check_source_file_sizes(wt_path: Path, limit: int) -> tuple[bool, str]:
+    """Check each source file before reading or executing candidate code."""
+    source = wt_path / "src"
+    try:
+        for path in sorted(source.rglob("*")):
+            relative = path.relative_to(wt_path)
+            if "__pycache__" in relative.parts or path.suffix == ".pyc":
+                continue
+            if path.is_symlink():
+                return False, f"Source symlink is not allowed: {relative}"
+            if path.is_file():
+                size = path.stat().st_size
+                if size > limit:
+                    return False, f"{relative} is {size} bytes, exceeding the {limit}-byte limit. Split or shorten it."
+    except OSError as exc:
+        return False, f"Unable to check source file sizes: {exc}"
+    return True, "Source files fit the size limit"
+
+
 def check_ast_and_interface(wt_path: Path, workspace_dir: Path) -> tuple[bool, str]:
     """Validate interface.py immutability and AST rules across worktree src/*.py."""
     real_wt = os.path.realpath(str(wt_path))
@@ -638,6 +657,10 @@ def evaluate_stop(
     gate_detail = f"Worktree missing src/: {wt_path}" if not gate_ok else "Worktree present"
 
     if gate_ok:
+        gate_name = "file_size_check"
+        gate_ok, gate_detail = check_source_file_sizes(wt_path, cfg["max_source_file_bytes"])
+
+    if gate_ok:
         gate_name = "ast_interface_check"
         gate_ok, gate_detail = check_ast_and_interface(wt_path, workspace_dir)
 
@@ -655,7 +678,7 @@ def evaluate_stop(
             "decision": "allow",
             "exp_id": exp_id,
             "status": "IMPL_READY",
-            "reason": "All Stop gates passed (AST, ruff, CPU smoke_test)",
+            "reason": "All Stop gates passed (file size, AST, ruff, CPU smoke_test)",
         }
 
     attempts = increment_attempt(exp_id=exp_id, db_path=db_path)

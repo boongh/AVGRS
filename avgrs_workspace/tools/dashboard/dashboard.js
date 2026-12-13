@@ -112,7 +112,7 @@ function rankScore(e) {
 /* ---------- model ---------- */
 function buildModel(data) {
   const exps = (data.experiments || []).map((e) => {
-    const real = e.primary_score != null && e.benchmark_mode !== "synthetic" && e.status !== "SYNTHETIC";
+    const real = e.primary_score != null && e.benchmark_mode !== "synthetic" && e.status === "COMPLETED";
     const row = Object.assign({}, e, { real });
     row.rank_score = rankScore(row);
     return row;
@@ -233,6 +233,7 @@ function renderHeadline() {
   const waiting = queue.waiting;
   parts.push(el("b", null, int(running)), ` ${running === 1 ? "benchmark is" : "benchmarks are"} running`);
   if (waiting != null) parts.push(" and ", el("b", null, int(waiting)), " waiting in the queue");
+  if (queue.low_priority_waiting) parts.push(`, including ${int(queue.low_priority_waiting)} low-priority jobs`);
   parts.push(".");
   take.replaceChildren(...parts);
 }
@@ -949,6 +950,7 @@ function renderFlight() {
       const pos = tickets.findIndex((t) => t.exp_id === e.exp_id);
       const ticket = tickets[pos];
       stateText = `${pos >= 0 ? `${ordinal(pos + 1)} in queue` : "Queued"}${ticket?.age_sec != null ? `, waiting ${duration(ticket.age_sec)}` : forTime}`;
+      if (ticket?.benchmark_priority === "low") stateText += " · low priority";
     } else if (st === "IMPL_READY") stateText = `Ready for review${forTime}`;
     else if (st === "IN_PROGRESS") stateText = `${found?.br?.stage ? label(found.br.stage) : "Implementing"}${forTime}`;
     else stateText = `${found?.br?.stage ? label(found.br.stage) : "Proposed"}${forTime}`;
