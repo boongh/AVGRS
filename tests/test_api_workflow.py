@@ -73,7 +73,7 @@ def provider_reply(payload, mode):
         previous = any(message["role"] == "assistant" for message in messages)
         # Make the first worker fail the AST gate once and repair on its second turn.
         source = "broken =\n" if first and not previous else CANDIDATE.format(1 if first else 2)
-        answer = {"summary": "Candidate edit", "files": [{"path": "src/candidate.py", "content": source}]}
+        answer = {"summary": "Candidate edit", "files": [{"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": source}]}
     elif "approved" in fields:
         assert "+    value = " in transcript
         assert tool_names == {"read_review_source"}

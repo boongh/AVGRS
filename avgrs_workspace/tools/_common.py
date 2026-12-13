@@ -36,7 +36,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "reports_dir": "state/reports",
     "max_worker_attempts": 5,
     "max_source_file_bytes": 100_000,
-    "max_worker_edit_bytes": 200_000,
+    "max_repo_bytes": 200_000,
     "max_agent_turns": {"researcher": 1, "worker": 15, "verifier": 3, "synthesizer": 1},
     "max_tool_rounds": {"researcher": 5, "worker": 3, "verifier": 8, "synthesizer": 0},
     "max_tools_per_round": {"researcher": 4, "worker": 4, "verifier": 4, "synthesizer": 0},
@@ -179,7 +179,7 @@ def load_config(
                         cfg[key] = value
             break
 
-    for key in ("max_source_file_bytes", "max_worker_edit_bytes"):
+    for key in ("max_source_file_bytes", "max_repo_bytes"):
         if type(cfg[key]) is not int or cfg[key] < 1:
             raise ValueError(f"config.yaml: {key} must be a positive integer")
 

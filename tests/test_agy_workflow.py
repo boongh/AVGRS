@@ -84,7 +84,7 @@ for line in sys.stdin:
         else:
             assert ("required JSON schema" if turn == 2 else "gate rejected the edits") in prompt
             text = "Progress update\n<avgrs_result>" + json.dumps({
-                "summary": "answer", "files": [{"path": "src/candidate.py", "content": f"value = {turn}\n"}],
+                "summary": "answer", "files": [{"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": f"value = {turn}\n"}],
             }) + "</avgrs_result>"
         for chunk in (text[:15], text[15:]):
             send(method="session/update", params={"sessionId": "worker-thread", "update": {

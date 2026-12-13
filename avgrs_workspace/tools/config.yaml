@@ -14,8 +14,8 @@ reports_dir: state/reports
 # Failed Stop checks per experiment. Each source file must fit this byte limit.
 max_worker_attempts: 5
 max_source_file_bytes: 100000
-# Combined UTF-8 size of all complete files returned in one worker turn.
-max_worker_edit_bytes: 200000
+# Combined size of editable src/ files, including inherited code and excluding src/interface.py.
+max_repo_bytes: 200000
 
 # API and Codex limits. An agent turn is one assignment, repair or re-review
 # in the same conversation. Workers can make 5 attempts across each of 3 reviews.

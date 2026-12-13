@@ -7,6 +7,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -19,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from tools._common import DEFAULT_CONFIG, AgentError
 from tools._hook_context import claim_worker_session
 from tools.review_source import ReviewSource
+from tools.source_limits import check_sizes, source_sizes
 
 WORKER_SCHEMA = {
     "type": "object",
@@ -28,7 +30,12 @@ WORKER_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+                "properties": {
+                    "path": {"type": "string"},
+                    "operation": {"type": "string", "enum": ["replace", "create", "overwrite", "delete"]},
+                    "old_text": {"type": "string"},
+                    "content": {"type": "string"},
+                },
             },
         },
     },
@@ -115,36 +122,73 @@ def _worktree_head_commit(worktree: Path) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
-def apply_worker_files(worktree, files, *, max_bytes=DEFAULT_CONFIG["max_worker_edit_bytes"]):
-    """Validate every edit before applying UTF-8 Python replacements."""
-    updates = {}
-    total_bytes = 0
-    for item in files:
-        name = item["path"]
-        key = name.casefold()
-        if not SOURCE_PATH.fullmatch(name) or key == "src/interface.py" or key in updates:
-            raise AgentError(f"Invalid, locked, or duplicate worker path: {name!r}")
-        parts = PurePosixPath(name).parts
-        if os.name == "nt" and any(part.split(".", 1)[0].upper() in WINDOWS_RESERVED for part in parts):
-            raise AgentError(f"Reserved worker path: {name!r}")
-        path = worktree.joinpath(*parts)
-        if path.resolve() != path:
-            raise AgentError(f"Worker path must not traverse a link: {name!r}")
-        contents = item["content"].encode("utf-8")
-        total_bytes += len(contents)
-        if total_bytes > max_bytes:
-            raise AgentError(f"Worker edits exceed the per-turn source limit of {max_bytes} bytes")
-        updates[key] = (path, contents)
-    for path, contents in updates.values():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Replace instead of writing through a pre-existing hard link.
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-            temporary = Path(handle.name)
-            handle.write(contents)
-        try:
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+def apply_worker_files(worktree, files, *, single=DEFAULT_CONFIG["max_source_file_bytes"],
+                       combined=DEFAULT_CONFIG["max_repo_bytes"]):
+    """Evaluate ordered edits against a private copy before publishing the complete tree."""
+    source_sizes(worktree)  # Reject links and special files before copying.
+    if not files:
+        return
+    with tempfile.TemporaryDirectory(dir=worktree) as directory:
+        stage = Path(directory)
+        staged = stage / "src"
+        shutil.copytree(worktree / "src", staged, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        seen = {}
+        for item in files:
+            name = item["path"]
+            key = name.casefold()
+            parts = PurePosixPath(name).parts
+            if (not SOURCE_PATH.fullmatch(name) or key == "src/interface.py" or "__pycache__" in parts
+                    or seen.setdefault(key, name) != name):
+                raise AgentError(f"Invalid or locked worker path: {name!r}")
+            if os.name == "nt" and any(part.split(".", 1)[0].upper() in WINDOWS_RESERVED for part in parts):
+                raise AgentError(f"Reserved worker path: {name!r}")
+            path = stage / name
+            op, old, text = item["operation"], item["old_text"], item["content"]
+            if op == "create":
+                if path.exists():
+                    raise AgentError(f"{name} already exists. Use replace or overwrite.")
+                path.parent.mkdir(parents=True, exist_ok=True)
+            elif not path.is_file():
+                raise AgentError(f"{name} does not exist. Use create for new files.")
+            if op == "replace":
+                current = path.read_bytes().decode("utf-8")
+                start = current.find(old)
+                if not old or start < 0 or current.find(old, start + 1) >= 0:
+                    raise AgentError(f"{name}: old_text must match exactly once. Include unique surrounding lines.")
+                text = current.replace(old, text, 1)
+            elif old or op not in {"create", "overwrite", "delete"}:
+                raise AgentError(f"{name}: only replace accepts old_text. Check the operation.")
+            if op == "delete":
+                if text or key == "src/candidate.py":
+                    raise AgentError(f"Cannot delete {name}. Keep candidate.py and use empty content for deletions.")
+                path.unlink()
+            else:
+                path.write_bytes(text.encode("utf-8"))
+        check_sizes(source_sizes(stage), single, combined)
+        publish_tree(worktree / "src", staged)
+
+
+def publish_tree(current, staged):
+    # Linux can exchange two nonempty directories in one atomic filesystem operation.
+    if sys.platform == "linux":
+        import ctypes
+
+        exchange = ctypes.CDLL(None, use_errno=True).renameat2
+        if exchange(-100, os.fsencode(current), -100, os.fsencode(staged), 2) == 0:
+            return
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    # Other platforms use a reversible two-step rename inside the isolated worktree.
+    backup = current.with_name(".avgrs-source-backup")
+    if backup.exists():
+        raise AgentError(f"Previous source backup needs recovery: {backup}")
+    current.rename(backup)
+    try:
+        staged.rename(current)
+    except BaseException:
+        backup.rename(current)
+        raise
+    shutil.rmtree(backup)
 
 
 @dataclass
@@ -170,7 +214,7 @@ class AgentLoop:
         self.role_efforts = getattr(options, "role_efforts", {})
         self.max_attempts = int(config["max_worker_attempts"])
         self.max_source_file_bytes = config.get("max_source_file_bytes", DEFAULT_CONFIG["max_source_file_bytes"])
-        self.max_worker_edit_bytes = config.get("max_worker_edit_bytes", DEFAULT_CONFIG["max_worker_edit_bytes"])
+        self.max_repo_bytes = config.get("max_repo_bytes", DEFAULT_CONFIG["max_repo_bytes"])
         self.timeout = options.agent_timeout_sec
         self._persistent_threads = {}
 
@@ -357,10 +401,12 @@ class AgentLoop:
         if worker:
             instructions += (
                 " Implement the supplied hypothesis within the assigned worktree. "
-                "Return files changed in this turn as complete UTF-8 Python source, "
-                "with forward-slash paths under src/. Leave src/interface.py and tests untouched. "
+                "Return ordered edits in files using Python paths under src/. Leave src/interface.py and tests untouched. "
+                "Prefer replace with an exact unique old_text block and its replacement in content. "
+                "For create or overwrite use empty old_text and complete content. For delete use two empty strings. "
+                "Keep src/candidate.py. Edits apply in order and are validated together. "
                 f"Keep each source file within {self.max_source_file_bytes} bytes. "
-                f"Return at most {self.max_worker_edit_bytes} UTF-8 bytes across all files in this turn. "
+                f"All editable src files combined, including inherited files, must fit {self.max_repo_bytes} bytes. "
                 "AVGRS applies those edits and runs validation. Correct failures using the feedback. "
                 f"The limit is {self.max_attempts} failed validation attempts per experiment."
             )
@@ -544,6 +590,11 @@ class AgentLoop:
             snapshot = {name: read_snapshot(worktree / name, worktree) for name in files}
             hypothesis = read_snapshot(worktree / "HYPOTHESIS.md", worktree)
             base_note, parent_diffs = self._worker_parent_context(exp_id, worktree)
+            sizes = source_sizes(worktree)
+            inherited = sum(size for name, size in sizes.items() if name != "src/interface.py")
+            if inherited > self.max_repo_bytes:
+                prompt += (f"\nInherited editable source totals {inherited} bytes. Consolidate it to "
+                           f"{self.max_repo_bytes} bytes while preserving the proposed mechanism.")
             sections = [f"Assigned worktree snapshots:\n{json.dumps(snapshot)}", prompt]
             if base_note:
                 sections.append(base_note)
@@ -555,14 +606,19 @@ class AgentLoop:
         is_git_wt = _worktree_head_commit(worktree) is not None
         for _ in range(self.max_attempts):
             proposal = await self.turn(thread_id, prompt, WORKER_SCHEMA, effort, server=server)
-            apply_worker_files(worktree, proposal["files"], max_bytes=self.max_worker_edit_bytes)
+            try:
+                apply_worker_files(worktree, proposal["files"], single=self.max_source_file_bytes,
+                                   combined=self.max_repo_bytes)
+            except (AgentError, UnicodeError, FileExistsError, NotADirectoryError) as exc:
+                prompt = f"No changes applied. Correct the edits and retry. {exc}"
+                continue
             no_change = (not proposal["files"]) or (
                 not reused and not revision and is_git_wt and _snapshot_src_bytes(worktree) == before_src
             )
             if no_change:
                 prompt = (
                     "No files under src/ changed in this turn. Implement the hypothesis by "
-                    "returning complete UTF-8 Python contents for the modified files under "
+                    "returning edits for the modified files under "
                     "src/ in `files`."
                 )
                 continue
@@ -571,6 +627,6 @@ class AgentLoop:
                 return proposal["summary"]
             prompt = (
                 "The AVGRS Stop gate rejected the edits. Repair the worktree by returning "
-                f"complete contents for the changed Python files.\n\n{result['reason']}"
+                f"corrective edits against the updated files.\n\n{result['reason']}"
             )
-        raise AgentError("Worker exhausted its Stop gate retries")
+        raise AgentError(f"Worker exhausted its validation retries. {prompt}")

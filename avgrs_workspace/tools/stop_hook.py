@@ -14,7 +14,10 @@ _TOOLS_PARENT = Path(__file__).resolve().parent.parent
 if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
+from tools.source_limits import check_sizes, source_sizes
 from tools._common import (
+    AgentError,
+    DEFAULT_CONFIG,
     load_config,
     resolve_path,
     resolve_python_tool,
@@ -339,23 +342,12 @@ def _collect_numpy_aliases(tree: ast.AST) -> set[str]:
     return _collect_module_aliases(tree, "numpy", {"numpy", "np"})
 
 
-def check_source_file_sizes(wt_path: Path, limit: int) -> tuple[bool, str]:
-    """Check each source file before reading or executing candidate code."""
-    source = wt_path / "src"
+def check_source_file_sizes(wt_path: Path, limit: int, combined=DEFAULT_CONFIG["max_repo_bytes"]) -> tuple[bool, str]:
     try:
-        for path in sorted(source.rglob("*")):
-            relative = path.relative_to(wt_path)
-            if "__pycache__" in relative.parts or path.suffix == ".pyc":
-                continue
-            if path.is_symlink():
-                return False, f"Source symlink is not allowed: {relative}"
-            if path.is_file():
-                size = path.stat().st_size
-                if size > limit:
-                    return False, f"{relative} is {size} bytes, exceeding the {limit}-byte limit. Split or shorten it."
-    except OSError as exc:
-        return False, f"Unable to check source file sizes: {exc}"
-    return True, "Source files fit the size limit"
+        check_sizes(source_sizes(wt_path), limit, combined)
+    except (AgentError, OSError) as exc:
+        return False, str(exc)
+    return True, "Source files fit the size limits"
 
 
 def check_ast_and_interface(wt_path: Path, workspace_dir: Path) -> tuple[bool, str]:
@@ -658,7 +650,7 @@ def evaluate_stop(
 
     if gate_ok:
         gate_name = "file_size_check"
-        gate_ok, gate_detail = check_source_file_sizes(wt_path, cfg["max_source_file_bytes"])
+        gate_ok, gate_detail = check_source_file_sizes(wt_path, cfg["max_source_file_bytes"], cfg["max_repo_bytes"])
 
     if gate_ok:
         gate_name = "ast_interface_check"

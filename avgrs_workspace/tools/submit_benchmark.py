@@ -22,6 +22,7 @@ if str(_TOOLS_PARENT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_PARENT))
 
 from tools._common import load_config, resolve_path, resolve_workspace_root, utc_now_iso  # noqa: E402
+from tools.source_limits import check_sizes, committed_files
 from tools.db_cli import get_connection, get_experiment, init_db  # noqa: E402
 
 
@@ -177,6 +178,8 @@ def submit_benchmark(
         raise ValueError("Benchmark source requires a full Git commit hash")
     if _git(repo, "cat-file", "-t", commit_hash) != "commit":
         raise ValueError("Benchmark source must identify a Git commit")
+    files = committed_files(repo, commit_hash)
+    check_sizes({name: size for name, (_, size) in files.items()}, cfg["max_source_file_bytes"], cfg["max_repo_bytes"])
     entry = _git(repo, "ls-tree", commit_hash, "--", source_entry)
     if not entry.startswith(("100644 blob ", "100755 blob ")):
         raise ValueError(f"{source_entry} must be a committed regular file at {commit_hash}")

@@ -139,3 +139,33 @@ def test_runtime_prompt_matches_registered_tools(tmp_path, role, enabled):
             assert "2 tool rounds, 2 calls per reply and 3 calls total" in prompt
     assert ("cached web search" in params["developerInstructions"]) == (enabled and role == "researcher")
     assert "cached web search" not in conversation.messages[0]["content"]
+
+
+def test_worker_edits_are_transactional_and_count_inherited_files(tmp_path):
+    from avgrs_workspace.tools import codex_workflow
+    from tools._common import AgentError
+
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "interface.py").write_bytes(b"x" * 200)
+    (src / "candidate.py").write_text("aabb")
+    (src / "extra.py").write_text("ccc")
+
+    def edit(op, name, new="", old=""):
+        return {"operation": op, "path": "src/" + name, "content": new, "old_text": old}
+
+    def apply(*edits):
+        codex_workflow.apply_worker_files(tmp_path, edits, single=6, combined=8)
+
+    change = edit("replace", "candidate.py", "éé", "aa")
+    with pytest.raises(AgentError, match="REPO_SIZE_EXCEEDED"):
+        apply(change)
+    with pytest.raises(AgentError, match="exactly once"):
+        apply(change, edit("replace", "extra.py", "d", "c"))
+    assert (src / "candidate.py").read_text() == "aabb"
+    apply(change, edit("delete", "extra.py"), edit("create", "new.py", "ab"))
+    assert (src / "candidate.py").read_text() == "éébb"
+    assert not (src / "extra.py").exists()
+    with pytest.raises(AgentError, match="SOURCE_FILE_SIZE_EXCEEDED"):
+        apply(edit("overwrite", "new.py", "é" * 4))
+    assert (src / "new.py").read_text() == "ab"

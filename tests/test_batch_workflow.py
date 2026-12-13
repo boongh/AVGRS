@@ -525,7 +525,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 if "files" in fields:
                     iteration = len(reviewed_commits) + 1
                     value = 0 if iteration == 2 else iteration
-                    files = [{"path": "src/candidate.py", "content": f"value = {value}\n"}]
+                    files = [{"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": f"value = {value}\n"}]
                     if iteration > 1:
                         test.assertNotIn("# fixed learner API", prompt)
                         test.assertNotIn("Hypothesis snapshot:", prompt)
@@ -533,7 +533,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         test.assertIn("# fixed learner API", prompt)
                         test.assertIn("value = 0", prompt)
-                        files.append({"path": "src/helper.py", "content": "scale = 2\n"})
+                        files.append({"path": "src/helper.py", "operation": "create", "old_text": "", "content": "scale = 2\n"})
                     return {"summary": "Use replay", "files": files}
                 if "approved" in fields:
                     iteration = len(reviewed_commits) + 1

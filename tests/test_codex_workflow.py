@@ -248,7 +248,7 @@ class WorkerLoopTests(unittest.IsolatedAsyncioTestCase):
                      "../src/file.py", "tests/smoke_test.py", "src\\file.py"):
             with self.subTest(path=name), self.assertRaises(CodexError):
                 workflow.apply_worker_files(self.tree, [
-                    {"path": "src/candidate.py", "content": "# requested"},
+                    {"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": "# requested"},
                     {"path": name, "content": "# invalid"},
                 ])
         for name, content in self.sources.items():
@@ -256,10 +256,10 @@ class WorkerLoopTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gate_feedback_retries_once_on_same_thread_with_scoped_files(self):
         turns = AsyncMock(side_effect=[
-            {"summary": "Initial edit", "files": [{"path": "src/candidate.py", "content": "n = 1\n"}]},
+            {"summary": "Initial edit", "files": [{"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": "n = 1\n"}]},
             {"summary": "Repair", "files": [
-                {"path": "src/candidate.py", "content": "n = 2\n"},
-                {"path": "src/helper.py", "content": "n = 3\n"},
+                {"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": "n = 2\n"},
+                {"path": "src/helper.py", "operation": "create", "old_text": "", "content": "n = 3\n"},
             ]},
         ])
         options = SimpleNamespace(pro_model=None, flash_model=None, agent_timeout_sec=60)
@@ -450,7 +450,7 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
 
             async def run_turn(thread_id, prompt, schema, effort):
                 if "files" in schema["properties"]:
-                    return {"summary": "Implemented edit", "files": [{"path": "src/candidate.py", "content": "n = 1\n"}]}
+                    return {"summary": "Implemented edit", "files": [{"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": "n = 1\n"}]}
                 return {"ok": True}
 
             server = SimpleNamespace(
@@ -551,7 +551,7 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
         prompts = []
         turns = iter([
             {"summary": "No-op turn", "files": []},
-            {"summary": "Real edit", "files": [{"path": "src/candidate.py", "content": "VERSION = 'child'\n"}]},
+            {"summary": "Real edit", "files": [{"path": "src/candidate.py", "operation": "overwrite", "old_text": "", "content": "VERSION = 'child'\n"}]},
         ])
 
         async def run_turn(thread_id, prompt, schema, effort):
