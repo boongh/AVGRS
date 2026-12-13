@@ -85,7 +85,7 @@ def _run_hook_cli(script_name: str, payload: dict[str, Any], ws: Path) -> tuple[
     return proc.returncode, parsed
 
 
-def test_environment_and_isolation_contracts() -> None:
+def test_environment_and_isolation_contracts(tmp_path: Path) -> None:
     """Verify Dev Container isolation, empty worktrees/, worker.md, hooks.json, and config.yaml."""
     assert (AVGRS_WS / "worktrees").is_dir()
     assert list((AVGRS_WS / "worktrees").iterdir()) == []
@@ -110,10 +110,23 @@ def test_environment_and_isolation_contracts() -> None:
     assert "html_fetch.py" not in worker_md
 
     hooks = json.loads((AVGRS_WS / ".agents" / "hooks.json").read_text(encoding="utf-8"))
-    pre_cmds = [h["command"] for entry in hooks["hooks"]["PreToolUse"] for h in entry["hooks"]]
-    stop_cmds = [h["command"] for entry in hooks["hooks"]["Stop"] for h in entry["hooks"]]
-    assert "python3 tools/pre_tool_guard.py" in pre_cmds
-    assert "python3 tools/stop_hook.py" in stop_cmds
+    # PreToolUse is matcher-scoped. Stop is a direct command. Exercise both
+    # launch directories with inert scripts so no real worker runs here.
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    for hook, filename in (
+        (hooks["hooks"]["PreToolUse"][0]["hooks"][0], "pre_tool_guard.py"),
+        (hooks["hooks"]["Stop"][0], "stop_hook.py"),
+    ):
+        assert hook["type"] == "command"
+        (tools_dir / filename).write_text(f"print({filename!r})\n", encoding="utf-8")
+        for origin in (tmp_path, workspace):
+            result = subprocess.run(
+                ["sh", "-c", hook["command"]], cwd=origin, check=True, capture_output=True, text=True,
+            )
+            assert result.stdout.strip() == filename
 
     cfg = yaml.safe_load((AVGRS_WS / "tools" / "config.yaml").read_text(encoding="utf-8"))
     assert cfg["max_worker_attempts"] == 5
