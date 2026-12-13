@@ -81,6 +81,8 @@ def test_overview_fits_terminal(width):
     page = cli.format_help(width)
     assert max(map(len, page.splitlines())) <= width
     assert all(name in page for name in (*cli.COMMANDS, *cli.BACKENDS))
+    assert "--rounds 5 --batch-size 3" in page
+    assert "up to 15 slots" in " ".join(page.split())
     assert "paid requests" in " ".join(page.split())
 
 

@@ -55,10 +55,18 @@ def format_help(width: int, *, color: bool = False) -> str:
         "  avgrs check --backend codex",
     ])
     run = '  avgrs run --backend codex --goal "Test replay"'
-    if len(run) > width:
+    if len(run) + 2 > width:
         lines.extend(["  avgrs run --backend codex \\", '    --goal "Test replay"'])
     else:
         lines.append(run)
+    lines[-1] += " \\"
+    lines.append("    --rounds 5 --batch-size 3")
+    lines.append("")
+    heading("RUN SIZE")
+    row("--rounds", "Sequential batches (default 1). Each waits for synthesis and cleanup.")
+    row("--batch-size", "Slots per round (default 3). Resumed experiments count toward this limit.")
+    lines.append(textwrap.fill("The example runs up to 15 slots across 5 rounds.", width,
+                               initial_indent="  ", subsequent_indent="  "))
     lines.append("")
     heading("RESEARCH  ·  use --backend")
     for name in ("run", "resume", "check", "synthesize"):
