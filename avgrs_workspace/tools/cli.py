@@ -72,6 +72,20 @@ def format_help(width: int, *, color: bool = False) -> str:
     for name in ("run", "resume", "check", "synthesize"):
         row(name, COMMANDS[name])
     lines.append("")
+    heading("SYNTHESIS ONLY")
+    lines.append(textwrap.fill("Process ready jobs and exit without starting new experiments.", width,
+                               initial_indent="  ", subsequent_indent="  "))
+    command = "  avgrs synthesize --backend agy"
+    lines.append(command)
+    lines.append("")
+    lines.append(textwrap.fill("Keep polling for new results until Ctrl+C.", width,
+                               initial_indent="  ", subsequent_indent="  "))
+    watch = command + " --watch"
+    if len(watch) <= width:
+        lines.append(watch)
+    else:
+        lines.extend(["  avgrs synthesize \\", "    --backend agy --watch"])
+    lines.append("")
     heading("BACKENDS")
     row("codex", "Codex App Server with ChatGPT login")
     row("agy", "Antigravity ACP for Neon. Sign in with agy acp --login")
