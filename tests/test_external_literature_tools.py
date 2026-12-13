@@ -1496,7 +1496,6 @@ class PromptAndDocsContractTests(unittest.TestCase):
         worker_md = (AVGRS_WS / ".agents" / "agents" / "worker.md").read_text(encoding="utf-8")
         lit_skill = (AVGRS_WS / ".agents" / "skills" / "avgrs-literature" / "SKILL.md").read_text(encoding="utf-8")
         db_skill = (AVGRS_WS / ".agents" / "skills" / "avgrs-db" / "SKILL.md").read_text(encoding="utf-8")
-        research_batch = (AVGRS_WS / "tools" / "research_batch.py").read_text(encoding="utf-8")
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
         for token in (
@@ -1517,9 +1516,6 @@ class PromptAndDocsContractTests(unittest.TestCase):
 
         for token in ("html_cache", "get-html-cache", "put-html-cache", "list-html-cache", "normalize_cache_url"):
             self.assertIn(token, db_skill, f"avgrs-db SKILL.md missing {token}")
-
-        for token in ("external_search.py", "html_fetch.py", "pre_tool_guard.py"):
-            self.assertIn(token, research_batch, f"research_batch.py missing {token}")
 
         for token in ("external_search.py", "html_fetch.py", "search_external_literature", "fetch_html_pages"):
             self.assertIn(token, readme, f"README.md missing {token}")

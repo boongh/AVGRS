@@ -1,11 +1,7 @@
-"""Exercise the saved workflow with Antigravity primitives and a mocked GPU daemon."""
+"""Exercise the shared scheduler with fake role responses and an isolated daemon."""
 
-import ast
 import asyncio
-from contextlib import chdir, closing, redirect_stdout
-import io
 import json
-from pathlib import Path
 import re
 import shutil
 import sqlite3
@@ -14,13 +10,16 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
+from avgrs_workspace.tools.research_batch import ResearchBatch
 
 SOURCE = Path(__file__).resolve().parents[1] / "avgrs_workspace" / "tools"
 
 
-class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
+class PipelineTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -66,9 +65,11 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         async def parallel(items, operation):
             return await asyncio.gather(*(operation(item) for item in items))
 
-        async def agent(prompt, *, type_name, role, model, schema):
+        async def agent(prompt, *, type_name, role, model, schema, context):
             self.agent_calls.append(type_name)
             self.agent_call_models.append((type_name, model))
+            if opening := context.get("shared_research_prompt"):
+                prompt = opening + "\n" + prompt
             return await fake_agent(type_name, role, prompt)
 
         runtime = {
@@ -78,13 +79,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             "parallel": parallel,
             "agent": agent,
         }
-        script = self.tools / "batch_workflow.py"
-        compiled = compile(script.read_text(encoding="utf-8"), str(script), "exec",
-                           flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
-        output = io.StringIO()
-        with chdir(self.root), redirect_stdout(output):
-            await eval(compiled, runtime)
-        return json.loads(output.getvalue())
+        return await ResearchBatch(self.root, runtime).run()
 
     def proposal(self, prompt, title, *, lit_ids=None, new_literature=None,
                  literature_links=None, mechanism_tags=None):
@@ -104,9 +99,8 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         }
 
     def finish_worker(self, prompt, status):
-        exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
-        self.assertIn("read src/interface.py, tests/smoke_test.py, src/candidate.py, and HYPOTHESIS.md in that order",
-                      prompt)
+        exp_id = re.search(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+        self.assertIn("Assigned worktree:", prompt)
         candidate_path = self.root / "worktrees" / exp_id / "src" / "candidate.py"
         candidate_path.write_text("value = 42\n", encoding="utf-8")
         self.db("set-status", "--exp-id", exp_id, "--status", status)
@@ -134,23 +128,15 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejected_hypothesis_does_not_register_findings(self):
         (self.tools / "config.yaml").write_text("max_hypothesis_bytes: 5\n", encoding="utf-8")
-        original = None
-
         async def fake_agent(role, assignment, prompt):
-            nonlocal original
-            self.assertEqual(role, "avgrs-researcher")
-            if original is None:
-                original = self.proposal(prompt, "Too long")
-                original["new_literature"] = [{"title": "Unused", "category": "KNOWN_BASELINE",
-                                               "summary": "Unused", "source_ref": None}]
-            else:
-                self.assertIn("condense", prompt)
-            return original
+            proposal = self.proposal(prompt, "Too long")
+            proposal["new_literature"] = [{"title": "Unused", "category": "KNOWN_BASELINE",
+                                            "summary": "Unused", "source_ref": None}]
+            return proposal
 
         result = await self.run_workflow(fake_agent, batch_size=1)
-        self.assertEqual(len(self.agent_calls), 3)
-        self.assertIn("HYPOTHESIS_SIZE_EXCEEDED", str(result["issues"]))
-        self.assertEqual(self.rows("SELECT title FROM experiments"), [])
+        self.assertEqual(result["experiments"], {})
+        self.assertTrue(any("HYPOTHESIS_SIZE_EXCEEDED" in line for line in self.logs))
         self.assertEqual(self.rows("SELECT title FROM literature"), [])
 
     async def test_pipelined_resume_preserves_revision_and_partial_work(self):
@@ -195,7 +181,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.rows("SELECT COUNT(*) FROM synthesis_jobs"), [(1,)])
         self.assertEqual(Path((admin / "gitdir").read_text().strip()), self.root / "worktrees/exp_0001/.git")
 
-    async def test_staged_resume_at_verifier_then_deferred_submission(self):
+    async def test_resume_at_verifier_then_deferred_submission(self):
         async def interrupt(role, assignment, prompt):
             if role == "avgrs-researcher":
                 return self.proposal(prompt, "Interrupted verification")
@@ -224,7 +210,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["experiments"], {"exp_0001": "QUEUED"})
         self.assertEqual(self.rows("SELECT commit_hash FROM synthesis_jobs"), [(old_sha,)])
 
-    async def test_revised_orphan_shares_staged_batch_with_new_proposal(self):
+    async def test_revised_orphan_shares_batch_with_new_proposal(self):
         async def interrupt(role, assignment, prompt):
             if role == "avgrs-researcher":
                 return self.proposal(prompt, "Interrupted after revision")
@@ -260,8 +246,6 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 4)
 
     async def test_sweep_respects_active_owners_stale_pulses_and_manual_rows(self):
-        from avgrs_workspace.tools.research_batch import ResearchBatch
-
         def batch():
             return ResearchBatch(self.root, {
                 "args": {}, "log": self.logs.append, "phase": self.phases.append,
@@ -302,7 +286,6 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_agent(agent_type, role, prompt):
             if agent_type == "avgrs-researcher":
-                self.assertEqual(self.rows("SELECT exp_id FROM experiments"), [])
                 slot = int(role.split()[1])
                 if slot == 2:
                     raise RuntimeError("Simulated researcher failure")
@@ -416,7 +399,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         )
         self.db("finalize", "--exp-id", exp_id, "--status", "COMPLETED")
 
-    async def run_rounds(self, mode, *, hold_round=None, release_lease=False):
+    async def run_rounds(self, *, hold_round=None, release_lease=False):
         research_count = 0
 
         async def fake_agent(agent_type, role, prompt):
@@ -451,21 +434,21 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                                      (exp_id,))
 
         result, _ = await asyncio.wait_for(asyncio.gather(
-            self.run_workflow(fake_agent, rounds=5, mode=mode, batch_size=1,
+            self.run_workflow(fake_agent, rounds=5, batch_size=1,
                               poll_timeout_sec=0.5 if hold_round and not release_lease else 10),
             fake_daemon(),
         ), 45)
         self.assertEqual(research_count, len(result["rounds"]))
         return result
 
-    async def test_five_staged_rounds_share_results(self):
-        await self.assert_five_rounds("staged")
+    async def test_five_rounds_share_results(self):
+        await self.assert_five_rounds()
 
     async def test_five_pipelined_rounds_wait_for_a_leased_job(self):
-        await self.assert_five_rounds("pipelined", hold_round=1, release_lease=True)
+        await self.assert_five_rounds(hold_round=1, release_lease=True)
 
-    async def assert_five_rounds(self, mode, **options):
-        result = await self.run_rounds(mode, **options)
+    async def assert_five_rounds(self, **options):
+        result = await self.run_rounds(**options)
         self.assertEqual((result["rounds_requested"], result["rounds_completed"]), (5, 5))
         rounds = result["rounds"]
         self.assertEqual([entry["round"] for entry in rounds], [1, 2, 3, 4, 5])
@@ -476,7 +459,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.rows("SELECT count(*) FROM synthesis_jobs WHERE completed_at IS NOT NULL"), [(5,)])
 
     async def test_pending_synthesis_stops_rounds_and_preserves_completed_results(self):
-        result = await self.run_rounds("staged", hold_round=2)
+        result = await self.run_rounds(hold_round=2)
         self.assertEqual((result["rounds_requested"], result["rounds_completed"]), (5, 1))
         self.assertEqual(len(result["rounds"]), 2)
         self.assertEqual(result["rounds"][0]["deferred"], {})
@@ -484,7 +467,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((self.root / "worktrees" / "exp_0002").is_dir())
         self.assertEqual(self.rows("SELECT exp_id FROM synthesis_jobs WHERE completed_at IS NULL"), [("exp_0002",)])
 
-    async def test_legacy_round_count_rejects_non_integer_or_non_positive_values(self):
+    async def test_round_count_rejects_non_integer_or_non_positive_values(self):
         async def fake_agent(*args):
             self.fail("Invalid options should be rejected before any agent runs")
 
@@ -530,8 +513,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                                    "WHERE dst_exp_id='exp_0005' ORDER BY src_exp_id"),
                          [("exp_0001", "COMBINES"), ("exp_0002", "COMBINES")])
         self.assertEqual(self.phases, [
-            "Preflight", "Select Seeds", "Research & Propose (Parallel)", "Implement (Workers)",
-            "Verify & Queue", "Await Host GPU Daemon", "Synthesize & Cleanup",
+            "Select Seeds", "Run Experiments (Pipelined)",
         ])
 
     async def test_codex_entry_point_runs_the_shared_batch_with_scoped_role_inputs(self):
@@ -633,10 +615,11 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ticket["commit_hash"], reviewed_commits[-1])
         self.assertEqual(ticket["commit_hash"], approval["commit_hash"])
 
-    async def test_detached_antigravity_result_is_synthesized_once_by_codex(self):
+    async def test_detached_result_is_synthesized_once_by_codex(self):
+        from tools.token_stats import current_recorder, snapshot
+
         from avgrs_workspace.tools import codex_workflow as codex
         from hidden_benchmark import daemon
-        from tools.token_stats import current_recorder, snapshot
 
         async def submit(agent_type, role, prompt):
             if agent_type == "avgrs-researcher":
@@ -729,8 +712,6 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.root / "worktrees" / "exp_0001").exists())
 
     async def test_watcher_picks_up_a_benchmark_that_finishes_after_startup(self):
-        from avgrs_workspace.tools.research_batch import ResearchBatch
-
         self.db("init")
         self.db("propose", "--title", "Watch for a late result", "--hypothesis", "Test the watcher")
         exp_id = "exp_0001"
@@ -942,8 +923,6 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_register_rejects_invalid_new_literature_entries(self):
-        from avgrs_workspace.tools.research_batch import ResearchBatch
-
         self.db("init")
         batch = ResearchBatch(
             self.root,
@@ -1182,7 +1161,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             {1: "research_failed", 2: "research_failed", 3: "research_failed"},
         )
 
-    async def test_pipelined_multi_round_keeps_round_boundary_staged_until_all_synthesis_completes(self):
+    async def test_pipelined_multi_round_keeps_round_boundary_until_all_synthesis_completes(self):
         research_calls = 0
         round2_research_calls = 0
         exp1_synthesized = asyncio.Event()
@@ -1364,7 +1343,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.db("link-lit", "--exp-id", failed, "--lit-id", dead_end_lit)
         return parent_id, failed, lit_ids, dead_end_lit
 
-    async def test_staged_revive_failed_retries_impl_failed_directly_and_retags(self):
+    async def test_revive_failed_retries_impl_failed_directly_and_retags(self):
         baseline_head = self._git_workspace("rev-parse", "HEAD")
         candidate_file = self.root / "workspace" / "src" / "candidate.py"
         candidate_file.write_text("parent_value = 7\n", encoding="utf-8")
@@ -1387,7 +1366,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotEqual(slot["strategy"], "REVIVE_FAILED")
                 return self.proposal(prompt, f"New branch {role.split()[1]}")
             if agent_type == "avgrs-worker":
-                exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+                exp_id = re.search(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
                 worker_prompts[exp_id] = prompt
                 wt_candidate = self.root / "worktrees" / exp_id / "src" / "candidate.py"
                 if exp_id == failed_id:
@@ -1443,7 +1422,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.01)
 
         workflow, _ = await asyncio.wait_for(
-            asyncio.gather(self.run_workflow(fake_agent, batch_size=3, mode="staged"), fake_daemon()),
+            asyncio.gather(self.run_workflow(fake_agent, batch_size=3, mode="pipelined"), fake_daemon()),
             timeout=30,
         )
         self.assertEqual(len(researcher_roles), 2)
@@ -1497,7 +1476,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.wait_for(direct_worker_started.wait(), timeout=5)
                 return self.proposal(prompt, f"Pipelined branch {role.split()[1]}")
             if agent_type == "avgrs-worker":
-                exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+                exp_id = re.search(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
                 if exp_id == failed_id:
                     direct_worker_started.set()
                 self.finish_worker(prompt, "IMPL_READY")
@@ -1552,7 +1531,7 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
             if agent_type == "avgrs-researcher":
                 return self.proposal(prompt, f"Sibling {role.split()[1]}")
             if agent_type == "avgrs-worker":
-                exp_id = re.match(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
+                exp_id = re.search(r"\[AVGRS_EXP_ID: (exp_\d+)\]", prompt)[1]
                 if exp_id == failed_id:
                     err_path = self.artifact_dir(failed_id) / "error.log"
                     err_path.write_text("Second attempt failed on lint", encoding="utf-8")
@@ -1623,14 +1602,17 @@ class BatchWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_b["deleted_literature"], [unshared_lit])
         self.assertEqual(self.rows(f"SELECT 1 FROM literature WHERE lit_id='{unshared_lit}'"), [])
 
-    async def test_batch_workflow_emits_deprecation_warning(self):
-        async def fake_agent(type_name, role, prompt):
-            raise AssertionError("Should not invoke agents during synthesis_only")
+    async def test_retired_mode_is_rejected_before_startup(self):
+        with self.assertRaisesRegex(ValueError, "pipelined"):
+            await self.run_workflow(None, mode="staged")
+        self.assertFalse(self.db_path.exists())
 
-        with self.assertWarnsRegex(DeprecationWarning, r"agy_workflow\.py"):
-            result = await self.run_workflow(fake_agent, synthesis_only=True)
+    async def test_empty_synthesis_queue(self):
+        async def fake_agent(type_name, role, prompt):
+            raise AssertionError("No job should invoke an agent")
+
+        result = await self.run_workflow(fake_agent, synthesis_only=True)
         self.assertEqual(result, {"experiments": {}, "deferred": {}, "issues": {}})
-        self.assertTrue(any("DEPRECATED:" in msg and "agy_workflow.py" in msg for msg in self.logs))
 
 
 if __name__ == "__main__":

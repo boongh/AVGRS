@@ -261,7 +261,7 @@ section_overview() {
   cmd_line "python3 tools/api_workflow.py" "OpenRouter or compatible Chat Completions API"
   cmd_line "python3 tools/codex_workflow.py" "Local Codex App Server (requires: codex login)"
   cmd_line "python3 tools/agy_workflow.py" "Antigravity CLI over ACP (requires: agy acp --login)"
-  printf "  %sQuick flags:%s --goal \"...\" --batch-size 3 --rounds 5 --mode staged|pipelined --require-daemon\n" "${C_DIM}" "${C_RESET}"
+  printf "  %sQuick flags:%s --goal \"...\" --batch-size 3 --rounds 5 --require-daemon\n" "${C_DIM}" "${C_RESET}"
   printf "  %sHandoff    :%s --detach-benchmark | --synthesis-only | --watch-synthesis\n" "${C_DIM}" "${C_RESET}"
 
   subhdr "2. Host GPU Benchmark & Live Monitoring (run from repo root)"
@@ -285,7 +285,6 @@ section_batch() {
   opt_line "--workspace PATH" "Path to avgrs_workspace (default: parent of tools/)"
   opt_line "--batch-size N" "Experiments per batch (default: 3)"
   opt_line "--rounds N" "Run N batches, waiting for synthesis and cleanup between batches (positive integer, default: 1)"
-  opt_line "--mode {staged,pipelined}" "staged = group phases (default); pipelined = per-branch"
   opt_line "--ucb-c FLOAT" "Override selector UCB exploration weight (>= 0)"
   opt_line "--max-parallel N" "Max concurrent agent role tasks (default: 3)"
   opt_line "--agent-timeout-sec FLOAT" "Time budget per role call in seconds (default: 1800)"
@@ -335,7 +334,7 @@ section_api() {
   subhdr "Examples"
   printf "  python3 tools/api_workflow.py --check-models\n"
   printf "  python3 tools/api_workflow.py --goal \"Test bounded replay\" --batch-size 1 --rounds 5 --require-daemon\n"
-  printf "  python3 tools/api_workflow.py --goal \"Test replay\" --mode pipelined --max-parallel 3 --zdr\n"
+  printf "  python3 tools/api_workflow.py --goal \"Test replay\" --max-parallel 3 --zdr\n"
 }
 
 section_codex() {
@@ -365,14 +364,13 @@ section_agy() {
   opt_line "--check-auth" "Open & verify an ACP session without running a batch"
   opt_line "--model MODEL" "Override configured ACP model for all roles"
   opt_line "--agy-bin PATH" "Path to agy executable (default: agy)"
-  printf "  %sNote:%s tools/batch_workflow.py is deprecated; use tools/agy_workflow.py instead.\n" "${C_DIM}" "${C_RESET}"
 
   subhdr "Active Antigravity Config (from tools/config.yaml)"
   print_live_config agy
 
   subhdr "Examples"
   printf "  python3 tools/agy_workflow.py --check-auth\n"
-  printf "  python3 tools/agy_workflow.py --goal \"Test bounded replay\" --rounds 5 --require-daemon --mode pipelined\n"
+  printf "  python3 tools/agy_workflow.py --goal \"Test bounded replay\" --rounds 5 --require-daemon\n"
 }
 
 section_daemon() {

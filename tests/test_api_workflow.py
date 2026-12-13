@@ -32,7 +32,7 @@ def model_choice(content, *, calls=None):
     return {"index": 0, "finish_reason": "tool_calls" if calls else "stop", "message": message}
 
 
-def provider_reply(payload, mode):
+def provider_reply(payload, openrouter):
     messages = payload["messages"]
     transcript = "\n".join(message.get("content") or "" for message in messages)
     assert KEY not in transcript
@@ -88,7 +88,7 @@ def provider_reply(payload, mode):
                 }])
             source = json.loads(messages[-1]["content"])
             assert source["text"] == "5:     value = 0" and source["commit"] in transcript
-        decision = True if first else (False if mode == "staged" else "true")
+        decision = True if first else (False if not openrouter else "true")
         answer = {"approved": decision, "reason": "Fixture verifier decision"}
     else:
         assert "writeup_markdown" in fields
@@ -123,11 +123,10 @@ def workspace(tmp_path):
     return root
 
 
-@pytest.mark.parametrize(("mode", "mixed"), [("staged", False), ("pipelined", False), ("pipelined", True)])
-def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mixed, monkeypatch, capsys):
+@pytest.mark.parametrize(("openrouter", "mixed"), [(False, False), (True, False), (True, True)])
+def test_cli_batch_with_repair_and_commit_bound_verification(workspace, openrouter, mixed, monkeypatch, capsys):
     requests = []
     errors = []
-    openrouter = mode == "pipelined"
     base_url = api_workflow.OPENROUTER_BASE_URL if openrouter else "http://127.0.0.1/v1"
     config_path = workspace / "tools" / "config.yaml"
     custom_url = "http://127.0.0.1/v1"
@@ -179,7 +178,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
                     assert first_reply_sent
                     second_started.set()
             requests.append(payload)
-            reply = provider_reply(payload, mode)
+            reply = provider_reply(payload, openrouter)
             return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
                                              "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
         except (AssertionError, AttributeError, KeyError, TypeError, ValueError) as exc:
@@ -215,7 +214,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         try:
             overrides = [] if mixed else ["--model", "mock/learner", "--base-url", base_url, "--api-key-env", KEY_NAME]
             status = api_workflow.main([
-                "--workspace", str(workspace), "--goal", "Exercise both branches", "--mode", mode, *overrides,
+                "--workspace", str(workspace), "--goal", "Exercise both branches", *overrides,
                 "--batch-size", "2", "--require-daemon", "--poll-sec", ".05", "--poll-timeout-sec", "20",
             ])
         finally:
@@ -325,7 +324,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         assert snapshots["src/candidate.py"] == CANDIDATE.format(1 if exp_id == "exp_0001" else 2)
         assert snapshots["src/interface.py"] == "class BaseLearner:\n    pass\n"
     assert synthesis_prefixes[0] == synthesis_prefixes[1]
-    if mode == "staged":
+    if not openrouter:
         # exp_0002 goes through 3 verification iterations and reuses both verifier and worker conversations.
         exp2_ver = verifier_requests["exp_0002"]
         assert len(exp2_ver) == 3
@@ -350,7 +349,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     assert not (pending / "exp_0002.json").exists()
     rejected = json.loads((artifacts / "exp_0002/verification.json").read_text())
     assert rejected["approved"] is False
-    assert rejected["iteration"] == (3 if mode == "staged" else 1)
+    assert rejected["iteration"] == (3 if not openrouter else 1)
     for exp_id in summary["experiments"]:
         assert (artifacts / exp_id / "writeup.md").read_text().strip() == "# Observations"
         assert not (workspace / "worktrees" / exp_id).exists()
@@ -372,7 +371,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
     assert tool_result["role"] == "tool" and "replay" in tool_result["content"]
     snapshot, = (state / "runs").glob("*.json")
     dashboard = json.loads(snapshot.read_text())
-    assert dashboard["harness"] == "api" and dashboard["mode"] == mode and dashboard["state"] == "finished"
+    assert dashboard["harness"] == "api" and dashboard["mode"] == "pipelined" and dashboard["state"] == "finished"
 
 
 def test_model_defaults_and_custom_endpoint_credentials(monkeypatch):
@@ -432,7 +431,7 @@ def test_verifier_only_preflight_failure_aborts_before_starting(workspace, monke
         probed_models.append(payload["model"])
         if payload["model"] == "bad/verifier":
             return httpx.Response(400, json={"error": {"message": "json_schema unsupported"}})
-        reply = provider_reply(payload, "staged")
+        reply = provider_reply(payload, False)
         return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
                                          "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
 
@@ -467,7 +466,7 @@ def test_openrouter_verification_loop_reuses_session_id_across_rounds(workspace,
     def handle(request):
         payload = json.loads(request.content)
         requests.append(payload)
-        reply = provider_reply(payload, "staged")
+        reply = provider_reply(payload, False)
         return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
                                          "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
 
@@ -505,7 +504,7 @@ def test_openrouter_verification_loop_reuses_session_id_across_rounds(workspace,
         try:
             status = api_workflow.main([
                 "--workspace", str(workspace), "--goal", "Verify session reuse",
-                "--mode", "pipelined", "--batch-size", "2", "--require-daemon",
+                "--batch-size", "2", "--require-daemon",
                 "--poll-sec", ".05", "--poll-timeout-sec", "20",
             ])
         finally:
@@ -550,7 +549,7 @@ def test_provider_order_shared_ignore_and_no_fallbacks_in_preflight(workspace, m
     def handle(request):
         payload = json.loads(request.content)
         captured.append((str(request.url), payload))
-        reply = provider_reply(payload, "staged")
+        reply = provider_reply(payload, False)
         return httpx.Response(200, json={"choices": [reply], "model": payload["model"],
                                          "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
 

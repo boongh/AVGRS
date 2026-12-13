@@ -1,13 +1,13 @@
 """Common CLI options and scheduling for the standalone AVGRS launchers."""
 
+import argparse
 import asyncio
 import math
 import sys
 from pathlib import Path
 
-from tools.research_batch import SCHEDULING_MODES, ResearchBatch, validate_rounds
+from tools.research_batch import ResearchBatch, validate_rounds
 from tools.token_stats import record_for
-
 
 ROLE_TIERS = {"researcher": "pro", "worker": "flash", "verifier": "pro", "synthesizer": "pro"}
 
@@ -63,7 +63,7 @@ def add_batch_arguments(parser):
     parser.add_argument("--batch-size", type=int, default=3)
     parser.add_argument("--rounds", type=int, default=1,
                         help="Number of complete research batches to run in sequence (positive integer, default: 1)")
-    parser.add_argument("--mode", choices=SCHEDULING_MODES, default="staged")
+    parser.add_argument("--mode", choices=("pipelined",), default="pipelined", help=argparse.SUPPRESS)
     parser.add_argument("--ucb-c", type=float)
     parser.add_argument("--require-daemon", action="store_true")
     parser.add_argument("--poll-sec", type=float, default=5)

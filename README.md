@@ -49,7 +49,7 @@ The launcher sends role instructions, scoped source, and experiment snapshots to
 | Option                                                                            | Use                                                                                                                                                                                                                                          |
 | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--researcher-model`, `--worker-model`, `--verifier-model`, `--synthesizer-model` | Override one role's saved model ID for this run. Role flags take precedence over `--pro-model` or `--flash-model`, followed by `--model` and then saved settings. `OPENROUTER_MODEL` supplies the last fallback for OpenRouter roles.        |
-| `--mode pipelined --max-parallel 3`                                               | Let each selected slot advance independently from research through registration, implementation, verification, benchmark submission, and synthesis as soon as it is ready, with up to three agent roles active.                              |
+| `--max-parallel 3`                                               | Let each selected slot advance independently from research through registration, implementation, verification, benchmark submission, and synthesis as soon as it is ready, with up to three agent roles active.                              |
 | `--zdr`                                                                           | Send OpenRouter's `provider.zdr` preference on every request, including probes. Every active role must use OpenRouter. Eligible endpoints also depend on your [OpenRouter privacy settings](https://openrouter.ai/docs/guides/features/zdr). |
 | `--base-url` and `--api-key-env NAME`                                             | Point the run at one compatible endpoint. The launcher appends `/chat/completions`. Use `api_base_urls` and `api_key_envs` in the config to mix endpoints in one run.                                                                        |
 
@@ -83,7 +83,7 @@ Install a current Antigravity CLI inside the dev container. Sign in once with `a
 
 ```sh
 python3 tools/agy_workflow.py --check-auth
-python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined
+python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon
 ```
 
 The launcher starts `agy acp` itself. Set `--agy-bin` if it is outside your PATH. Set `agy_models` in `tools/config.yaml` to ACP model IDs or advertised model names for each role. With a null model, Antigravity chooses the session default. A configured effort requires the selected model to advertise that value through ACP. Set the role's effort to `null` to use the model's default or selected variant. The same role and tier model flags also work for Antigravity.
@@ -117,11 +117,11 @@ Historical commits and results stay intact. Workers inheriting oversized source 
 
 For large tool results, call `read_tool_page` with the returned `next_cursor` only when more evidence is needed. Each single-use cursor belongs to one conversation turn. Pages reuse cached data, count as calls and consume the remaining character budget. A page may split a large field into fragments identified by path and offset. After `TOOL_OUTPUT_BUDGET_EXHAUSTED`, complete the task using the evidence already collected. Native provider tools such as Codex cached web search do not pass their output through this pager.
 
-## Scheduling modes
+## Pipelined scheduling
 
-Both modes select a single batch of seed slots together. Choose `staged` (the default) to run shared batch phases (research, batch registration, implementation, verification, benchmark polling, and synthesis) or `pipelined` to let each selected slot advance independently from research through registration, implementation, verification, benchmark submission, and synthesis as soon as it is ready. The host daemon runs one benchmark at a time in either mode. Each pipeline stops after its assigned slot, and `--batch-size` caps the slots in the batch.
+Each selected slot advances independently through research, registration, implementation, verification, benchmark submission and synthesis. The host daemon runs one benchmark at a time. Each pipeline stops after its assigned slot. The scheduler selects up to `--batch-size` slots per round.
 
-Use `--rounds N` to run multiple batches with the same goal. `N` must be a positive integer and defaults to `1`. In both `staged` and `pipelined` modes, the next round starts with fresh seed selection only after the current round's synthesis and cleanup finish. `--batch-size` applies per round. All three launchers accept the flag, and the legacy Antigravity Dynamic Workflow accepts `rounds` as an integer runtime argument.
+Use `--rounds N` to run multiple batches with the same goal. `N` must be a positive integer and defaults to `1`. The next round starts with fresh seed selection only after the current round's synthesis and cleanup finish. `--batch-size` applies per round. All three launchers accept the flag.
 
 ```sh
 python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon --rounds 5
@@ -131,14 +131,14 @@ For more than one round, use the full research workflow. A benchmark timeout or 
 
 When the semantic verifier rejects a candidate, a worker receives the feedback and revises the same worktree. Each revision passes the Stop checks before review. An experiment gets up to three implementation and review rounds, including the initial attempt. A third rejection marks it `FAILED`.
 
-- **Antigravity:** Run `python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined` from `avgrs_workspace/`.
-- **Codex:** Run `python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon --mode pipelined` from `avgrs_workspace/`. Waiting for a GPU result leaves `--max-parallel` capacity available for other roles.
+- **Antigravity:** Run `python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon` from `avgrs_workspace/`.
+- **Codex:** Run `python3 tools/codex_workflow.py --goal "Test bounded replay" --require-daemon` from `avgrs_workspace/`. Waiting for a GPU result leaves `--max-parallel` capacity available for other roles.
 
-The benchmark polling timeout starts after all submissions in staged mode and after each experiment's submission in pipelined mode. If a benchmark is still pending at the deadline, the workflow reports it as deferred and retains the worktree.
+The benchmark polling timeout starts after each experiment's submission. If a benchmark is still pending at the deadline, the workflow reports it as deferred and retains the worktree.
 
 ## Resume interrupted experiments
 
-Before selecting new seeds, each research round checks for interrupted work in both scheduling modes. The oldest eligible experiments take slots within `--batch-size`. For example, a five-slot batch with two resumable experiments launches three new proposals. The dashboard labels resumed slots `RESUME`. Recovery continues the original hypothesis even if the new batch has a different goal.
+Before selecting new seeds, each research round checks for interrupted work. The oldest eligible experiments take slots within `--batch-size`. For example, a five-slot batch with two resumable experiments launches three new proposals. The dashboard labels resumed slots `RESUME`. Recovery continues the original hypothesis even if the new batch has a different goal.
 
 - A new worker takes over unfinished implementation using the existing files, attempt count and any applicable verifier feedback.
 - A ready implementation goes straight to review. An approved, unchanged commit can retry submission without repeating review.
@@ -183,7 +183,6 @@ The dashboard uses only Python's standard library. It reads the shared SQLite da
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
 | `avgrs_workspace/tools/research_batch.py`  | Shared batch state machine.                                                             |
 | `avgrs_workspace/tools/agy_workflow.py`    | Standalone Antigravity ACP entry point.                                                 |
-| `avgrs_workspace/tools/batch_workflow.py`  | Deprecated Antigravity Dynamic Workflow entry point (use `tools/agy_workflow.py`).      |
 | `avgrs_workspace/tools/codex_workflow.py`  | Codex App Server entry point.                                                           |
 | `avgrs_workspace/tools/api_workflow.py`    | OpenRouter and compatible Chat Completions entry point.                                 |
 | `avgrs_workspace/tools/synthesis_queue.py` | Claims finished benchmark work and publishes synthesis and cleanup.                     |

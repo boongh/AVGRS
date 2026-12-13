@@ -113,7 +113,6 @@ IMPORT_GUIDANCE = (
 INITIAL_CONTEXT_TOP_K = 3
 SYNTHESIS_STATUSES = (BENCHMARK_TERMINAL - {"SYNTHETIC"}) | {"IMPL_FAILED"}
 FINISHED_STATUSES = BENCHMARK_TERMINAL | {"IMPL_FAILED"}
-SCHEDULING_MODES = ("staged", "pipelined")
 
 
 def positive_number(options, name, default):
@@ -363,9 +362,9 @@ class ResearchBatch:
         self.root = root
         self.options = runtime["args"]
         self.rounds = validate_rounds(self.options)
-        self.mode = self.options.get("mode", "staged")
-        if self.mode not in SCHEDULING_MODES:
-            raise ValueError("mode must be 'staged' or 'pipelined'")
+        self.mode = self.options.get("mode", "pipelined")
+        if self.mode != "pipelined":
+            raise ValueError("Only pipelined scheduling is supported")
         self.phase_output = runtime["phase"]
         self.log = runtime["log"]
         self.agent = runtime["agent"]
@@ -373,7 +372,6 @@ class ResearchBatch:
         self.check_runtime = runtime.get("check_runtime")
         self.release_sessions = runtime.get("release_sessions")
         self.harness = runtime.get("harness", "unknown")
-        self.uses_snapshots = self.harness in {"api", "codex", "agy-acp"}
         self.child_env = runtime.get("child_env")
         if self.child_env is None:
             self.child_env = os.environ
@@ -488,8 +486,6 @@ class ResearchBatch:
             self.log(f"Warning: {message}. Submission checks heartbeat again.")
 
     async def call_agent(self, type_name, role, model, schema, prompt, **context):
-        if not self.uses_snapshots and type_name != "avgrs-worker":
-            prompt += "\nUse read_file for the assigned artifacts. Return the requested result via finish."
         try:
             return await self.agent(
                 prompt,
@@ -535,7 +531,6 @@ class ResearchBatch:
                     )
                 except Exception:
                     target_lit_context = None
-            baseline = self.paths["workspace_dir"] / "src"
             orthogonal_line = ""
             if slot["strategy"] == "NOVEL_ROOT":
                 existing = [
@@ -558,14 +553,6 @@ class ResearchBatch:
                 )
             )
             sources = "Check the supplied baseline interface, candidate, and available parent diffs. "
-            if not self.uses_snapshots:
-                sources = (
-                    f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and available parent diffs. "
-                    "Use run_command for read-only research with python3 tools/db_cli.py search --query <keywords>, "
-                    "python3 tools/db_cli.py lit-context --lit-id <id>, "
-                    "python3 tools/external_search.py --query <keywords>, and "
-                    "python3 tools/html_fetch.py --url <url> for non-PDF HTML only. "
-                )
             instructions = (
                 f"{EVIDENCE_GUIDANCE}{IMPORT_GUIDANCE} {sources}"
                 "Return exactly the assigned parents and relation, using null for absent parents. "
@@ -591,29 +578,12 @@ class ResearchBatch:
             context = {"seed_ids": [seed for seed in seeds if seed]}
             if on_first_response is not None:
                 context["on_first_response"] = on_first_response
-            if self.uses_snapshots:
-                context["shared_research_prompt"] = f"{instructions}\n\n{goal_line}{dead_ends_line}".rstrip()
-                prompt = f"{assignment}{orthogonal_line}".rstrip("\n")
-            else:
-                prompt = f"{goal_line}{assignment}{dead_ends_line}{orthogonal_line}{instructions}"
-            limit = self.config["max_hypothesis_bytes"]
-            attempts = 1 if self.uses_snapshots else self.config["max_hypothesis_attempts"]
-            for attempt in range(1, attempts + 1):
-                proposal, _ = await self.call_agent(
-                    "avgrs-researcher", role, "pro", PROPOSAL_SCHEMA, prompt, **context,
-                )
-                if proposal is None:
-                    return slot, None
-                if on_first_response is not None and not self.uses_snapshots:
-                    on_first_response()
-                size = len((proposal["hypothesis_markdown"].strip() + "\n").encode())
-                if size <= limit:
-                    return slot, proposal
-                if attempt == attempts:
-                    raise ValueError(f"HYPOTHESIS_SIZE_EXCEEDED actual_bytes={size} limit_bytes={limit} attempts={attempt}")
-                prompt = (f"Please condense the {size}-byte hypothesis to {limit} UTF-8 bytes including its newline. "
-                          "Preserve the assignment, mechanism and all other fields. Use no further lookups. "
-                          + json.dumps(proposal))
+            context["shared_research_prompt"] = f"{instructions}\n\n{goal_line}{dead_ends_line}".rstrip()
+            prompt = f"{assignment}{orthogonal_line}".rstrip("\n")
+            proposal, _ = await self.call_agent(
+                "avgrs-researcher", role, "pro", PROPOSAL_SCHEMA, prompt, **context,
+            )
+            return slot, proposal
         except Exception as exc:
             self.record_issue(role, f"Research failed: {exc}")
             return slot, None
@@ -919,25 +889,11 @@ class ResearchBatch:
         assignment = f"[AVGRS_EXP_ID: {exp_id}]"
         if self.harness == "agy-acp":
             prompt = "Implement the supplied hypothesis using the assigned source snapshots."
-        elif self.harness in {"api", "codex"}:
+        else:
             prompt = (
                 f"Assigned worktree: {worktree}\n"
                 f"Hypothesis path: {worktree / 'HYPOTHESIS.md'}\n"
                 f"{assignment}"
-            )
-        else:
-            # Antigravity's native hooks bind the worker using the first line.
-            prompt = (
-                f"{assignment}\n"
-                f"Within {worktree}, read src/interface.py, tests/smoke_test.py, "
-                "src/candidate.py, and HYPOTHESIS.md in that order, then implement the hypothesis. "
-                "Use read_file only in this worktree and edit_file only under src/ excluding src/interface.py. "
-                "The only run_command allowed by tools/pre_tool_guard.py is "
-                "python3 tools/html_fetch.py --url <url> for non-PDF HTML documentation. "
-                f"Keep each editable file within {self.config['max_source_file_bytes']} bytes and the combined "
-                f"editable src tree within {self.config['max_repo_bytes']} bytes. "
-                f"Validation allows {self.config['max_worker_attempts']} failed attempts. "
-                "Call finish with a short account of the changes to trigger the Stop checks."
             )
         prompt += f"\n\n{IMPORT_GUIDANCE}"
         if exp_id in self.resumed:
@@ -1435,7 +1391,7 @@ class ResearchBatch:
 
             await self.finish_experiment(exp_id, status)
         except Exception as exc:
-            # An uncaught branch error would cancel sibling experiments in Antigravity.
+            # Isolate a branch failure from the rest of the batch.
             self.live.experiment(exp_id, "processing_failed")
             self.record_issue(exp_id, f"Experiment processing failed: {exc}")
 
@@ -1637,7 +1593,6 @@ class ResearchBatch:
         research_slots = [
             slot for slot in slots if not self._is_direct_retry_slot(slot)
         ]
-        retry_slots = [slot for slot in slots if self._is_direct_retry_slot(slot)]
         first_research_index = (
             research_slots[0]["slot_index"] if research_slots else None
         )
@@ -1683,40 +1638,29 @@ class ResearchBatch:
             )
             return result
 
-        if self.mode == "pipelined":
-            self.phase("Run Experiments (Pipelined)")
-            reg_state = self.prepare_registration(literature)
+        self.phase("Run Experiments (Pipelined)")
+        reg_state = self.prepare_registration(literature)
 
-            async def run_slot(slot):
-                try:
-                    if slot["strategy"] == "RESUME":
-                        exp_id = slot["primary_exp_id"]
-                        reg_state["registered"].append(exp_id)
-                    elif self._is_direct_retry_slot(slot):
-                        exp_id = self.prepare_direct_retry(slot, reg_state)
-                    else:
-                        _, proposal = await research(slot)
-                        exp_id = self.register_proposal(slot, proposal, reg_state)
-                    if exp_id is not None:
-                        await self.run_experiment(exp_id, poll_sec, timeout_sec)
-                except Exception as exc:
-                    self.live.branch(slot["slot_index"], "processing_failed")
-                    self.log(f"Slot {slot['slot_index']} processing failed: {exc}")
-
-            if slots:
-                await self.parallel(slots, run_slot)
-            registered = reg_state["registered"]
-            statuses = self.statuses(registered)
-        else:
-            self.phase("Research & Propose (Parallel)")
-            results = await self.parallel(research_slots, research) if research_slots else []
-            registered = self.register(results, literature)
-            for slot in retry_slots:
-                exp_id = (slot["primary_exp_id"] if slot["strategy"] == "RESUME"
-                          else self.prepare_direct_retry(slot))
+        async def run_slot(slot):
+            try:
+                if slot["strategy"] == "RESUME":
+                    exp_id = slot["primary_exp_id"]
+                    reg_state["registered"].append(exp_id)
+                elif self._is_direct_retry_slot(slot):
+                    exp_id = self.prepare_direct_retry(slot, reg_state)
+                else:
+                    _, proposal = await research(slot)
+                    exp_id = self.register_proposal(slot, proposal, reg_state)
                 if exp_id is not None:
-                    registered.append(exp_id)
-            statuses = await self.run_staged(registered, poll_sec, timeout_sec)
+                    await self.run_experiment(exp_id, poll_sec, timeout_sec)
+            except Exception as exc:
+                self.live.branch(slot["slot_index"], "processing_failed")
+                self.log(f"Slot {slot['slot_index']} processing failed: {exc}")
+
+        if slots:
+            await self.parallel(slots, run_slot)
+        registered = reg_state["registered"]
+        statuses = self.statuses(registered)
 
         if self.rounds > 1:
             await self.await_round_synthesis(poll_sec, timeout_sec)
@@ -1733,66 +1677,3 @@ class ResearchBatch:
             "deferred": self.deferred,
             "issues": self.issues,
         }
-
-    async def run_staged(self, registered, poll_sec, timeout_sec):
-        self.phase("Implement (Workers)")
-        prepared = self.statuses(registered)
-        workers = [
-            exp_id for exp_id in registered if prepared.get(exp_id) == "IN_PROGRESS"
-        ]
-
-        revisions = {exp_id: info.get("revision") for exp_id, info in self.resumed.items()}
-
-        async def implement(exp_id):
-            try:
-                await self.implement(exp_id, revision=revisions.get(exp_id), keep_session=True)
-            except Exception as exc:
-                self.live.experiment(exp_id, "implementation_failed")
-                self.record_issue(exp_id, f"Worker processing failed: {exc}")
-
-        queued = []
-        try:
-            if workers:
-                await self.parallel(workers, implement)
-
-            self.phase("Verify & Queue")
-            candidates = registered
-            for iteration in range(1, self.max_verification_iterations + 1):
-                statuses = self.statuses(candidates)
-                revisions = {}
-                for exp_id in candidates:
-                    if statuses.get(exp_id) != "IMPL_READY":
-                        await self.release_experiment_sessions(exp_id)
-                        continue
-                    submitted, revision = await self.verify_and_queue(exp_id, iteration, keep_session=True)
-                    if submitted:
-                        queued.append(exp_id)
-                    if revision is not None:
-                        revisions[exp_id] = revision
-                    else:
-                        await self.release_experiment_sessions(exp_id)
-                if not revisions:
-                    break
-                candidates = list(revisions)
-                await self.parallel(candidates, implement)
-        finally:
-            for exp_id in registered:
-                await self.release_experiment_sessions(exp_id)
-
-        self.phase("Await Host GPU Daemon")
-        await self.await_daemon(queued, poll_sec, timeout_sec)
-
-        self.phase("Synthesize & Cleanup")
-        statuses = self.statuses(registered)
-        finished = [
-            (exp_id, statuses[exp_id])
-            for exp_id in registered
-            if statuses.get(exp_id) in FINISHED_STATUSES
-        ]
-
-        async def finish(item):
-            await self.finish_experiment(*item)
-
-        if finished:
-            await self.parallel(finished, finish)
-        return statuses
