@@ -55,7 +55,7 @@ Fetches one or more web pages, strips HTML tags into clean plain text via Python
   python3 tools/html_fetch.py --url "<html_url>" [--url "<html_url_2>" ...] [--max-chars 50000] [--timeout 20.0] [--force-refresh]
   ```
   Supports positional URLs or repeatable `--url` flags (`1..10` URLs per invocation), optional `--workspace`, `--db`, `--cache-dir`, and SSRF protections (allows only `http`/`https` public targets and safe redirects; caps raw HTML downloads at `5 MiB`).
-- **Codex & API tool**: `fetch_html_pages` (`urls`: 1..5 URLs, optional `max_chars`: `500..100000`).
+- **Codex, API and ACP** support `fetch_html_pages` with 1 to 5 URLs. Set `max_chars` between 500 and 5,242,880 per URL. The default is 50,000. For a large response, pass `next_cursor` to `read_tool_page` within the same turn. Pages count against the turn's call and character budgets. A cursor only covers the text extracted by the original request.
 
 Tag stripping removes `<script>`, `<style>`, `<noscript>`, `<svg>`, `<template>`, and `<iframe>` subtrees, extracts `<title>`, inserts clean newlines around block tags, unescapes HTML entities, preserves non-fragment `<a href="...">` links inline as Markdown `[label](url)` (resolved against the page URL) for traversing references and docs, and truncates text cleanly at `max_chars` (default `50000`).
 
@@ -74,5 +74,5 @@ Fetched pages are cached locally before future network fetches:
 ## 4. Worker Documentation Lookup Usage
 
 During implementation, `avgrs-worker` has scoped read-only internet access exclusively for technical documentation:
-- **Antigravity**: Run `python3 tools/html_fetch.py --url "<doc_url>" [--max-chars <100..100000>]` (or multiple `--url` / bare HTTP(S) URLs). `tools/pre_tool_guard.py` permits **only** this invocation and denies all other shell commands, shell metacharacters (`;`, `&&`, `||`, `|`, backticks, `$(`, `>`, `<`, `&`), `.pdf`/non-HTTP(S) URLs, and override flags (`--db`, `--workspace`, `--cache-dir`, `--force-refresh`).
-- **Codex & API**: Call `fetch_html_pages` with `urls` (and optional `max_chars`).
+- **Legacy Antigravity**: Run `python3 tools/html_fetch.py --url "<doc_url>" [--max-chars <100..100000>]` (or multiple `--url` / bare HTTP(S) URLs). `tools/pre_tool_guard.py` permits **only** this invocation and denies all other shell commands, shell metacharacters (`;`, `&&`, `||`, `|`, backticks, `$(`, `>`, `<`, `&`), `.pdf`/non-HTTP(S) URLs, and override flags (`--db`, `--workspace`, `--cache-dir`, `--force-refresh`).
+- **Codex, API and ACP** use `fetch_html_pages` with `urls` and optional `max_chars`.

@@ -71,9 +71,9 @@ All three entry points share `research_batch.py` and the same database, seed sel
 | Role        | Codex behavior                                                                                                                                                                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Researcher  | Receives the assigned seed and prior-art snapshots. Can search SQLite (`search_experiments`), query external aggregators (`search_external_literature`), read cached non-PDF HTML pages (`fetch_html_pages`), and use cached web search. Returns a structured proposal.                                |
-| Worker      | Receives only its worktree snapshots and can look up non-PDF HTML documentation via `fetch_html_pages` (read-through cached). Returns Python file replacements for AVGRS to validate and apply under `src/`. A failed Stop check sends feedback to the same thread up to the configured attempt limit. |
-| Verifier    | Receives the full hypothesis and diff and returns structured approval. AVGRS submits only approved experiments.                                                                                                                                                                                        |
-| Synthesizer | Receives terminal artifacts and returns a writeup and literature findings. AVGRS persists them and cleans up the worktree.                                                                                                                                                                             |
+| Worker      | Receives only its worktree snapshots and can look up non-PDF HTML documentation via `fetch_html_pages` (read-through cached). Returns ordered Python edits for AVGRS to validate and apply under `src/`. A failed Stop check sends feedback to the same thread up to the configured attempt limit. |
+| Verifier    | Receives the hypothesis, review diff and committed source tree and returns structured approval. AVGRS submits only approved experiments.                                                                                                                                                                                        |
+| Synthesizer | Receives terminal artifacts and the committed source tree when available and returns a writeup and literature findings. AVGRS persists them and cleans up the worktree.                                                                                                                                                                             |
 
 All three routes report deferred worktree IDs on submission failure or polling timeout. Codex writes phase logs to stderr and the batch summary as JSON to stdout. See `--help` for the batch and timeout options.
 
@@ -89,6 +89,33 @@ python3 tools/agy_workflow.py --goal "Test bounded replay" --require-daemon --mo
 The launcher starts `agy acp` itself. Set `--agy-bin` if it is outside your PATH. Set `agy_models` in `tools/config.yaml` to ACP model IDs or advertised model names for each role. With a null model, Antigravity chooses the session default. A configured effort requires the selected model to advertise that value through ACP. Set the role's effort to `null` to use the model's default or selected variant. The same role and tier model flags also work for Antigravity.
 
 AVGRS binds each worker's ACP session to its experiment in SQLite. The worker sees scoped snapshots and the HTML documentation tool. AVGRS validates the response, writes Python files inside the assigned worktree, and runs the Stop checks. Researchers also get the experiment and literature search tools. If your Antigravity permission settings prompt for one of these tools under a different name, use the scoped `mcp(avgrs/<tool>)` permission rule for that tool. The launcher needs the existing workspace mount and uses Antigravity's terminal sandbox.
+
+## Worker edits and handoff limits
+
+Configure the standalone launchers in [config.yaml](avgrs_workspace/tools/config.yaml). File limits count bytes on disk. Tool limits count characters in serialized evidence, including pagination metadata.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `max_source_file_bytes` | 100,000 | Each editable source file |
+| `max_repo_bytes` | 200,000 | All editable files under `src/` after applying the edits, including inherited files. Excludes locked `src/interface.py`, bytecode and caches. |
+| `max_diff_bytes` | 500,000 | Each baseline, parent-relative or incremental review diff |
+| `max_hypothesis_bytes` | 50,000 | UTF-8 Markdown including the final newline |
+| `max_hypothesis_attempts` | 3 | Original proposal and up to two corrections, subject to the researcher turn limit |
+| `max_telemetry_bytes`, `max_error_log_bytes` | 150,000 each | Optional synthesis artifacts. Oversized inputs receive an omission marker. |
+| `max_tool_output_chars` | 128,000 | One AVGRS tool response |
+| `max_tool_output_chars_per_turn` | 512,000 researcher, 256,000 worker, 256,000 verifier, 0 synthesizer | Combined AVGRS tool responses for that role in one turn |
+
+Worker responses contain a summary and an ordered `files` array. A small replacement can use a single entry.
+
+```json
+{"path":"src/candidate.py","operation":"replace","old_text":"self.dropout = 0.2","content":"self.dropout = 0.1"}
+```
+
+Each `replace` must match exactly once after preceding edits. For `create` and `overwrite`, supply empty `old_text` and complete file content. For `delete`, leave both strings empty. The harness stages the batch and checks the resulting source sizes before publishing it. Failed edits leave the previous files intact. The Stop checks then validate the published files and return any failures for repair.
+
+Historical commits and results stay intact. Workers inheriting oversized source must consolidate it before submission. Required diffs and committed sources must fit their limits in full. A failed handoff appears in the batch issues and dashboard run details. Check the experiment ID, artifact, actual bytes and limit before retrying. Experiments that never produced a commit can still be synthesized from the available evidence. Oversized hypotheses are corrected in the research conversation before registration without new evidence lookups.
+
+For large tool results, call `read_tool_page` with the returned `next_cursor` only when more evidence is needed. Each single-use cursor belongs to one conversation turn. Pages reuse cached data, count as calls and consume the remaining character budget. A page may split a large field into fragments identified by path and offset. After `TOOL_OUTPUT_BUDGET_EXHAUSTED`, complete the task using the evidence already collected. Native provider tools such as Codex cached web search do not pass their output through this pager.
 
 ## Scheduling modes
 
