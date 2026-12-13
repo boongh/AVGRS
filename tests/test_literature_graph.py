@@ -206,7 +206,8 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
         workspace_root=ws,
     )["lit_id"]
 
-    # Exercise ResearchBatch._record_new_literature and _record_literature_links
+    from avgrs_workspace.tools.lifecycles import literature as links, research
+
     logs = []
     batch = object.__new__(research_batch.ResearchBatch)
     batch.root = ws
@@ -234,11 +235,11 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
             "source_ref": "https://arxiv.org/abs/1612.00796",
         }
     }
-    registration = batch.prepare_registration(literature)
+    registration = research.prepare_registration(literature)
     lit_by_ref = registration["lit_by_source_ref"]
     lit_by_title = registration["lit_by_title"]
 
-    parsed_new = research_batch._parse_new_literature(
+    parsed_new = links._parse_new_literature(
         [
             {
                 "title": "Online EWC",
@@ -254,10 +255,10 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
             },
         ]
     )
-    new_ids = batch._record_new_literature(parsed_new, literature, lit_by_ref, lit_by_title)
+    new_ids = links._record_new_literature(batch, parsed_new, literature, lit_by_ref, lit_by_title)
     assert len(new_ids) == 2
 
-    parsed_links = research_batch._parse_literature_links(
+    parsed_links = links._parse_literature_links(
         [
             {
                 "src": "Online EWC",
@@ -285,7 +286,7 @@ def test_research_batch_and_synthesis_queue_persist_literature_links(tmp_path):
             },
         ]
     )
-    recorded = batch._record_literature_links(parsed_links, literature, lit_by_ref, lit_by_title)
+    recorded = links._record_literature_links(batch, parsed_links, literature, lit_by_ref, lit_by_title)
     assert len(recorded) == 2
     assert any("unresolved" in msg.lower() for msg in logs)
     assert any("self-referential" in msg.lower() for msg in logs)

@@ -280,7 +280,7 @@ class WorkerLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.tree / "src/interface.py").read_text(), self.sources["src/interface.py"])
 
     def test_schema_requires_nullable_parent_keys_and_rejects_invalid_verdict(self):
-        from tools.research_batch import PROPOSAL_SCHEMA, VERIFY_SCHEMA
+        from tools.lifecycles.contracts import PROPOSAL_SCHEMA, VERIFY_SCHEMA
 
         strict = workflow.strict_schema(PROPOSAL_SCHEMA)
         self.assertIn("secondary_parent_exp_id", strict["required"])

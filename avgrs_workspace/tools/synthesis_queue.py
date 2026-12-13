@@ -22,7 +22,7 @@ if __package__:
         insert_literature,
         insert_literature_edge,
     )
-    from .research_batch import _normalize_source_ref
+    from .lifecycles.literature import _normalize_source_ref
     from .score_evidence import current_result
     from .worktree_cli import cleanup_worktree
 else:
@@ -35,7 +35,7 @@ else:
         insert_literature,
         insert_literature_edge,
     )
-    from tools.research_batch import _normalize_source_ref
+    from tools.lifecycles.literature import _normalize_source_ref
     from tools.score_evidence import current_result
     from tools.worktree_cli import cleanup_worktree
 

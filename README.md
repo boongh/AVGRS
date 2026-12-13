@@ -117,6 +117,19 @@ Historical commits and results stay intact. Workers inheriting oversized source 
 
 For large tool results, call `read_tool_page` with the returned `next_cursor` only when more evidence is needed. Each single-use cursor belongs to one conversation turn. Pages reuse cached data, count as calls and consume the remaining character budget. A page may split a large field into fragments identified by path and offset. After `TOOL_OUTPUT_BUDGET_EXHAUSTED`, complete the task using the evidence already collected. Native provider tools such as Codex cached web search do not pass their output through this pager.
 
+## Reviewing the research pipeline
+
+Start with the [executable transition map](avgrs_workspace/tools/lifecycles/transitions.py). Each row gives the current state and the destination for each possible outcome. Follow `select` for a research slot or `claim` for a separate synthesis consumer. The scheduler reads these tables at runtime. The [graph tests](tests/test_transitions.py) check reachability, revision loops, approval gates and cleanup recovery.
+
+| Lifecycle | Actions |
+| --- | --- |
+| [Research](avgrs_workspace/tools/lifecycles/research.py) | Generate and register a proposal, reopen failed work, or resume an interrupted experiment. |
+| [Implementation](avgrs_workspace/tools/lifecycles/implementation.py) | Run the worker and Stop checks, review a commit, then approve or revise it. |
+| [Benchmark](avgrs_workspace/tools/lifecycles/benchmark.py) | Submit the approved commit and observe the host daemon or detach. |
+| [Synthesis](avgrs_workspace/tools/lifecycles/synthesis.py) | Claim a result, save findings and clean up. A saved job can resume directly at cleanup. |
+
+[The slot runner](avgrs_workspace/tools/lifecycles/pipeline.py) coordinates the handoffs. The lowercase states are local to a run. SQLite statuses, Git commits, verification files, queue tickets, leases and ownership records retain their existing recovery roles. A deferred slot can leave work outstanding. A completed benchmark may still need synthesis.
+
 ## Pipelined scheduling
 
 Each selected slot advances independently through research, registration, implementation, verification, benchmark submission and synthesis. The host daemon runs one benchmark at a time. Each pipeline stops after its assigned slot. The scheduler selects up to `--batch-size` slots per round.
@@ -181,7 +194,7 @@ The dashboard uses only Python's standard library. It reads the shared SQLite da
 
 | Path                                       | Role                                                                                    |
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `avgrs_workspace/tools/research_batch.py`  | Shared batch state machine.                                                             |
+| `avgrs_workspace/tools/research_batch.py`  | Round scheduling and recovery.                                                             |
 | `avgrs_workspace/tools/agy_workflow.py`    | Standalone Antigravity ACP entry point.                                                 |
 | `avgrs_workspace/tools/codex_workflow.py`  | Codex App Server entry point.                                                           |
 | `avgrs_workspace/tools/api_workflow.py`    | OpenRouter and compatible Chat Completions entry point.                                 |
@@ -201,7 +214,7 @@ Run `python3 -m pytest tests/` from the checkout root for the repository tests. 
 ## TODO: follow-up fixes
 
 - Improve GPU daemon crash recovery and reconciliation across benchmark tickets, Git references, telemetry, and SQLite. Until then, run only one GPU daemon per workspace.
-- Expand `ABORTED` recovery in `selector.py`: `FAILED` and `IMPL_FAILED` experiments are already revived periodically via `REVIVE_FAILED` (every `REVIVE_FAILED_EVERY = 8` total experiments, farthest-first by undirected graph distance from the top node when `batch_size >= 2`, with `IMPL_FAILED` setting `skip_research=True` so `research_batch.py` `prepare_direct_retry` reopens the experiment in place and passes the prior `error.log` directly to the Worker), while `ABORTED` recovery remains limited to narrow OOM/timeout fallback cases.
+- Expand `ABORTED` recovery in `selector.py`: `FAILED` and `IMPL_FAILED` experiments are already revived periodically via `REVIVE_FAILED` (every `REVIVE_FAILED_EVERY = 8` total experiments, farthest-first by undirected graph distance from the top node when `batch_size >= 2`, with `IMPL_FAILED` setting `skip_research=True` so `lifecycles/research.py` `prepare_direct_retry` reopens the experiment in place and passes the prior `error.log` directly to the Worker), while `ABORTED` recovery remains limited to narrow OOM/timeout fallback cases.
 - Add per-tier GPU VRAM caps (e.g., tighter cap for Tier 1 Split-MNIST vs. Tiers 2–3 Split-CIFAR-10/100) instead of a single global `vram_cap_fraction`.
 - Add a Docker host RAM cap (`--memory`) to the benchmark container in `hidden_benchmark/daemon.py` so candidates cannot bypass the VRAM cap by caching datasets in CPU RAM.
 - Add an automated GPU/CUDA device-placement smoke test: the dev container intentionally runs `tests/smoke_test.py` CPU-only so it does not interfere with the host GPU daemon; as a temporary workaround, the Verifier (`avgrs_workspace/.agents/agents/verifier.md`) audits and rejects GPU/device-placement bugs statically until a dedicated non-interfering GPU smoke-check path is added.

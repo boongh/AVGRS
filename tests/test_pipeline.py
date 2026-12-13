@@ -14,6 +14,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from avgrs_workspace.tools.lifecycles import research
 from avgrs_workspace.tools.research_batch import ResearchBatch
 
 SOURCE = Path(__file__).resolve().parents[1] / "avgrs_workspace" / "tools"
@@ -778,7 +779,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_researcher_new_literature_persists_searches_links_and_deduplicates(self):
         from avgrs_workspace.tools import agent_loop
-        from avgrs_workspace.tools.research_batch import PROPOSAL_SCHEMA
+        from avgrs_workspace.tools.lifecycles.contracts import PROPOSAL_SCHEMA
 
         self.db("init")
         existing_ref = self.db(
@@ -963,8 +964,9 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         for idx, bad_lit in enumerate(bad_cases, 1):
             with self.subTest(case=idx):
                 literature = {}
-                registered = batch.register([(slot, {**base_proposal, "new_literature": bad_lit})], literature)
-                self.assertEqual(registered, [])
+                state = research.prepare_registration(literature)
+                research.register_proposal(batch, slot, {**base_proposal, "new_literature": bad_lit}, state)
+                self.assertEqual(state["registered"], [])
                 self.assertEqual(literature, {})
         self.assertEqual(self.rows("SELECT * FROM literature"), [])
         self.assertEqual(self.rows("SELECT * FROM experiments"), [])
