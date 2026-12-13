@@ -27,7 +27,7 @@ max_hypothesis_attempts: 3
 # API and Codex limits. An agent turn is one assignment, repair or re-review
 # in the same conversation. Workers can make 5 attempts across each of 3 reviews.
 max_agent_turns:
-    researcher: 1
+    researcher: 3
     worker: 15
     verifier: 3
     synthesizer: 1

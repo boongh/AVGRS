@@ -758,13 +758,13 @@ class ApiChat:
         return reply, answer
 
     async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None,
-                       review_source=None):
+                       review_source=None, correction=False):
         thread = self.threads[thread_id]
         history_size = len(thread.messages)
         messages = [*thread.messages, {"role": "user", "content": prompt}]
         budget = thread.budget
         budget.begin_turn()
-        tools_enabled = not budget.exhausted and (budget.role != "verifier" or review_source is not None)
+        tools_enabled = not correction and not budget.exhausted and (budget.role != "verifier" or review_source is not None)
         reply, answer = await self._structured(
             thread.model,
             messages,

@@ -511,8 +511,11 @@ class CodexAppServer:
             self.search_threads.add(thread_id)
         return thread_id
 
-    async def run_turn(self, thread_id, prompt, schema, effort, *, on_first_response=None, review_source=None):
+    async def run_turn(self, thread_id, prompt, schema, effort, *, on_first_response=None, review_source=None,
+                       correction=False):
         self.budgets[thread_id].begin_turn()
+        if correction:
+            self.budgets[thread_id].calls = self.budgets[thread_id].max_calls
         events = asyncio.Queue()
         self.turn_events[thread_id] = events
         if review_source:

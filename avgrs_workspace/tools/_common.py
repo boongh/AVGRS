@@ -42,7 +42,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "max_error_log_bytes": 150_000,
     "max_hypothesis_bytes": 50_000,
     "max_hypothesis_attempts": 3,
-    "max_agent_turns": {"researcher": 1, "worker": 15, "verifier": 3, "synthesizer": 1},
+    "max_agent_turns": {"researcher": 3, "worker": 15, "verifier": 3, "synthesizer": 1},
     "max_tool_rounds": {"researcher": 5, "worker": 3, "verifier": 8, "synthesizer": 0},
     "max_tools_per_round": {"researcher": 4, "worker": 4, "verifier": 4, "synthesizer": 0},
     "max_tool_calls": {"researcher": 20, "worker": 12, "verifier": 32, "synthesizer": 0},

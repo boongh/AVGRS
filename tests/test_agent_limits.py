@@ -169,3 +169,26 @@ def test_worker_edits_are_transactional_and_count_inherited_files(tmp_path):
     with pytest.raises(AgentError, match="SOURCE_FILE_SIZE_EXCEEDED"):
         apply(edit("overwrite", "new.py", "é" * 4))
     assert (src / "new.py").read_text() == "ab"
+
+
+def test_hypothesis_repair_preserves_lineage_and_counts_newline():
+    from types import SimpleNamespace
+
+    from avgrs_workspace.tools import codex_workflow
+    from tools._common import AgentError
+
+    agent = codex_workflow.CodexAgentLoop(
+        None, None, {"paths": {}, "max_worker_attempts": 1, "max_hypothesis_bytes": 5},
+        SimpleNamespace(pro_model=None, flash_model=None, agent_timeout_sec=5),
+    )
+    proposal = {"parent_exp_id": "exp_0001", "hypothesis_markdown": "ééé"}
+    server = Mock()
+    server.run_turn = AsyncMock(side_effect=[{"hypothesis_markdown": "still long"}, {"hypothesis_markdown": "éé"}])
+    asyncio.run(agent.condense_hypothesis(server, "same", proposal, "low"))
+    assert proposal == {"parent_exp_id": "exp_0001", "hypothesis_markdown": "éé"}
+    assert all(call.args[0] == "same" and call.kwargs["correction"] for call in server.run_turn.await_args_list)
+    proposal["hypothesis_markdown"] = "too long"
+    server.run_turn = AsyncMock(return_value={"hypothesis_markdown": "too long"})
+    with pytest.raises(AgentError, match="HYPOTHESIS_SIZE_EXCEEDED.*attempts=3"):
+        asyncio.run(agent.condense_hypothesis(server, "same", proposal, "low"))
+    assert server.run_turn.await_count == 2

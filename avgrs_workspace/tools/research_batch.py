@@ -585,7 +585,8 @@ class ResearchBatch:
                 "worker to manually apply a parent diff file. For root slots or parents without a "
                 "recorded commit, the worker begins at the baseline, so include enough "
                 "implementation detail in hypothesis_markdown to implement the proposal from "
-                "scratch. Return one proposal for registration."
+                "scratch. Return one proposal for registration. "
+                f"Keep hypothesis_markdown within {self.config['max_hypothesis_bytes']} UTF-8 bytes including a final newline."
             )
             context = {"seed_ids": [seed for seed in seeds if seed]}
             if on_first_response is not None:
@@ -595,15 +596,22 @@ class ResearchBatch:
                 prompt = f"{assignment}{orthogonal_line}".rstrip("\n")
             else:
                 prompt = f"{goal_line}{assignment}{dead_ends_line}{orthogonal_line}{instructions}"
-            proposal, _ = await self.call_agent(
-                "avgrs-researcher",
-                role,
-                "pro",
-                PROPOSAL_SCHEMA,
-                prompt,
-                **context,
-            )
-            return slot, proposal
+            limit = self.config["max_hypothesis_bytes"]
+            attempts = 1 if self.uses_snapshots else self.config["max_hypothesis_attempts"]
+            for attempt in range(1, attempts + 1):
+                proposal, _ = await self.call_agent(
+                    "avgrs-researcher", role, "pro", PROPOSAL_SCHEMA, prompt, **context,
+                )
+                if proposal is None:
+                    return slot, None
+                size = len((proposal["hypothesis_markdown"].strip() + "\n").encode())
+                if size <= limit:
+                    return slot, proposal
+                if attempt == attempts:
+                    raise ValueError(f"HYPOTHESIS_SIZE_EXCEEDED actual_bytes={size} limit_bytes={limit} attempts={attempt}")
+                prompt = (f"Please condense the {size}-byte hypothesis to {limit} UTF-8 bytes including its newline. "
+                          "Preserve the assignment, mechanism and all other fields. Use no further lookups. "
+                          + json.dumps(proposal))
         except Exception as exc:
             self.record_issue(role, f"Research failed: {exc}")
             return slot, None
@@ -726,6 +734,8 @@ class ResearchBatch:
             title = proposal["title"].strip()
             hypothesis = proposal["hypothesis"].strip()
             markdown = proposal["hypothesis_markdown"].strip()
+            if len((markdown + "\n").encode()) > self.config["max_hypothesis_bytes"]:
+                raise ValueError("HYPOTHESIS_SIZE_EXCEEDED before registration")
             if not all((title, hypothesis, markdown)):
                 raise ValueError(
                     "Title, hypothesis, and hypothesis_markdown are required"

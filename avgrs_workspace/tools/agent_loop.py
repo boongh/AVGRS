@@ -415,6 +415,8 @@ class AgentLoop:
                         on_first_response=context.get("on_first_response"),
                         review_source=review_source,
                     )
+                    if researcher and "hypothesis_markdown" in result:
+                        await self.condense_hypothesis(server, thread_id, result, effort)
                     if session_key is not None and review_source:
                         self._persistent_threads[session_key].reviewed_commit = review_source.candidate
                     return result
@@ -428,6 +430,26 @@ class AgentLoop:
                         await self._release_thread(server, thread_id)
         except TimeoutError as exc:
             raise AgentError(f"{role} exceeded its {self.timeout:g}s time budget") from exc
+
+    async def condense_hypothesis(self, server, thread_id, proposal, effort):
+        limit = self.limits["max_hypothesis_bytes"]
+        attempts = min(self.limits["max_hypothesis_attempts"], self.limits["max_agent_turns"]["researcher"])
+        schema = strict_schema({"type": "object", "properties": {"hypothesis_markdown": {"type": "string"}}})
+        for attempt in range(1, attempts + 1):
+            size = len((proposal["hypothesis_markdown"].strip() + "\n").encode())
+            if size <= limit:
+                return
+            if attempt == attempts:
+                raise AgentError(f"HYPOTHESIS_SIZE_EXCEEDED actual_bytes={size} limit_bytes={limit} attempts={attempt}")
+            prompt = (
+                f"HYPOTHESIS.md is {size} UTF-8 bytes. Please condense it to at most {limit} bytes "
+                "including the final newline. Preserve the mechanism, lineage, implementation details and "
+                "falsifiable evaluation criteria. Use the existing evidence without tools. "
+                "Return only hypothesis_markdown in this replacement schema: " + json.dumps(schema)
+            )
+            revision = await server.run_turn(thread_id, prompt, schema, effort, correction=True)
+            validate_answer(revision, schema)
+            proposal["hypothesis_markdown"] = revision["hypothesis_markdown"]
 
     async def turn(self, thread_id, prompt, schema, effort, *, server=None, on_first_response=None,
                    review_source=None):

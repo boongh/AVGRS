@@ -328,8 +328,10 @@ class AgyAcp:
         return session.session_id
 
     async def run_turn(self, thread_id, prompt, schema, effort=None, *, on_first_response=None,
-                       review_source=None):
+                       review_source=None, correction=False):
         session, started = self.sessions[thread_id]
+        if correction:
+            session.allowed_tools = set()
         if review_source is not None:
             scope = self.review_scopes[thread_id]
             staged = scope.with_suffix(".tmp")
@@ -347,7 +349,7 @@ class AgyAcp:
             contract = (
                 "Return one raw JSON value enclosed in <avgrs_result> and </avgrs_result> "
                 "(no markdown code fences inside the tags, and include every required key, using null for nullable fields). "
-                f"Use this JSON Schema throughout the conversation:\n{json.dumps(schema)}"
+                f"Use this JSON Schema unless a later correction supplies a replacement:\n{json.dumps(schema)}"
             )
             prompt = f"{contract}\n\n{prompt}"
         for attempt in range(2):
