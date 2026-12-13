@@ -87,7 +87,11 @@ def test_overview_fits_terminal(width):
     commands = " ".join(page.replace("\\", "").split())
     assert commands.count("avgrs synthesize --backend agy") == 2
     assert "avgrs synthesize --backend agy --watch" in commands
-    assert "paid requests" in " ".join(page.split())
+    capability, connections = page.split("MODEL CAPABILITY CHECK")[1].split("CONNECTION CHECKS")
+    assert "paid requests" in " ".join(capability.split())
+    assert "avgrs check --backend api" in capability
+    for backend in ("codex", "agy"):
+        assert f"avgrs check --backend {backend}" in connections
 
 
 def test_backend_help_never_launches(monkeypatch, capsys):

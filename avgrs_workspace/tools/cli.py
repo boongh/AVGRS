@@ -72,6 +72,23 @@ def format_help(width: int, *, color: bool = False) -> str:
     for name in ("run", "resume", "check", "synthesize"):
         row(name, COMMANDS[name])
     lines.append("")
+    heading("MODEL CAPABILITY CHECK")
+    lines.append(textwrap.fill(
+        "The API check uses paid requests to test structured output for all four roles "
+        "and a researcher tool call. No batch starts.",
+        width, initial_indent="  ", subsequent_indent="  ",
+    ))
+    lines.append("  avgrs check --backend api")
+    lines.append("")
+    heading("CONNECTION CHECKS")
+    lines.append("  avgrs check --backend codex")
+    lines.append("  avgrs check --backend agy")
+    lines.append(textwrap.fill(
+        "Codex checks ChatGPT login. AGY opens an ACP session with the researcher model. "
+        "Neither tests model responses.",
+        width, initial_indent="  ", subsequent_indent="  ",
+    ))
+    lines.append("")
     heading("SYNTHESIS ONLY")
     lines.append(textwrap.fill("Process ready jobs and exit without starting new experiments.", width,
                                initial_indent="  ", subsequent_indent="  "))
@@ -89,7 +106,7 @@ def format_help(width: int, *, color: bool = False) -> str:
     heading("BACKENDS")
     row("codex", "Codex App Server with ChatGPT login")
     row("agy", "Antigravity ACP for Neon. Sign in with agy acp --login")
-    row("api", "OpenRouter or a compatible API. Model checks use paid requests.")
+    row("api", "OpenRouter or a compatible API")
     lines.append("")
     heading("MONITORING")
     for name in ("status", "dashboard", "report"):
