@@ -369,6 +369,7 @@ class ResearchBatch:
         self.check_runtime = runtime.get("check_runtime")
         self.release_sessions = runtime.get("release_sessions")
         self.harness = runtime.get("harness", "unknown")
+        self.uses_snapshots = self.harness in {"api", "codex", "agy-acp"}
         self.child_env = runtime.get("child_env")
         if self.child_env is None:
             self.child_env = os.environ
@@ -478,6 +479,8 @@ class ResearchBatch:
             self.log(f"Warning: {message}. Submission checks heartbeat again.")
 
     async def call_agent(self, type_name, role, model, schema, prompt, **context):
+        if not self.uses_snapshots and type_name != "avgrs-worker":
+            prompt += "\nUse read_file for the assigned artifacts. Return the requested result via finish."
         try:
             return await self.agent(
                 prompt,
@@ -539,15 +542,17 @@ class ResearchBatch:
                     else ""
                 )
             )
+            sources = "Check the supplied baseline interface, candidate, and available parent diffs. "
+            if not self.uses_snapshots:
+                sources = (
+                    f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and available parent diffs. "
+                    "Use run_command for read-only research with python3 tools/db_cli.py search --query <keywords>, "
+                    "python3 tools/db_cli.py lit-context --lit-id <id>, "
+                    "python3 tools/external_search.py --query <keywords>, and "
+                    "python3 tools/html_fetch.py --url <url> for non-PDF HTML only. "
+                )
             instructions = (
-                f"{EVIDENCE_GUIDANCE}{IMPORT_GUIDANCE} "
-                f"Check {baseline / 'interface.py'} and {baseline / 'candidate.py'} and any "
-                "available parent candidate.diff. Search for related experiments and prior art; "
-                "you can traverse the literature graph via tools/db_cli.py lit-context (or "
-                "get_literature_context), search external literature (arXiv, TechRxiv, Semantic Scholar, "
-                "OpenAlex, Europe PMC) via tools/external_search.py (or search_external_literature) "
-                "and read non-PDF HTML paper URLs (e.g., https://arxiv.org/html/<id>, never .pdf) "
-                "via tools/html_fetch.py (or fetch_html_pages). "
+                f"{EVIDENCE_GUIDANCE}{IMPORT_GUIDANCE} {sources}"
                 "Return exactly the assigned parents and relation, using null for absent parents. "
                 "Include the assigned literature ID if present and use existing IDs in lit_ids for "
                 "other literature already in state/state.db. For any new external papers or prior art "
@@ -565,12 +570,12 @@ class ResearchBatch:
                 "worker to manually apply a parent diff file. For root slots or parents without a "
                 "recorded commit, the worker begins at the baseline, so include enough "
                 "implementation detail in hypothesis_markdown to implement the proposal from "
-                "scratch. Use read-only tools and return one proposal via finish. The script registers it."
+                "scratch. Return one proposal for registration."
             )
             context = {"seed_ids": [seed for seed in seeds if seed]}
             if on_first_response is not None:
                 context["on_first_response"] = on_first_response
-            if self.harness in {"api", "codex", "agy-acp"}:
+            if self.uses_snapshots:
                 context["shared_research_prompt"] = f"{instructions}\n\n{goal_line}{dead_ends_line}".rstrip()
                 prompt = f"{assignment}{orthogonal_line}".rstrip("\n")
             else:
@@ -899,13 +904,18 @@ class ResearchBatch:
                 f"{assignment}\n"
                 f"Within {worktree}, read src/interface.py, tests/smoke_test.py, "
                 "src/candidate.py, and HYPOTHESIS.md in that order, then implement the hypothesis. "
+                "Use read_file only in this worktree and edit_file only under src/ excluding src/interface.py. "
+                "The only run_command allowed by tools/pre_tool_guard.py is "
+                "python3 tools/html_fetch.py --url <url> for non-PDF HTML documentation. "
+                f"Keep each source file within {self.config['max_source_file_bytes']} bytes. "
+                f"Validation allows {self.config['max_worker_attempts']} failed attempts. "
                 "Call finish with a short account of the changes to trigger the Stop checks."
             )
         prompt += f"\n\n{IMPORT_GUIDANCE}"
         if exp_id in self.resumed:
             prompt += (
                 "\nThis experiment was interrupted. Continue from the existing files, "
-                "preserve partial work, and run the normal completion checks."
+                "preserve partial work, and address any validation feedback."
             )
         revision_prompt = ""
         retry_prompt = ""
@@ -967,13 +977,13 @@ class ResearchBatch:
             base_commit = diff["review_base_commit"]
             if iteration == 1:
                 verify_prompt = (
-                    "Return approval and concrete reasoning via finish. The script submits "
+                    "Return approval and concrete reasoning. The script submits "
                     "approved candidates to the host daemon. "
                     f"Review {review_path} for commit {commit_hash} against {self.artifact(exp_id, 'HYPOTHESIS.md')}."
                 )
             else:
                 verify_prompt = (
-                    "Return approval and concrete reasoning via finish. The script submits "
+                    "Return approval and concrete reasoning. The script submits "
                     "approved candidates to the host daemon. "
                     f"Review the revised diff {review_path} for commit {commit_hash} against "
                     f"the hypothesis and prior feedback (iteration {iteration}/{self.max_verification_iterations})."
@@ -988,7 +998,6 @@ class ResearchBatch:
             verify_prompt += (
                 f"\n{IMPORT_GUIDANCE}"
                 f"\nThe patch compares {base_label} at {base_commit} to the candidate at {commit_hash}. "
-                "If you need source outside the supplied context, the tool's seed revision is the base of this patch."
             )
             review, error = await self.call_agent(
                 "avgrs-verifier",
@@ -1124,9 +1133,10 @@ class ResearchBatch:
             "pro",
             SYNTH_SCHEMA,
             f"{EVIDENCE_GUIDANCE}"
-            "Return a Markdown writeup and any generalizable literature or dead ends via finish. Distinguish "
+            "Return a Markdown writeup and any generalizable literature or dead ends. Distinguish "
             "implementation errors from benchmark evidence. Treat any synthetic telemetry as "
-            "an infrastructure diagnostic. The script persists the analysis. "
+            "an infrastructure diagnostic. Use empty arrays for absent findings or links. "
+            "Link findings by title or existing literature ID. "
             "Read the available HYPOTHESIS.md, candidate.diff, telemetry.json, and error.log, "
             "along with any committed src/ snapshots.\n\n"
             f"Experiment {exp_id} ended with {status}.{run_context} Artifact directory: {directory}.",

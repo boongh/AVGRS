@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ._common import AgentError as CodexError
-from .agent_limits import FINAL_ANSWER, AgentBudget
+from .agent_limits import FINAL_ANSWER, AgentBudget, tool_instructions
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import count, current_recorder
 
@@ -476,7 +476,7 @@ class CodexAppServer:
         budget = AgentBudget.for_thread(self.config, researcher=researcher, worker=worker, verifier=verifier)
         params = {
             "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only",
-            "ephemeral": True, "developerInstructions": instructions + budget.instructions(),
+            "ephemeral": True,
             # AVGRS supplies file snapshots and handles tools without a local execution environment.
             "environments": [],
             "config": {"web_search": "cached" if researcher and not budget.exhausted else "disabled"},
@@ -493,6 +493,10 @@ class CodexAppServer:
         )
         if budget.exhausted:
             dynamic_tools = []
+        guidance = tool_instructions(
+            [tool["name"] for tool in dynamic_tools], cached_search=params["config"]["web_search"] == "cached",
+        )
+        params["developerInstructions"] = instructions + guidance + budget.instructions()
         if dynamic_tools:
             params["dynamicTools"] = dynamic_tools
         response = await self.request("thread/start", params)

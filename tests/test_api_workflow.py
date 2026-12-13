@@ -271,6 +271,12 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, mode, mi
         properties = schema.get("properties", {})
         worker = "files" in properties
         researcher = "hypothesis_markdown" in properties
+        system = request["messages"][0]["content"]
+        for name in [*researcher_tool_names, "read_review_source"]:
+            assert (name in system) == (name in tools)
+        for message in request["messages"]:
+            if message["role"] in {"system", "user"}:
+                assert not re.search(r"\bfinish\b|python3 tools/|run_command", message["content"])
         assert (tools == {"fetch_html_pages"}) == worker
         assert (tools == set(researcher_tool_names)) == researcher
         if mixed:

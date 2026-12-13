@@ -108,3 +108,34 @@ def test_size_gate_counts_bytes_and_consumes_a_retry(tmp_path):
     assert code == 2 and result["gate"] == "file_size_check"
     assert "nested/helper.py" in result["reason"] and "100001" in result["reason"]
     attempt.assert_called_once()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("role", ["researcher", "worker", "verifier", "synthesizer"])
+def test_runtime_prompt_matches_registered_tools(tmp_path, role, enabled):
+    config = load_limits(tmp_path)
+    if not enabled:
+        config["max_tool_rounds"][role] = 0
+    flags = {} if role == "synthesizer" else {role: True}
+    api = ApiChat("https://example.invalid/v1", "test", Mock(), fetch_html=Mock(), config=config)
+    codex = CodexAppServer("mock", ".", Mock(), fetch_html=Mock(), config=config)
+    codex.request = AsyncMock(return_value={"thread": {"id": "test"}})
+
+    async def exercise():
+        thread = await api.start_thread("Role", "model", **flags)
+        await codex.start_thread("Role", "model", **flags)
+        return api.threads[thread], codex.request.call_args.args[1]
+
+    conversation, params = asyncio.run(exercise())
+    names = {tool["function"]["name"] for tool in conversation.tools}
+    assert names == {tool["name"] for tool in params.get("dynamicTools", [])}
+    assert bool(names) == (enabled and role != "synthesizer")
+    for prompt in (conversation.messages[0]["content"], params["developerInstructions"]):
+        for name in ("search_experiments", "fetch_html_pages", "read_review_source", "search_external_literature"):
+            assert (name in prompt) == (name in names)
+        assert ("without tools" in prompt) == (not names)
+        assert ("non-PDF" in prompt) == ("fetch_html_pages" in names)
+        if enabled and role == "researcher":
+            assert "2 tool rounds, 2 calls per reply and 3 calls total" in prompt
+    assert ("cached web search" in params["developerInstructions"]) == (enabled and role == "researcher")
+    assert "cached web search" not in conversation.messages[0]["content"]

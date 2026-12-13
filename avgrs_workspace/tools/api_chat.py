@@ -14,7 +14,7 @@ from ipaddress import ip_address
 
 import httpx
 
-from .agent_limits import FINAL_ANSWER, AgentBudget
+from .agent_limits import FINAL_ANSWER, AgentBudget, tool_instructions
 from .review_source import READ_REVIEW_SOURCE
 from .token_stats import current_recorder
 
@@ -444,7 +444,10 @@ class ApiChat:
             raise ValueError("A model ID is required")
         thread_tools = self._tools_for_role(researcher=researcher, worker=worker, verifier=verifier)
         budget = AgentBudget.for_thread(self.config, researcher=researcher, worker=worker, verifier=verifier)
-        messages = [{"role": "system", "content": instructions + budget.instructions()}]
+        if budget.exhausted:
+            thread_tools = ()
+        guidance = tool_instructions([tool["function"]["name"] for tool in thread_tools])
+        messages = [{"role": "system", "content": instructions + guidance + budget.instructions()}]
         if opening_prompt is not None:
             messages.append({"role": "user", "content": opening_prompt})
         ident = uuid.uuid4().hex

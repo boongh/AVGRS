@@ -245,11 +245,6 @@ async def run_api(options):
                 harness="api",
                 pro_effort=options.pro_effort,
                 flash_effort=options.flash_effort,
-                researcher_tools=(
-                    "search_experiments, get_literature_context, search_external_literature, and "
-                    "fetch_html_pages (non-PDF HTML only, read-through cached)"
-                ),
-                worker_tools="fetch_html_pages (non-PDF HTML documentation only, read-through cached)",
                 child_env=child_env,
                 role_servers=role_clients,
             )

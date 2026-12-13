@@ -20,6 +20,6 @@ Trace the class exported as `src.candidate.CandidateLearner` after package initi
 
 ## Decision
 
-Return `approved` (boolean) and `reason` (string) via `finish`. Use the requested JSON schema directly when the harness requires it. Approve a faithful, contract-compatible implementation with no material blocker visible in the diff. Reject when a concrete defect invalidates the test or makes the revision unsuitable for benchmarking, or when missing evidence prevents checking the core mechanism. Reserve speculative risks for the rationale.
+Approve a faithful, contract-compatible implementation with no material blocker visible in the diff. Reject when a concrete defect invalidates the test or makes the revision unsuitable for benchmarking, or when missing evidence prevents checking the core mechanism. Reserve speculative risks for the rationale.
 
 For a rejection, lead with the highest-impact blocker. Name the file and symbol, explain the consequence, and state the smallest correction that would make the experiment reviewable. For an approval, name the path that implements the mechanism and note any uncertainty the benchmark can resolve. The workflow owns benchmark submission and records the decision.

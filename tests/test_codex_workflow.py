@@ -314,12 +314,11 @@ class CodexModelConfigTests(unittest.TestCase):
 
         for label, ctx in loaders:
             with self.subTest(loader=label), ctx:
-                cfg = _common.load_config(self.avgrs_ws)
-                self.assertEqual(cfg["codex_models"], {
-                    **_common.DEFAULT_CONFIG["codex_models"],
-                    "researcher": "gpt-6.2-sol", "worker": "gpt-6.1-terra",
-                    "verifier": "gpt-6.2-sol", "synthesizer": "gpt-6.2-sol",
-                })
+                roles = {role: f"test-{role}" for role in ("researcher", "worker", "verifier", "synthesizer")}
+                profile = self.root / f"{label}_roles.yaml"
+                profile.write_text("codex_models:\n" + "".join(f"  {k}: {v}\n" for k, v in roles.items()))
+                cfg = _common.load_config(self.root, config_path=profile)
+                self.assertEqual(cfg["codex_models"], {**_common.DEFAULT_CONFIG["codex_models"], **roles})
 
                 only_pro = self.root / f"{label}_pro.yaml"
                 only_pro.write_text("codex_models:\n  pro: custom-pro\n", encoding="utf-8")
@@ -345,7 +344,9 @@ class CodexModelConfigTests(unittest.TestCase):
         default_cfg = _common.load_config(self.avgrs_ws)
         unset_options = workflow.parse_args(["--goal", "Test defaults"])
         runtime = workflow.CodexAgentLoop(self.root, SimpleNamespace(), default_cfg, unset_options)
-        self.assertEqual(runtime.models, {"pro": ("gpt-6.2-sol", "medium"), "flash": ("gpt-6.1-terra", "high")})
+        for role in ("researcher", "worker", "verifier", "synthesizer"):
+            self.assertEqual(runtime.role_models[role], default_cfg["codex_models"][role])
+            self.assertEqual(runtime.role_efforts[role], default_cfg["reasoning_effort"][role])
 
         role_options = workflow.parse_args(["--goal", "Test roles", "--verifier-model", "cli-verifier"])
         role_cfg = {**default_cfg, "codex_models": {"verifier": "saved-verifier", "synthesizer": "saved-synth"},
@@ -436,7 +437,7 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
         cfg["paths"] = self.paths
         cfg["reasoning_effort"] = {"pro": "medium", "flash": None}
 
-        async def exercise(options, expected_pro, expected_flash):
+        async def exercise(options, models):
             started = []
             thread_seq = 0
 
@@ -472,18 +473,17 @@ class CodexModelTierTests(unittest.IsolatedAsyncioTestCase):
                               schema=answer_schema, context={"exp_id": "exp_0001"})
 
             self.assertEqual(started, [
-                ("thread-1", expected_pro, True, False),
-                ("thread-2", expected_flash, False, True),
-                ("thread-3", expected_pro, False, False),
-                ("thread-4", expected_pro, False, False),
+                ("thread-1", models["researcher"], True, False),
+                ("thread-2", models["worker"], False, True),
+                ("thread-3", models["verifier"], False, False),
+                ("thread-4", models["synthesizer"], False, False),
             ])
             self.assertEqual([call.args[3] for call in server.run_turn.call_args_list], ["medium", None, "medium", "medium"])
 
-        await exercise(workflow.parse_args(["--goal", "Default tiers"]), "gpt-6.2-sol", "gpt-6.1-terra")
+        await exercise(workflow.parse_args(["--goal", "Configured roles"]), cfg["codex_models"])
         await exercise(
             workflow.parse_args(["--goal", "CLI overrides", "--model", "cli-pro", "--flash-model", "cli-flash"]),
-            "cli-pro",
-            "cli-flash",
+            {"researcher": "cli-pro", "worker": "cli-flash", "verifier": "cli-pro", "synthesizer": "cli-pro"},
         )
 
         app_server = CodexAppServer("codex", str(self.root), lambda query: "")

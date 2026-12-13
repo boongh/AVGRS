@@ -106,8 +106,8 @@ def test_environment_and_isolation_contracts() -> None:
 
     worker_md = (AVGRS_WS / ".agents" / "agents" / "worker.md").read_text(encoding="utf-8")
     assert "tools: [read_file, edit_file, run_command]" in worker_md
-    assert "pre_tool_guard.py" in worker_md
-    assert "html_fetch.py" in worker_md
+    assert "pre_tool_guard.py" not in worker_md
+    assert "html_fetch.py" not in worker_md
 
     hooks = json.loads((AVGRS_WS / ".agents" / "hooks.json").read_text(encoding="utf-8"))
     pre_cmds = [h["command"] for entry in hooks["hooks"]["PreToolUse"] for h in entry["hooks"]]

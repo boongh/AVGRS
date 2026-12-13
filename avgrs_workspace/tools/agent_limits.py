@@ -7,6 +7,26 @@ from ._common import DEFAULT_CONFIG, AgentError
 FINAL_ANSWER = "Tool lookup budget reached. Do not call any more tools. Return the requested final answer now."
 
 
+def tool_instructions(names, *, prefix="", cached_search=False):
+    """Describe only capabilities registered for this conversation."""
+    available = [prefix + name for name in names]
+    if cached_search:
+        available.append("cached web search")
+    if not available:
+        return " Answer directly using the supplied evidence without tools."
+    notes = [" Available tools: " + ", ".join(available) + "."]
+    if "search_experiments" in names:
+        notes.append("Check related local experiments before proposing a hypothesis.")
+    if "search_external_literature" in names:
+        notes.append("Check relevant external literature and summarize new sources.")
+    if "fetch_html_pages" in names:
+        notes.append("The cached HTML reader accepts non-PDF pages only. Avoid .pdf and /pdf/ links.")
+    if "read_review_source" in names:
+        notes.append("Use source lookup only for missing excerpts needed for a decision. "
+                     "The seed revision is the base of the supplied patch.")
+    return " ".join(notes)
+
+
 @dataclass
 class AgentBudget:
     role: str
@@ -63,7 +83,7 @@ class AgentBudget:
 
     def instructions(self):
         if self.exhausted:
-            return " Return the requested answer directly without tools."
+            return ""
         return (
             f" Per turn, use at most {self.max_rounds} tool rounds, {self.per_round} calls per reply "
             f"and {self.max_calls} calls total. Then return the requested answer."

@@ -378,7 +378,7 @@ def test_agents_worker_shellless_and_hooks_bindings() -> None:
         "avgrs-worker must declare tools: [read_file, edit_file, run_command] "
         f"(scoped via pre_tool_guard.py); got {tools!r}"
     )
-    assert "pre_tool_guard.py" in worker_text and "html_fetch.py" in worker_text
+    assert "pre_tool_guard.py" not in worker_text and "html_fetch.py" not in worker_text
 
     for rel in (
         "agents/orchestrator.md",

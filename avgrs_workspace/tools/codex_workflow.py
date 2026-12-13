@@ -64,11 +64,6 @@ class CodexAgentLoop(AgentLoop):
             harness="codex",
             pro_effort=options.role_efforts["researcher"],
             flash_effort=options.role_efforts["worker"],
-            researcher_tools=(
-                "search_experiments, get_literature_context, search_external_literature, "
-                "fetch_html_pages (non-PDF HTML only), and cached web search"
-            ),
-            worker_tools="fetch_html_pages (non-PDF HTML documentation only)",
         )
 
 

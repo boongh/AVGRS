@@ -1090,26 +1090,14 @@ class HarnessWiringTests(unittest.IsolatedAsyncioTestCase):
             def release_thread(self, thread_id):
                 del thread_id
 
-        loop = agent_loop.AgentLoop(
-            self.ws,
-            StubServer(),
-            cfg,
-            options,
-            researcher_tools="search_experiments, search_external_literature, fetch_html_pages",
-            worker_tools="fetch_html_pages (non-PDF HTML documentation only)",
-        )
-        r_inst = loop.role_instructions("avgrs-researcher")
-        w_inst = loop.role_instructions("avgrs-worker")
-        self.assertIn("Available researcher tools:", r_inst)
-        self.assertIn("search_external_literature", r_inst)
-        self.assertIn("Available worker tools: fetch_html_pages", w_inst)
-        self.assertIn("never pass .pdf URLs", w_inst)
-        self.assertIn("read-through cache", w_inst)
-
-        # Verify CodexAgentLoop surfaces both researcher_tools and worker_tools.
+        loop = agent_loop.AgentLoop(self.ws, StubServer(), cfg, options)
         codex_loop = codex_workflow.CodexAgentLoop(self.ws, StubServer(), cfg, options)
-        self.assertIn("search_external_literature", codex_loop.researcher_tools)
-        self.assertIn("fetch_html_pages", codex_loop.worker_tools)
+        for role in ("researcher", "worker", "verifier", "synthesizer"):
+            instructions = loop.role_instructions("avgrs-" + role)
+            self.assertEqual(instructions, codex_loop.role_instructions("avgrs-" + role))
+            self.assertIn("requested JSON schema", instructions)
+            self.assertNotRegex(instructions, r"read_file|edit_file|run_command|\bfinish\b|python3 tools/")
+            self.assertNotIn("fetch_html_pages", instructions)
 
         # Verify AgentLoop.__call__ passes researcher/worker flags properly for verifier role.
         art_dir = self.ws / "state" / "artifacts" / "experiments" / "exp_0001"
@@ -1284,7 +1272,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             ]}, {"fetch_html_pages"}),
             ({"tool_calls": [
                 {"id": f"i{i}", "type": "function", "function": {"name": "fetch_html_pages", "arguments": '{"urls":["https://example.org"]}'}}
-                for i in range(5)
+                for i in range(api_chat.MAX_TOOL_CALLS_PER_REPLY + 1)
             ]}, {"fetch_html_pages"}),
             ({"tool_calls": [{"id": "b1", "type": "function", "function": {"name": "search_external_literature", "arguments": '{"query":"ok","limit":true}'}}]}, {"search_external_literature"}),
             ({"tool_calls": [{"id": "b2", "type": "function", "function": {"name": "fetch_html_pages", "arguments": '{"urls":["https://example.org"],"max_chars":true}'}}]}, {"fetch_html_pages"}),
@@ -1439,12 +1427,15 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertEqual(len(worker_requests), 3)
         first, follow_up, skipped = [r["messages"] for r in worker_requests]
-        self.assertEqual(first, [{"role": "system", "content": "W"}, {"role": "user", "content": "Implement with docs"}])
+        self.assertEqual(first[0]["role"], "system")
+        self.assertTrue(first[0]["content"].startswith("W Available tools: fetch_html_pages."))
+        self.assertIn("non-PDF", first[0]["content"])
+        self.assertEqual(first[1:], [{"role": "user", "content": "Implement with docs"}])
         self.assertEqual(follow_up[:2], first)
         self.assertEqual(len(follow_up), 4)
         self.assertEqual(follow_up[2]["tool_calls"][0]["id"], "doc-1")
         self.assertEqual(follow_up[3], {"role": "tool", "tool_call_id": "doc-1", "content": '{"count": 1}'})
-        self.assertEqual(skipped, [{"role": "system", "content": "W"}, {"role": "user", "content": "skip-docs"}])
+        self.assertEqual(skipped, [first[0], {"role": "user", "content": "skip-docs"}])
 
     async def test_api_workflow_wires_external_search_and_fetch_html(self) -> None:
         api_workflow = self.api_workflow
@@ -1485,7 +1476,7 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
             ws = _make_temp_workspace(tmp_dir)
             options = api_workflow.parse_args([
                 "--workspace", str(ws), "--goal", "Wire test", "--model", "m/p",
-                "--api-key-env", "OPENROUTER_API_KEY",
+                "--base-url", "https://openrouter.ai/api/v1", "--api-key-env", "OPENROUTER_API_KEY",
             ])
             with (
                 patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}),
@@ -1496,9 +1487,6 @@ class ApiChatTests(unittest.IsolatedAsyncioTestCase):
                 summary = await api_workflow.run_api(options)
 
         self.assertEqual(summary["usage"], {"requests": 0})
-        self.assertIn("search_external_literature", captured["agent_kwargs"]["researcher_tools"])
-        self.assertIn("fetch_html_pages", captured["agent_kwargs"]["worker_tools"])
-
         ext_cb = captured["external_search"]
         html_cb = captured["fetch_html"]
         self.assertEqual(json.loads(ext_cb("replay", sources=["arxiv", "techrxiv"], limit=3)), {"ok": True})
@@ -1530,27 +1518,17 @@ class PromptAndDocsContractTests(unittest.TestCase):
             ".pdf",
             "html_cache",
         ):
-            self.assertIn(token, researcher_md, f"researcher.md missing {token}")
+            self.assertNotIn(token, researcher_md)
             self.assertIn(token, lit_skill, f"avgrs-literature SKILL.md missing {token}")
 
         self.assertIn("tools: [read_file, edit_file, run_command]", worker_md)
-        for token in (
-            "html_fetch.py",
-            "fetch_html_pages",
-            "pre_tool_guard.py",
-            ".pdf",
-            "html_cache",
-            "https://docs.python.org/3/library/index.html",
-            "https://pytorch.org/docs/stable/index.html",
-            "https://numpy.org/doc/stable/reference/index.html",
-            "https://docs.jax.dev/en/latest/index.html",
-        ):
-            self.assertIn(token, worker_md, f"worker.md missing {token}")
+        for token in ("html_fetch.py", "fetch_html_pages", "pre_tool_guard.py", "html_cache"):
+            self.assertNotIn(token, worker_md)
 
         for token in ("html_cache", "get-html-cache", "put-html-cache", "list-html-cache", "normalize_cache_url"):
             self.assertIn(token, db_skill, f"avgrs-db SKILL.md missing {token}")
 
-        for token in ("external_search.py", "search_external_literature", "html_fetch.py", "fetch_html_pages"):
+        for token in ("external_search.py", "html_fetch.py", "pre_tool_guard.py"):
             self.assertIn(token, research_batch, f"research_batch.py missing {token}")
 
         for token in ("external_search.py", "html_fetch.py", "search_external_literature", "fetch_html_pages"):

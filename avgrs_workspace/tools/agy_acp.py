@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from tools._common import AgentError
+from tools.agent_limits import tool_instructions
 from tools.agent_loop import validate_answer
 from tools.agy_mcp import role_tools
 
@@ -265,6 +266,9 @@ class AgyAcp:
 
     async def start_thread(self, instructions, model, *, researcher=False, worker=False, verifier=False):
         role = "researcher" if researcher else "worker" if worker else "verifier" if verifier else "analysis"
+        names = [tool["name"] for tool in role_tools(role)]
+        scoped_tools = [f"mcp_avgrs_{name}" for name in names]
+        instructions += tool_instructions(names, prefix="mcp_avgrs_")
         if verifier:
             # Each verifier session has its own scope file, refreshed for every review turn.
             cwd = Path(tempfile.mkdtemp(prefix="verifier-", dir=self.scratch))
@@ -273,8 +277,6 @@ class AgyAcp:
             cwd = self.scratch / f"{role}-{digest}"
         agents = cwd / ".agents" / "agents"
         agents.mkdir(parents=True, exist_ok=True)
-        names = [tool["name"] for tool in role_tools(role)]
-        scoped_tools = [f"mcp_avgrs_{name}" for name in names]
         frontmatter = {
             "name": "avgrs-acp", "description": "AVGRS role with scoped evidence tools",
             "model": "flash" if worker else "pro", "mainAgent": True, "subagent": False,

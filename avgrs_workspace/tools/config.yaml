@@ -28,20 +28,20 @@ max_agent_turns:
 # Each agent turn gets a fresh tool budget. Zero disables tools for that role.
 # A tool round is one model reply requesting one or more tools.
 max_tool_rounds:
-    researcher: 5
-    worker: 3
-    verifier: 8
+    researcher: 8
+    worker: 6
+    verifier: 4
     synthesizer: 0
 max_tools_per_round:
-    researcher: 4
-    worker: 4
+    researcher: 8
+    worker: 10
     verifier: 4
     synthesizer: 0
 # Total tool executions across all rounds in one agent turn.
 max_tool_calls:
-    researcher: 20
-    worker: 12
-    verifier: 32
+    researcher: 99999
+    worker: 999999
+    verifier: 999999
     synthesizer: 0
 
 heartbeat_ttl_sec: 120
