@@ -132,6 +132,7 @@ class BenchmarkDaemonModeTests(unittest.TestCase):
             artifacts.mkdir(parents=True)
             decision = {"exp_id": exp_id, "approved": True, "commit_hash": commit, "source_entry": "src/candidate.py"}
             (artifacts / "verification.json").write_text(json.dumps(decision))
+            (artifacts / "candidate.diff").write_text(git("show", "--format=", commit, "--", "src") + "\n")
             daemon.write_heartbeat(workspace)
             submitted = json.loads(subprocess.check_output([
                 sys.executable, submit_benchmark.__file__, "--workspace", str(workspace),
