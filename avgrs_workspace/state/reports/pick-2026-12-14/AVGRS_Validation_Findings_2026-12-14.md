@@ -1,5 +1,13 @@
 # AVGRS validation findings · 14 December 2026
 
+## Preliminary scan and historical timing
+
+The default now tests four full methods and six ablations at seed 0 on Split-CIFAR-100. The five-seed matrix is optional. The [scan guide](README.md) maps each comparison to a research question.
+
+The December 9 ZIP attachment ended before its central directory. Reading individual entries and verifying their CRCs recovered 18 non-smoke results totaling 23.87 recorded hours. Eight 50-epoch CIFAR-100 jobs took 13.49 hours combined, with a median of 94.6 minutes. These figures cover the recovered results only. Elapsed calendar time includes pauses and other overhead.
+
+A local CPU check ran the ten scan jobs on two reduced CIFAR-100 tasks with four epochs. It exercised interruption, restoration, timing carryover, result reuse and report generation. The standalone and fused configurations recognized the same cached jobs. The full ten-task scientific scan is pending.
+
 ## Recorded performance
 
 These are the existing single-run AVGRS measurements at 2, 3 and 4 epochs per task. The [daily report](../daily-report-2026-12-14.md) and each experiment’s telemetry supply the starting values. The five-seed and extended comparisons are pending.
@@ -37,7 +45,7 @@ Local CPU tests used real data subsets. The tests checked execution and recovery
 - Ran full methods and all 17 candidate controls on reduced CIFAR-10 data in the individual notebooks. A fused rerun recognized all 21 results with training disabled by a test assertion.
 - Ran the four baselines, four candidates and four applicable controls on reduced MNIST data.
 - Interrupted all eight methods after one complete task and one epoch of the second task on reduced CIFAR-10. A fresh process restored each checkpoint and completed training. All four candidate Class-IL matrices matched uninterrupted runs exactly. The baseline check covered successful continuation only.
-- Local checks used filesystem storage. Google Drive mounting, GPU execution and the complete 430-job schedule still require Colab or a compatible runtime.
+- Local checks used filesystem storage. Google Drive mounting, GPU execution and the optional 430-job schedule still require Colab or a compatible runtime.
 
 ## Reading completed results
 

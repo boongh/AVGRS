@@ -1,5 +1,7 @@
 # Novelty and benchmark audit · 14 December 2026
 
+The [preliminary scan](README.md) selects six controls for the first pass. The remaining comparisons below belong to the optional extended queue.
+
 ## Research questions
 
 The search found precedents for individual components. Exact equivalence of the complete algorithms remains unresolved. The following comparisons isolate narrower claims that can be tested with the saved snapshots.
