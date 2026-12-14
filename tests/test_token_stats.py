@@ -123,9 +123,40 @@ class TokenStatsTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(payload["models"])
             self.assertTrue(payload["experiments"])
             self.assertTrue(payload["timeline"]["buckets"])
+            self.assertEqual(payload["shadow_decisions"], [])
             handler.path = "/api/token-stats?before=-10"
             handler.do_GET()
             self.assertEqual(handler.respond.call_args.args[0], 400)
+
+    def test_dashboard_only_shows_shadow_decisions_for_selected_live_batch(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            dashboard, "ThreadingHTTPServer"
+        ) as http:
+            config = load_config(directory)
+            artifact = config["paths"]["experiments_artifacts_dir"] / "exp_0001"
+            artifact.mkdir(parents=True)
+            row = {
+                "batch_id": "one", "recorded_at": 100, "exp_id": "exp_0001",
+                "status": "ok", "choice": "ready", "probabilities": {"ready": 0.9},
+                "verifier_status": "rejected", "verifier_reason": "Private review detail",
+            }
+            (artifact / "shadow_decisions.jsonl").write_text(
+                json.dumps(row) + "\n" + json.dumps({**row, "batch_id": "two"}) + "\n{",
+                encoding="utf-8",
+            )
+            dashboard.make_server(config, 8765)
+            handler = object.__new__(http.call_args.args[1])
+            handler.headers = {"Host": "localhost"}
+            handler.respond = Mock()
+            handler.path = "/api/token-stats?source=live&batch=one"
+            handler.do_GET()
+            status, body, _ = handler.respond.call_args.args
+            self.assertEqual(status, 200)
+            (decision,) = json.loads(body)["shadow_decisions"]
+            self.assertEqual(decision["choice"], "ready")
+            self.assertEqual(decision["probabilities"], {"ready": 0.9})
+            self.assertEqual(decision["verifier_status"], "rejected")
+            self.assertNotIn("verifier_reason", decision)
 
 
 if __name__ == "__main__":

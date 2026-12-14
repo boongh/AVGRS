@@ -1434,6 +1434,10 @@ def make_server(config, port):
                 try:
                     result = token_stats.snapshot(config["paths"]["state_dir"], source=source,
                                                   batch=batch, before=int(before) if before else None)
+                    result["shadow_decisions"] = (
+                        token_stats.shadow_decisions(config["paths"]["experiments_artifacts_dir"], batch=batch)
+                        if result["source"] == "live" else []
+                    )
                 except (OSError, sqlite3.Error):
                     self.respond(503, b"Token stats are temporarily unavailable")
                     return

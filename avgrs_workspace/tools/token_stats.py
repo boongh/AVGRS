@@ -1,11 +1,13 @@
 """Persist provider-reported token usage and query dashboard summaries."""
 
 import argparse
+import json
 import random
 import sqlite3
 import time
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
+from heapq import nlargest
 
 from ._common import load_config
 
@@ -45,6 +47,41 @@ TIMELINE_MAX_BUCKETS = 48
 EXPERIMENT_LIMIT = 12
 PAGE_SIZE = 50
 current_recorder = ContextVar("token_recorder", default=None)
+
+
+def shadow_decisions(artifacts_dir, *, batch=""):
+    """Read the latest shadow results from experiment logs, including earlier revisions."""
+    labels = ("ready", "blocker_visible", "insufficient_evidence")
+    fields = (
+        "recorded_at", "exp_id", "iteration", "commit_hash", "requested_model",
+        "model", "provider", "status", "http_status", "choice", "verifier_status",
+    )
+
+    def records():
+        for path in artifacts_dir.glob("*/shadow_decisions.jsonl"):
+            try:
+                with path.open(encoding="utf-8", errors="replace") as log:
+                    for line in log:
+                        try:
+                            row = json.loads(line)
+                        except ValueError:
+                            continue
+                        if not isinstance(row, dict) or (batch and row.get("batch_id") != batch):
+                            continue
+                        when = row.get("recorded_at")
+                        if type(when) not in (float, int) or not 0 <= when < 10**11:
+                            continue
+                        result = {key: row.get(key) for key in fields}
+                        probabilities = row.get("probabilities")
+                        result["probabilities"] = {
+                            label: value for label, value in probabilities.items()
+                            if label in labels and type(value) in (int, float) and 0 <= value <= 1
+                        } if isinstance(probabilities, dict) else {}
+                        yield result
+            except OSError:
+                continue
+
+    return nlargest(PAGE_SIZE, records(), key=lambda row: row["recorded_at"])
 
 
 def count(value):

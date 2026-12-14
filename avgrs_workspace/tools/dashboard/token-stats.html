@@ -94,6 +94,18 @@
         </article>
       </section>
 
+      <article class="tk-card tk-full" id="shadow-card" aria-labelledby="shadow-title" hidden>
+        <div class="tk-card-head">
+          <div><h2 class="tk-h2" id="shadow-title">Shadow decisions</h2><p class="tk-sub">Latest decisions for the selected batch, alongside the verifier verdict.</p></div>
+        </div>
+        <div class="tk-tablewrap" tabindex="0" role="region" aria-labelledby="shadow-title">
+          <table class="tk-table">
+            <thead><tr><th scope="col">Recorded</th><th scope="col">Experiment / revision</th><th scope="col">Decision model</th><th scope="col">Decision / probabilities</th><th scope="col">Verifier verdict</th></tr></thead>
+            <tbody id="shadow-decisions"></tbody>
+          </table>
+        </div>
+      </article>
+
       <article class="tk-card tk-full" aria-labelledby="events-title">
         <div class="tk-card-head">
           <div><h2 class="tk-h2" id="events-title">Usage events</h2><p class="tk-sub">Newest first. Missing counts are shown in amber and left out of totals.</p></div>

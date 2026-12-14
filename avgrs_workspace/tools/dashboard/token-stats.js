@@ -359,6 +359,29 @@ function cell(primary, secondary, className) {
   if (secondary) td.append(el("small", null, secondary));
   return td;
 }
+function renderShadowDecisions(data) {
+  const rows = data.shadow_decisions || [];
+  const labels = { ready: "Ready", blocker_visible: "Blocker visible", insufficient_evidence: "Insufficient evidence" };
+  const pct = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
+  byId("shadow-card").hidden = !rows.length;
+  byId("shadow-decisions").replaceChildren(...rows.map((decision) => {
+    const tr = el("tr");
+    const revision = [decision.iteration && `Review ${decision.iteration}`, decision.commit_hash?.slice(0, 10)].filter(Boolean).join(" · ");
+    const probabilities = Object.entries(decision.probabilities || {})
+      .map(([name, value]) => `${labels[name]} ${pct.format(value)}`).join(" · ");
+    const outcome = decision.status === "ok"
+      ? labels[decision.choice] || "—"
+      : [decision.status?.replaceAll("_", " "), decision.http_status].filter(Boolean).join(" ");
+    tr.append(
+      cell(clock.format(decision.recorded_at * 1000), dayOnly.format(decision.recorded_at * 1000), "mono"),
+      cell(decision.exp_id || "—", revision, "mono"),
+      cell(decision.model || decision.requested_model || "—", decision.provider),
+      cell(outcome || "—", probabilities),
+      cell(decision.verifier_status || "—"),
+    );
+    return tr;
+  }));
+}
 function renderEvents(data, all) {
   const body = byId("events");
   if (!data.events.length) {
@@ -422,6 +445,7 @@ function render(data, batch) {
   renderModels(data);
   renderExperiments(data);
   renderBatches(data, batch);
+  renderShadowDecisions(data);
   renderEvents(data, all);
 
   const chip = byId("connection");
