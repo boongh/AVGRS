@@ -200,7 +200,7 @@ class ResearchBatch:
         self.harness = runtime.get("harness", "unknown")
         self.child_env = runtime.get("child_env")
         if self.child_env is None:
-            self.child_env = os.environ
+            self.child_env = {key: value for key, value in os.environ.items() if key != "OPENROUTER_API_KEY"}
         self.config = self.cli("_common")
         self.max_verification_iterations = self.config["max_agent_turns"]["verifier"]
         self.paths = {key: Path(value) for key, value in self.config["paths"].items()}

@@ -61,7 +61,7 @@ class CodexAppServer:
     async def __aenter__(self):
         try:
             env = dict(os.environ)
-            for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"):
+            for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "OPENROUTER_API_KEY"):
                 env.pop(name, None)
             workspace = json.dumps(os.path.realpath(self.cwd), ensure_ascii=False)
             permissions = (
