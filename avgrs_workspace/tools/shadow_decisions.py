@@ -158,10 +158,9 @@ async def shadow_verification(
             ]
         else:
             try:
-                async with asyncio.timeout(TIMEOUT_SEC):
-                    state, omitted_source_files = await asyncio.to_thread(
-                        _review_state, batch, decision, review_path
-                    )
+                state, omitted_source_files = _review_state(
+                    batch, decision, review_path
+                )
             except Exception:  # Record evidence preparation failures for every model.
                 results = [
                     {"requested_model": model, "status": "evidence_error"}
