@@ -272,6 +272,8 @@ def run_benchmark(
 ) -> dict[str, Any]:
     """Execute sequential benchmark tiers and atomically write telemetry.json."""
     chosen_device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    if chosen_device == "cuda":
+        chosen_device = f"cuda:{torch.cuda.current_device()}"
     overall_start = time.monotonic()
 
     guardrails = GuardrailMonitor(
