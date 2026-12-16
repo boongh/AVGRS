@@ -1,0 +1,10 @@
+{
+  "exp_id": "exp_0739",
+  "commit_hash": "fca26ee281ce0adb95f6745c0ba5c9eabfeec259",
+  "review_base_commit": "b12404f6e4efe0be419dca927977cc4fd14db61e",
+  "source_entry": "src/candidate.py",
+  "review_file": "candidate-5795f0af6192c9a161208fa0ef173e6de760c5a75949447f3ce3d4aad9b26dee.diff",
+  "approved": true,
+  "reason": "src/candidate.py faithfully implements the proposed mechanism. train_step filters exposure before forward computation and replays only each bank\u2019s own archives. on_task_end freezes quantized modules, clears training state, and invokes set_calibration on the opposite archives. The own-bank and fixed controls preserve training. Both prediction modes are supported. CPU packing, archive storage, and calibration use explicit transfers, while model execution, decoded batches, targets, and returned predictions use spec.device consistently. Persistent storage grows within the calculated per-task allowance. Repeated module reconstruction and CPU\u2013GPU transfers may increase runtime, which the benchmark can measure. No material blocker is visible in the diff.",
+  "iteration": 1
+}

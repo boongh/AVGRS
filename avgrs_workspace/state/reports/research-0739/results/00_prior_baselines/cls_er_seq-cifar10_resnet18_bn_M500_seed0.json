@@ -1,0 +1,120 @@
+{
+  "method": "cls_er",
+  "ablation_mode": "full",
+  "dataset": "seq-cifar10",
+  "backbone": "resnet18_bn",
+  "hyperparam_preset": "gold_standard_50ep",
+  "epochs_per_task": 50,
+  "buffer_size": 500,
+  "replay_batch_size": 32,
+  "seed": 0,
+  "num_params": 11173962,
+  "class_il_avg_acc": 0.5561,
+  "task_il_avg_acc": 0.881,
+  "bwt": -0.395,
+  "forgetting": 0.429625,
+  "avgrs_primary_score": 0.436643,
+  "task_end_diag_mean": 0.8721,
+  "accuracy_matrix_cil": [
+    [
+      0.64,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.7785,
+      0.916,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.7755,
+      0.274,
+      0.9435,
+      0.0,
+      0.0
+    ],
+    [
+      0.2805,
+      0.1295,
+      0.3435,
+      0.903,
+      0.0
+    ],
+    [
+      0.4105,
+      0.2295,
+      0.384,
+      0.7985,
+      0.958
+    ]
+  ],
+  "accuracy_matrix_til": [
+    [
+      0.64,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.9835,
+      0.925,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.957,
+      0.8525,
+      0.949,
+      0.0,
+      0.0
+    ],
+    [
+      0.889,
+      0.7315,
+      0.6825,
+      0.943,
+      0.0
+    ],
+    [
+      0.904,
+      0.754,
+      0.812,
+      0.9685,
+      0.9665
+    ]
+  ],
+  "wall_clock_sec": 2800.8104,
+  "peak_vram_mb": 375.83,
+  "extra_diagnostics": {
+    "preset_params": {
+      "epochs_per_task": 50,
+      "batch_size": 32,
+      "replay_batch_size": 32,
+      "momentum": 0.0,
+      "weight_decay": 0.0,
+      "lr_milestones": [],
+      "lr_gamma": 0.1,
+      "lr": 0.1,
+      "lambda_cls": 0.15,
+      "alpha_p": 0.999,
+      "alpha_s": 0.999,
+      "r_p": 0.9,
+      "r_s": 0.1
+    },
+    "train_loss_per_task": [
+      0.08873,
+      0.1219,
+      0.16084,
+      0.28661,
+      0.04015
+    ],
+    "quick_smoke_test": false,
+    "use_amp": true
+  }
+}

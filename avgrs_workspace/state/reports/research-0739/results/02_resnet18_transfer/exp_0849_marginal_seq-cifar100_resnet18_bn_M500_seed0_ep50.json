@@ -1,0 +1,445 @@
+{
+  "version": 1,
+  "method": "exp_0849",
+  "dataset": "seq-cifar100",
+  "seed": 0,
+  "tasks": 10,
+  "epochs_per_task": 50,
+  "backbone": "resnet18_bn",
+  "buffer_size": 500,
+  "batch_size": 32,
+  "lr": 0.1,
+  "milestones": [
+    35,
+    45
+  ],
+  "use_amp": true,
+  "smoke": false,
+  "ablation_mode": "marginal",
+  "num_params": 11220132,
+  "class_il_avg_acc": 0.2855,
+  "task_il_avg_acc": 0.6207,
+  "bwt": -0.587333,
+  "forgetting": 0.587333,
+  "avgrs_primary_score": 0.201658,
+  "task_end_diag_mean": 0.8141,
+  "accuracy_matrix_cil": [
+    [
+      0.838,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.487,
+      0.807,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.413,
+      0.425,
+      0.836,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.357,
+      0.274,
+      0.496,
+      0.801,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.245,
+      0.208,
+      0.36,
+      0.355,
+      0.823,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.219,
+      0.227,
+      0.362,
+      0.281,
+      0.394,
+      0.808,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.228,
+      0.191,
+      0.268,
+      0.203,
+      0.302,
+      0.439,
+      0.82,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.168,
+      0.187,
+      0.243,
+      0.188,
+      0.246,
+      0.318,
+      0.272,
+      0.796,
+      0.0,
+      0.0
+    ],
+    [
+      0.159,
+      0.152,
+      0.216,
+      0.172,
+      0.216,
+      0.261,
+      0.246,
+      0.366,
+      0.791,
+      0.0
+    ],
+    [
+      0.22,
+      0.169,
+      0.232,
+      0.123,
+      0.175,
+      0.226,
+      0.199,
+      0.291,
+      0.399,
+      0.821
+    ]
+  ],
+  "accuracy_matrix_til": [
+    [
+      0.838,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.809,
+      0.831,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.752,
+      0.737,
+      0.849,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.717,
+      0.634,
+      0.757,
+      0.821,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.639,
+      0.679,
+      0.69,
+      0.76,
+      0.84,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.63,
+      0.628,
+      0.701,
+      0.67,
+      0.7,
+      0.823,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.608,
+      0.633,
+      0.661,
+      0.556,
+      0.633,
+      0.754,
+      0.84,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.588,
+      0.581,
+      0.566,
+      0.567,
+      0.639,
+      0.647,
+      0.688,
+      0.822,
+      0.0,
+      0.0
+    ],
+    [
+      0.584,
+      0.573,
+      0.649,
+      0.59,
+      0.593,
+      0.655,
+      0.683,
+      0.714,
+      0.821,
+      0.0
+    ],
+    [
+      0.622,
+      0.541,
+      0.598,
+      0.431,
+      0.488,
+      0.639,
+      0.623,
+      0.632,
+      0.752,
+      0.881
+    ]
+  ],
+  "newest_prediction_share": [
+    1.0,
+    0.7295,
+    0.6656666666666666,
+    0.63325,
+    0.7012,
+    0.6103333333333333,
+    0.617,
+    0.66075,
+    0.6444444444444445,
+    0.6137
+  ],
+  "newest_task_accuracy": [
+    0.838,
+    0.807,
+    0.836,
+    0.801,
+    0.823,
+    0.808,
+    0.82,
+    0.796,
+    0.791,
+    0.821
+  ],
+  "wall_clock_sec": 2411.4592493049995,
+  "timing_group": "exp_0849",
+  "peak_vram_mb": 403.3134765625,
+  "extra_diagnostics": {
+    "boundaries": [
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      },
+      {
+        "archive_sizes": [
+          500
+        ],
+        "conditional": {
+          "eigenvalue_repairs": 0
+        },
+        "marginal": {
+          "eigenvalue_repairs": 0
+        },
+        "shared": {
+          "eigenvalue_repairs": 0
+        }
+      }
+    ],
+    "device": "Tesla T4",
+    "replay_per_bank": 32,
+    "alpha": null,
+    "beta": null
+  }
+}

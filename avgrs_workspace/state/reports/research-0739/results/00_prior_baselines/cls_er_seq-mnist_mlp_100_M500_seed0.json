@@ -1,0 +1,119 @@
+{
+  "method": "cls_er",
+  "ablation_mode": "full",
+  "dataset": "seq-mnist",
+  "backbone": "mlp_100",
+  "hyperparam_preset": "gold_standard_50ep",
+  "epochs_per_task": 1,
+  "buffer_size": 500,
+  "replay_batch_size": 32,
+  "seed": 0,
+  "num_params": 89610,
+  "class_il_avg_acc": 0.919684,
+  "task_il_avg_acc": 0.990456,
+  "bwt": -0.08303,
+  "forgetting": 0.08303,
+  "avgrs_primary_score": 0.881503,
+  "task_end_diag_mean": 0.986108,
+  "accuracy_matrix_cil": [
+    [
+      0.999054,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.992908,
+      0.984819,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.98487,
+      0.928501,
+      0.992529,
+      0.0,
+      0.0
+    ],
+    [
+      0.977778,
+      0.915279,
+      0.937567,
+      0.982377,
+      0.0
+    ],
+    [
+      0.964539,
+      0.876592,
+      0.866596,
+      0.918933,
+      0.97176
+    ]
+  ],
+  "accuracy_matrix_til": [
+    [
+      0.999054,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.998109,
+      0.987267,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.998109,
+      0.989226,
+      0.998399,
+      0.0,
+      0.0
+    ],
+    [
+      0.997636,
+      0.985798,
+      0.990395,
+      0.998489,
+      0.0
+    ],
+    [
+      0.997163,
+      0.98237,
+      0.990395,
+      0.997482,
+      0.984871
+    ]
+  ],
+  "wall_clock_sec": 27.9941,
+  "peak_vram_mb": 19.17,
+  "extra_diagnostics": {
+    "preset_params": {
+      "epochs_per_task": 1,
+      "batch_size": 10,
+      "replay_batch_size": 32,
+      "momentum": 0.0,
+      "weight_decay": 0.0,
+      "lr_milestones": [],
+      "lr_gamma": 0.1,
+      "lr": 0.1,
+      "lambda_cls": 2.0,
+      "alpha_p": 0.99,
+      "alpha_s": 0.99,
+      "r_p": 1.0,
+      "r_s": 0.9
+    },
+    "train_loss_per_task": [
+      0.34005,
+      0.18719,
+      0.1512,
+      0.10439,
+      0.19816
+    ],
+    "quick_smoke_test": false
+  }
+}

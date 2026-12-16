@@ -1,0 +1,7 @@
+training_group,readouts,seconds,minutes,device,peak_mb
+exp_0739_seed0,11,4313.62,71.89,Tesla T4,1265.43
+balanced_er_seed0,1,2344.48,39.07,Tesla T4,389.54
+exp_0739_seed1,11,4294.02,71.57,Tesla T4,1267.62
+balanced_er_seed1,1,2353.57,39.23,Tesla T4,389.54
+exp_0739_seed2,11,4232.86,70.55,Tesla T4,1263.87
+balanced_er_seed2,1,2364.35,39.41,Tesla T4,388.29

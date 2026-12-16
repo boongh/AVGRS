@@ -1,0 +1,12 @@
+{
+  "exp_0739_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0863_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0787_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0849_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0739_own_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0863_off_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0863_random_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0787_confidence_and_means_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0787_shuffled_pairing_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete",
+  "exp_0849_marginal_seq-cifar100_avgrs_compact_Mnative_seed0_ep4": "complete"
+}

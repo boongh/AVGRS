@@ -1,0 +1,11 @@
+job,dataset,method,variant,seed,epochs,seconds,minutes,device,timing_source
+exp_0739_own_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0739,own,0,4,177.24,2.95,cuda:0,active_session
+exp_0739_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0739,full,0,4,1016.36,16.94,cuda:0,active_session
+exp_0787_confidence_and_means_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0787,confidence_and_means,0,4,42.89,0.71,cuda:0,active_session
+exp_0787_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0787,full,0,4,44.32,0.74,cuda:0,active_session
+exp_0787_shuffled_pairing_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0787,shuffled_pairing,0,4,41.38,0.69,cuda:0,active_session
+exp_0849_marginal_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0849,marginal,0,4,268.59,4.48,cuda:0,active_session
+exp_0849_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0849,full,0,4,272.87,4.55,cuda:0,active_session
+exp_0863_off_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0863,off,0,4,288.49,4.81,cuda:0,active_session
+exp_0863_random_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0863,random,0,4,345.19,5.75,cuda:0,active_session
+exp_0863_seq-cifar100_avgrs_compact_Mnative_seed0_ep4,seq-cifar100,exp_0863,full,0,4,324.25,5.4,cuda:0,active_session

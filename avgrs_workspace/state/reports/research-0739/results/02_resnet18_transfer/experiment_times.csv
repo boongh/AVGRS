@@ -1,0 +1,4 @@
+training_group,readouts,seconds,minutes,device,peak_mb
+exp_0739,3,4026.03,67.1,Tesla T4,478.28
+exp_0849,3,2411.46,40.19,Tesla T4,403.31
+derpp,1,4438.91,73.98,Tesla T4,389.71

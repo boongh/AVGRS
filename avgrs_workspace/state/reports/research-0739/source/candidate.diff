@@ -1,0 +1,607 @@
+diff --git a/src/candidate.py b/src/candidate.py
+index dcab0ab..9117c0a 100644
+--- a/src/candidate.py
++++ b/src/candidate.py
+@@ -1,53 +1,572 @@
+ import math
+ 
++import numpy as np
+ import torch
+ from torch import nn
++from torch.nn import functional as F
+ 
+ from src.interface import BaseLearner, TaskSpec
+ 
++_BUDGET = 245760
++_INITIAL = (1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
++_MASK64 = (1 << 64) - 1
++
++
++def _bytes(tensor: torch.Tensor) -> int:
++    return tensor.numel() * tensor.element_size()
++
++
++def _encode(x: torch.Tensor) -> torch.Tensor:
++    values = x.detach().to(device='cpu', dtype=torch.float32).flatten(1).numpy()
++    low = values.min(axis=1, keepdims=True)
++    span = values.max(axis=1, keepdims=True) - low
++    scale = np.where(span > 0, span / 15.0, 1.0)
++    codes = np.clip(np.rint((values - low) / scale), 0, 15).astype(np.uint8)
++    if codes.shape[1] % 2:
++        codes = np.pad(codes, ((0, 0), (0, 1)))
++    packed = codes[:, 0::2] | (codes[:, 1::2] << 4)
++    metadata = np.concatenate((low, scale), axis=1)
++    metadata = np.clip(metadata, -65504.0, 65504.0).astype(np.float16)
++    return torch.from_numpy(np.concatenate((packed, metadata.view(np.uint8)), axis=1))
++
++
++def _decode(records: torch.Tensor, shape: tuple[int, ...]) -> torch.Tensor:
++    data = records.contiguous().numpy()
++    metadata = data[:, -4:].copy().view(np.float16).astype(np.float32)
++    packed = data[:, :-4]
++    values = np.empty((len(data), 2 * packed.shape[1]), dtype=np.float32)
++    values[:, 0::2] = packed & 15
++    values[:, 1::2] = packed >> 4
++    values *= metadata[:, 1:2]
++    values += metadata[:, 0:1]
++    return torch.from_numpy(values[:, :math.prod(shape)].reshape((len(data), *shape)))
++
++
++def _mix64(values: np.ndarray) -> np.ndarray:
++    with np.errstate(over='ignore'):
++        values = (values ^ (values >> 30)) * np.uint64(0xBF58476D1CE4E5B9)
++        values = (values ^ (values >> 27)) * np.uint64(0x94D049BB133111EB)
++        return values ^ (values >> 31)
++
++
++def _hashes(records: torch.Tensor, seed: int) -> np.ndarray:
++    data = records.contiguous().numpy()
++    padding = (-data.shape[1]) % 8
++    if padding:
++        data = np.pad(data, ((0, 0), (0, padding)))
++    words = data.view('<u8')
++    with np.errstate(over='ignore'):
++        offsets = np.arange(1, words.shape[1] + 1, dtype=np.uint64)
++        offsets *= np.uint64(0x9E3779B97F4A7C15)
++        offsets += np.uint64(seed & _MASK64)
++        mixed = _mix64(words + offsets[None, :])
++        return _mix64(np.bitwise_xor.reduce(mixed, axis=1) + np.uint64(seed & _MASK64))
++
++
++class _Archive:
++    def __init__(self, capacity: int, record_width: int) -> None:
++        self.data = torch.zeros((2, capacity, record_width), dtype=torch.uint8)
++        self.labels = torch.zeros((2, capacity), dtype=torch.int16)
++        self.priority = torch.zeros((2, capacity), dtype=torch.int64)
++        self.sizes = torch.zeros(2, dtype=torch.int32)
++
++    def tensors(self) -> tuple[torch.Tensor, ...]:
++        return self.data, self.labels, self.priority, self.sizes
++
++    def read(self, bank: int) -> tuple[torch.Tensor, torch.Tensor]:
++        n = int(self.sizes[bank])
++        return self.data[bank, :n], self.labels[bank, :n].long()
++
++    def insert(self, bank: int, data: torch.Tensor, labels: torch.Tensor,
++               priorities: torch.Tensor) -> None:
++        capacity = self.data.shape[1]
++        if not len(data) or not capacity:
++            return
++        n = int(self.sizes[bank])
++        data = torch.cat((self.data[bank, :n], data))
++        labels = torch.cat((self.labels[bank, :n], labels.to(torch.int16)))
++        priorities = torch.cat((self.priority[bank, :n], priorities))
++        # Stable ordering keeps the original record on a repeated presentation.
++        order = np.argsort(priorities.numpy(), kind='stable')
++        unique = []
++        previous = None
++        ties = set()
++        for index in order.tolist():
++            priority = int(priorities[index])
++            if priority != previous:
++                ties.clear()
++                previous = priority
++            key = data[index].numpy().tobytes()
++            if key not in ties:
++                unique.append(index)
++                ties.add(key)
++        # Round-robin ranks redistribute unused class quotas. Priority breaks
++        # ties at the last partially filled rank and orders each class.
++        counts = {}
++        ranked = []
++        for index in unique:
++            label = int(labels[index])
++            rank = counts.get(label, 0)
++            counts[label] = rank + 1
++            ranked.append((rank, int(priorities[index]), index))
++        selected = [entry[2] for entry in sorted(ranked)[:capacity]]
++        n = len(selected)
++        self.sizes[bank] = n
++        self.data[bank, :n].copy_(data[selected])
++        self.labels[bank, :n].copy_(labels[selected])
++        self.priority[bank, :n].copy_(priorities[selected])
++
++
++class _Module(nn.Module):
++    def __init__(self, shape: tuple[int, ...], classes: int, width: int,
++                 projection_seed: int) -> None:
++        super().__init__()
++        self.image = len(shape) == 3
++        self.projection_seed = projection_seed
++        if self.image:
++            layers = []
++            channels = shape[0]
++            for i, out in enumerate((24, 24, 32, 32, 48)):
++                layers.extend((nn.Conv2d(channels, out, 3, padding=1, bias=False),
++                               nn.BatchNorm2d(out), nn.ReLU()))
++                if i in (1, 3):
++                    layers.append(nn.MaxPool2d(2, ceil_mode=True))
++                channels = out
++            layers.extend((nn.AdaptiveAvgPool2d(1), nn.Flatten()))
++            self.encoder = nn.Sequential(*layers)
++            width = 48
++        else:
++            self.encoder = nn.Sequential(
++                nn.Linear(256, width, bias=False), nn.ReLU(),
++                nn.Linear(width, width, bias=False), nn.ReLU(),
++            )
++        self.head = nn.Linear(width, classes, bias=False)
++
++    def forward(self, x: torch.Tensor) -> torch.Tensor:
++        if not self.image:
++            x = x.flatten(1)
++            generator = torch.Generator().manual_seed(self.projection_seed)
++            buckets = torch.randint(256, (x.shape[1],), generator=generator)
++            signs = torch.randint(2, (x.shape[1],), generator=generator) * 2 - 1
++            projected = x.new_zeros((len(x), 256))
++            projected.scatter_add_(1, buckets.to(x.device).expand(len(x), -1),
++                                   x * signs.to(x.device, dtype=x.dtype))
++            x = projected
++        features = F.normalize(self.encoder(x), dim=1, eps=1e-6)
++        return 12.0 * F.linear(features, F.normalize(self.head.weight, dim=1, eps=1e-6))
++
++    @torch.no_grad()
++    def freeze(self, seen: torch.Tensor) -> tuple[torch.Tensor, ...]:
++        tensors = []
++        for layer in self.modules():
++            if isinstance(layer, (nn.Conv2d, nn.Linear)):
++                weight = layer.weight.detach()
++                if layer is self.head:
++                    weight = weight.index_select(0, seen.to(weight.device))
++                scale = weight.flatten(1).abs().amax(dim=1).clamp_min(1e-12) / 127.0
++                view = scale.view(-1, *([1] * (weight.ndim - 1)))
++                quantized = (weight / view).round().clamp(-127, 127).to(torch.int8)
++                tensors.extend((quantized.cpu(), scale.float().cpu()))
++            elif isinstance(layer, nn.BatchNorm2d):
++                moments = torch.stack((layer.weight, layer.bias, layer.running_mean,
++                                       layer.running_var))
++                tensors.append(moments.half().cpu())
++        return tuple(tensors)
++
++    @torch.no_grad()
++    def restore(self, tensors: tuple[torch.Tensor, ...], seen: torch.Tensor) -> None:
++        source = iter(tensors)
++        for layer in self.modules():
++            if isinstance(layer, (nn.Conv2d, nn.Linear)):
++                quantized, scale = next(source), next(source)
++                weight = quantized.float() * scale.view(-1, *([1] * (quantized.ndim - 1)))
++                if layer is self.head:
++                    layer.weight.index_copy_(0, seen, weight)
++                else:
++                    layer.weight.copy_(weight)
++            elif isinstance(layer, nn.BatchNorm2d):
++                moments = next(source).float()
++                layer.weight.copy_(moments[0])
++                layer.bias.copy_(moments[1])
++                layer.running_mean.copy_(moments[2])
++                layer.running_var.copy_(moments[3])
++
++
++def _fit(features: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
++    # The seven-variable objective is convex. Its exact Hessian is the
++    # probability-weighted feature covariance plus the quadratic penalty.
++    initial = torch.tensor(_INITIAL, dtype=torch.float64)
++    if not len(labels):
++        return initial.float()
++    features = features.detach().cpu().double()
++    labels = labels.cpu().long()
++    counts = torch.bincount(labels, minlength=features.shape[1]).double()
++    weights = counts[labels].reciprocal()
++    weights /= weights.sum()
++    truth = features[torch.arange(len(labels)), labels]
++    theta = initial.clone()
++    identity = torch.eye(7, dtype=torch.float64)
++
++    def objective(coefficients: torch.Tensor) -> torch.Tensor:
++        scores = features @ coefficients
++        nll = torch.logsumexp(scores, dim=1) - truth @ coefficients
++        return weights @ nll + 0.01 * (coefficients - initial).square().sum()
++
++    for _ in range(20):
++        probabilities = (features @ theta).softmax(dim=1)
++        mean = (probabilities.unsqueeze(-1) * features).sum(dim=1)
++        gradient = weights @ (mean - truth) + 0.02 * (theta - initial)
++        if float(gradient.abs().max()) < 1e-7:
++            break
++        centered = features - mean.unsqueeze(1)
++        weighted = centered * (weights[:, None] * probabilities).sqrt().unsqueeze(-1)
++        flat = weighted.reshape(-1, 7)
++        hessian = flat.T @ flat + 0.02 * identity
++        direction = torch.linalg.solve(hessian, gradient)
++        old = objective(theta)
++        descent = gradient @ direction
++        step = 1.0
++        for _ in range(16):
++            proposal = theta - step * direction
++            if objective(proposal) <= old - 1e-4 * step * descent:
++                theta = proposal
++                break
++            step *= 0.5
++        else:
++            break
++    return theta.float()
++
+ 
+ class CandidateLearner(BaseLearner):
+-    """Baseline continual-learning SGD MLP learner."""
++    """Two exposure-disjoint rehearsal banks with cross-fitted readouts."""
+ 
+     def __init__(self, spec: TaskSpec, hparams: dict) -> None:
+         super().__init__(spec, hparams)
+-        input_dim = math.prod(spec.input_shape)
+-        hidden_dim = int(self.hparams.get("hidden_dim", 128))
+-        lr = float(self.hparams.get("lr", 0.01))
+-        momentum = float(self.hparams.get("momentum", 0.0))
+-
+         self.device = torch.device(spec.device)
+-        self.model = nn.Sequential(
+-            nn.Flatten(),
+-            nn.Linear(input_dim, hidden_dim),
+-            nn.ReLU(),
+-            nn.Linear(hidden_dim, hidden_dim),
+-            nn.ReLU(),
+-            nn.Linear(hidden_dim, spec.num_classes),
+-        ).to(self.device)
+-        self.optimizer = torch.optim.SGD(self.model.parameters(), lr=lr, momentum=momentum)
+-        self.criterion = nn.CrossEntropyLoss()
+-        self.current_task_id: int | None = None
++        self.seed = int(hparams.get('seed', 0)) & ((1 << 63) - 1)
++        self.lr = float(hparams.get('lr', 0.05))
++        self.momentum = float(hparams.get('momentum', 0.9))
++        self.decay = float(hparams.get('weight_decay', 0.0005))
++        self.arm = str(hparams.get('calibration', 'opposite'))
++        if self.arm not in ('opposite', 'own', 'fixed'):
++            raise ValueError('calibration must be opposite, own, or fixed')
++        self.chunk = max(1, int(hparams.get('eval_batch_size', 128)))
++        if spec.num_classes > 32768:
++            raise ValueError('Class identifiers must fit in signed 16-bit archive labels')
++        self.birth = torch.full((spec.num_classes,), -1, dtype=torch.int32)
++        self.coefficients = torch.tensor([_INITIAL, _INITIAL], dtype=torch.float32)
++        self.archives: list[_Archive] = []
++        self.frozen: list[tuple[tuple[torch.Tensor, ...], ...]] = []
++        self.active: list[_Module] = []
++        self.optimizers: list[torch.optim.SGD] = []
++        self.observed = None
++        self.current_task_id = None
++        self.step = 0
++        self.exposure_violations = 0
++        self.peak_training_tensor_bytes = 0
++        self.peak_cuda_bytes = 0
++        self.record_width = (math.prod(spec.input_shape) + 1) // 2 + 4
++        self.width = 96
++        # The serialized header uses 64-bit slots for dimensions, seeds,
++        # settings, counters, and the calibration mode. Task positions and
++        # bank identity follow directly from their tensor partitions.
++        self.header_bytes = 8 * (18 + len(spec.input_shape))
++        if len(spec.input_shape) != 3:
++            while self.width > 1 and self._remaining() < 0:
++                self.width -= 1
++        remaining = self._remaining()
++        if remaining < 0:
++            raise ValueError('The two frozen encoders exceed the per-task budget')
++        self.capacity = min(50, remaining // (2 * (self.record_width + 10)))
++
++    def _remaining(self) -> int:
++        classes = self.spec.num_classes
++        if len(self.spec.input_shape) == 3:
++            channels = self.spec.input_shape[0]
++            weights = 0
++            rows = 0
++            for out in (24, 24, 32, 32, 48):
++                weights += 9 * channels * out
++                rows += out
++                channels = out
++            module_bytes = weights + 48 * classes + 4 * (rows + classes) + 8 * rows
++        else:
++            width = self.width
++            module_bytes = width * (256 + width + classes) + 4 * (2 * width + classes)
++        metadata = self.header_bytes + _bytes(self.birth) + _bytes(self.coefficients)
++        return _BUDGET - 2 * module_bytes - metadata - 8
++
++    def _serialized_bytes(self) -> int:
++        total = self.header_bytes + _bytes(self.birth) + _bytes(self.coefficients)
++        total += sum(_bytes(t) for archive in self.archives for t in archive.tensors())
++        total += sum(_bytes(t) for pair in self.frozen for module in pair for t in module)
++        return total
++
++    def memory_report(self) -> dict:
++        return {
++            'serialized_bytes': self._serialized_bytes(),
++            'budget_bytes': _BUDGET * len(self.archives),
++            'archive_capacity_per_bank_per_task': self.capacity,
++            'peak_training_tensor_bytes_lower_bound': self.peak_training_tensor_bytes,
++            'cuda_allocator_peak_bytes': self.peak_cuda_bytes if self.device.type == 'cuda' else None,
++            'exposure_violations': self.exposure_violations,
++            'calibration': self.arm,
++            'seed': self.seed,
++            'lr': self.lr,
++            'momentum': self.momentum,
++            'weight_decay': self.decay,
++            'vector_width': self.width if len(self.spec.input_shape) != 3 else None,
++        }
++
++    def _observe_memory(self, batch_bytes: int) -> None:
++        total = self._serialized_bytes() + batch_bytes
++        if self.observed is not None:
++            total += _bytes(self.observed)
++        for module in self.active:
++            total += sum(_bytes(buffer) for buffer in module.buffers())
++            for parameter in module.parameters():
++                total += _bytes(parameter)
++                if parameter.grad is not None:
++                    total += _bytes(parameter.grad)
++        for optimizer in self.optimizers:
++            for state in optimizer.state.values():
++                total += sum(_bytes(value) for value in state.values() if torch.is_tensor(value))
++        self.peak_training_tensor_bytes = max(self.peak_training_tensor_bytes, total)
++        if self.device.type == 'cuda':
++            self.peak_cuda_bytes = max(self.peak_cuda_bytes,
++                                       torch.cuda.max_memory_allocated(self.device))
++
++    def _seen(self, boundary: int) -> torch.Tensor:
++        return torch.where((self.birth >= 0) & (self.birth <= boundary))[0]
++
++    def _new_module(self, bank: int, boundary: int) -> _Module:
++        # Reconstruction must not advance training or data-order RNG streams.
++        with torch.random.fork_rng(devices=[]):
++            init_seed = (self.seed + 104729 * (boundary + 1) + 1000003 * bank) % (1 << 63)
++            torch.default_generator.manual_seed(init_seed)
++            return _Module(self.spec.input_shape, self.spec.num_classes, self.width,
++                           (self.seed + 7919) % (1 << 63))
+ 
+     def on_task_start(self, task_id: int) -> None:
++        if self.current_task_id is not None:
++            raise RuntimeError('The preceding task is still active')
++        boundary = len(self.frozen)
+         self.current_task_id = task_id
++        self.step = 0
++        self.observed = torch.zeros((2, self.spec.num_classes), dtype=torch.bool)
++        self.archives.append(_Archive(self.capacity, self.record_width))
++        for bank in range(2):
++            module = self._new_module(bank, boundary)
++            if boundary:
++                module.restore(self.frozen[-1][bank], self._seen(boundary - 1))
++            self.active.append(module.to(self.device))
++            self.optimizers.append(torch.optim.SGD(
++                module.parameters(), lr=self.lr, momentum=self.momentum,
++                weight_decay=self.decay,
++            ))
++        self._observe_memory(0)
++
++    def _replay(self, bank: int, count: int) -> tuple[torch.Tensor, torch.Tensor]:
++        empty = (torch.empty((0, self.record_width), dtype=torch.uint8),
++                 torch.empty(0, dtype=torch.long))
++        if not count or len(self.archives) <= 1:
++            return empty
++        sources = [archive.read(bank) for archive in self.archives[:-1]]
++        labels = torch.cat([source[1] for source in sources])
++        if not len(labels):
++            return empty
++        generator = torch.Generator().manual_seed(
++            (self.seed + 65537 * len(self.frozen) + 1009 * self.step + bank) % (1 << 63)
++        )
++        classes = labels.unique()
++        draws = []
++        while len(draws) < count:
++            permutation = torch.randperm(len(classes), generator=generator)
++            draws.extend(classes[permutation].tolist())
++        offsets = np.cumsum([len(source[1]) for source in sources])
++        records = []
++        for label in draws[:count]:
++            choices = torch.where(labels == label)[0]
++            index = int(choices[torch.randint(len(choices), (), generator=generator)])
++            source = int(np.searchsorted(offsets, index, side='right'))
++            start = int(offsets[source - 1]) if source else 0
++            records.append(sources[source][0][index - start])
++        return torch.stack(records), torch.tensor(draws[:count], dtype=torch.long)
+ 
+     def train_step(self, x: torch.Tensor, y: torch.Tensor, task_id: int) -> float:
+-        self.model.train()
+-        x_dev = x.to(self.device)
+-        y_dev = y.to(self.device)
+-        self.optimizer.zero_grad()
+-        logits = self.model(x_dev)
+-        loss = self.criterion(logits, y_dev)
+-        loss.backward()
+-        self.optimizer.step()
+-        return float(loss.detach().item())
++        if self.current_task_id != task_id:
++            raise RuntimeError('Call on_task_start before training a task')
++        if not len(x):
++            return 0.0
++        encoded = _encode(x)
++        labels = y.detach().to(device='cpu', dtype=torch.long).reshape(-1)
++        exposure = torch.from_numpy((_hashes(encoded, self.seed) % 10).astype(np.int64))
++        priority = torch.from_numpy(
++            _hashes(encoded, self.seed ^ 0xD1B54A32D192ED03).view(np.int64)
++        )
++        boundary = len(self.frozen)
++        current_labels = labels.unique()
++        incoming = current_labels[self.birth[current_labels] < 0]
++        self.birth[incoming] = boundary
++        old = self._seen(boundary - 1)
++        losses = []
++        for bank in range(2):
++            exclusive = exposure == bank
++            eligible = exposure != (1 - bank)
++            self.archives[-1].insert(bank, encoded[exclusive], labels[exclusive],
++                                     priority[exclusive])
++            live_y = labels[eligible]
++            live_count = len(live_y)
++            if not live_count:
++                continue
++            self.observed[bank, live_y] = True
++            current = torch.where(self.observed[bank])[0]
++            requested = min(32, (live_count + 1) // 3)
++            replay_x, replay_y = self._replay(bank, requested)
++            replay_count = len(replay_y)
++            records = torch.cat((encoded[eligible], replay_x))
++            inputs = _decode(records, self.spec.input_shape).to(self.device)
++            targets = torch.cat((live_y, replay_y)).to(self.device)
++            prior = torch.zeros(self.spec.num_classes, dtype=torch.float32)
++            prior[current] += live_count / (len(targets) * len(current))
++            if replay_count:
++                prior[old] += replay_count / (len(targets) * len(old))
++            adjustment = prior.log().to(self.device)
++            module = self.active[bank]
++            module.train()
++            if len(targets) == 1 and len(self.spec.input_shape) == 3:
++                height, width = self.spec.input_shape[-2:]
++                if math.ceil(height / 4) * math.ceil(width / 4) == 1:
++                    for layer in module.modules():
++                        if isinstance(layer, nn.BatchNorm2d):
++                            layer.train(False)
++            optimizer = self.optimizers[bank]
++            optimizer.zero_grad(set_to_none=True)
++            logits = module(inputs)
++            loss = F.cross_entropy(logits + adjustment, targets)
++            loss.backward()
++            optimizer.step()
++            losses.append(float(loss.detach().item()))
++            self._observe_memory(sum(_bytes(t) for t in (
++                encoded, labels, exposure, priority, inputs, targets, records, logits,
++                replay_x, replay_y, adjustment,
++            )))
++        self.step += 1
++        return sum(losses) / len(losses) if losses else 0.0
++
++    @torch.no_grad()
++    def _features(self, records: torch.Tensor, bank: int) -> tuple[torch.Tensor, torch.Tensor]:
++        last = len(self.frozen) - 1 + int(bool(self.active))
++        seen = self._seen(last)
++        owners = self.birth[seen].long()
++        features = torch.zeros((len(records), len(seen), 7), dtype=torch.float32)
++        if not len(seen):
++            return features, seen
++        groups = [torch.where(owners == j)[0] for j in range(last + 1)]
++        for j in range(last + 1):
++            visible = torch.where(owners <= j)[0]
++            if not len(visible):
++                continue
++            class_ids = seen[visible]
++            if j < len(self.frozen):
++                module = self._new_module(bank, j)
++                module.restore(self.frozen[j][bank], class_ids)
++                module.to(self.device)
++            else:
++                module = self.active[bank]
++            module.train(False)
++            index = class_ids.to(self.device)
++            for start in range(0, len(records), self.chunk):
++                stop = min(start + self.chunk, len(records))
++                inputs = _decode(records[start:stop], self.spec.input_shape).to(self.device)
++                scores = module(inputs).index_select(1, index).cpu()
++                overall = torch.logsumexp(scores, dim=1, keepdim=True) - math.log(len(visible))
++                for birth in range(j + 1):
++                    group = groups[birth]
++                    if not len(group):
++                        continue
++                    local = torch.searchsorted(visible, group)
++                    logits = scores.index_select(1, local)
++                    member = torch.logsumexp(logits, dim=1, keepdim=True) - math.log(len(group))
++                    within = logits - member
++                    membership = member - overall
++                    if birth == j:
++                        features[start:stop, group, 0] = within
++                        features[start:stop, group, 1] = membership
++                    else:
++                        features[start:stop, group, 2] += within / (last - birth)
++                        features[start:stop, group, 3] += membership / (last - birth)
++                    if j == last:
++                        features[start:stop, group, 4] = logits - overall
++                del inputs, scores
++            del module
++        features[:, :, 5] = (last - owners).float() / max(1, last)
++        features[:, :, 6] = (owners == last).float()
++        return features, seen
++
++    @torch.no_grad()
++    def set_calibration(self, mode: str) -> None:
++        """Refit a matched readout from the same completed checkpoints."""
++        if mode not in ('opposite', 'own', 'fixed'):
++            raise ValueError('Unknown calibration mode')
++        if self.active:
++            raise RuntimeError('Calibration is fitted at completed boundaries')
++        self.arm = mode
++        self.coefficients[:] = torch.tensor(_INITIAL)
++        if mode == 'fixed' or not self.frozen:
++            return
++        for bank in range(2):
++            source = 1 - bank if mode == 'opposite' else bank
++            partitions = [archive.read(source) for archive in self.archives]
++            labels = torch.cat([part[1] for part in partitions])
++            if not len(labels):
++                continue
++            records = torch.cat([part[0] for part in partitions])
++            features, seen = self._features(records, bank)
++            local_labels = torch.searchsorted(seen, labels)
++            self.coefficients[bank] = _fit(features, local_labels)
++            del features, records
+ 
++    @torch.no_grad()
+     def predict(self, x: torch.Tensor, task_id: int | None = None) -> torch.Tensor:
+-        self.model.eval()
+-        with torch.no_grad():
+-            x_dev = x.to(self.device)
+-            return self.model(x_dev)
++        output = torch.full((len(x), self.spec.num_classes), math.log(1e-30),
++                            dtype=torch.float32, device=self.device)
++        if not len(x):
++            return output
++        records = _encode(x)
++        averaged = None
++        for bank in range(2):
++            features, seen = self._features(records, bank)
++            if not len(seen):
++                return output.fill_(-math.log(self.spec.num_classes))
++            probabilities = (features @ self.coefficients[bank]).softmax(dim=1)
++            if averaged is None:
++                averaged = probabilities * 0.5
++            else:
++                averaged.add_(probabilities, alpha=0.5)
++            del features
++        output[:, seen.to(self.device)] = averaged.clamp_min(1e-30).log().to(self.device)
++        return output
+ 
+     def on_task_end(self, task_id: int) -> None:
++        if self.current_task_id != task_id:
++            raise RuntimeError('Task boundary does not match the active task')
++        seen = self._seen(len(self.frozen))
++        for bank in range(2):
++            records, _ = self.archives[-1].read(bank)
++            if len(records):
++                assignment = _hashes(records, self.seed) % 10
++                self.exposure_violations += int(np.count_nonzero(assignment != bank))
++        if self.exposure_violations:
++            raise RuntimeError('An archive contains an ineligible exposure')
++        self.frozen.append(tuple(module.freeze(seen) for module in self.active))
++        self._observe_memory(0)
++        self.optimizers.clear()
++        self.active.clear()
++        self.observed = None
+         self.current_task_id = None
++        self.step = 0
++        if self._serialized_bytes() > _BUDGET * len(self.frozen):
++            raise RuntimeError('Persistent state exceeded its serialized byte budget')
++        self.set_calibration(self.arm)
++        self._observe_memory(0)
