@@ -71,7 +71,7 @@ max_tool_output_chars_per_turn:
     synthesizer: 0
 
 heartbeat_ttl_sec: 120
-vram_cap_fraction: 0.25
+vram_cap_fraction: 0.025 # 256 MiB on a 10 GiB GPU
 min_steps_per_sec: 1.0
 tier_timeout_sec:
     1: 120
