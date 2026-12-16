@@ -43,16 +43,23 @@ QUESTION = {
 def _review_state(
     batch: ResearchBatch, decision: dict, review_path: Path
 ) -> tuple[str, int]:
-    exp_id = decision["exp_id"]
-    source = ReviewSource(
-        batch.paths["workspace_dir"],
-        decision["commit_hash"],
-        decision["review_base_commit"],
-    )
-    state = {
-        "hypothesis": batch.artifact(exp_id, "HYPOTHESIS.md").read_text(
-            encoding="utf-8"
+    return build_review_state(
+        ReviewSource(
+            batch.paths["workspace_dir"],
+            decision["commit_hash"],
+            decision["review_base_commit"],
         ),
+        batch.artifact(decision["exp_id"], "HYPOTHESIS.md"),
+        review_path,
+    )
+
+
+def build_review_state(
+    source: ReviewSource, hypothesis_path: Path, review_path: Path
+) -> tuple[str, int]:
+    """Pack the same pinned evidence for live shadowing and historical replay."""
+    state = {
+        "hypothesis": hypothesis_path.read_text(encoding="utf-8"),
         "review_diff": review_path.read_text(encoding="utf-8"),
         "candidate_source": {},
         "omitted_source_paths": [],
@@ -75,13 +82,15 @@ def _review_state(
     return serialized, len(state["omitted_source_paths"])
 
 
-async def _predict(client: httpx.AsyncClient, model: str, state: str) -> dict:
+async def _predict(
+    client: httpx.AsyncClient, model: str, state: str, *, endpoint: str = ENDPOINT
+) -> dict:
     started = time.monotonic()
     result = {"requested_model": model}
     try:
         async with asyncio.timeout(TIMEOUT_SEC):
             response = await client.post(
-                ENDPOINT,
+                endpoint,
                 json={
                     "model": model,
                     "state": state,
