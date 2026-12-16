@@ -22,6 +22,7 @@ from .lifecycles import pipeline, synthesis
 from .lifecycles import research as proposals
 from .lifecycles.contracts import Record, evidence_failure
 from .lifecycles.transitions import BENCHMARK_TERMINAL, FINISHED_STATUSES
+from .research_goals import configured_goal, experiment_goal, goal_prompt
 
 
 def positive_number(options: Record, name: str, default: float) -> float:
@@ -187,6 +188,7 @@ class ResearchBatch:
         """Bind the workspace root and runtime callbacks to a bounded research scheduler."""
         self.root = root
         self.options = runtime["args"]
+        self.round_goal = self.options.get("goal") or "Improve continual learning."
         self.rounds = validate_rounds(self.options)
         self.mode = self.options.get("mode", "pipelined")
         if self.mode != "pipelined":
@@ -331,6 +333,10 @@ class ResearchBatch:
     ) -> tuple[Any, str | None]:
         """Return the role response and optional error text, isolating failed calls from sibling slots."""
         try:
+            if exp_id := context.get("exp_id"):
+                goal = experiment_goal(self.paths["experiments_artifacts_dir"], exp_id)
+                if goal is not None:
+                    prompt += "\n\n" + goal_prompt(type_name, goal)
             return await self.agent(
                 prompt,
                 type_name=type_name,
@@ -412,6 +418,9 @@ class ResearchBatch:
         completed = 0
         for number in range(1, self.rounds + 1):
             if number > 1:
+                # The CLI captured round one. Only new rounds can change the goal.
+                if self.options.get("goal_from_file"):
+                    self.round_goal = configured_goal(self.root)
                 self.live = RunStatus(self.paths["state_dir"], self.harness, self.mode, self.log)
                 self.deferred = {}
                 self.issues = {}

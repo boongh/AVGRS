@@ -27,10 +27,18 @@ avgrs run --backend api --require-daemon
 ```
 
 Edit [GOAL.md](avgrs_workspace/GOAL.md) to reuse a research goal across runs.
-Each launch reads the UTF-8 file once for all rounds. Set `goal_file` in
+AVGRS reads the UTF-8 file at launch and again before each subsequent round.
+An edit during a round takes effect in the next round. Set `goal_file` in
 [tools/config.yaml](avgrs_workspace/tools/config.yaml) to an absolute path or a
 path relative to the workspace root. Pass `--goal "Test bounded replay"` to
-override it for one run. Workspaces without `goal_file` still require `--goal`.
+keep one goal fixed across all rounds. Workspaces without `goal_file` still require `--goal`.
+
+New proposals share the round's goal. Each registered experiment saves it as
+`state/artifacts/experiments/<exp_id>/GOAL.md` beside `HYPOTHESIS.md`. The worker,
+verifier and synthesizer receive that saved goal with role-specific guidance,
+including on retries, resume and detached synthesis. Older experiments without a
+snapshot continue with their original hypothesis. If the configured file is
+missing or empty, the next round stops before assigning work.
 
 Choose exactly one backend per invocation. `agy` uses the standalone Antigravity ACP client and `agy_models`. It never falls back to the API. The three transports share the [AVGRS evidence tools](avgrs_workspace/tools/tool_registry.py). Provider features such as Codex cached web search can still differ. Runs in the same workspace share experiment history and recovery, so consecutive invocations can receive different seeds or resume each other's work.
 

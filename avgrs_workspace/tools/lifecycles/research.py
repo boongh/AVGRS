@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from ..research_goals import goal_prompt, save_goal
 from .contracts import (
     EVIDENCE_GUIDANCE,
     IMPORT_GUIDANCE,
@@ -74,7 +75,7 @@ async def research(
                 )
             ]
             orthogonal_line = f"Existing experiments to stay orthogonal to: {json.dumps(existing)}\n"
-        goal_line = f"Research goal: {batch.options.get('goal', 'Improve continual learning.')}\n"
+        goal_line = goal_prompt("avgrs-researcher", batch.round_goal) + "\n"
         dead_ends_line = f"Recent known dead ends: {json.dumps(dead_ends)}\n"
         assignment = (
             f"Assigned slot: {json.dumps(slot)}\n"
@@ -266,6 +267,7 @@ def register_proposal(batch: ResearchBatch, slot: Record, proposal: Record | Non
         accepted_tokens.append(tokens)
         path = batch.artifact(exp_id, "HYPOTHESIS.md")
         path.parent.mkdir(parents=True, exist_ok=True)
+        save_goal(path.parent, batch.round_goal)
         path.write_text(markdown + "\n", encoding="utf-8")
         create_args = [
             "worktree_cli",

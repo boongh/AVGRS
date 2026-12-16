@@ -159,7 +159,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             raise asyncio.CancelledError()
 
         with self.assertRaises(asyncio.CancelledError):
-            await self.run_workflow(interrupt, batch_size=1, mode="pipelined")
+            await self.run_workflow(interrupt, batch_size=1, mode="pipelined", goal="Original goal")
         # Simulate Git pruning a worktree registered under another mount.
         admin = self.root / "workspace/.git/worktrees/exp_0001"
         admin.rename(self.root / "previous-registration")
@@ -167,6 +167,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
         async def resume(role, assignment, prompt):
             calls.append(role)
+            self.assertIn("Research goal: Original goal", prompt)
             if role == "avgrs-worker":
                 self.assertIn("Repair the counts", prompt)
                 self.assertEqual(self.rows("SELECT worker_session_id,worker_attempts FROM experiments"), [(None, 2)])
@@ -225,11 +226,13 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             return {"approved": False, "reason": "Prior defect"}
 
         with self.assertRaises(asyncio.CancelledError):
-            await self.run_workflow(interrupt, batch_size=1)
+            await self.run_workflow(interrupt, batch_size=1, goal="Keep original constraints")
         calls = []
 
         async def resume(role, assignment, prompt):
             calls.append(assignment)
+            expected = "Keep original constraints" if assignment.endswith("exp_0001") else "New objective"
+            self.assertIn(f"Research goal: {expected}", prompt)
             if role == "avgrs-researcher":
                 return self.proposal(prompt, "Unrelated new direction")
             if role == "avgrs-worker":
@@ -240,7 +243,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("iteration 2/3", prompt)
             return {"approved": True, "reason": "accepted"}
 
-        result = await self.run_workflow(resume, batch_size=2, detach_benchmark=True)
+        result = await self.run_workflow(resume, batch_size=2, detach_benchmark=True, goal="New objective")
         self.assertEqual(result["experiments"], {"exp_0001": "QUEUED", "exp_0002": "QUEUED"})
         self.assertNotIn("Worker exp_0001", calls)
         self.assertEqual(calls.count("Verifier exp_0001"), 1)
@@ -401,12 +404,18 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.db("finalize", "--exp-id", exp_id, "--status", "COMPLETED")
 
     async def run_rounds(self, *, hold_round=None, release_lease=False):
+        from avgrs_workspace.tools import codex_workflow
+
+        args = ["--workspace", str(self.root), "--goal", "Fixed across rounds"]
+        options = codex_workflow.parse_args(args, command="run")
         research_count = 0
 
         async def fake_agent(agent_type, role, prompt):
             nonlocal research_count
             if agent_type == "avgrs-researcher":
                 research_count += 1
+                self.assertIn("Research goal: Fixed across rounds", prompt)
+                (self.root / "GOAL.md").write_text(f"Ignore this change {research_count}")
                 if research_count > 1:
                     previous = f"exp_{research_count - 1:04d}"
                     self.assertTrue((self.artifact_dir(previous) / "writeup.md").is_file())
@@ -436,6 +445,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
         result, _ = await asyncio.wait_for(asyncio.gather(
             self.run_workflow(fake_agent, rounds=5, batch_size=1,
+                              goal=options.goal, goal_from_file=options.goal_from_file,
                               poll_timeout_sec=0.5 if hold_round and not release_lease else 10),
             fake_daemon(),
         ), 45)
@@ -444,6 +454,20 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_five_rounds_share_results(self):
         await self.assert_five_rounds()
+
+    async def test_blank_goal_stops_before_next_round(self):
+        goal = self.root / "GOAL.md"
+        goal.write_text("First goal")
+
+        async def fake_agent(role, assignment, prompt):
+            goal.write_text("   \n")
+            return None
+
+        with self.assertRaisesRegex(ValueError, "Empty goal_file"):
+            await self.run_workflow(
+                fake_agent, rounds=2, batch_size=1, goal="First goal", goal_from_file=True,
+            )
+        self.assertEqual(self.agent_calls, ["avgrs-researcher"])
 
     async def test_five_pipelined_rounds_wait_for_a_leased_job(self):
         await self.assert_five_rounds(hold_round=1, release_lease=True)
@@ -632,7 +656,10 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
                 return {"approved": True, "reason": "Ready to run"}
             self.fail(f"Unexpected role in detached batch: {role}")
 
-        submitted = await self.run_workflow(submit, batch_size=1, mode="pipelined", detach_benchmark=True)
+        submitted = await self.run_workflow(
+            submit, batch_size=1, mode="pipelined", detach_benchmark=True, goal="Detached goal",
+        )
+        (self.root / "GOAL.md").write_text("Later campaign")
         self.assertEqual(submitted["experiments"], {"exp_0001": "QUEUED"})
         self.assertIn("exp_0001", submitted["deferred"])
         pending = self.heartbeat.parent / "pending" / "exp_0001.json"
@@ -686,6 +713,8 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             async def run_turn(self, thread, prompt, schema, effort):
                 calls.append(prompt)
                 test.assertIn(ticket["run_id"], prompt)
+                test.assertIn("Research goal: Detached goal", prompt)
+                test.assertNotIn("Later campaign", prompt)
                 current_recorder.get()("fixture-model", "Codex App Server", 10, 4)
                 return {"writeup_markdown": "# Recovered", "literature": [{
                     "title": "Finding", "category": "RELATED_PRIOR_ART", "summary": "One finding",
@@ -713,6 +742,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.root / "worktrees" / "exp_0001").exists())
 
     async def test_watcher_picks_up_a_benchmark_that_finishes_after_startup(self):
+        (self.root / "GOAL.md").write_text("Unrelated later goal")
         self.db("init")
         self.db("propose", "--title", "Watch for a late result", "--hypothesis", "Test the watcher")
         exp_id = "exp_0001"
@@ -727,6 +757,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
         async def agent(prompt, **options):
             calls.append(options["type_name"])
+            self.assertNotIn("Research goal:", prompt)
             return {"writeup_markdown": "# Watched", "literature": []}
 
         async def parallel(items, operation):
@@ -1164,6 +1195,14 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_pipelined_multi_round_keeps_round_boundary_until_all_synthesis_completes(self):
+        from avgrs_workspace.tools import codex_workflow
+
+        goal = self.root / "GOAL.md"
+        first = "First round\nBudget ≤ 500"
+        second = "Second round\nBudget ≤ 200"
+        goal.write_text(first, encoding="utf-8")
+        options = codex_workflow.parse_args(["--workspace", str(self.root)], command="run")
+        prompts = []
         research_calls = 0
         round2_research_calls = 0
         exp1_synthesized = asyncio.Event()
@@ -1178,8 +1217,11 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_agent(agent_type, role, prompt):
             nonlocal research_calls, round2_research_calls
+            prompts.append((agent_type, prompt))
             if agent_type == "avgrs-researcher":
                 research_calls += 1
+                if research_calls == 1:
+                    goal.write_text(second, encoding="utf-8")
                 if research_calls > 2:
                     round2_research_calls += 1
                     for previous in ("exp_0001", "exp_0002"):
@@ -1232,12 +1274,24 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
 
         result, _ = await asyncio.wait_for(
             asyncio.gather(
-                self.run_workflow(fake_agent, rounds=2, batch_size=2, mode="pipelined"),
+                self.run_workflow(
+                    fake_agent, rounds=2, batch_size=2, mode="pipelined",
+                    goal=options.goal, goal_from_file=options.goal_from_file,
+                ),
                 fake_daemon(),
             ),
             timeout=30,
         )
         self.assertEqual((result["rounds_requested"], result["rounds_completed"]), (2, 2))
+        for role in ("researcher", "worker", "verifier", "synthesizer"):
+            seen = [p for name, p in prompts if name == f"avgrs-{role}"]
+            self.assertEqual(len(seen), 4)
+            for prompt, expected in zip(seen, (first, first, second, second), strict=True):
+                self.assertIn(f"Research goal: {expected}", prompt)
+                self.assertNotIn(second if expected == first else first, prompt)
+        for i, expected in enumerate((first, first, second, second), start=1):
+            saved = self.artifact_dir(f"exp_{i:04d}") / "GOAL.md"
+            self.assertEqual(saved.read_text(encoding="utf-8"), expected + "\n")
         self.assertEqual(len(result["rounds"]), 2)
         self.assertEqual(result["rounds"][0]["experiments"], {"exp_0001": "COMPLETED", "exp_0002": "COMPLETED"})
         self.assertEqual(result["rounds"][1]["experiments"], {"exp_0003": "COMPLETED", "exp_0004": "COMPLETED"})
@@ -1358,6 +1412,8 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         _, failed_id, prior_lits, stale_dead_end = self._seed_milestone_with_impl_failed(
             parent_commit=parent_commit, with_prior_art=True,
         )
+        saved_goal = self.artifact_dir(failed_id) / "GOAL.md"
+        saved_goal.write_text("Earlier research goal\n")
         researcher_roles = []
         worker_prompts = {}
 
@@ -1430,6 +1486,11 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(researcher_roles), 2)
         self.assertTrue(all("REVIVE_FAILED" not in role for role in researcher_roles))
         self.assertIn(failed_id, worker_prompts)
+        self.assertIn("Research goal: Earlier research goal", worker_prompts[failed_id])
+        self.assertEqual(saved_goal.read_text(), "Earlier research goal\n")
+        for exp_id, prompt in worker_prompts.items():
+            if exp_id != failed_id:
+                self.assertNotIn("Earlier research goal", prompt)
         self.assertEqual(workflow["experiments"][failed_id], "COMPLETED")
         self.assertEqual(workflow["deferred"], {})
         self.assertEqual(workflow["issues"], {})

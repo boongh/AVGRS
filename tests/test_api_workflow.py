@@ -291,9 +291,10 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, openrout
             exp_id = "exp_0001" if "exp_0001" in transcript else "exp_0002"
             verifier_requests.setdefault(exp_id, []).append(request)
         if "writeup_markdown" in properties:
-            prefix, assignment, snapshots = request["messages"][1]["content"].split("\n\n", 2)
+            prefix, assignment, goal, snapshots = request["messages"][1]["content"].split("\n\n", 3)
             assert "HYPOTHESIS.md, candidate.diff, telemetry.json, and error.log" in prefix
             assert assignment.startswith("Experiment ") and "Artifact directory:" in assignment
+            assert "Research goal: Exercise both branches" in goal
             assert snapshots.startswith("Local file snapshots:")
             synthesis_prefixes.append(prefix)
         if worker:
@@ -304,6 +305,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, openrout
             instructions, assignment = request["messages"]
             assert instructions["role"] == "system" and assignment["role"] == "user"
             prompt = assignment["content"]
+            assert "Research goal: Exercise both branches" in prompt
             snapshots, paths, hypothesis = prompt.split("\n\n", 2)
             assert list(json.loads(snapshots.split("\n", 1)[1])) == [
                 "src/interface.py", "tests/smoke_test.py", "src/candidate.py",
@@ -318,6 +320,7 @@ def test_cli_batch_with_repair_and_commit_bound_verification(workspace, openrout
     assert len(verifier_requests) == len(synthesis_prefixes) == 2
     for exp_id, entries in verifier_requests.items():
         prompt = entries[0]["messages"][1]["content"]
+        assert "Research goal: Exercise both branches" in prompt
         assert "Baseline file snapshots:" not in prompt
         assert "The patch compares the workspace baseline" in prompt
         snapshots = json.loads(prompt.split("Local file snapshots:\n", 1)[1])
