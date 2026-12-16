@@ -16,3 +16,21 @@ build-backend = "uv_build"
 
 [tool.ruff]
 target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes
+    "I",      # import sorting
+    "UP",     # pyupgrade (enforces py312 syntax: `X | Y`, built-in generics, etc.)
+    "ANN",    # flake8-annotations (requires param/return types; ANN401 bans `Any`)
+    "PGH003", # bans bare `# type: ignore` without specific error codes
+    "B",      # flake8-bugbear
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"] # optional: relax annotation noise in test functions
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"

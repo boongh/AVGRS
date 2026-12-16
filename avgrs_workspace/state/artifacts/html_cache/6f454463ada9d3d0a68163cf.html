@@ -1,0 +1,1784 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" prefix="og: https://ogp.me/ns#" class="no-js">
+  <head>
+    <meta http-equiv="X-UA-Compatible" content="IE=Edge"/>
+    <meta http-equiv="Content-Style-Type" content="text/css" />
+    <meta http-equiv="Content-Script-Type" content="text/javascript"/>
+    <meta name="format-detection" content="telephone=no"/>
+    <meta charset="utf-8" />
+<script type="text/javascript" language="Javascript">if(window.navigator){
+  var LegacyAndroid = false;
+  var ua = window.navigator.userAgent;
+  var androidversion = parseFloat(ua.slice(ua.indexOf("Android")+8));
+  if ((ua.indexOf("Android") >= 0 && androidversion <= 3) || (ua.match(/IEMobile/i) && (ua.match(/MSIE\s(?!9.0)/))) || (ua.indexOf("BlackBerry") >= 0 && ua.indexOf("WebKit") >= 0)){
+    LegacyAndroid = true;
+    $(".nav").addClass("nav-float");
+  }
+  na = navigator.appVersion;
+  ie87 = (na.indexOf("MSIE 8.0") !== -1) || (na.indexOf("MSIE 7.0") !== -1);
+  ie9 = (na.indexOf("MSIE 9.0") !== -1);
+  ie10 = (na.indexOf("IE10") !== -1) || (na.indexOf("MSIE 10") !== -1)|| (na.indexOf("rv:10.0") !== -1);
+  ie11 = (na.indexOf("IE11") !== -1) || (na.indexOf("MSIE 11") !== -1)|| (na.indexOf("rv:11.0") !== -1);
+  if (ie87) {
+    document.documentElement.className = document.documentElement.className + ' lt-ie9';
+  }
+  if (ie9) {
+    document.documentElement.className = document.documentElement.className + ' ie9';
+  }
+  if (ie10) {
+    document.documentElement.className = document.documentElement.className + ' ie10';
+  }
+  if (ie11){
+    document.documentElement.className = document.documentElement.className + ' ie-11';
+  }
+}
+function supportsSVG() {
+  return !! document.createElementNS && !! document.createElementNS('http://www.w3.org/2000/svg','svg').createSVGRect;
+}
+if (supportsSVG()) {
+  document.documentElement.className += ' svg ';
+} else {
+  document.documentElement.className += ' no-svg ';
+}
+if (ie10 === true){
+  flexFallBackClass();
+}
+var v = document.body || document.documentElement, v = v.style;
+((v.webkitFlexWrap === '' || v.msFlexWrap === '' || v.flexWrap === '' ) || flexFallBackClass());
+function flexFallBackClass(){
+  document.documentElement.className = document.documentElement.className+= ' no-flexbox';
+}
+</script>
+<meta name="apple-itunes-app" content="app-id=903872316" />
+<meta name="google-site-verification" content="PvKNukKN365X5jc0rtnYhBq0jjXYUbECacPbm-rpPyo" />
+<meta name="keywords" content="Conditional value-at-risk, Portfolio optimisation, Original research" />
+<meta name="msapplication-TileColor" content="#3b7c8e" />
+<meta name="msapplication-TileImage" content="https://assets.risk.net/assets_css/bb8_assets/prod/images/site_specific/risk/prod/favicons/mstile-144x144.png" />
+<link rel="canonical" href="https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk" />
+<meta name="robots" content="noimageindex" />
+<link rel="shortlink" href="https://www.risk.net/node/2161159" />
+<link rel="publisher" href="https://plus.google.com/" />
+<meta itemprop="name" content="Optimization of conditional value-at-risk - Risk.net" />
+<link rel="original-source" href="https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk" />
+<link rel="syndication-source" href="https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk" />
+<meta name="citation_title" content="Optimization of conditional value-at-risk" />
+<meta name="citation_publication_date" content="2000/03/31" />
+<meta name="citation_journal_title" content="Journal of Risk" />
+<meta name="citation_pdf_url" content="https://www.risk.net//media/download/927816/download" />
+<meta name="citation_author" content="Miriam Hodge" />
+<meta name="og:article:author" content="R. Tyrrell Rockafellar and Stanislav Uryasev" />
+<meta property="og:site_name" content="Risk.net" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk" />
+<meta property="og:title" content="Optimization of conditional value-at-risk - Journal of Risk" />
+<meta property="og:image:width" content="378" />
+<meta property="og:image:height" content="234" />
+<meta property="article:published_time" content="2000-04-01T00:00:00+01:00" />
+<meta property="article:modified_time" content="2016-08-03T12:01:06+01:00" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:site" content="RiskNetNews" />
+<meta name="twitter:title" content="Optimization of conditional value-at-risk - Journal of Risk" />
+<meta name="twitter:domain" content="http://www.risk.net/" />
+<meta name="cXenseParse:iim-content-type" content="Journal" />
+<meta name="cXenseParse:iim-language" content="en" />
+<meta name="cXenseParse:iim-medium" content="technical" />
+<meta name="cXenseParse:iim-parentcategory" content="Journals" />
+<meta name="cXenseParse:iim-restriction" content="Default" />
+<meta name="cXenseParse:iim-type" content="Technical paper" />
+<meta name="cXenseParse:pageclass" content="article" />
+<meta name="cXenseParse:recs:articleid" content="2161159" />
+<meta name="cXenseParse:recs:iim-userfriendlytime" content="1 APR 2000" />
+<meta name="cXenseParse:title" content="Optimization of conditional value-at-risk" />
+<meta name="Generator" content="Drupal 11 (https://www.drupal.org)" />
+<meta name="MobileOptimized" content="width" />
+<meta name="HandheldFriendly" content="true" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script type="application/ld+json">{
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "NewsArticle",
+            "headline": "Optimization of conditional value-at-risk",
+            "name": "Optimization of conditional value-at-risk",
+            "about": "Original research",
+            "datePublished": "2000-04-01T00:00:00+01:00",
+            "dateModified": "2016-08-03T12:01:06+01:00",
+            "hasPart": {
+                "@type": "WebPageElement",
+                "cssSelector": ".paywall_content"
+            },
+            "author": {
+                "@type": "Person",
+                "name": "R. Tyrrell Rockafellar and Stanislav Uryasev"
+            },
+            "publisher": {
+                "@type": "Organization",
+                "name": "Risk.net",
+                "url": "https://www.risk.net/",
+                "logo": {
+                    "@type": "ImageObject",
+                    "url": "https://www.risk.net/sites/default/files/styles/metatag_image/public/2017-03/risk%20brand%20logo%20grey_0.png.webp?h=796e638f\u0026itok=uxOrKTDz",
+                    "width": "378",
+                    "height": "234"
+                }
+            },
+            "mainEntityOfPage": "https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk"
+        }
+    ]
+}</script>
+<link rel="alternate" hreflang="en" href="https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk" />
+<link rel="apple-touch-icon" href="//www.risk.net/sites/default/files/2017-01/apple-touch-icon.png" sizes="57x57" />
+<link rel="apple-touch-icon" href="//www.risk.net/sites/default/files/2017-01/apple-touch-icon-76x76.png" sizes="76x76" />
+<link rel="apple-touch-icon" href="//www.risk.net/sites/default/files/2017-01/apple-touch-icon-120x120.png" sizes="120x120" />
+<link rel="apple-touch-icon" href="//www.risk.net/sites/default/files/2017-01/apple-touch-icon-152x152.png" sizes="152x152" />
+<link rel="apple-touch-icon" href="//www.risk.net/sites/default/files/2017-01/apple-touch-icon-180x180.png" sizes="180x180" />
+<link rel="shortcut icon" href="/themes/incisive/images/favicons/risk_net.ico" type="image/x-icon" />
+
+    <title>Optimization of conditional value-at-risk - Journal of Risk</title>
+    <link rel="stylesheet" media="all" href="/sites/default/files/css/css_4lCdcUjp-WJtUX_Dws9Pl5e_vzdYmD4lgUqoZG4iJ_g.css?delta=0&amp;language=en&amp;theme=incisive&amp;include=eJxFi1EKgCAQBS8keabNXrKR7uKzyNv3EeTfzMAka4hbu1zORQ55gtak1BtxFWJasuJWUTtnKyAlg4GDHeU7-nDLTfcRf3oBqNsnWw" />
+<link rel="stylesheet" media="all" href="/sites/default/files/css/css_nkXt3j5rWordmdsRU2GBGsTRYvW4lT0-2lmaY8JfXVY.css?delta=1&amp;language=en&amp;theme=incisive&amp;include=eJxFi1EKgCAQBS8keabNXrKR7uKzyNv3EeTfzMAka4hbu1zORQ55gtak1BtxFWJasuJWUTtnKyAlg4GDHeU7-nDLTfcRf3oBqNsnWw" />
+<link rel="stylesheet" media="all" href="//assets.risk.net/assets_css/bb8_assets/prod/styles/site_specific/risk/prod/styles.css" />
+<link rel="stylesheet" media="all" href="/sites/default/files/css/css_yONQR8GDtqW0uvgNJJSv6aajY-7sMF1L4RWYfqmtnbU.css?delta=3&amp;language=en&amp;theme=incisive&amp;include=eJxFi1EKgCAQBS8keabNXrKR7uKzyNv3EeTfzMAka4hbu1zORQ55gtak1BtxFWJasuJWUTtnKyAlg4GDHeU7-nDLTfcRf3oBqNsnWw" />
+
+    <script type="application/json" data-drupal-selector="drupal-settings-json">{"path":{"baseUrl":"\/","pathPrefix":"","currentPath":"node\/2161159","currentPathIsAdmin":false,"isFront":false,"currentLanguage":"en"},"pluralDelimiter":"\u0003","suppressDeprecationErrors":true,"ajaxPageState":{"libraries":"eJxNjmsOhDAIhC-ky5Ea1mIX00JTWo23X19R_wDzDZBh7zx7TQxn6zi5QVNSgXv6jBGDM5zpcM0cy0RD1QKb2NmoMeoCKCpr0mYX2K2AJcNe3I_QU9lZ5m0TjtpPxwMjLMMPzpVLdSwDG88EXzR61BYqq5BUe9ikrQjGns0avXhECQ0DOfJcWcXZwvX9OpHZ5r9OsuaW-4s_-MzUj1pSZ6tVSmesumYNhccV7ukPlYaFZw","theme":"incisive","theme_token":null},"ajaxTrustedUrl":{"\/search\/articles":true},"idDidomi":{"publicAPIKey":"92502d09-0e0f-4b5a-8590-cad06e72159e"},"hubspot":{"newsletter_form_url":"\/newsletters"},"language_switcher_paths":{"en":"\/journal-risk\/2161159\/optimization-conditional-value-risk","ja":"\/ja"},"language_switcher_info":{"current_langcode":"en","home_urls":{"en":"\/","ja":"\/ja"}},"siteName":"Risk.net","imPiano":{"pianoApplicationId":"Nu0yK5Trpe","pianoJavascriptUrl":"\/\/experience-eu.piano.io","pianoTermIdForNewUser":null,"productsPriority":{"RISKDATAFILE":"17","CRONETWORK":"16","RISKDATA":"16","RISKPREMIUM":"15","RISKBUSINESS":"14","RISKACADEMIC":"13","RISKGARPARCHIVE":"12","RISKGARP":"12","RISKJOURNALS":"11","RISKJOURNALSJRMV":"10","RISKJOURNALSJOIS":"10","RISKJOURNALSJEM":"10","RISKJOURNALSJOOR":"10","RISKJOURNALSJCR":"10","RISKJOURNALSJOR":"10","RISKJOURNALSJCF":"10","RISKJOURNALSJFMI":"10","RISKDATADEMO":"7","RISKDATATRIAL":"7","RISKPREMIUMTRIAL":"6","RISKBUSINESSTRIAL":"5","RISKMEMBER":"1"}},"universal_variable":{"article":{"id":"2161159","content_type":"journal","barrier":true,"published_date":{"timestamp":954540000,"datetime":"2000-03-31T23:00:00"},"authored_by":["miriam.hodge@incisivemedia.com"],"journal_title":"Optimization of conditional value-at-risk","rabbit_hole_action":"bundle_default","rabbit_hole_redirect_response_code":"301","rabbit_hole_redirect_fallback_action":"bundle_default","moderation_state":["Published"],"author_alias":"R. Tyrrell Rockafellar and Stanislav Uryasev","doi_number":"10.21314\/JOR.2000.038","download_url":["v2n3a2.pdf"],"page_reference":"21-41","primary_medium":"technical","restriction_type":"default","source":["Journal of Risk"],"topics":["Conditional value-at-risk","Portfolio optimisation"],"journal_type":"Technical paper","word_count":"159","token_active":false,"unlocking_products":{"217":"Risk Front Office + Flat File Access","218":"CRO Network","196":"Risk.net Front Office","101":"Risk.net Risk Management","156":"Risk.net Academic","181":"GARP-Risk.net Content Hub Archive Product","91":"Risk.net Journals","206":"Risk.net Front Office Trial","106":"Risk.net Risk Management Trial","221":"Risk Oversight Essential product","226":"Journals \u0026 Academic\u200b product","222":"Risk Oversight Premium product","225":"Quant product","166":"Risk.net Books \u0026  Journals"},"piano_resource_ids":["RISKDATAFILE","CRONETWORK","RISKDATA","RISKPREMIUM","RISKACADEMIC","RISKGARPARCHIVE","RISKJOURNALS","RISKDATATRIAL","RISKPREMIUMTRIAL","RISKESSENTIAL","RISKJOURNALSACADEMIC","RISKOVERSIGHTPREMIUM","RISKQUANT","RISKACADEMIC"],"unlocking_criterias":["126"],"category":[["Journals","Original research"]],"author":[{"name":"Miriam Hodge","machinename":"miriam-hodge"}],"super_topics":[]},"page_type":"article","environment":"prod","site":"risk.net","following":[],"language_code":"en"},"csp":{"nonce":"nq20rKmYG2mDcn_XWCNTFQ"},"user":{"uid":0,"permissionsHash":"e1232156ad40383da92e1cc80945730e82159c3391951512a7998c281b3ee23a"}}</script>
+<script src="/sites/default/files/js/js_-bYDpzVpGGN5A-UCDRjkK8vv-MCTcDRDK1iR18nIydA.js?scope=header&amp;delta=0&amp;language=en&amp;theme=incisive&amp;include=eJxNjeEOgzAIhF_IjkdqmMWKKaUpVrO3n51G9-fgvrsABx84qDCcY2Dxo4pohnt7TQmjN9yop5OmpDtg1vwRbXaBHkWsBbr4mTBQ7azw0YSfusU6McI6znBWLjdwHtl4I3ij0eMWbTVjcmzWyB6eMMeGkTwFXlmzt53X_zNFSytOyOxoPfj85iat8gXYl2Gw"></script>
+<script src="/modules/custom/id_didomi/js/didomi.js?tpsq4c" async></script>
+
+    <script>
+      (function(H){H.className=H.className.replace(/\bno-js\b/,'')})(document.documentElement);
+      !function(){"use strict";function e(e,t,s){e.addEventListener?e.addEventListener(t,s,!1):e.attachEvent&&e
+        .attachEvent("on"+t,s)}function t(e){return window.localStorage&&localStorage.font_css_cache&&localStorage.font_css_cache_file===e}function s(){if(window.localStorage&&window.XMLHttpRequest)if(t(n))c(localStorage.font_css_cache);else{var e=new XMLHttpRequest;e.open("GET",n,!0),e.onreadystatechange=function(){4===e.readyState&&200===e.status&&(c(e.responseText),localStorage.font_css_cache=e.responseText,localStorage.font_css_cache_file=n)},e.send()}else{var s=document.createElement("link");s.href=n,s.rel="stylesheet",s.type="text/css",document.getElementsByTagName("head")[0].appendChild(s),document.cookie="font_css_cache"}}function c(e){var t=document.createElement("style");t.setAttribute("type","text/css"),document.getElementsByTagName("head")[0].appendChild(t),t.styleSheet?t.styleSheet.cssText=e:t.innerHTML=e}var n="//assets.risk.net/assets_css/bb8_assets/prod/styles/global/fonts/fonts.css";window.localStorage&&localStorage.font_css_cache||document.cookie.indexOf("font_css_cache")>-1?s():e(window,"load",s)}();
+    </script>
+  </head>
+  <body class="barrier journal journals journals-article journal-of-risk">
+    <a class="skip-nav-link" href="#main-content">Skip to main content</a>
+    
+      <div class="dialog-off-canvas-main-canvas" data-off-canvas-main-canvas>
+    <div id="rdm-overlay" class="ad-slot-overlay"></div>
+<div id="rdm-wallpaper" class="ad-slot-wallpaper"></div>
+<div class="container">
+  <aside class="content">
+    <div class="content-inner content-full-width">
+      <div class="main-content">
+          <div id="rdm-above-header" class="ad-slot-full"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- navigation drawer start -->
+<nav id="navigation-drawer" class="navigation-drawer" aria-label="Drawer navigation" role="navigation" aria-hidden="false">
+  <div class="close-search-panel">
+    <button class="nav-toggle" id="nav-close" aria-controls="navigation-drawer" aria-expanded="true">
+      <span aria-hidden="true"></span>
+      <span class="visually-hidden">Close navigation menu</span>
+    </button>
+  </div>
+  <div class="branding-holder">
+    <a href="/" class="navigation-drawer-branding-link" alt=Risk.net>
+      <span itemprop="name" class="screen-reader-text">Risk.net</span>
+    </a>
+  </div>
+  <div class="navigation-drawer-inner">
+    <div class="search-3 header-search-holder blur">
+  <form block="block-headermobilesearch-2" action="/search/articles" method="get" id="im-search-header-mobile-form" accept-charset="UTF-8">
+  <input class="submit_style button js-form-submit form-submit" data-drupal-selector="edit-search-submit" type="submit" id="edit-search-submit" value="" />
+<span><input placeholder="Search here..." class="search-head-input form-search" autocomplete="off" data-drupal-selector="edit-query" type="search" id="edit-query" name="query" value="" size="60" maxlength="128" />
+
+</span><span class="visually-hidden"><input data-drupal-selector="edit-header-search" type="text" id="edit-header-search" name="header_search" value="true" size="60" maxlength="128" class="form-text" />
+
+</span>
+</form>
+
+</div>
+
+<ul class="main-top-content main-top-menu">
+      
+    <li  class="main-top-title main-top-user my-edition" id="edition">
+                      <a href="/" data-drupal-link-system-path="<front>" aria-expanded="false">English</a>
+
+          
+      <ul class="header-tools-content" aria-hidden="true">
+        <li>
+          <ul class="user-menu">
+                          <li>
+                <a href="/ja"
+                   title="日本語"
+                   class="menu-link-content1b59f746-3e98-4f54-9dbf-000c9805b298-edition-link">
+                  日本語
+                </a>
+              </li>
+                      </ul>
+        </li>
+      </ul>
+    </li>
+  </ul>
+
+
+
+<ul class="drawer-nav-ul">
+  <li>
+    <div class="drawer-menu-title non-accordion">
+      <h5>All sections</h5>
+    </div>
+  </li>
+
+          <li>
+              <div class="drawer-menu-title non-accordion"><a href="/" data-drupal-link-system-path="&lt;front&gt;">Home</a></div>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Newsroom" aria-controls="drawer-menu-child-2" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><span>Newsroom</span></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-2">
+                                    <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Desks</span></li>
+                              <li class="sub-menu-content"><a href="/risk-management" tabindex="-1" data-drupal-link-system-path="node/7956226">Risk management</a></li>
+                              <li class="sub-menu-content"><a href="/markets" tabindex="-1" data-drupal-link-system-path="node/7956228">Markets</a></li>
+                              <li class="sub-menu-content"><a href="/regulation" tabindex="-1" data-drupal-link-system-path="node/7956225">Regulation</a></li>
+                                                              <li class="stacked section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Data analysis</span></li>
+                              <li class="sub-menu-content"><a href="/riskquantum" tabindex="-1" data-drupal-link-system-path="node/7957381">Quantum</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking" tabindex="-1" data-drupal-link-system-path="node/7962097">Benchmarking</a></li>
+                              <li class="sub-menu-content"><a href="/counterparty-radar" tabindex="-1" data-drupal-link-system-path="node/7958535">Counterparty Radar</a></li>
+                                                              <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Hot topics</span></li>
+                              <li class="sub-menu-content"><a href="/topics/artificial-intelligence" tabindex="-1" data-drupal-link-system-path="taxonomy/term/262941">Artificial intelligence</a></li>
+                              <li class="sub-menu-content"><a href="/topics/capital-requirements" tabindex="-1">Capital requirements </a></li>
+                              <li class="sub-menu-content"><a href="/topics/operational-risk" tabindex="-1" data-drupal-link-system-path="taxonomy/term/257361">Operational risk</a></li>
+                              <li class="sub-menu-content"><a href="/topics/clearing" tabindex="-1" data-drupal-link-system-path="taxonomy/term/249391">Clearing</a></li>
+                              <li class="sub-menu-content"><a href="/topics/model-risk" tabindex="-1" data-drupal-link-system-path="taxonomy/term/256261">Model risk</a></li>
+                              <li class="sub-menu-content"><a href="/topics/repo" tabindex="-1" data-drupal-link-system-path="taxonomy/term/258751">Repo</a></li>
+                              <li class="sub-menu-content"><a href="/topics/market-risk" tabindex="-1" data-drupal-link-system-path="taxonomy/term/255841">Market risk</a></li>
+                              <li class="sub-menu-content"><a href="/topics/foreign-exchange-fx" tabindex="-1" data-drupal-link-system-path="taxonomy/term/252606">Foreign exchange</a></li>
+                              <li class="sub-menu-content"><a href="/topics/liquidity" tabindex="-1" data-drupal-link-system-path="taxonomy/term/255356">Liquidity</a></li>
+                              <li class="sub-menu-content"><a href="/topics/us-treasuries" tabindex="-1" data-drupal-link-system-path="taxonomy/term/272400">US treasuries</a></li>
+                                                              <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Special features</span></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/top-10-op-risks" tabindex="-1" data-drupal-link-system-path="node/7962245">Top 10 Op Risks</a></li>
+                              <li class="sub-menu-content"><a href="/quantitative-finance/7962681/quant-finance-master%E2%80%99s-guide-2026" tabindex="-1" data-drupal-link-system-path="node/7962681">Quant Finance Master&#039;s Guide 2026</a></li>
+                              <li class="sub-menu-content"><a href="/talking-heads" tabindex="-1" data-drupal-link-system-path="node/7957766">Talking Heads</a></li>
+                              <li class="sub-menu-content"><a href="/investing/7962891/risknet%E2%80%99s-top-10-investment-risks-for-2026" tabindex="-1" data-drupal-link-system-path="node/7962891">Top 10 Investment Risks 2026</a></li>
+                              <li class="sub-menu-content"><a href="/topics/counterparty-radar-dealer-rankings" tabindex="-1" data-drupal-link-system-path="node/7957160">Dealer Rankings</a></li>
+                                            </ul>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Quant finance" aria-controls="drawer-menu-child-3" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><a href="/quant-finance" data-drupal-link-system-path="node/7963856">Quant finance</a></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-3">
+                                    <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Cutting Edge</span></li>
+                              <li class="sub-menu-content"><a href="/cutting-edge/banking" tabindex="-1" data-drupal-link-system-path="taxonomy/term/262696">Banking papers</a></li>
+                              <li class="sub-menu-content"><a href="/cutting-edge/investments" tabindex="-1" data-drupal-link-system-path="taxonomy/term/262466">Investments papers</a></li>
+                              <li class="sub-menu-content"><a href="/topics/quantcast" tabindex="-1" data-drupal-link-system-path="taxonomy/term/263641">Quantcast</a></li>
+                              <li class="sub-menu-content"><a href="/tomorrows-quants" tabindex="-1" data-drupal-link-system-path="node/7962271">Tomorrow&#039;s quants</a></li>
+                              <li class="sub-menu-content"><a href="/cutting-edge/views" tabindex="-1" data-drupal-link-system-path="taxonomy/term/262456">Views</a></li>
+                                                              <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Journals</span></li>
+                              <li class="sub-menu-content"><a href="/journals" tabindex="-1" data-drupal-link-system-path="journals">All Journals</a></li>
+                              <li class="sub-menu-content"><a href="/journal-of-computational-finance" tabindex="-1" data-drupal-link-system-path="node/3822196">Journal of Computational Finance</a></li>
+                              <li class="sub-menu-content"><a href="/journal-of-credit-risk" tabindex="-1" data-drupal-link-system-path="node/3822201">Journal of Credit Risk</a></li>
+                              <li class="sub-menu-content"><a href="/journal-of-energy-markets" tabindex="-1" data-drupal-link-system-path="node/3822206">Journal of Energy Markets</a></li>
+                              <li class="sub-menu-content"><a href="/journal-of-financial-market-infrastructures" tabindex="-1" data-drupal-link-system-path="node/3822231">Journal of Financial Market Infrastructures</a></li>
+                                                              <li class="visually-hidden section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Journals</span></li>
+                              <li class="sub-menu-content"><a href="/journal-of-investment-strategies" tabindex="-1" data-drupal-link-system-path="node/3822226">Journal of Investment Strategies</a></li>
+                              <li class="sub-menu-content"><a href="/journal-of-operational-risk" tabindex="-1" data-drupal-link-system-path="node/3822211">Journal of Operational Risk</a></li>
+                              <li class="sub-menu-content"><a href="/journal-of-risk" tabindex="-1" data-drupal-link-system-path="node/3822216">Journal of Risk</a></li>
+                              <li class="sub-menu-content"><a href="/journal-of-risk-model-validation" tabindex="-1" data-drupal-link-system-path="node/3822221">Journal of Risk Model Validation</a></li>
+                                            </ul>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Benchmarking" aria-controls="drawer-menu-child-4" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><a href="/benchmarking" data-drupal-link-system-path="node/7962097">Benchmarking</a></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-4">
+                                    <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Benchmark analysis</span></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/enterprise-risk" tabindex="-1" data-drupal-link-system-path="node/7962442">Enterprise risk</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/operational-risk" tabindex="-1" data-drupal-link-system-path="node/7962441">Operational risk</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/xvas" tabindex="-1" data-drupal-link-system-path="node/7962549">XVAs</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/alm" tabindex="-1" data-drupal-link-system-path="node/7962824">ALM</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/climate-risk" tabindex="-1" data-drupal-link-system-path="node/7963108">Climate risk</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/model-risk" tabindex="-1" data-drupal-link-system-path="node/7963806">Model risk</a></li>
+                                                              <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Charts</span></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/enterprise-risk/charts" tabindex="-1" data-drupal-link-system-path="node/7964176">Enterprise risk</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/operational-risk/charts" tabindex="-1" data-drupal-link-system-path="node/7963639">Operational risk</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/xvas/charts" tabindex="-1" data-drupal-link-system-path="node/7962552">XVAs</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/alm/charts" tabindex="-1" data-drupal-link-system-path="node/7962856">ALM</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/climate/charts" tabindex="-1" data-drupal-link-system-path="node/7963005">Climate risk</a></li>
+                              <li class="sub-menu-content"><a href="/benchmarking/model-risk/charts" tabindex="-1" data-drupal-link-system-path="node/7963841">Model risk</a></li>
+                                            </ul>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Data" aria-controls="drawer-menu-child-5" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><span>Data</span></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-5">
+                                    <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Quantum</span></li>
+                              <li class="sub-menu-content"><a href="/riskquantum" tabindex="-1" data-drupal-link-system-path="node/7957381">Quantum analysis</a></li>
+                              <li class="sub-menu-content"><a href="/riskquantum-database?organisation=banks" tabindex="-1" data-drupal-link-query="{&quot;organisation&quot;:&quot;banks&quot;}" data-drupal-link-system-path="node/7959096">Quantum database</a></li>
+                                                              <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Counterparty Radar</span></li>
+                              <li class="sub-menu-content"><a href="/counterparty-radar" tabindex="-1" data-drupal-link-system-path="node/7958535">Counterparty Radar analysis</a></li>
+                              <li class="sub-menu-content"><a href="/crs/credit-default-swap" tabindex="-1" data-drupal-link-system-path="node/7868016">Index CDSs</a></li>
+                              <li class="sub-menu-content"><a href="/crs/credit-default-swap-single" tabindex="-1" data-drupal-link-system-path="node/7868021">Single-name CDSs</a></li>
+                              <li class="sub-menu-content"><a href="/crs/credit-options" tabindex="-1" data-drupal-link-system-path="node/7942131">Credit options</a></li>
+                              <li class="sub-menu-content"><a href="/crs/fx-forwards" tabindex="-1" data-drupal-link-system-path="node/7868011">FX forwards</a></li>
+                              <li class="sub-menu-content"><a href="/crs/fx-options" tabindex="-1" data-drupal-link-system-path="node/7868001">FX options</a></li>
+                                                              <li class="visually-hidden section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Counterparty Radar</span></li>
+                              <li class="sub-menu-content"><a href="/crs/interest-rate-swaps" tabindex="-1" data-drupal-link-system-path="node/7868026">Interest rate swaps</a></li>
+                              <li class="sub-menu-content"><a href="/crs/inflation-swaps" tabindex="-1" data-drupal-link-system-path="node/7868031">Inflation swaps</a></li>
+                              <li class="sub-menu-content"><a href="/crs/swaptions" tabindex="-1" data-drupal-link-system-path="node/7947261">Interest rate swaptions</a></li>
+                              <li class="sub-menu-content"><a href="/crs/equity-index" tabindex="-1" data-drupal-link-system-path="node/7906361">Index options</a></li>
+                              <li class="sub-menu-content"><a href="/crs/etf" tabindex="-1" data-drupal-link-system-path="node/7963271">ETF options</a></li>
+                              <li class="sub-menu-content"><a href="/crs/equity" tabindex="-1" data-drupal-link-system-path="node/7906366">Single-stock options</a></li>
+                              <li class="sub-menu-content"><a href="/crs/repo" tabindex="-1" data-drupal-link-system-path="node/7950401">Repo</a></li>
+                                            </ul>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Insights" aria-controls="drawer-menu-child-6" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><a href="/insights" data-drupal-link-system-path="node/7960722">Insights</a></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-6">
+                                    <li class="sub-menu-content"><a href="/resources" tabindex="-1" data-drupal-link-system-path="node/7960732">Whitepapers</a></li>
+                                                <li class="sub-menu-content"><a href="/advertisement" tabindex="-1" data-drupal-link-system-path="taxonomy/term/119791">Sponsored content</a></li>
+                                                <li class="sub-menu-content"><a href="/webinars" tabindex="-1" data-drupal-link-system-path="webinars">Webinars</a></li>
+                              </ul>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Awards" aria-controls="drawer-menu-child-7" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><a href="/awards" data-drupal-link-system-path="node/7958408">Awards</a></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-7">
+                                    <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Our awards</span></li>
+                              <li class="sub-menu-content"><a href="/risk-awards" tabindex="-1" data-drupal-link-system-path="node/7961447">Risk Awards</a></li>
+                              <li class="sub-menu-content"><a href="/markets-technology-awards" tabindex="-1" data-drupal-link-system-path="node/7961443">Risk Markets Technology Awards</a></li>
+                              <li class="sub-menu-content"><a href="/risk-technology-awards" tabindex="-1" data-drupal-link-system-path="node/7961762">Risk Technology Awards</a></li>
+                              <li class="sub-menu-content"><a href="/risk-asia-awards" tabindex="-1" data-drupal-link-system-path="node/7961448">Risk Asia Awards</a></li>
+                                                              <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Energy awards</span></li>
+                              <li class="sub-menu-content"><a href="https://www.energyrisk.com/energy-risk-awards" target="_blank" tabindex="-1">Energy Risk Awards</a></li>
+                              <li class="sub-menu-content"><a href="https://www.energyrisk.com/software-rankings" target="_blank" tabindex="-1">Energy Risk Software Rankings</a></li>
+                              <li class="sub-menu-content"><a href="https://www.energyrisk.com/commodity-rankings" target="_blank" tabindex="-1">Energy Risk Commodity Rankings</a></li>
+                              <li class="sub-menu-content"><a href="https://www.energyrisk.com/energy-risk-asia-awards" target="_blank" tabindex="-1">Energy Risk Asia Awards</a></li>
+                                            </ul>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Events" aria-controls="drawer-menu-child-8" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><a href="/events" data-drupal-link-system-path="node/7958794">Events</a></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-8">
+                                    <li class="visually-hidden section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Risk events</span></li>
+                              <li class="sub-menu-content"><a href="https://asia.risklive.net/" target="_blank" tabindex="-1">Risk Live Asia</a></li>
+                              <li class="sub-menu-content"><a href="https://europe.risklive.net/" target="_blank" tabindex="-1">Risk Live Europe</a></li>
+                              <li class="sub-menu-content"><a href="https://northamerica.risklive.net/" target="_blank" tabindex="-1">Risk Live North America</a></li>
+                              <li class="sub-menu-content"><a href="/events" tabindex="-1" data-drupal-link-system-path="node/7958794">All events</a></li>
+                                                              <li class="visually-hidden section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Event information</span></li>
+                              <li class="sub-menu-content"><a href="https://leaders.risklive.net/" target="_blank" tabindex="-1">Leaders&#039; Network</a></li>
+                              <li class="sub-menu-content"><a href="/commercial" tabindex="-1" data-drupal-link-system-path="node/7962056">Sponsorship opportunities</a></li>
+                              <li class="sub-menu-content"><a href="/events" tabindex="-1" data-drupal-link-system-path="node/7958794">Events calendar</a></li>
+                                            </ul>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="Learning" aria-controls="drawer-menu-child-9" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><a href="/learning" data-drupal-link-system-path="node/7963427">Learning</a></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-9">
+                                    <li class="sub-menu-content"><a href="/learning/risk-training-courses" tabindex="-1" data-drupal-link-system-path="node/7963469">Training courses</a></li>
+                                                <li class="sub-menu-content"><a href="/learning/online-risk-training" tabindex="-1" data-drupal-link-system-path="node/7963474">E-learning courses</a></li>
+                                                <li class="sub-menu-content"><a href="/learning/custom-risk-training" tabindex="-1" data-drupal-link-system-path="node/7963470">Customised training</a></li>
+                                                <li class="sub-menu-content"><a href="/books" tabindex="-1" data-drupal-link-system-path="books">Risk Books</a></li>
+                              </ul>
+          </li>
+          <li>
+              <div class="drawer-menu-title non-accordion"><a href="/buyers-guide" data-drupal-link-system-path="node/7965296">Buyer&#039;s Guide</a></div>
+          </li>
+          <li>
+              <button class="sprite down drawer-menu-accordion" type="button" aria-label="More" aria-controls="drawer-menu-child-11" aria-expanded="false"></button>
+        <div class="drawer-menu-title"><span>More</span></div>
+
+        <ul class="drawer-nav-content" aria-hidden="true" id="drawer-menu-child-11">
+                                    <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Find out more</span></li>
+                              <li class="sub-menu-content"><a href="/subscriptions/about" tabindex="-1" data-drupal-link-system-path="node/7961887">About us</a></li>
+                              <li class="sub-menu-content"><a href="/static/editorial-commitment" tabindex="-1" data-drupal-link-system-path="node/7959579">Editorial pledge</a></li>
+                              <li class="sub-menu-content"><a href="/static/contacts" tabindex="-1" data-drupal-link-system-path="node/1496622">Contact us</a></li>
+                              <li class="sub-menu-content"><a href="/commercial" tabindex="-1" data-drupal-link-system-path="node/7962056">Partnership opportunities</a></li>
+                                                              <li class="section-subheading sub-menu-content"><span class="section-subheading" tabindex="-1">Connect with us</span></li>
+                              <li class="sub-menu-content"><a href="/newsletters" tabindex="-1" data-drupal-link-system-path="d0df9e441519db48b1706cbc822a77b57cfedd88">Newsletters</a></li>
+                              <li class="sub-menu-content"><a href="/following" tabindex="-1" data-drupal-link-system-path="following">Follow topics</a></li>
+                              <li class="sub-menu-content"><a href="/apps" tabindex="-1" data-drupal-link-system-path="node/7961900">Risk.net app</a></li>
+                                            </ul>
+          </li>
+  </ul>
+
+<section class="menu-sidebar-inner">
+  
+
+              <ul class="sidebar-list">
+              <li class="section-subheading">
+        <a href="" class="section-subheading">Access and account options</a>
+              </li>
+          <li id="login_drawer">
+        <a href="/user/login" data-drupal-link-system-path="user/login">Sign in</a>
+              </li>
+          <li id="newsletters_drawer">
+        <a href="/newsletters" data-drupal-link-system-path="d0df9e441519db48b1706cbc822a77b57cfedd88">Newsletters</a>
+              </li>
+          <li id="trialLink_drawer">
+        <a href="/form/membership">Register</a>
+              </li>
+          <li id="subscribeLink_drawer">
+        <a href="/subscriptions/subscribe" target="_blank" data-drupal-link-system-path="node/7961888">Subscriptions</a>
+              </li>
+          <li id="licenseFinder">
+        <a href="/license-finder" data-drupal-link-system-path="node/7954764">Corporate license finder</a>
+              </li>
+          <li id="apps_drawer">
+        <a href="https://subscriptions.risk.net/apps" target="_blank">Apps</a>
+              </li>
+          <li id="helpcentre_drawer">
+        <a href="https://subscriptions.risk.net/help-centre" target="_blank">Help centre</a>
+              </li>
+        </ul>
+  
+
+</section>
+
+    <span class="screen-reader-text" tabindex="0">End of drawer navigation content</span>
+  </div>
+</nav>
+<!-- navigation drawer end -->
+
+  <header role="banner" class="main-head">
+    <div class="main-head-content content-width">
+              <div class="main-header-block-a"><div class="main-menu-holder">
+  <div class="main-top-title menu">
+    <button class="nav-toggle" aria-controls="navigation-drawer" aria-expanded="false">
+      <span aria-hidden="true"></span>
+      <span class="visually-hidden">Open navigation menu</span>
+    </button>
+  </div>
+</div>
+  <div class="search-1 header-search-holder blur">
+    <button class="header-search-button" id="search-popup" aria-haspopup="dialog" aria-expanded="false">
+      <span class="visually-hidden">Search</span>
+    </button>
+  </div>
+
+</div>
+            <div class="site-header">
+<div class="site-logo-holder" itemtype="//schema.org/Organization">
+  <div itemprop="name" class="screen-reader-text">Risk.net</div>
+  <a class="site-logo" title="Return to homepage" href="https://www.risk.net/">
+    <img class="sprite" alt="Risk.net" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">
+  </a>
+      <ul class="site-strapline">
+              <li>Risk management</li>
+              <li>Markets</li>
+              <li>Regulation</li>
+          </ul>
+  </div>
+
+</div>
+            <div class="main-header-block-b">
+
+<ul class="main-top-content main-top-menu">
+              <li  class="main-top-title main-top-user my-edition" id="edition">
+                      <a href="/" data-drupal-link-system-path="<front>" aria-expanded="false">English</a>
+
+          
+                    <div class="header-tools-content" aria-hidden="true">
+    <ul class="user-menu">
+              <li>
+          <a href="/ja"
+             title="日本語"
+             class="menu-link-content7b34f98d-7344-4dc5-a86f-2d340f863f59-edition-link">
+            日本語
+          </a>
+        </li>
+          </ul>
+  </div>
+
+  
+    
+    </li>
+              <li  class="main-top-title main-top-newsletters">
+                    <a href="/newsletters?tc=top-right-button" class="btn" data-drupal-link-query="{&quot;tc&quot;:&quot;top-right-button&quot;}" data-drupal-link-system-path="d0df9e441519db48b1706cbc822a77b57cfedd88">Newsletters</a>
+          
+              
+    
+    </li>
+              <li  class="main-top-title main-top-register" id="subscribe">
+                    <a href="/subscriptions/subscribe" data-drupal-link-system-path="node/7961888">Subscribe</a>
+          
+              
+    
+    </li>
+              <li  class="main-top-title main-top-login" id="login">
+                    <a href="/user/login" rel="nofollow" data-drupal-link-system-path="user/login">Sign in</a>
+          
+              
+    
+    </li>
+              <li  class="main-top-title main-top-user" id="account">
+                    <a href="/" data-drupal-link-system-path="&lt;front&gt;">My account</a>
+          
+                    <div class="header-tools-content" aria-hidden="true">
+    <ul class="user-menu">
+              <li>
+          <a href="/newsletters" title="Newsletters" class="newsletters-user-link">Newsletters</a>
+        </li>
+              <li>
+          <a href="/apps" title="Apps" class="apps-user-link">Apps</a>
+        </li>
+              <li>
+          <a href="https://subscriptions.risk.net/help-centre" title="Help Centre" class="contact-user-link">Help Centre</a>
+        </li>
+          </ul>
+  </div>
+
+  
+    
+    </li>
+              <li  class="main-top-title main-top-user main-top-institution" id="login_ip">
+                    <a href="/" data-drupal-link-system-path="&lt;front&gt;">Welcome</a>
+          
+                    <div class="header-tools-content institutional">
+    <div class="corporate-menu-information">
+      	<p class="corporate-menu-information-introduction">You are currently accessing Risk.net via your Enterprise account.</p>
+									<p>If you already have an account please use the link below to <a href="/user/login" title="Sign in">sign in</a>.</p>
+									<p>If you have any problems with your access or would like to request an individual access account please contact our customer service team.</p>
+									<p>Phone: <a href="tel:+44(0)8702408859">1+44 (0)870 240 8859</a></p>
+									<p>Email: <a href="mailto:csqueries@infopro-digital.com">csqueries@infopro-digital.com</a></p>
+    </div>
+    <ul class="user-menu">
+      <li>
+        <a href="/user/login" title="Sign in" class="sign-in-user-link" data-drupal-link-system-path="user/login">Sign in</a>
+      </li>
+    </ul>
+  </div>
+
+  
+    
+    </li>
+              <li  class="main-top-title main-top-user main-top-openathens" id="login_oa">
+                    <a href="/" data-drupal-link-system-path="&lt;front&gt;">Welcome</a>
+          
+                    <div class="header-tools-content openathens">
+    <div class="oa-menu-information">
+      <p class="corporate-menu-information-introduction">You are currently accessing Risk.net via your institutional login.</p>
+<p>If you already have an account please use the link below to <a href="https://www.risk.net/userlogin" title="&quot;Sign">sign in</a>.</p>
+<p>If you have any problems with your access, contact our customer services team.</p>
+<p>Phone: <a href="tel:+44 20 7316 9685">+44 20 7316 9685</a></p>
+<p>Email: <a href="mailto:csqueries@infopro-digital.com">csqueries@infopro-digital.com</a></p>
+    </div>
+    <ul class="user-menu">
+      <li>
+        <a href="/user/login" title="Sign in" class="sign-in-user-link" data-drupal-link-system-path="user/login">Sign in</a>
+      </li>
+    </ul>
+  </div>
+
+  
+    
+    </li>
+  </ul>
+
+
+
+
+
+
+
+
+
+
+
+
+</div>
+    </div>
+      </header>
+      <nav class="nav mega-variant">
+      
+<div class="holder">
+  <header role="banner" class="mobile-main-header-holder">
+    <div class="mobile-main-header menu">
+      <button class="nav-toggle" aria-controls="navigation-drawer" aria-expanded="false">
+        <span aria-hidden="true"></span>
+        <span class="visually-hidden">Open navigation menu</span>
+      </button>
+    </div>
+    <div class="mobile-main-header mobile-branding">
+              <a href="https://www.risk.net/" class="mobile-branding-link" alt="Risk.net"></a>
+          </div>
+    <div class="mobile-main-header login">
+      <button class="clicker4" type="button" aria-label="Login" title="Login"></button>
+    </div>
+  </header>
+  <nav class="primary-nav nav-colour01 init" role="navigation" aria-label="Primary navigation">
+    <div class="nav-branding"></div>
+    
+<!-- main-menu start-->
+<ul class="main-menu main-top-content content-width">
+      <li class="menu-title search-menu">
+      <ul class="menu-content search-panel-content" aria-hidden="true">
+        <li>
+          <div class="main-sub-menu content-width panel-search">
+            <button type="button" class="close-search-panel" aria-label="Close search"></button>
+            <form class="im-search-header-form main-search-form" data-drupal-selector="im-search-header-form" novalidate="novalidate" action="/search/articles" method="get" id="im-search-header-form" accept-charset="UTF-8">
+  <input class="loop button js-form-submit form-submit" aria-label="Search" data-drupal-selector="edit-search-loop" type="submit" id="edit-search-loop" value="" />
+<span class="loading show" role="status" aria-live="polite" aria-hidden="true"><span class="visually-hidden">Searching</span></span><span id="search-panel-input" class="search-icon">  <label for="edit-query" class="visually-hidden">Search the site</label>
+<input placeholder="What are you searching for?" class="search-head-input form-search" autocomplete="off" data-drupal-selector="edit-query" type="search" id="edit-query" name="query" value="" size="60" maxlength="128" />
+
+</span><span class="visually-hidden"><input tabindex="-1" aria-hidden="true" data-drupal-selector="edit-header-search" type="text" id="edit-header-search" name="header_search" value="true" size="60" maxlength="128" class="form-text" />
+
+</span><input class="search-submit button js-form-submit form-submit" data-drupal-selector="edit-search-submit" type="submit" id="edit-search-submit" value="Search" />
+<span class="search-submit-loading show"></span>
+</form>
+
+          </div>
+          <div class="section group content">
+            <div class="col span_3_of_5 menu-contents search-panel-sections hide-element" id="search-panel-sections">
+              <div id="sections-content-holder">
+                <div class="search-panel-subheading">Latest articles</div>
+                <div id="sections-content"></div>
+              </div>
+            </div>
+            <div class="col span_2_of_5 menu-contents search-panel-topics hide-element" id="search-panel-topics">
+              <div id="topics-content-holder">
+                <div class="search-panel-subheading">Topics</div>
+              </div>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </li>
+  
+              <li class="home menu-title">
+              <a href="/" data-drupal-link-system-path="&lt;front&gt;">Home</a>
+      
+          </li>
+              <li class="menu-title has-mega">
+              <span>Newsroom</span>
+      
+              <button type="button" id="newsroom-2-trigger" class="mega-toggle" aria-expanded="false" aria-controls="newsroom-2-panel" aria-label="Open Newsroom submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Newsroom">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Newsroom</span>
+              
+          </div>
+                                                                                                                                                                                                                              
+          <div class="mega-cols">
+                                        <div class="mega-col" role="group" aria-labelledby="newsroom-2-col-1-label" tabindex="0">
+                                                    <span class="mega-col-title" id="newsroom-2-col-1-label">Desks</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/risk-management" data-drupal-link-system-path="node/7956226">Risk management</a></li>
+                                          <li><a href="/markets" data-drupal-link-system-path="node/7956228">Markets</a></li>
+                                          <li><a href="/regulation" data-drupal-link-system-path="node/7956225">Regulation</a></li>
+                                      </ul>
+                                                    <span class="stacked mega-col-title" id="newsroom-2-col-1-2-label">Data analysis</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/riskquantum" data-drupal-link-system-path="node/7957381">Quantum</a></li>
+                                          <li><a href="/benchmarking" data-drupal-link-system-path="node/7962097">Benchmarking</a></li>
+                                          <li><a href="/counterparty-radar" data-drupal-link-system-path="node/7958535">Counterparty Radar</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="newsroom-2-col-2-label" tabindex="0">
+                                                    <span class="mega-col-title" id="newsroom-2-col-2-label">Hot topics</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/topics/artificial-intelligence" data-drupal-link-system-path="taxonomy/term/262941">Artificial intelligence</a></li>
+                                          <li><a href="/topics/capital-requirements">Capital requirements </a></li>
+                                          <li><a href="/topics/operational-risk" data-drupal-link-system-path="taxonomy/term/257361">Operational risk</a></li>
+                                          <li><a href="/topics/clearing" data-drupal-link-system-path="taxonomy/term/249391">Clearing</a></li>
+                                          <li><a href="/topics/model-risk" data-drupal-link-system-path="taxonomy/term/256261">Model risk</a></li>
+                                          <li><a href="/topics/repo" data-drupal-link-system-path="taxonomy/term/258751">Repo</a></li>
+                                          <li><a href="/topics/market-risk" data-drupal-link-system-path="taxonomy/term/255841">Market risk</a></li>
+                                          <li><a href="/topics/foreign-exchange-fx" data-drupal-link-system-path="taxonomy/term/252606">Foreign exchange</a></li>
+                                          <li><a href="/topics/liquidity" data-drupal-link-system-path="taxonomy/term/255356">Liquidity</a></li>
+                                          <li><a href="/topics/us-treasuries" data-drupal-link-system-path="taxonomy/term/272400">US treasuries</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="newsroom-2-col-3-label" tabindex="0">
+                                                    <span class="mega-col-title" id="newsroom-2-col-3-label">Special features</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/benchmarking/top-10-op-risks" data-drupal-link-system-path="node/7962245">Top 10 Op Risks</a></li>
+                                          <li><a href="/quantitative-finance/7962681/quant-finance-master%E2%80%99s-guide-2026" data-drupal-link-system-path="node/7962681">Quant Finance Master&#039;s Guide 2026</a></li>
+                                          <li><a href="/talking-heads" data-drupal-link-system-path="node/7957766">Talking Heads</a></li>
+                                          <li><a href="/investing/7962891/risknet%E2%80%99s-top-10-investment-risks-for-2026" data-drupal-link-system-path="node/7962891">Top 10 Investment Risks 2026</a></li>
+                                          <li><a href="/topics/counterparty-radar-dealer-rankings" data-drupal-link-system-path="node/7957160">Dealer Rankings</a></li>
+                                      </ul>
+                              </div>
+            
+                                  </div>
+        </template>
+          </li>
+              <li class="menu-title has-mega">
+              <a href="/quant-finance" data-drupal-link-system-path="node/7963856">Quant finance</a>
+      
+              <button type="button" id="quant-finance-3-trigger" class="mega-toggle" aria-expanded="false" aria-controls="quant-finance-3-panel" aria-label="Open Quant finance submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Quant finance">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Quant finance</span>
+              
+          </div>
+                                                                                                                                                                              
+          <div class="mega-cols">
+                                        <div class="mega-col" role="group" aria-labelledby="quant-finance-3-col-1-label" tabindex="0">
+                                                    <span class="mega-col-title" id="quant-finance-3-col-1-label">Cutting Edge</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/cutting-edge/banking" data-drupal-link-system-path="taxonomy/term/262696">Banking papers</a></li>
+                                          <li><a href="/cutting-edge/investments" data-drupal-link-system-path="taxonomy/term/262466">Investments papers</a></li>
+                                          <li><a href="/topics/quantcast" data-drupal-link-system-path="taxonomy/term/263641">Quantcast</a></li>
+                                          <li><a href="/tomorrows-quants" data-drupal-link-system-path="node/7962271">Tomorrow&#039;s quants</a></li>
+                                          <li><a href="/cutting-edge/views" data-drupal-link-system-path="taxonomy/term/262456">Views</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="quant-finance-3-col-2-label" tabindex="0">
+                                                    <span class="mega-col-title" id="quant-finance-3-col-2-label">Journals</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/journals" data-drupal-link-system-path="journals">All Journals</a></li>
+                                          <li><a href="/journal-of-computational-finance" data-drupal-link-system-path="node/3822196">Journal of Computational Finance</a></li>
+                                          <li><a href="/journal-of-credit-risk" data-drupal-link-system-path="node/3822201">Journal of Credit Risk</a></li>
+                                          <li><a href="/journal-of-energy-markets" data-drupal-link-system-path="node/3822206">Journal of Energy Markets</a></li>
+                                          <li><a href="/journal-of-financial-market-infrastructures" data-drupal-link-system-path="node/3822231">Journal of Financial Market Infrastructures</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="quant-finance-3-col-3-label" tabindex="0">
+                                                    <span class="visually-hidden mega-col-title" id="quant-finance-3-col-3-label">Journals</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/journal-of-investment-strategies" data-drupal-link-system-path="node/3822226">Journal of Investment Strategies</a></li>
+                                          <li><a href="/journal-of-operational-risk" data-drupal-link-system-path="node/3822211">Journal of Operational Risk</a></li>
+                                          <li><a href="/journal-of-risk" data-drupal-link-system-path="node/3822216">Journal of Risk</a></li>
+                                          <li><a href="/journal-of-risk-model-validation" data-drupal-link-system-path="node/3822221">Journal of Risk Model Validation</a></li>
+                                      </ul>
+                              </div>
+            
+                                  </div>
+        </template>
+          </li>
+              <li class="menu-title has-mega">
+              <a href="/benchmarking" data-drupal-link-system-path="node/7962097">Benchmarking</a>
+      
+              <button type="button" id="benchmarking-4-trigger" class="mega-toggle" aria-expanded="false" aria-controls="benchmarking-4-panel" aria-label="Open Benchmarking submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Benchmarking">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Benchmarking</span>
+              
+          </div>
+                                                                                                                              
+          <div class="mega-cols">
+                                        <div class="mega-col" role="group" aria-labelledby="benchmarking-4-col-1-label" tabindex="0">
+                                                    <span class="mega-col-title" id="benchmarking-4-col-1-label">Benchmark analysis</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/benchmarking/enterprise-risk" data-drupal-link-system-path="node/7962442">Enterprise risk</a></li>
+                                          <li><a href="/benchmarking/operational-risk" data-drupal-link-system-path="node/7962441">Operational risk</a></li>
+                                          <li><a href="/benchmarking/xvas" data-drupal-link-system-path="node/7962549">XVAs</a></li>
+                                          <li><a href="/benchmarking/alm" data-drupal-link-system-path="node/7962824">ALM</a></li>
+                                          <li><a href="/benchmarking/climate-risk" data-drupal-link-system-path="node/7963108">Climate risk</a></li>
+                                          <li><a href="/benchmarking/model-risk" data-drupal-link-system-path="node/7963806">Model risk</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="benchmarking-4-col-2-label" tabindex="0">
+                                                    <span class="mega-col-title" id="benchmarking-4-col-2-label">Charts</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/benchmarking/enterprise-risk/charts" data-drupal-link-system-path="node/7964176">Enterprise risk</a></li>
+                                          <li><a href="/benchmarking/operational-risk/charts" data-drupal-link-system-path="node/7963639">Operational risk</a></li>
+                                          <li><a href="/benchmarking/xvas/charts" data-drupal-link-system-path="node/7962552">XVAs</a></li>
+                                          <li><a href="/benchmarking/alm/charts" data-drupal-link-system-path="node/7962856">ALM</a></li>
+                                          <li><a href="/benchmarking/climate/charts" data-drupal-link-system-path="node/7963005">Climate risk</a></li>
+                                          <li><a href="/benchmarking/model-risk/charts" data-drupal-link-system-path="node/7963841">Model risk</a></li>
+                                      </ul>
+                              </div>
+            
+                                  </div>
+        </template>
+          </li>
+              <li class="menu-title has-mega">
+              <span>Data</span>
+      
+              <button type="button" id="data-5-trigger" class="mega-toggle" aria-expanded="false" aria-controls="data-5-panel" aria-label="Open Data submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Data">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Data</span>
+              
+          </div>
+                                                                                                                                                                              
+          <div class="mega-cols">
+                                        <div class="mega-col" role="group" aria-labelledby="data-5-col-1-label" tabindex="0">
+                                                    <span class="mega-col-title" id="data-5-col-1-label">Quantum</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/riskquantum" data-drupal-link-system-path="node/7957381">Quantum analysis</a></li>
+                                          <li><a href="/riskquantum-database?organisation=banks" data-drupal-link-query="{&quot;organisation&quot;:&quot;banks&quot;}" data-drupal-link-system-path="node/7959096">Quantum database</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="data-5-col-2-label" tabindex="0">
+                                                    <span class="mega-col-title" id="data-5-col-2-label">Counterparty Radar</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/counterparty-radar" data-drupal-link-system-path="node/7958535">Counterparty Radar analysis</a></li>
+                                          <li><a href="/crs/credit-default-swap" data-drupal-link-system-path="node/7868016">Index CDSs</a></li>
+                                          <li><a href="/crs/credit-default-swap-single" data-drupal-link-system-path="node/7868021">Single-name CDSs</a></li>
+                                          <li><a href="/crs/credit-options" data-drupal-link-system-path="node/7942131">Credit options</a></li>
+                                          <li><a href="/crs/fx-forwards" data-drupal-link-system-path="node/7868011">FX forwards</a></li>
+                                          <li><a href="/crs/fx-options" data-drupal-link-system-path="node/7868001">FX options</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="data-5-col-3-label" tabindex="0">
+                                                    <span class="visually-hidden mega-col-title" id="data-5-col-3-label">Counterparty Radar</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/crs/interest-rate-swaps" data-drupal-link-system-path="node/7868026">Interest rate swaps</a></li>
+                                          <li><a href="/crs/inflation-swaps" data-drupal-link-system-path="node/7868031">Inflation swaps</a></li>
+                                          <li><a href="/crs/swaptions" data-drupal-link-system-path="node/7947261">Interest rate swaptions</a></li>
+                                          <li><a href="/crs/equity-index" data-drupal-link-system-path="node/7906361">Index options</a></li>
+                                          <li><a href="/crs/etf" data-drupal-link-system-path="node/7963271">ETF options</a></li>
+                                          <li><a href="/crs/equity" data-drupal-link-system-path="node/7906366">Single-stock options</a></li>
+                                          <li><a href="/crs/repo" data-drupal-link-system-path="node/7950401">Repo</a></li>
+                                      </ul>
+                              </div>
+            
+                                  </div>
+        </template>
+          </li>
+              <li class="menu-title has-mega">
+              <a href="/insights" data-drupal-link-system-path="node/7960722">Insights</a>
+      
+              <button type="button" id="insights-6-trigger" class="mega-toggle" aria-expanded="false" aria-controls="insights-6-panel" aria-label="Open Insights submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Insights">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Insights</span>
+              
+          </div>
+                              
+          <div class="mega-cols">
+            
+                                      <div class="mega-col" role="group" aria-labelledby="insights-6-col-label" tabindex="0">
+                <span id="insights-6-col-label" class="mega-col-title"></span>
+                <ul class="mega-links">
+                                      <li><a href="/resources" data-drupal-link-system-path="node/7960732">Whitepapers</a></li>
+                                      <li><a href="/advertisement" data-drupal-link-system-path="taxonomy/term/119791">Sponsored content</a></li>
+                                      <li><a href="/webinars" data-drupal-link-system-path="webinars">Webinars</a></li>
+                                  </ul>
+              </div>
+                      </div>
+        </template>
+          </li>
+              <li class="menu-title has-mega">
+              <a href="/awards" data-drupal-link-system-path="node/7958408">Awards</a>
+      
+              <button type="button" id="awards-7-trigger" class="mega-toggle" aria-expanded="false" aria-controls="awards-7-panel" aria-label="Open Awards submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Awards">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Awards</span>
+              
+          </div>
+                                                                                                                              
+          <div class="mega-cols">
+                                        <div class="mega-col" role="group" aria-labelledby="awards-7-col-1-label" tabindex="0">
+                                                    <span class="mega-col-title" id="awards-7-col-1-label">Our awards</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/risk-awards" data-drupal-link-system-path="node/7961447">Risk Awards</a></li>
+                                          <li><a href="/markets-technology-awards" data-drupal-link-system-path="node/7961443">Risk Markets Technology Awards</a></li>
+                                          <li><a href="/risk-technology-awards" data-drupal-link-system-path="node/7961762">Risk Technology Awards</a></li>
+                                          <li><a href="/risk-asia-awards" data-drupal-link-system-path="node/7961448">Risk Asia Awards</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="awards-7-col-2-label" tabindex="0">
+                                                    <span class="mega-col-title" id="awards-7-col-2-label">Energy awards</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="https://www.energyrisk.com/energy-risk-awards" target="_blank">Energy Risk Awards</a></li>
+                                          <li><a href="https://www.energyrisk.com/software-rankings" target="_blank">Energy Risk Software Rankings</a></li>
+                                          <li><a href="https://www.energyrisk.com/commodity-rankings" target="_blank">Energy Risk Commodity Rankings</a></li>
+                                          <li><a href="https://www.energyrisk.com/energy-risk-asia-awards" target="_blank">Energy Risk Asia Awards</a></li>
+                                      </ul>
+                              </div>
+            
+                                  </div>
+        </template>
+          </li>
+              <li class="menu-title has-mega">
+              <a href="/events" data-drupal-link-system-path="node/7958794">Events</a>
+      
+              <button type="button" id="events-8-trigger" class="mega-toggle" aria-expanded="false" aria-controls="events-8-panel" aria-label="Open Events submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Events">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Events</span>
+              
+          </div>
+                                                                                                                              
+          <div class="mega-cols">
+                                        <div class="mega-col" role="group" aria-labelledby="events-8-col-1-label" tabindex="0">
+                                                    <span class="visually-hidden mega-col-title" id="events-8-col-1-label">Risk events</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="https://asia.risklive.net/" target="_blank">Risk Live Asia</a></li>
+                                          <li><a href="https://europe.risklive.net/" target="_blank">Risk Live Europe</a></li>
+                                          <li><a href="https://northamerica.risklive.net/" target="_blank">Risk Live North America</a></li>
+                                          <li><a href="/events" data-drupal-link-system-path="node/7958794">All events</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="events-8-col-2-label" tabindex="0">
+                                                    <span class="visually-hidden mega-col-title" id="events-8-col-2-label">Event information</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="https://leaders.risklive.net/" target="_blank">Leaders&#039; Network</a></li>
+                                          <li><a href="/commercial" data-drupal-link-system-path="node/7962056">Sponsorship opportunities</a></li>
+                                          <li><a href="/events" data-drupal-link-system-path="node/7958794">Events calendar</a></li>
+                                      </ul>
+                              </div>
+            
+                                  </div>
+        </template>
+          </li>
+              <li class="menu-title has-mega">
+              <a href="/learning" data-drupal-link-system-path="node/7963427">Learning</a>
+      
+              <button type="button" id="learning-9-trigger" class="mega-toggle" aria-expanded="false" aria-controls="learning-9-panel" aria-label="Open Learning submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="Learning">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">Learning</span>
+              
+          </div>
+                              
+          <div class="mega-cols">
+            
+                                      <div class="mega-col" role="group" aria-labelledby="learning-9-col-label" tabindex="0">
+                <span id="learning-9-col-label" class="mega-col-title"></span>
+                <ul class="mega-links">
+                                      <li><a href="/learning/risk-training-courses" data-drupal-link-system-path="node/7963469">Training courses</a></li>
+                                      <li><a href="/learning/online-risk-training" data-drupal-link-system-path="node/7963474">E-learning courses</a></li>
+                                      <li><a href="/learning/custom-risk-training" data-drupal-link-system-path="node/7963470">Customised training</a></li>
+                                      <li><a href="/books" data-drupal-link-system-path="books">Risk Books</a></li>
+                                  </ul>
+              </div>
+                      </div>
+        </template>
+          </li>
+              <li class="menu-title">
+              <a href="/buyers-guide" data-drupal-link-system-path="node/7965296">Buyer&#039;s Guide</a>
+      
+          </li>
+              <li class="menu-title has-mega">
+              <span>More</span>
+      
+              <button type="button" id="more-11-trigger" class="mega-toggle" aria-expanded="false" aria-controls="more-11-panel" aria-label="Open More submenu"><span class="mega-chevron" aria-hidden="true"></span></button>
+        <template class="mega-source" data-label="More">
+          <div class="mega-head">
+            <span class="mega-title visually-hidden">More</span>
+              
+          </div>
+                                                                                                                              
+          <div class="mega-cols">
+                                        <div class="mega-col" role="group" aria-labelledby="more-11-col-1-label" tabindex="0">
+                                                    <span class="mega-col-title" id="more-11-col-1-label">Find out more</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/subscriptions/about" data-drupal-link-system-path="node/7961887">About us</a></li>
+                                          <li><a href="/static/editorial-commitment" data-drupal-link-system-path="node/7959579">Editorial pledge</a></li>
+                                          <li><a href="/static/contacts" data-drupal-link-system-path="node/1496622">Contact us</a></li>
+                                          <li><a href="/commercial" data-drupal-link-system-path="node/7962056">Partnership opportunities</a></li>
+                                      </ul>
+                              </div>
+                                        <div class="mega-col" role="group" aria-labelledby="more-11-col-2-label" tabindex="0">
+                                                    <span class="mega-col-title" id="more-11-col-2-label">Connect with us</span>
+                    
+                  <ul class="mega-links">
+                                          <li><a href="/newsletters" data-drupal-link-system-path="d0df9e441519db48b1706cbc822a77b57cfedd88">Newsletters</a></li>
+                                          <li><a href="/following" data-drupal-link-system-path="following">Follow topics</a></li>
+                                          <li><a href="/apps" data-drupal-link-system-path="node/7961900">Risk.net app</a></li>
+                                      </ul>
+                              </div>
+            
+                                  </div>
+        </template>
+          </li>
+  
+  <li class="menu-title main-nav-more">
+    <button id="main-nav-toggle-menu" type="button" aria-haspopup="true" aria-expanded="false">
+      <span aria-hidden="true"></span>
+      <span class="nav-toggle-text">More</span>
+      <span class="nav-toggle-text active">Less</span>
+    </button>
+    <div class="main-nav-overflow-holder">
+      <ul id="main-nav-overflow" class="menu-content" aria-label="More sections" aria-hidden="true"></ul>
+    </div>
+  </li>
+</ul>
+<!-- main-menu end-->
+
+<div class="menu-content mega" id="mega-shared-panel" role="region" hidden>
+  <div class="mega-inner content-width"></div>
+</div>
+
+
+      </nav>
+</div>
+
+
+    </nav>
+  
+  <aside class="message">
+    <div id="rdm-message-content"></div>
+  </aside>
+
+  <div class="wallpaper-wrapper">
+    <div class="wallpaper-left" id="rdm-wallpaper-left"></div>
+    <div class="wallpaper-right" id="rdm-wallpaper-right"></div>
+
+    <aside class="content">
+    <div class="content-inner content-full-width">
+      <div class="main-content">
+        <div id="rdm-below-header" class="ad-slot-full"></div>
+      </div>
+    </div>
+    </aside>
+
+    <aside class="content">
+      <div class="content-inner content-full-width">
+        <div class="main-content">
+          <div id="rdm-above-page-content" class="ad-slot-full"></div>
+        </div>
+      </div>
+    </aside>
+    <div id="main-content">
+  <div data-drupal-messages-fallback class="hidden"></div>
+    <div class="block-region-main">
+
+<div class="page-content">
+  <!-- Journal header: start -->
+  <div class="content">
+    <div class="content-inner content-full-width">
+      <section class="journal-header">
+  
+  <h1><a href="/journal-of-risk" title="Journal of Risk">Journal of Risk</a></h1>
+  
+      <div class="journal-issn-links">
+      <p><strong>ISSN:</strong></p>
+  
+  
+      <p class="journal-issn-online">1755-2842 (online)</p>
+  
+      </div>
+        <div class="journal-issn-links">
+      <p class="journal-chief-editor"><strong>Editor-in-chief:</strong> Farid AitSahlia</p>
+    </div>
+        <div class="journal-issn-links">
+      <p class="journal-impact-rating"><strong>Impact Factor:</strong> 0.5</p>
+    </div>
+        <div class="journal-issn-links">
+      <p class="journal-impact-rating"><strong>First Published: </strong>September 1998</p>
+    </div>
+  </section>
+
+    </div>
+  </div>
+  <!-- Journal header: end -->
+
+  <header class="article-header">
+    <div class="content">
+      <div class="content-inner">
+        <div class="main-content">
+          <div class="section group">
+            <div class="col span_1_of_5">
+              <!-- Print logo: start -->
+                <!-- Need to decide what to do with this - logo added for printing only - source path needs to be changed per site -->
+  <img class="print-branding" src="https://www.risk.net/sites/default/files/styles/print_logo/public/2018-09/print-logo.png?itok=1TpHrpuP" alt="Risk.net">
+              <!-- Print logo: end -->
+              <!-- Issue detail: start -->
+                <nav>
+    <ul class="meta-taxonomy-list breadcrumb">
+              <li class="meta-issue">
+      <a class="journal-issue-link" href="/journal-of-risk/volume-2-number-3-spring-2000">Volume 2, Number 3 (Spring 2000)</a>
+    </li>
+  
+
+              <li class="meta-pages">
+          <p class="meta-header">Pages: </p>
+          <p>21-41</p>
+        </li>
+      
+              <li class="meta-reference">
+          <p class="meta-header">DOI: </p>
+          <p><a href="//doi.org/10.21314/JOR.2000.038">10.21314/JOR.2000.038</a></p>
+        </li>
+      
+              <li class="meta-publish-date">
+          <p class="meta-header">First published: </p>  <time datetime="2000-04-01" itemprop="datePublished">01 April 2000</time>
+</li>
+          </ul>
+  </nav>
+
+              <!-- Issue detail: end -->
+            </div>
+            <div class="col span_4_of_5">
+              <h1 itemprop="name" class="article-title">
+                Optimization of conditional value-at-risk
+              </h1>
+              <!-- Author labels: start --><h2 class="article-sub-title">
+                <p>
+                      R. Tyrrell Rockafellar and Stanislav Uryasev
+    
+
+                </p>
+              </h2>
+              <!-- Author labels: end -->
+            </div>
+          </div>
+        </div><!--  end main-content -->
+      </div><!-- content-inner end  -->
+    </div><!-- content end -->
+  </header>
+  <div class="content">
+    <main class="content-inner" role="main">
+      <div class="main-content">
+        <article class="section group article">
+          <div class="col span_1_of_5"></div>
+          <div class="col span_4_of_5 article-col">
+            <div class="article-meta-container group">
+              <div class="tools-meta-outer">
+                
+<ul class="tools-container">
+            <li>
+        <div title="Facebook" class="article-tools facebook-icon icons pos1" data-social-tracking="added">
+          <a href="//www.facebook.com/sharer.php?u=https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk" rel="nofollow" target="_blank">
+            <span class="visually-hidden">Facebook</span>
+          </a>
+        </div>
+      </li>
+                <li>
+        <div title="LinkedIn" class="article-tools linkedin-icon icons pos2" data-social-tracking="added">
+          <a href="//www.linkedin.com/shareArticle?mini=true&amp;url=https://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk&amp;title=Optimization%20of%20conditional%20value-at-risk" rel="nofollow" target="_blank">
+            <span class="visually-hidden">LinkedIn</span>
+          </a>
+        </div>
+      </li>
+                <li>
+        <div title="Bluesky" class="article-tools bluesky-icon icons pos3" data-social-tracking="added">
+          <a href="https://bsky.app/intent/compose?text=Optimization%20of%20conditional%20value-at-risk%20https%3A%2F%2Fwww.risk.net%2Fjournal-risk%2F2161159%2Foptimization-conditional-value-risk" rel="nofollow" target="_blank">
+            <span class="visually-hidden">Share on Bluesky</span>
+          </a>
+        </div>
+      </li>
+                <li>
+                  <div title="Save article" class="article-sticky-tools save-icon icons pos4">
+            <a href="#" onclick="openUserMsg();return false;">
+              <span class="visually-hidden">Save this article</span>
+            </a>
+          </div>
+              </li>
+                <li>
+        <div title="Send to" class="article-tools email-icon icons pos5" data-social-tracking="added">
+          <a target="_blank" rel="nofollow" href="mailto:?subject=Optimization of conditional value-at-risk&amp;body=%0D%0A%0D%0Ahttps://www.risk.net/journal-risk/2161159/optimization-conditional-value-risk">
+            <span class="visually-hidden">Send to</span>
+          </a>
+        </div>
+      </li>
+                <li class="article-tool-print">
+        <div title="Print" class="article-tools print-icon icons pos6" data-social-tracking="added">
+          <a onclick="window.print();return false" href="#">
+            <span class="visually-hidden">Print this page</span>
+          </a>
+        </div>
+      </li>
+      </ul>
+              </div><!-- tools-meta-outer end -->
+            </div>
+
+            
+            <div class="article-page-body-content">
+                            <div class="journal-page-abstract">
+                <header class="component-header">
+                  <h4 itemprop="name">
+                    <div class="section-title-link">Abstract</div>
+                  </h4>
+                </header>
+                <p><strong>ABSTRACT</strong></p>
+<p>A new approach to optimizing or hedging a portfolio of financial instruments to reduce risk is presented and tested on applications. It focuses on minimizing conditional value-at-risk (CVaR) rather than minimizing value-at-risk (VaR), but portfolios with low CVaR necessarily have low VaR as well. CVaR, also called mean excess loss, mean shortfall, or tail VaR, is in any case considered to be a more consistent measure of risk than VaR. Central to the new approach is a technique for portfolio optimization which calculates VaR and optimizes CVaR simultaneously. This technique is suitable for use by investment companies, brokerage firms, mutual funds, and any business that evaluates risk. It can be combined with analytical or scenario-based methods to optimize portfolios with large numbers of instruments, in which case the calculations often come down to linear programming or nonsmooth programming. The methodology can also be applied to the optimization of percentiles in contexts outside of finance.</p>
+              </div>
+              
+
+            </div>
+
+              <div class="print-copyright">
+<p>Copyright Infopro Digital Limited. All rights reserved.</p>
+
+<p>As outlined in our terms and conditions, <a href="https://www.infopro-digital.com/terms-and-conditions/subscriptions/" target="_blank">https://www.infopro-digital.com/terms-and-conditions/subscriptions/</a> (point 2.4), printing is limited to a single copy.</p>
+
+<p>If you would like to purchase additional rights please email <a href="mailto:info@risk.net">info@risk.net</a></p>
+</div>
+              <div class="copy-copyright">
+<p>Copyright Infopro Digital Limited. All rights reserved.</p>
+
+<p>You may share this content using our article tools. As outlined in our terms and conditions, <a href="https://www.infopro-digital.com/terms-and-conditions/subscriptions/" target="_blank">https://www.infopro-digital.com/terms-and-conditions/subscriptions/</a> (clause 2.4), an Authorised User may only make one copy of the materials for their own personal use. You must also comply with the restrictions in clause 2.5.</p>
+
+<p>If you would like to purchase additional rights please email <a href="mailto:info@risk.net">info@risk.net</a></p>
+</div>
+
+          </div>
+        </article>
+
+      </div>
+      <div class="sidebar" role="complementary">
+        <section class="journal-content-links">
+          <!-- Journal source specific menu links: start -->
+          
+<ul class="journal-introduction-links specific-journal-links">
+      <li>
+      <span class="list-icon"></span>
+      <a href="/static/farid-aitsahlia">About the editor</a>
+    </li>
+      <li>
+      <span class="list-icon"></span>
+      <a href="/static/journal-of-risk-editorial-board">Editorial board</a>
+    </li>
+      <li>
+      <span class="list-icon"></span>
+      <a href="https://www.risk.net/static/call-for-papers#jr-section">Call for papers</a>
+    </li>
+      <li>
+      <span class="list-icon"></span>
+      <a href="https://www.risk.net/purchase">Subscribe</a>
+    </li>
+  </ul>          <!-- Journal source specific menu links: end -->
+
+            
+  <div class="select-volume">
+    <header class="component-header">
+      <h4 itemprop="name"><div class="section-title-link">All issues</div></h4>
+    </header>
+    <select id="view_journal_issue">
+      <option value="">Select a volume to view</option>
+              <option value="/journal-of-risk/volume-28-number-4-april-2026"  >Volume 28, Number 4 (April 2026)</option>
+              <option value="/journal-of-risk/volume-28-number-3-february-2026"  >Volume 28, Number 3 (February 2026)</option>
+              <option value="/journal-of-risk/volume-28-number-2-december-2025"  >Volume 28, Number 2 (December 2025)</option>
+              <option value="/journal-of-risk/volume-28-number-1-october-2025"  >Volume 28, Number 1 (October 2025)</option>
+              <option value="/journal-of-risk/volume-27-number-6-august-2025"  >Volume 27, Number 6 (August 2025)</option>
+              <option value="/journal-of-risk/volume-27-number-5-june-2025"  >Volume 27, Number 5 (June 2025)</option>
+              <option value="/journal-of-risk/volume-27-number-4-april-2025"  >Volume 27, Number 4 (April 2025)</option>
+              <option value="/journal-of-risk/volume-27-number-3-february-2025"  >Volume 27, Number 3 (February 2025)</option>
+              <option value="/journal-of-risk/volume-27-number-2-december-2024"  >Volume 27, Number 2 (December 2024)</option>
+              <option value="/journal-of-risk/volume-27-number-1-october-2024"  >Volume 27, Number 1 (October 2024)</option>
+              <option value="/journal-of-risk/volume-26-number-6-august-2024"  >Volume 26, Number 6 (August 2024)</option>
+              <option value="/journal-of-risk/volume-26-number-5-june-2024"  >Volume 26, Number 5 (June 2024)</option>
+              <option value="/journal-of-risk/volume-26-number-4-march-2024"  >Volume 26, Number 4 (April 2024)</option>
+              <option value="/journal-of-risk/volume-26-number-3-february-2024"  >Volume 26, Number 3 (February 2024)</option>
+              <option value="/journal-of-risk/volume-26-number-2-december-2023"  >Volume 26, Number 2 (December 2023)</option>
+              <option value="/journal-of-risk/volume-26-number-1-october-2023"  >Volume 26, Number 1 (October 2023)</option>
+              <option value="/journal-of-risk/volume-25-number-6-august-2023"  >Volume 25, Number 6 (August 2023)</option>
+              <option value="/journal-of-risk/volume-25-number-5-june-2023"  >Volume 25, Number 5 (June 2023)</option>
+              <option value="/journal-of-risk/volume-25-number-4-april-2023"  >Volume 25, Number 4 (April 2023)</option>
+              <option value="/journal-of-risk/volume-25-number-3-february-2023"  >Volume 25, Number 3 (February 2023)</option>
+              <option value="/journal-of-risk/volume-25-number-2-december-2022"  >Volume 25, Number 2 (December 2022)</option>
+              <option value="/journal-of-risk/volume-25-number-1-october-2022"  >Volume 25, Number 1 (October 2022)</option>
+              <option value="/journal-of-risk/volume-24-number-6-september-2022"  >Volume 24, Number 6 (August 2022)</option>
+              <option value="/journal-of-risk/volume-24-number-5-june-2022"  >Volume 24, Number 5 (June 2022)</option>
+              <option value="/journal-of-risk/volume-24-number-4-april-2022"  >Volume 24, Number 4 (April 2022)</option>
+              <option value="/journal-of-risk/volume-24-number-3-february-2022"  >Volume 24, Number 3 (February 2022)</option>
+              <option value="/journal-of-risk/volume-24-number-2-december-2021"  >Volume 24, Number 2 (December 2021)</option>
+              <option value="/journal-of-risk/volume-24-number-1-october-2021"  >Volume 24, Number 1 (October 2021)</option>
+              <option value="/journal-of-risk/volume-23-number-6-august-2021"  >Volume 23, Number 6 (August 2021)</option>
+              <option value="/journal-of-risk/volume-23-number-5-june-2021"  >Volume 23, Number 5 (June 2021)</option>
+              <option value="/journal-of-risk/volume-23-number-4-april-2021"  >Volume 23, Number 4 (April 2021)</option>
+              <option value="/journal-of-risk/volume-23-number-3-february-2021"  >Volume 23, Number 3 (February 2021)</option>
+              <option value="/journal-of-risk/volume-23-number-2-december-2020"  >Volume 23, Number 2 (December 2020)</option>
+              <option value="/journal-of-risk/volume-23-number-1-august-2020"  >Volume 23, Number 1 (October 2020)</option>
+              <option value="/journal-of-risk/volume-22-number-6-august-2020"  >Volume 22, Number 6 (August 2020)</option>
+              <option value="/journal-of-risk/volume-22-issue-5-june-2020"  >Volume 22, Issue 5 (June 2020)</option>
+              <option value="/journal-of-risk/volume-22-issue-4-april-2020"  >Volume 22, Issue 4 (April 2020)</option>
+              <option value="/journal-of-risk/volume-22-issue-3"  >Volume 22, Number 3 (February 2020)</option>
+              <option value="/journal-of-risk/volume-22-number-2-december-2019"  >Volume 22, Number 2 (December 2019)</option>
+              <option value="/journal-of-risk/volume-22-number-1-october-2019"  >Volume 22, Number 1 (October 2019)</option>
+              <option value="/journal-of-risk/volume-21-number-6-august-2019"  >Volume 21, Number 6 (August 2019)</option>
+              <option value="/journal-of-risk/volume-21-number-5-june-2019"  >Volume 21, Number 5 (June 2019)</option>
+              <option value="/journal-of-risk/volume-21-number-4-april-2019"  >Volume 21, Number 4 (April 2019)</option>
+              <option value="/journal-of-risk/volume-21-number-3-february-2019"  >Volume 21, Number 3 (February 2019)</option>
+              <option value="/journal-of-risk/volume-21-number-2-december-2018"  >Volume 21, Number 2 (December 2018)</option>
+              <option value="/journal-of-risk/volume-21-number-1-october-2018"  >Volume 21, Number 1 (October 2018)</option>
+              <option value="/journal-of-risk/volume-20-issue-6-august-2018"  >Volume 20, Issue 6 (August 2018)</option>
+              <option value="/journal-of-risk/volume-20-number-5-june-2018"  >Volume 20, Number 5 (June 2018)</option>
+              <option value="/journal-of-risk/volume-20-number-4-april-2018"  >Volume 20, Number 4 (April 2018)</option>
+              <option value="/journal-of-risk/volume-20-number-3-february-2018"  >Volume 20, Number 3 (February 2018)</option>
+              <option value="/journal-of-risk/volume-20-number-2-december-2017"  >Volume 20, Number 2 (December 2017)</option>
+              <option value="/journal-of-risk/volume-20-number-1-20th-anniversary-special-issue-october-2017"  >Volume 20, Number 1 (20th Anniversary Issue, October 2017)</option>
+              <option value="/journal-of-risk/volume-19-number-6-august-2017"  >Volume 19, Number 6 (August 2017)</option>
+              <option value="/journal-of-risk/volume-19-number-5-june-2017"  >Volume 19, Number 5 (June 2017)</option>
+              <option value="/journal-of-risk/volume-19-supplement-1"  >Volume 19, Supplement 1</option>
+              <option value="/journal-of-risk/volume-19-number-4-april-2017"  >Volume 19, Number 4 (April 2017)</option>
+              <option value="/journal-of-risk/volume-19-number-3-february-2017"  >Volume 19, Number 3 (February 2017)</option>
+              <option value="/journal-of-risk/volume-19-number-2-december-2016"  >Volume 19, Number 2 (December 2016)</option>
+              <option value="/journal-of-risk/volume-19-number-1-october-2016"  >Volume 19, Number 1 (October 2016)</option>
+              <option value="/journal-of-risk/volume-18-number-6-august-2016"  >Volume 18, Number 6 (August 2016)</option>
+              <option value="/journal-of-risk/volume-18-number-5-june-2016"  >Volume 18, Number 5 (June 2016)</option>
+              <option value="/journal-of-risk/volume-18-number-4-april-2016"  >Volume 18, Number 4 (April 2016)</option>
+              <option value="/journal-of-risk/volume-18-number-3-february-2016"  >Volume 18, Number 3 (February 2016)</option>
+              <option value="/journal-of-risk/volume-18-number-2-december-2015"  >Volume 18, Number 2 (December 2015)</option>
+              <option value="/journal-of-risk/volume-18-number-1-october-2015"  >Volume 18, Number 1 (October 2015)</option>
+              <option value="/journal-of-risk/volume-17-number-6-august-2015"  >Volume 17, Number 6 (August 2015)</option>
+              <option value="/journal-of-risk/volume-17-number-5-june-2015"  >Volume 17, Number 5 (June 2015)</option>
+              <option value="/journal-of-risk/volume-17-number-4-april-2015"  >Volume 17, Number 4 (April 2015)</option>
+              <option value="/journal-of-risk/volume-17-number-3-february-2015"  >Volume 17, Number 3 (February 2015)</option>
+              <option value="/journal-of-risk/volume-17-number-2-december-2014"  >Volume 17, Number 2 (December 2014)</option>
+              <option value="/journal-of-risk/volume-17-number-1-october-2014"  >Volume 17, Number 1 (October 2014)</option>
+              <option value="/journal-of-risk/volume-16-number-6-august-2014"  >Volume 16, Number 6 (August 2014)</option>
+              <option value="/journal-of-risk/volume-16-number-5-june-2014"  >Volume 16, Number 5 (June 2014)</option>
+              <option value="/journal-of-risk/volume-16-number-4-april-2014"  >Volume 16, Number 4 (April 2014) </option>
+              <option value="/journal-of-risk/volume-16-number-3-february-2014"  >Volume 16, Number 3 (February 2014)</option>
+              <option value="/journal-of-risk/volume-16-number-2-december-2013"  >Volume 16, Number 2 (December 2013) </option>
+              <option value="/journal-of-risk/volume-16-number-1-october-2013"  >Volume 16, Number 1 (October 2013) </option>
+              <option value="/journal-of-risk/volume-15-number-4-june-2013"  >Volume 15, Number 4 (June 2013) </option>
+              <option value="/journal-of-risk/volume-15-number-3-february-2013"  >Volume 15, Number 3 (February 2013)</option>
+              <option value="/journal-of-risk/volume-15-number-2-december-2012"  >Volume 15, Number 2 (December 2012)</option>
+              <option value="/journal-of-risk/volume-15-number-1-september-2012"  >Volume 15, Number 1 (September 2012)</option>
+              <option value="/journal-of-risk/volume-14-number-4-june-2012"  >Volume 14, Number 4 (June 2012)</option>
+              <option value="/journal-of-risk/volume-14-number-3-spring-2012"  >Volume 14, Number 3 (Spring 2012)</option>
+              <option value="/journal-of-risk/volume-14-number-2-december-2011"  >Volume 14, Number 2 (December 2011)</option>
+              <option value="/journal-of-risk/volume-14-number-1-september-2011"  >Volume 14, Number 1 (September 2011)</option>
+              <option value="/journal-of-risk/volume-13-number-4-june-2011"  >Volume 13, Number 4 (June 2011)</option>
+              <option value="/journal-of-risk/volume-13-number-3-february-2011"  >Volume 13, Number 3 (February 2011)</option>
+              <option value="/journal-of-risk/volume-13-number-2-december-2010"  >Volume 13, Number 2 (December 2010)</option>
+              <option value="/journal-of-risk/volume-13-number-1-september-2010"  >Volume 13, Number 1 (September 2010)</option>
+              <option value="/journal-of-risk/volume-12-number-4-june-2010"  >Volume 12, Number 4 (June 2010)</option>
+              <option value="/journal-of-risk/volume-12-number-3-february-2010"  >Volume 12, Number 3 (February 2010)</option>
+              <option value="/journal-of-risk/volume-12-number-2-december-2009"  >Volume 12, Number 2 (December 2009)</option>
+              <option value="/journal-of-risk/volume-12-number-2-winter-2009"  >Volume 12, Number 2 (Winter 2009)</option>
+              <option value="/journal-of-risk/volume-12-number-1-september-2009"  >Volume 12, Number 1 (September 2009)</option>
+              <option value="/journal-of-risk/volume-11-number-4-june-2009"  >Volume 11, Number 4 (June 2009)</option>
+              <option value="/journal-of-risk/2009-04-15"  >2009-04-15</option>
+              <option value="/journal-of-risk/volume-11-number-3-february-2009"  >Volume 11, Number 3 (February 2009)</option>
+              <option value="/journal-of-risk/volume-11-number-2-december-2008"  >Volume 11, Number 2 (December 2008)</option>
+              <option value="/journal-of-risk/volume-11-number-1-september-2008"  >Volume 11, Number 1 (September 2008)</option>
+              <option value="/journal-of-risk/volume-10-number-4-june-2008"  >Volume 10, Number 4 (June 2008)</option>
+              <option value="/journal-of-risk/volume-10-number-3-february-2008"  >Volume 10, Number 3 (February 2008)</option>
+              <option value="/journal-of-risk/volume-10-number-2-december-2007"  >Volume 10, Number 2 (December 2007)</option>
+              <option value="/journal-of-risk/volume-10-number-1-september-2007"  >Volume 10, Number 1 (September 2007)</option>
+              <option value="/journal-of-risk/volume-9-number-4-summer-2007"  >Volume 9, Number 4 (Summer 2007)</option>
+              <option value="/journal-of-risk/volume-9-number-3-spring-2007"  >Volume 9, Number 3 (Spring 2007)</option>
+              <option value="/journal-of-risk/volume-9-number-2-december-2006"  >Volume 9, Number 2 (December 2006)</option>
+              <option value="/journal-of-risk/volume-9-number-1-september-2006"  >Volume 9, Number 1 (September 2006)</option>
+              <option value="/journal-of-risk/volume-8-number-4-june-2006"  >Volume 8, Number 4 (June 2006)</option>
+              <option value="/journal-of-risk/volume-8-number-3-february-2006"  >Volume 8, Number 3 (February 2006)</option>
+              <option value="/journal-of-risk/volume-8-number-2-december-2005"  >Volume 8,  Number 2 (December 2005)</option>
+              <option value="/journal-of-risk/volume-8-number-1-fall-2005"  >Volume 8, Number 1 (Fall 2005)</option>
+              <option value="/journal-of-risk/volume-7-number-4-summer-2005"  >Volume 7, Number 4 (Summer 2005)</option>
+              <option value="/journal-of-risk/volume-7-number-3-spring-2005"  >Volume 7, Number 3 (Spring 2005)</option>
+              <option value="/journal-of-risk/volume-7-number-2-winter-2005"  >Volume 7, Number 2 (Winter 2005)</option>
+              <option value="/journal-of-risk/volume-7-number-1-fall-2004"  >Volume 7, Number 1 (Fall 2004)</option>
+              <option value="/journal-of-risk/volume-6-number-4-summer-2004"  >Volume 6, Number 4 (Summer 2004)</option>
+              <option value="/journal-of-risk/volume-6-number-3-spring-2004"  >Volume 6, Number 3 (Spring 2004)</option>
+              <option value="/journal-of-risk/volume-6-number-2-winter-200304"  >Volume 6 / Number 2, Winter 2003/04</option>
+              <option value="/journal-of-risk/volume-6-number-1-fall-2003"  >Volume 6, Number 1 (Fall 2003)</option>
+              <option value="/journal-of-risk/volume-5-number-4-summer-2003"  >Volume 5, Number 4 (Summer 2003)</option>
+              <option value="/journal-of-risk/volume-5-number-3-spring-2003"  >Volume 5, Number 3 (Spring 2003)</option>
+              <option value="/journal-of-risk/volume-5-number-2-winter-2002"  >Volume 5, Number 2 (Winter 2002)</option>
+              <option value="/journal-of-risk/volume-5-number-1-fall-2002"  >Volume 5, Number 1 (Fall 2002)</option>
+              <option value="/journal-of-risk/volume-4-number-4-june-2002"  >Volume 4, Number 4 (June 2002)</option>
+              <option value="/journal-of-risk/volume-4-number-3-spring-2002"  >Volume 4, Number 3 (Spring 2002)</option>
+              <option value="/journal-of-risk/volume-4-number-2-winter-2001"  >Volume 4, Number 2 (Winter 2001)</option>
+              <option value="/journal-of-risk/volume-4-number-1-fall-2001"  >Volume 4, Number 1 (Fall 2001)</option>
+              <option value="/journal-of-risk/volume-3-number-4-summer-2001"  >Volume 3, Number 4 (Summer 2001)</option>
+              <option value="/journal-of-risk/volume-3-number-3-spring-2001"  >Volume 3, Number 3 (Spring 2001)</option>
+              <option value="/journal-of-risk/volume-3-number-2-winter-2000"  >Volume 3, Number 2 (Winter 2000)</option>
+              <option value="/journal-of-risk/volume-3-number-1-fall-2000"  >Volume 3, Number 1 (Fall 2000)</option>
+              <option value="/journal-of-risk/volume-2-number-4-summer-2000"  >Volume 2, Number 4 (Summer 2000)</option>
+              <option value="/journal-of-risk/volume-2-number-3-spring-2000"  >Volume 2, Number 3 (Spring 2000)</option>
+              <option value="/journal-of-risk/volume-2-number-2-winter-1999"  >Volume 2, Number 2 (Winter 1999)</option>
+              <option value="/journal-of-risk/volume-2-number-1-fall-1999"  >Volume 2, Number 1 (Fall 1999)</option>
+              <option value="/journal-of-risk/volume-1-number-4-summer-1999"  >Volume 1, Number 4 (Summer 1999)</option>
+              <option value="/journal-of-risk/volume-1-number-3-spring-1999"  >Volume 1, Number 3 (Spring 1999)</option>
+              <option value="/journal-of-risk/volume-1-number-2-winter-1998"  >Volume 1, Number 2 (Winter 1998)</option>
+              <option value="/journal-of-risk/volume-1-number-1-fall-1998"  >Volume 1, Number 1 (Fall 1998)</option>
+          </select>
+    <a href="#" class="btn go">Go</a>
+  </div>
+
+          <div id="rdm-rhc-middle" class="ad-slot"></div>
+          <!-- Journal general menu links: start -->
+          
+<ul class="journal-introduction-links general-journal-links">
+      <li>
+      <span class="list-icon"></span>
+      <a href="/static/risk-journals-submission-guidelines">Publish with us</a>
+    </li>
+      <li>
+      <span class="list-icon"></span>
+      <a href="mailto:journals@infopro-digital.com?subject=Journals Permissions Enquiry"  target="_blank" >Permissions enquiries</a>
+    </li>
+      <li>
+      <span class="list-icon"></span>
+      <a href="/static/risk-journals-contact-us"  target="_blank" >Contact us</a>
+    </li>
+  </ul>          <!-- Journal general menu links: end -->
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="barrier-block">
+  <div class="iac-barrier" id="barrierContent">
+    <div class="barrier-placeholder">
+      <div class="content">
+        <div class="barrier-placeholder-inner">
+          <h2>Sorry, our subscription options are not loading right now</h2>
+<p>Please try again later. Get in touch with our <a href="/static/contact-us?tc=barrier-placeholder" target="_blank">customer services</a> team if this issue persists.</p>
+<p class="placeholder-subscriptions">New to Risk.net? View our <a href="https://subscriptions.risk.net/subscribe?tc=barrier-placeholder" target="_blank">subscription options</a></p>
+<p class="placeholder-login">If you already have an account, please <a id="placeholderLogin" href="/user/login">sign in here</a>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  </div>
+
+
+  <div class="content">
+    <main class="content-inner" role="main">
+      <div class="main-content">
+        <div id="rdm-journals-above-other-papers"></div>
+        
+
+  <section class="component-article-listings related-journal-papers">
+    <header class="component-header">
+      <h4 itemprop="name"><div class="section-title-link">More papers in this issue</div></h4>
+    </header>
+    <div class="component-inner">
+                    <div class="section group">
+        <article class="col span_2_of_4">
+          <div class="text-group">
+            <div class="article-title">
+              <a href="/journal-risk/2161074/stress-test-incorporate-correlation-breakdown"
+                 title="A stress test to incorporate correlation breakdown">A stress test to incorporate correlation breakdown</a>
+            </div>
+            <ul class="article-meta-details">
+              <li>
+                          <p>Jongwoo Kim and Christopher C. Finger</p>
+  
+  
+              </li>
+                                      <li>
+      <a class="journal-issue-link" href="/journal-of-risk/volume-2-number-3-spring-2000">Volume 2, Number 3 (Spring 2000)</a>
+    </li>
+  
+                          </ul>
+          </div>
+        </article>
+
+                          
+        <article class="col span_2_of_4">
+          <div class="text-group">
+            <div class="article-title">
+              <a href="/journal-of-risk/2161090/behavior-of-power-prices-implications-for-the-valuation-and-hedging-of-financial-contracts"
+                 title="Behavior of power prices: implications for the valuation and hedging of financial contracts">Behavior of power prices: implications for the valuation and hedging of financial contracts</a>
+            </div>
+            <ul class="article-meta-details">
+              <li>
+                          <p>Karan Bhanot</p>
+  
+  
+              </li>
+                                      <li>
+      <a class="journal-issue-link" href="/journal-of-risk/volume-2-number-3-spring-2000">Volume 2, Number 3 (Spring 2000)</a>
+    </li>
+  
+                          </ul>
+          </div>
+        </article>
+
+        </div>                  <div class="section group">
+        <article class="col span_2_of_4">
+          <div class="text-group">
+            <div class="article-title">
+              <a href="/journal-risk/2161104/fifty-years-uk-asset-price-volatility"
+                 title="Fifty years of UK asset price volatility">Fifty years of UK asset price volatility</a>
+            </div>
+            <ul class="article-meta-details">
+              <li>
+                          <p>Nicola Anderson, Francis Breedon</p>
+  
+  
+              </li>
+                                      <li>
+      <a class="journal-issue-link" href="/journal-of-risk/volume-2-number-3-spring-2000">Volume 2, Number 3 (Spring 2000)</a>
+    </li>
+  
+                          </ul>
+          </div>
+        </article>
+
+                    </div>    </div>
+  </section>
+
+
+        <div id="rdm-journals-above-related"></div>
+                <div id="rdm-journals-related"></div>
+
+        <div class="scrollup">
+          Back to Top
+        </div>
+      </div>
+      <div class="sidebar" role="complementary">
+        <div id="rdm-rhc-barrier" class="ad-slot"></div>
+      </div>
+    </main>
+  </div>
+  <aside class="content">
+    <div class="content-inner content-full-width">
+      <div class="main-content">
+        <div id="template-mini-hub" style="display:none;"></div>
+<div id="target-mini-hub"></div>
+<div class="ad-slot-full" id="rdm-above-footer"></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+  <section class="all-journals">
+    <div class="content">
+      <div class="content-inner content-full-width">
+        <div class="main-content">
+          <header class="browse-journals-carousel-header"><h4>Browse journals</h4></header>
+          <div class="journal-cover browse-journals-carousel">
+                          <div class="journal-cover-image journal-of-computational-finance">
+                                <a href="/journal-of-computational-finance"><img style="height: auto;" alt="Journal of Computational Finance" src="/sites/default/files/styles/349x500sc/public/2017-12/JOCF_source_0.png.webp?itok=TDV_EycQ" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-credit-risk">
+                                <a href="/journal-of-credit-risk"><img style="height: auto;" alt="Journal of Credit Risk" src="/sites/default/files/styles/349x500sc/public/2017-12/JOCR_source_0.png.webp?itok=-fEoP_kB" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-energy-markets">
+                                <a href="/journal-of-energy-markets"><img style="height: auto;" alt="Journal of Energy Markets" src="/sites/default/files/styles/349x500sc/public/2017-12/JOEM_source_0.png.webp?itok=sD1DdQMD" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-financial-market-infrastructures">
+                                <a href="/journal-of-financial-market-infrastructures"><img style="height: auto;" alt="Journal of Financial Markets Infrastructures" src="/sites/default/files/styles/349x500sc/public/2017-12/JOFMI_source_0.png.webp?itok=ekp4gHn9" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-investment-strategies">
+                                <a href="/journal-of-investment-strategies"><img style="height: auto;" alt="Journal of Investment Strategies" src="/sites/default/files/styles/349x500sc/public/2017-12/JOIS_source_0.png.webp?itok=hjz9u6eT" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-network-theory-in-finance">
+                                <a href="/journal-of-network-theory-in-finance"><img style="height: auto;" alt="Journal of Network theory in Finance" src="/sites/default/files/styles/349x500sc/public/2017-12/JONTF_source_0.png.webp?itok=tY-MWfJn" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-operational-risk">
+                                <a href="/journal-of-operational-risk"><img style="height: auto;" alt="Journal of Operational Risk" src="/sites/default/files/styles/349x500sc/public/2017-12/JOOR_source_0.png.webp?itok=w0Twn5PP" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-risk">
+                                <a href="/journal-of-risk"><img style="height: auto;" alt="Journal of Risk" src="/sites/default/files/styles/349x500sc/public/2017-12/JOR_source_0.png.webp?itok=tRAYjX1F" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                          <div class="journal-cover-image journal-of-risk-model-validation">
+                                <a href="/journal-of-risk-model-validation"><img style="height: auto;" alt="Journal of Risk Model Validation" src="/sites/default/files/styles/349x500sc/public/2017-12/JORMV_source_0.png.webp?itok=CfQ4FCFz" width="349" height="500" loading="lazy" />
+
+</a>
+              </div>
+                      </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  
+  <div class="no-user-message follow-message" id="nousermsg" style="display:none;">
+    <span class="close-user-msg" onclick="closeUserMsg();"></span>
+    <p>You need to sign in to use this feature. If you don’t have a Risk.net account, please register for a trial.</p>
+        <a class="btn login" href="/user/login?destination=/journal-risk/2161159/optimization-conditional-value-risk">Sign in</a>
+  </div>
+</div>
+
+
+</div>
+
+    
+
+    <footer role="contentinfo" class="main-footer">
+  <div class="main-footer-content main-footer-links">
+    <div class="main-footer-content-inner content-width">
+      
+
+  
+              <div class="main-footer-nav">
+                        <div class="main-footer-nav-group">
+          <div class="main-footer-nav-group-content">
+            <!-- Parent Item -->
+            <p class="group-title">Support</p>
+            <!-- Parent Item -->
+            <ul class="menu-links-group">
+                                        <li class="menu-title">
+          <a href="/subscriptions/about" target="_blank" data-drupal-link-system-path="node/7961887">About us</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="/static/contacts" target="_blank" data-drupal-link-system-path="node/1496622">Contact us</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="https://www.risk.net/static/editorial-commitment">Editorial pledge</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="/help-centre" target="_blank" data-drupal-link-system-path="node/7961929">Help Centre</a>
+                  </li>
+                            </ul>
+          </div>
+        </div>
+                <div class="main-footer-nav-group">
+          <div class="main-footer-nav-group-content">
+            <!-- Parent Item -->
+            <p class="group-title">Services</p>
+            <!-- Parent Item -->
+            <ul class="menu-links-group">
+                                        <li class="menu-title">
+          <a href="/commercial" target="_blank" data-drupal-link-system-path="node/7962056">Advertising</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="https://www.risk.net/static/media-pack-enquiry-form">Media pack</a>
+                  </li>
+                            </ul>
+          </div>
+        </div>
+                <div class="main-footer-nav-group">
+          <div class="main-footer-nav-group-content">
+            <!-- Parent Item -->
+            <p class="group-title">Legal & Privacy</p>
+            <!-- Parent Item -->
+            <ul class="menu-links-group">
+                                        <li class="menu-title">
+          <a href="https://www.infopro-digital.com/terms-and-conditions/accessibility/" target="_blank">Accessibility</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="https://www.infopro-digital.com/terms-and-conditions/website-conditions-of-use/" target="_blank">Website conditions of use</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="https://www.infopro-digital.com/data-protection/" target="_blank">Privacy notice</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="https://www.infopro-digital.com/terms-and-conditions/" target="_blank">Terms and conditions</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="https://www.infopro-digital.com/terms-conditions/privacy-policy/?lang=en" target="_blank">California Residents – Do not sell my personal information</a>
+                  </li>
+                            <li class="menu-title">
+          <a href="" class="didomiShowBanner">Consent preferences</a>
+                  </li>
+                            </ul>
+          </div>
+        </div>
+                <div class="main-footer-nav-group">
+          <div class="main-footer-nav-group-content">
+            <!-- Parent Item -->
+            <p class="group-title">Useful links</p>
+            <!-- Parent Item -->
+            <ul class="menu-links-group">
+                                  <li>
+          <div class="nav-tools follow-icon" data-social-tracking="added">
+            <a href="https://www.risk.net/following" class="follow-icon">View all Follow topics</a>
+                      </div>
+        </li>
+                        <li>
+          <div class="nav-tools linkedin" data-social-tracking="added">
+            <a href="https://www.linkedin.com/company/risk-net" class="linkedin" target="_blank">Linkedin</a>
+                      </div>
+        </li>
+                        <li>
+          <div class="nav-tools facebook-icon" data-social-tracking="added">
+            <a href="https://www.facebook.com/riskdotnet" class="facebook-icon" target="_blank">Facebook</a>
+                      </div>
+        </li>
+                        <li>
+          <div class="nav-tools newsletters" data-social-tracking="added">
+            <a href="https://www.risk.net/newsletters" class="newsletters">Newsletters</a>
+                      </div>
+        </li>
+                        <li>
+          <div class="nav-tools bluesky-icon" data-social-tracking="added">
+            <a href="https://bsky.app/profile/risk.net" class="bluesky-icon" target="_blank">Bluesky</a>
+                      </div>
+        </li>
+                        <li>
+          <div class="nav-tools apps" data-social-tracking="added">
+            <a href="/apps" class="apps" data-drupal-link-system-path="node/7961900">Apps</a>
+                      </div>
+        </li>
+                        <li>
+          <div class="nav-tools" data-social-tracking="added">
+            <a href="https://www.risk.net/static/social-hub">Social hub</a>
+                      </div>
+        </li>
+                        <li>
+          <div class="nav-tools rss-icon" data-social-tracking="added">
+            <a href="https://www.risk.net/rss-feeds" class="rss-icon">RSS</a>
+                      </div>
+        </li>
+                            </ul>
+          </div>
+        </div>
+        </div>
+  
+
+
+
+    </div>
+  </div>
+
+  <div class="main-footer-content main-footer-copyright">
+    <div class="main-footer-content-inner content-width">
+              <div class="publisher-footer">
+          <div class="logo">
+  <span class="screen-reader-text">© Infopro Digital 2026</span>
+</div>
+<p class="copyright-full">© Infopro Digital Services Limited (2026). All rights reserved. Published by Infopro Digital Services Limited, 133 Houndsditch, London, EC3A 7BX. Company registered in England and Wales with company registration number 04699701.</p>
+        </div>
+                    <div class="publisher-accreditation">
+          
+        </div>
+          </div>
+  </div>
+</footer>
+
+  </div>
+
+
+</div>
+    <div class="message-holder"><div id="rdm-sticky-message"></div></div>
+  </div>
+
+    <div class="no-user-message follow-message" id="nousermsg">
+  <span class="close-user-msg"></span>
+  <p>You need to sign in to use this feature. If you don’t have a Risk.net account, please register for a trial.</p>
+  <a class="btn login" href="/user/login">Sign in</a>
+</div>
+<div class="ip-user-message follow-message" id="ipusermsg">
+  <span class="close-ip-msg"></span>
+  <h5>You are currently on corporate access.</h5>
+  <p>To use this feature you will need an individual account. If you have one already please sign in.</p>
+<a class="btn login" href="/user/login">Sign in</a>.
+<p>Alternatively you can <a href="https://subscriptions.risk.net/corporate#existing-corp-enquiry" target="_blank">request an individual account here</a></p>
+</div>
+
+    <script src="/core/assets/vendor/jquery/jquery.min.js?v=4.0.0"></script>
+<script src="/sites/default/files/js/js_8BeVTkPhIW4qzLn1cS7pwNnDXhPovXPYxvyKwoRdf_E.js?scope=footer&amp;delta=1&amp;language=en&amp;theme=incisive&amp;include=eJxNjeEOgzAIhF_IjkdqmMWKKaUpVrO3n51G9-fgvrsABx84qDCcY2Dxo4pohnt7TQmjN9yop5OmpDtg1vwRbXaBHkWsBbr4mTBQ7azw0YSfusU6McI6znBWLjdwHtl4I3ij0eMWbTVjcmzWyB6eMMeGkTwFXlmzt53X_zNFSytOyOxoPfj85iat8gXYl2Gw"></script>
+<script src="https://code.jquery.com/jquery-migrate-4.0.2.min.js"></script>
+<script src="/sites/default/files/js/js_wOfcsLhpnJmeriRFavfOcU9q8HEYscb-62Hl_NXhIv4.js?scope=footer&amp;delta=3&amp;language=en&amp;theme=incisive&amp;include=eJxNjeEOgzAIhF_IjkdqmMWKKaUpVrO3n51G9-fgvrsABx84qDCcY2Dxo4pohnt7TQmjN9yop5OmpDtg1vwRbXaBHkWsBbr4mTBQ7azw0YSfusU6McI6znBWLjdwHtl4I3ij0eMWbTVjcmzWyB6eMMeGkTwFXlmzt53X_zNFSytOyOxoPfj85iat8gXYl2Gw"></script>
+<script src="//assets.risk.net/assets_js/prod/risk/javascript-risk.head.js"></script>
+<script src="//assets.risk.net/assets_js/prod/risk/javascript_v2-risk.head.js"></script>
+<script src="/sites/default/files/js/js_VSSSk6iKxrM4CON3EhPk-QI1309-lAVYzSkYUjeIfYA.js?scope=footer&amp;delta=6&amp;language=en&amp;theme=incisive&amp;include=eJxNjeEOgzAIhF_IjkdqmMWKKaUpVrO3n51G9-fgvrsABx84qDCcY2Dxo4pohnt7TQmjN9yop5OmpDtg1vwRbXaBHkWsBbr4mTBQ7azw0YSfusU6McI6znBWLjdwHtl4I3ij0eMWbTVjcmzWyB6eMMeGkTwFXlmzt53X_zNFSytOyOxoPfj85iat8gXYl2Gw"></script>
+
+    <style>
+      .icon-sponsored:after {
+        content: "Sponsored content";
+      }
+    </style>
+  </body>
+</html>

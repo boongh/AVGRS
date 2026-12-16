@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-R7GWSHH1MW"></script>
+<script>window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments)};gtag("js", new Date());gtag("set", "developer_id.dMDhkMT", true);gtag("config", "G-R7GWSHH1MW", {"groups":"default","linker":{"domains":["statistics.berkeley.edu","live-statistics.pantheon.berkeley.edu","test-statistics.pantheon.berkeley.edu","dev-statistics.pantheon.berkeley.edu"]},"page_placeholder":"PLACEHOLDER_page_location","allow_ad_personalization_signals":false});</script>
+<meta name="Generator" content="Drupal 11 (https://www.drupal.org)" />
+<meta name="MobileOptimized" content="width" />
+<meta name="HandheldFriendly" content="true" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="/sites/all/themes/stats/favicon.ico" type="image/vnd.microsoft.icon" />
+<link rel="canonical" href="https://statistics.berkeley.edu/tech-reports/367" />
+<link rel="shortlink" href="https://statistics.berkeley.edu/node/1789" />
+
+    <title>Stacked Regressions | Department of Statistics</title>
+    <link href="https://fonts.googleapis.com/css?family=Roboto:100,300,400,500,700,900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css?family=Open+Sans:300,400,600,700,800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="https://use.typekit.net/lrs2kqv.css">
+
+    <link rel="stylesheet" media="all" href="/core/assets/vendor/jquery.ui/themes/base/core.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/assets/vendor/jquery.ui/themes/base/controlgroup.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/assets/vendor/jquery.ui/themes/base/checkboxradio.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/assets/vendor/jquery.ui/themes/base/resizable.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/assets/vendor/jquery.ui/themes/base/button.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/assets/vendor/jquery.ui/themes/base/dialog.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/themes/contrib/stable/css/system/components/align.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/themes/contrib/stable/css/system/components/container-inline.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/themes/contrib/stable/css/system/components/clearfix.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/themes/contrib/stable/css/system/components/hidden.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/themes/contrib/stable/css/system/components/js.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/misc/components/item-list.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/themes/contrib/stable/css/core/components/progress.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/themes/contrib/stable/css/core/components/ajax-progress.module.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/modules/ckeditor5/css/ckeditor5.dialog.fix.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/assets/vendor/jquery.ui/themes/base/theme.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/modules/contrib/ckeditor_accordion/css/accordion.frontend.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/modules/contrib/ckeditor_bootstrap_tabs/css/tabs.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/modules/contrib/extlink/css/extlink.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/core/modules/layout_discovery/layouts/onecol/onecol.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/libraries/fontawesome/css/all.min.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/node.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/style.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/cards.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/sidebar-menu.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/social-grid.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/filters.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/banner.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/links.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/buttons.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/tables.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/heading-levels.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/heading-looks.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/keyboard.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/line-height.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/header-search.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/accordion.css?tprpzc" />
+<link rel="stylesheet" media="all" href="/sites/all/themes/stats/css/target-size.css?tprpzc" />
+
+    
+  </head>
+  <body class="page-tech-reports-367 path-node page-node-type-report">
+        <a href="#main-content" class="visually-hidden focusable skip-link">
+      Skip to main content
+    </a>
+    
+      <div class="dialog-off-canvas-main-canvas" data-off-canvas-main-canvas>
+    <div class="layout-container">
+        <header id="main-navigation-wrapper">
+      <div class="container flex-nowrap navbar-light nav-container">
+
+        <a id="navbar-brand" class="" href="/">
+          <img alt="UCB Statistics" title="UCB Statistics" alt="UCB Statistics" id="logo" src="/sites/all/themes/stats/logo.svg"/>
+        </a>
+        
+        <div class="menu-wrapper">
+
+          <button class="navbar-toggler" data-toggle="collapse" data-target="#collapse_target">
+            <span class="navbar-toggler-icon "></span>
+          </button>
+
+          <button class="search-toggler" data-toggle="collapse" data-target="#collapse_target">
+            <span class="search-toggler-icon "></span>
+          </button>
+
+                        <div class="region region-primary-menu">
+      
+<section id="block-headerlogo" class="block block-banner-header block-block-content block-block-content8c49828a-ee9b-46ff-9c35-0156693f2465 clearfix" style="background-image:url()">
+    <div class="container">
+        <div class="banner-title">
+      
+            <div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><p><img alt="Berkeley Statistics" data-entity-type data-entity-uuid height="38" src="https://dummyimage.com/241x38/000/fff" width="241" loading="lazy"></p>
+</div>
+      
+    </div>
+  </div>
+</section>
+
+  <nav role="navigation" aria-label="Main navigation" id="block-stats-main-menu">
+    
+    
+    
+              <ul class="menu root-menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/about/overview" data-drupal-link-system-path="node/5">About</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/about/overview" data-drupal-link-system-path="node/5">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/organization" data-drupal-link-system-path="node/8843">Organization</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/about/history" data-drupal-link-system-path="node/3349">History</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/about/history" data-drupal-link-system-path="node/3349">History of Berkeley Statistics</a>
+              </li>
+                <li class="menu-item">
+        <a href="/node/8312" data-drupal-link-system-path="node/8312">Past Department Chairs</a>
+              </li>
+                <li class="menu-item">
+        <a href="/150-years-of-women" data-drupal-link-system-path="node/7774">150 Years of Women</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/memoriam" data-drupal-link-system-path="node/3352">In Memoriam</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/about/awards-and-honors" data-drupal-link-system-path="node/3350">Awards and Honors</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/about/awards-and-honors" data-drupal-link-system-path="node/3350">Faculty Awards and Honors</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/awards-and-honors/staff-awards-and-honors" data-drupal-link-system-path="node/7954">Staff Awards and Honors</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/awards-and-honors/student-departmental-awards" data-drupal-link-system-path="node/3355">Student Departmental Awards</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/awards-and-honors/loeve-prize" data-drupal-link-system-path="node/3447">The Loève Prize</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/about/ei" title="Equity, and Inclusion" data-drupal-link-system-path="node/7726">Equity &amp; Inclusion</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/news" data-drupal-link-system-path="news">News</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/news" data-drupal-link-system-path="news">Latest News</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/news/newsletter" data-drupal-link-system-path="node/5091">Statistics Newsletter</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/events" data-drupal-link-system-path="node/8423">Events</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/contact" data-drupal-link-system-path="node/49">Contact</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/giving" data-drupal-link-system-path="node/831">Giving</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/people/faculty" data-drupal-link-system-path="people/faculty">People</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/people/faculty" data-drupal-link-system-path="people/faculty">Faculty</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/faculty-emeriti" data-drupal-link-system-path="people/faculty-emeriti">Emeriti</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/students/phd" data-drupal-link-system-path="people/students/phd">PhD Students</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/students/masters" title="MA Students" data-drupal-link-system-path="people/students/masters">MA Students</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/researchers" title="Postdoctoral and staff researchers" data-drupal-link-system-path="people/researchers">Researchers</a>
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/people/staff" data-drupal-link-system-path="people/staff">Staff</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/visitors" data-drupal-link-system-path="people/visitors">Visitors</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>Past</span>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/people/past/faculty" data-drupal-link-system-path="people/past/faculty">Past Faculty</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/past/phd" data-drupal-link-system-path="people/past/phd">PhD Alumni</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/past/masters" data-drupal-link-system-path="people/past/masters">MA Alumni</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/past/postdocs-visitors" data-drupal-link-system-path="people/past/postdocs-visitors">Past Postdocs &amp; Visitors</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/academics/programs" data-drupal-link-system-path="node/4392">Academics</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/programs" data-drupal-link-system-path="node/4392">Overview of Our Programs</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>Undergraduate Program</span>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--collapsed">
+        <a href="/academics/undergrad/prospective" data-drupal-link-system-path="node/7673">Prospective Majors/Minors</a>
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/academics/undergrad/program" data-drupal-link-system-path="node/3321">Undergraduate Program Information</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>MA Statistics &amp; Data Science</span>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--collapsed">
+        <a href="/academics/masters" data-drupal-link-system-path="node/7672">MASDS Overview</a>
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/academics/masters/admissions" data-drupal-link-system-path="node/8708">MASDS Admissions</a>
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/academics/masters/program/community" data-drupal-link-system-path="node/8562">MASDS Student Community</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>PhD Program</span>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--collapsed">
+        <a href="/academics/phd/admissions" data-drupal-link-system-path="node/7671">PhD Admissions</a>
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/academics/phd/program" data-drupal-link-system-path="node/1795">PhD Program Information</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/courses" data-drupal-link-system-path="node/7">Courses and Enrollment</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/courses" data-drupal-link-system-path="node/7">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="https://classes.berkeley.edu">Schedule</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/enrollment" data-drupal-link-system-path="node/7363">Enrollment</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/office-hours" data-drupal-link-system-path="node/3282">Office Hours</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/tutoring" data-drupal-link-system-path="node/1860">Tutoring</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/websites" data-drupal-link-system-path="node/8644">Course Websites</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/academics/student-support" data-drupal-link-system-path="node/7713">Student Support</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/instructor-support" data-drupal-link-system-path="node/7666">Instructor Support</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded menu-item--active-trail">
+        <a href="/research/overview" data-drupal-link-system-path="node/7706">Research</a>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/research/overview" data-drupal-link-system-path="node/7706">Research Areas</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/research/overview" data-drupal-link-system-path="node/7706">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/biology-medicine" data-drupal-link-system-path="node/7797">Biology and Health Sciences</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/causal-inference" data-drupal-link-system-path="node/7798">Causal Inference</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/high-dimensional-data-analysis" data-drupal-link-system-path="node/7805">High-Dimensional Data Analysis</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/machine-learning" data-drupal-link-system-path="node/7808">Machine Learning</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/nonparametric-inference" data-drupal-link-system-path="node/7807">Nonparametric Inference</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/physical-environmental-sciences" data-drupal-link-system-path="node/7796">Physical and Environmental Sciences</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/probability" data-drupal-link-system-path="node/7801">Probability</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/social-sciences" data-drupal-link-system-path="node/7804">Social Sciences</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/statistical-computing" data-drupal-link-system-path="node/7752">Statistical Computing</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/research/groups" data-drupal-link-system-path="node/8848">Groups and Collaborations</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/research/seminars" data-drupal-link-system-path="node/910">Seminars</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/research/seminars" data-drupal-link-system-path="node/910">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="https://events.berkeley.edu/neyman-seminar/month/">Neyman Seminar</a>
+              </li>
+                <li class="menu-item">
+        <a href="https://events.berkeley.edu/probability-seminar/month/">Probability Seminar</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--active-trail">
+        <a href="/research/tech-reports" data-drupal-link-system-path="research/tech-reports">Tech Reports</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/industry" data-drupal-link-system-path="node/3270">Industry</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/industry" data-drupal-link-system-path="node/3270">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="/industry/industry-alliance-program" data-drupal-link-system-path="node/8551">Industry Alliance Program</a>
+              </li>
+                <li class="menu-item">
+        <a href="/industry/berkeley-statistics-annual-research-symposium-bstars" data-drupal-link-system-path="node/7811">BSTARS</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/resources" data-drupal-link-system-path="node/8">Resources</a>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--collapsed">
+        <a href="/resources/for-alumni" data-drupal-link-system-path="node/3320">For Alumni</a>
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/computing/getting-started" data-drupal-link-system-path="node/10">Computing and IT</a>
+              </li>
+                <li class="menu-item">
+        <a href="/consulting" data-drupal-link-system-path="node/7703">Statistical Consulting</a>
+              </li>
+                <li class="menu-item menu-item--collapsed">
+        <a href="/support/all-of-our-services" data-drupal-link-system-path="node/7677">Department Admin Support</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/careers">Careers</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/careers/careers" data-drupal-link-system-path="node/8488">Overview</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/careers/job-openings" title="Overview" data-drupal-link-system-path="node/7664">Department Job Openings</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/careers/job-openings/academic" data-drupal-link-system-path="node/7768">Academic Positions</a>
+              </li>
+                <li class="menu-item">
+        <a href="/careers/job-openings/student" data-drupal-link-system-path="node/7769">Student Positions</a>
+              </li>
+                <li class="menu-item">
+        <a href="/careers/job-openings/staff" data-drupal-link-system-path="node/7770">Staff Positions</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/careers/recruiting-our-students" data-drupal-link-system-path="node/7906">Recruiting Our Students</a>
+              </li>
+                <li class="menu-item">
+        <a href="/careers/career-services" data-drupal-link-system-path="node/8505">Career Services</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+
+
+  </nav>
+<div id="block-searchtopnavblock" class="block block-stats-general block-stats-search-top-nav-block">
+      <div class="search-form-wrapper"><form class="header-search-form" data-drupal-selector="header-search-form" action="/tech-reports/367" method="post" id="header-search-form" accept-charset="UTF-8">
+  <div class="js-form-item form-item js-form-type-textfield form-type-textfield js-form-item-search form-item-search">
+      <label for="edit-search" class="js-form-required form-required">Search by keyword</label>
+        <input placeholder="Search by keyword" data-drupal-selector="edit-search" type="text" id="edit-search" name="search" value="" size="60" maxlength="128" class="form-text required" required="required" />
+
+        </div>
+<input autocomplete="off" data-drupal-selector="form-ctdabfl2erfe4ftl4h-em-n64asmaovkjvkaoqkg1i" type="hidden" name="form_build_id" value="form--cTdaBFL2erFe4Ftl4h_eM_N64ASmaovKjvkaOQKg1I" />
+<input data-drupal-selector="edit-header-search-form" type="hidden" name="form_id" value="header_search_form" />
+<div id="header-search-actions" data-drupal-selector="edit-actions" class="form-actions js-form-wrapper form-wrapper"><input id="header-search-button" data-drupal-selector="edit-submit" type="submit" name="op" value="Search" class="button button--primary js-form-submit form-submit" />
+</div>
+
+</form>
+</div><button class="toggle" aria-label="Open Search Form" aria-expanded="false"><span class="visually-hidden">Search</span></button>
+  </div>
+
+  </div>
+
+            <div id="mobile_nav"></div>
+            <div id="mobile_search"></div>
+                  </div>
+
+      </div>
+    </header>
+  </div>
+
+
+  
+
+    <main role="main">
+
+  <div class="banner-header">
+              
+            <div class="region region-banner-header">
+      
+<section id="block-block-content-f1001f3d-502c-46eb-98b7-2557cda214aa" class="block block-banner-header block-block-content block-block-contentf1001f3d-502c-46eb-98b7-2557cda214aa clearfix" style="background-image:url(/sites/default/files/2026-01/banner_campanile.png)">
+    <div class="container">
+        <div class="banner-title">
+      
+            <div class="field field--name-body field--type-text-with-summary field--label-hidden field__item">Research</div>
+      
+    </div>
+  </div>
+</section>
+
+
+  </div>
+
+
+            </div>
+
+  
+
+    <div class="region region-highlighted">
+    <div data-drupal-messages-fallback class="hidden"></div>
+
+  </div>
+
+
+  
+
+
+    <a id="main-content" tabindex="-1"></a>        
+    <div class="container">
+      <div class="row">
+        
+                        <div  class="col-md-9 main-content layout-content">
+            <div class="region region-content">
+    <div id="block-stats-page-title" class="block block-core block-page-title-block">
+  
+    
+      
+  </div>
+<div id="block-mainpagecontent" class="block block-system block-system-main-block">
+  
+    
+      
+<article data-history-node-id="1789" class="node node--type-report node--view-mode-full">
+
+  
+    
+
+  
+  <div class="node__content">
+    <h1 class="page--title">Stacked Regressions</h1>
+            <div class="field field--name-field-report-date field--type-datetime field--label-hidden field__item"><time datetime="1992-08-01T12:00:00Z">August 1, 1992</time>
+</div>
+      
+  <div class="field field--name-field-report-id field--type-serial field--label-inline">
+    <div class="field__label">Report Number</div>
+              <div class="field__item">367
+</div>
+          </div>
+
+  <div class="field field--name-field-report-authors field--type-string field--label-inline">
+    <div class="field__label">Authors</div>
+              <div class="field__item">Leo Breiman</div>
+          </div>
+
+  <div class="field field--name-field-report-pub field--type-string field--label-inline">
+    <div class="field__label">Citation</div>
+              <div class="field__item">Machine Learning (1996?)</div>
+          </div>
+
+  <div class="field field--name-field-report-abstract field--type-text-long field--label-above">
+    <div class="field__label">Abstract</div>
+              <div class="field__item"><p>Stacking Regressions is a method for forming linear combinations of different predictors to give improved prediction accuracy. The idea is to use cross-validation data and least squares under non-negativity contraints to determine the coefficients in the combination. Its effectiveness is demonstrated in stacking regression trees of different sizes and in a simulation stacking linear subset and ridge regressions. Reasons why this method works are explored. The idea of stacking originated with Wolpert [1992].</p></div>
+          </div>
+
+  <div class="field field--name-field-report-pdf field--type-file field--label-inline">
+    <div class="field__label">PDF File</div>
+              <div class="field__item"><span class="file file--mime-application-pdf file--application-pdf"><a href="/sites/default/files/tech-reports/367.pdf" type="application/pdf">367.pdf</a></span>
+</div>
+          </div>
+
+  </div>
+
+</article>
+
+  </div>
+
+  </div>
+
+        </div>
+        
+          <aside class="layout-sidebar-second col-md-3" role="complementary">
+            
+              <div class="region region-sidebar-second">
+      <nav role="navigation" aria-label="Main menu" id="block-mainmenu">
+    
+    
+    
+              <ul class="menu root-menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/about/overview" data-drupal-link-system-path="node/5">About</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/about/overview" data-drupal-link-system-path="node/5">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/organization" data-drupal-link-system-path="node/8843">Organization</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/about/history" data-drupal-link-system-path="node/3349">History</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/about/history" data-drupal-link-system-path="node/3349">History of Berkeley Statistics</a>
+              </li>
+                <li class="menu-item">
+        <a href="/node/8312" data-drupal-link-system-path="node/8312">Past Department Chairs</a>
+              </li>
+                <li class="menu-item">
+        <a href="/150-years-of-women" data-drupal-link-system-path="node/7774">150 Years of Women</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/memoriam" data-drupal-link-system-path="node/3352">In Memoriam</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/about/awards-and-honors" data-drupal-link-system-path="node/3350">Awards and Honors</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/about/awards-and-honors" data-drupal-link-system-path="node/3350">Faculty Awards and Honors</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/awards-and-honors/staff-awards-and-honors" data-drupal-link-system-path="node/7954">Staff Awards and Honors</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/awards-and-honors/student-departmental-awards" data-drupal-link-system-path="node/3355">Student Departmental Awards</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/awards-and-honors/loeve-prize" data-drupal-link-system-path="node/3447">The Loève Prize</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/about/ei" title="Equity, and Inclusion" data-drupal-link-system-path="node/7726">Equity &amp; Inclusion</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/news" data-drupal-link-system-path="news">News</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/news" data-drupal-link-system-path="news">Latest News</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/news/newsletter" data-drupal-link-system-path="node/5091">Statistics Newsletter</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/events" data-drupal-link-system-path="node/8423">Events</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/about/news/statistics-department-commencement-2026" data-drupal-link-system-path="node/8215">Statistics Commencement 2026</a>
+              </li>
+                <li class="menu-item">
+        <a href="/about/news/statistics-past-commencements" data-drupal-link-system-path="node/8538">Past Commencements</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/about/contact" data-drupal-link-system-path="node/49">Contact</a>
+              </li>
+                <li class="menu-item">
+        <a href="/giving" data-drupal-link-system-path="node/831">Giving</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/people/faculty" data-drupal-link-system-path="people/faculty">People</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/people/faculty" data-drupal-link-system-path="people/faculty">Faculty</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/faculty-emeriti" data-drupal-link-system-path="people/faculty-emeriti">Emeriti</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/students/phd" data-drupal-link-system-path="people/students/phd">PhD Students</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/students/masters" title="MA Students" data-drupal-link-system-path="people/students/masters">MA Students</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/researchers" title="Postdoctoral and staff researchers" data-drupal-link-system-path="people/researchers">Researchers</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/people/staff" data-drupal-link-system-path="people/staff">Staff</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="https://docs.google.com/presentation/d/1IyMIv_fLFLBFVAVy5fein1xBvqIWK53zTGdkPzViQLg/edit?usp=sharing">Organization Chart</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/people/visitors" data-drupal-link-system-path="people/visitors">Visitors</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>Past</span>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/people/past/faculty" data-drupal-link-system-path="people/past/faculty">Past Faculty</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/past/phd" data-drupal-link-system-path="people/past/phd">PhD Alumni</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/past/masters" data-drupal-link-system-path="people/past/masters">MA Alumni</a>
+              </li>
+                <li class="menu-item">
+        <a href="/people/past/postdocs-visitors" data-drupal-link-system-path="people/past/postdocs-visitors">Past Postdocs &amp; Visitors</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/academics/programs" data-drupal-link-system-path="node/4392">Academics</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/programs" data-drupal-link-system-path="node/4392">Overview of Our Programs</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>Undergraduate Program</span>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/academics/undergrad/prospective" data-drupal-link-system-path="node/7673">Prospective Majors/Minors</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/undergrad/prospective/declaring-major" data-drupal-link-system-path="node/7783">Declaring the Major</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/prospective/minor-prerequisites" data-drupal-link-system-path="node/7786">Minor Prerequisites</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/prospective/declare-minor" data-drupal-link-system-path="node/7785">Declare the Minor</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/advising" title="Advising" data-drupal-link-system-path="node/3749">Advising</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/academics/undergrad/program" data-drupal-link-system-path="node/3321">Undergraduate Program Information</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/undergrad/learninggoals" data-drupal-link-system-path="node/46">Learning Goals</a>
+              </li>
+                <li class="menu-item menu-item--expanded menu-item--keep-open">
+        <a href="/academics/undergrad/major" data-drupal-link-system-path="node/3288">Statistics Major</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/undergrad/major/lower-division-requirements" data-drupal-link-system-path="node/7814">Lower Division Requirements</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/major/upper-division-requirements" data-drupal-link-system-path="node/7815">Upper Division Requirements: Core and Electives</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/major/upper-division-requirements-3-cluster-courses" data-drupal-link-system-path="node/3408">Upper Division Requirements: Cluster Courses</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/major/teaching-emphasis" data-drupal-link-system-path="node/7816">Teaching Emphasis</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded menu-item--keep-open">
+        <a href="/academics/undergrad/minor" data-drupal-link-system-path="node/3289">Statistics Minor</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/undergrad/minor/minor-required-courses" data-drupal-link-system-path="node/7910">Minor Required Courses</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/advising" data-drupal-link-system-path="node/3749">Advising</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/program/stat-scholars" data-drupal-link-system-path="node/8818">Stat Scholars</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/research" data-drupal-link-system-path="node/4246">Research and Discovery</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/program/connect-statistics-community" title="How to connect with the Statistics Community" data-drupal-link-system-path="node/7908">Connect with the Statistics Community</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/undergrad/resources" data-drupal-link-system-path="node/3540">Resources</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>MA Statistics &amp; Data Science</span>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/academics/masters" data-drupal-link-system-path="node/7672">MASDS Overview</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/masters/program" data-drupal-link-system-path="node/1796">MASDS Program Information</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/masters/program/professional-development" data-drupal-link-system-path="node/7922">Professional Development</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/masters/program/summerprep" title="M.A. Statistics Summer Prep Program" data-drupal-link-system-path="node/8561">Summer Prep Program</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/masters/faqs" data-drupal-link-system-path="node/7772">MA Statistics FAQs</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/academics/masters/admissions" data-drupal-link-system-path="node/8708">MASDS Admissions</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/masters/5thyearmasters" data-drupal-link-system-path="node/8693">5th-Year MASDS</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/masters/admissions/tuition-financial-support" data-drupal-link-system-path="node/1799">MASDS Financial Support</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/masters/applying" data-drupal-link-system-path="node/7771">MASDS Application Process</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/masters/feewaiver" data-drupal-link-system-path="node/8563">MASDS Application Fee Waiver</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/academics/masters/program/community" data-drupal-link-system-path="node/8562">MASDS Student Community</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/masters/program/peerambassadors" data-drupal-link-system-path="node/8711">MASDS Peer Ambassadors</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>PhD Program</span>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/academics/phd/admissions" data-drupal-link-system-path="node/7671">PhD Admissions</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/phd/requirements" data-drupal-link-system-path="node/1798">Application Requirements</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/phd/admissions/financial-support" data-drupal-link-system-path="node/7727">Financial Support</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/academics/phd/program" data-drupal-link-system-path="node/1795">PhD Program Information</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/academics/phd/comments-former-students" data-drupal-link-system-path="node/3478">Comments by former students</a>
+              </li>
+                <li class="menu-item">
+        <a href="/programs/graduate/related" data-drupal-link-system-path="node/3497">Designated Emphasis</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/courses" data-drupal-link-system-path="node/7">Courses and Enrollment</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/courses" data-drupal-link-system-path="node/7">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="https://classes.berkeley.edu">Schedule</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/enrollment" data-drupal-link-system-path="node/7363">Enrollment</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/office-hours" data-drupal-link-system-path="node/3282">Office Hours</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/tutoring" data-drupal-link-system-path="node/1860">Tutoring</a>
+              </li>
+                <li class="menu-item">
+        <a href="/courses/websites" data-drupal-link-system-path="node/8644">Course Websites</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/academics/student-support" data-drupal-link-system-path="node/7713">Student Support</a>
+              </li>
+                <li class="menu-item">
+        <a href="/academics/instructor-support" data-drupal-link-system-path="node/7666">Instructor Support</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded menu-item--active-trail">
+        <a href="/research/overview" data-drupal-link-system-path="node/7706">Research</a>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/research/overview" data-drupal-link-system-path="node/7706">Research Areas</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/research/overview" data-drupal-link-system-path="node/7706">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/biology-medicine" data-drupal-link-system-path="node/7797">Biology and Health Sciences</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/causal-inference" data-drupal-link-system-path="node/7798">Causal Inference</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/high-dimensional-data-analysis" data-drupal-link-system-path="node/7805">High-Dimensional Data Analysis</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/machine-learning" data-drupal-link-system-path="node/7808">Machine Learning</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/nonparametric-inference" data-drupal-link-system-path="node/7807">Nonparametric Inference</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/physical-environmental-sciences" data-drupal-link-system-path="node/7796">Physical and Environmental Sciences</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/probability" data-drupal-link-system-path="node/7801">Probability</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/social-sciences" data-drupal-link-system-path="node/7804">Social Sciences</a>
+              </li>
+                <li class="menu-item">
+        <a href="/research/statistical-computing" data-drupal-link-system-path="node/7752">Statistical Computing</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/research/groups" data-drupal-link-system-path="node/8848">Groups and Collaborations</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/research/seminars" data-drupal-link-system-path="node/910">Seminars</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/research/seminars" data-drupal-link-system-path="node/910">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="https://events.berkeley.edu/neyman-seminar/month/">Neyman Seminar</a>
+              </li>
+                <li class="menu-item">
+        <a href="https://events.berkeley.edu/probability-seminar/month/">Probability Seminar</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--active-trail">
+        <a href="/research/tech-reports" data-drupal-link-system-path="research/tech-reports">Tech Reports</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/industry" data-drupal-link-system-path="node/3270">Industry</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/industry" data-drupal-link-system-path="node/3270">Overview</a>
+              </li>
+                <li class="menu-item">
+        <a href="/industry/industry-alliance-program" data-drupal-link-system-path="node/8551">Industry Alliance Program</a>
+              </li>
+                <li class="menu-item">
+        <a href="/industry/berkeley-statistics-annual-research-symposium-bstars" data-drupal-link-system-path="node/7811">BSTARS</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/resources" data-drupal-link-system-path="node/8">Resources</a>
+                                <ul class="menu">
+                    <li class="menu-item menu-item--expanded">
+        <a href="/resources/for-alumni" data-drupal-link-system-path="node/3320">For Alumni</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/resources/for-alumni/alumni-advisory-board" data-drupal-link-system-path="node/8513">Alumni Advisory Board</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/computing/getting-started" data-drupal-link-system-path="node/10">Computing and IT</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="https://computing.stat.berkeley.edu">SCF Documentation</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/computing/getting-started/av-support" data-drupal-link-system-path="node/4825">Room A/V</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/computing/room-av/gateway-rooms" data-drupal-link-system-path="node/8957">Using Gateway Room AV</a>
+              </li>
+                <li class="menu-item">
+        <a href="/computing/room-av/using-ga" data-drupal-link-system-path="node/8194">GA classrooms</a>
+              </li>
+                <li class="menu-item">
+        <a href="/computing/room-av/using-3345-gateway" data-drupal-link-system-path="node/8876">Using 3345 Gateway Chairs Office</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/computing/printing" data-drupal-link-system-path="node/4206">Printing</a>
+              </li>
+                <li class="menu-item">
+        <a href="/computing/faqs/wi-fi" data-drupal-link-system-path="node/8830">Wi-Fi</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/computing/getting-started/tech-lending" data-drupal-link-system-path="node/5096">Tech Lending</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/computing/lending/loaner-laptops" title="" data-drupal-link-system-path="node/4828">Laptops</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/computing/security" data-drupal-link-system-path="node/7458">Security</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <span>Miscellaneous IT Topics</span>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/computing/faqs/special-purpose-account-spa-basics" title="" data-drupal-link-system-path="node/5055">Special Purpose Account (SPA) Basics</a>
+              </li>
+                <li class="menu-item">
+        <a href="/computing/faqs/bearbuy-computing-purchases" title="" data-drupal-link-system-path="node/4529">BearBuy</a>
+              </li>
+                <li class="menu-item">
+        <a href="/computing/zoom" data-drupal-link-system-path="node/7644">Zoom</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/consulting" data-drupal-link-system-path="node/7703">Statistical Consulting</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/support/all-of-our-services" data-drupal-link-system-path="node/7677">Department Admin Support</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/support/all-of-our-services" data-drupal-link-system-path="node/7677">All of Our Services</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/book-travel" data-drupal-link-system-path="node/7781">Booking Travel</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/reimbursements" data-drupal-link-system-path="node/7684">Reimbursements</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/purchasing" data-drupal-link-system-path="node/7692">Purchasing</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/reserve-a-room" data-drupal-link-system-path="node/7622">Room Reservations</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/post-an-event" data-drupal-link-system-path="node/3318">Posting an Event</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/share-news" data-drupal-link-system-path="node/7782">Posting News</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/view-my-benefits" data-drupal-link-system-path="node/7758">Employee Benefits</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/payroll" data-drupal-link-system-path="node/7765">Payroll</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/support/grants-and-contracts" data-drupal-link-system-path="node/7691">Contracts and Grants</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/support/facilities" data-drupal-link-system-path="node/8170">Facilities Statement</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/support/host-a-visitor" data-drupal-link-system-path="node/7690">Hosting a Visitor</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/hire-someone" data-drupal-link-system-path="node/7760">Hiring Someone</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/leaves" data-drupal-link-system-path="node/7693">Leaves and Sabbaticals</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/service" data-drupal-link-system-path="node/8955">Gateway Service Requests</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/gateway-access" data-drupal-link-system-path="node/8965">Accessing Gateway Spaces</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/gateway" data-drupal-link-system-path="node/8953">Gateway Building Information</a>
+              </li>
+                <li class="menu-item">
+        <a href="/support/department-mailing-lists" data-drupal-link-system-path="node/7948">Department Mailing Lists</a>
+              </li>
+                <li class="menu-item">
+        <a href="/computing">Computing</a>
+              </li>
+                <li class="menu-item">
+        <a href="/resources/branding" data-drupal-link-system-path="node/4955">Branding</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/careers">Careers</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/careers/careers" data-drupal-link-system-path="node/8488">Overview</a>
+              </li>
+                <li class="menu-item menu-item--expanded">
+        <a href="/careers/job-openings" title="Overview" data-drupal-link-system-path="node/7664">Department Job Openings</a>
+                                <ul class="menu">
+                    <li class="menu-item">
+        <a href="/careers/job-openings/academic" data-drupal-link-system-path="node/7768">Academic Positions</a>
+              </li>
+                <li class="menu-item">
+        <a href="/careers/job-openings/student" data-drupal-link-system-path="node/7769">Student Positions</a>
+              </li>
+                <li class="menu-item">
+        <a href="/careers/job-openings/staff" data-drupal-link-system-path="node/7770">Staff Positions</a>
+              </li>
+        </ul>
+  
+              </li>
+                <li class="menu-item">
+        <a href="/careers/recruiting-our-students" data-drupal-link-system-path="node/7906">Recruiting Our Students</a>
+              </li>
+                <li class="menu-item">
+        <a href="/careers/career-services" data-drupal-link-system-path="node/8505">Career Services</a>
+              </li>
+        </ul>
+  
+              </li>
+        </ul>
+  
+
+
+  </nav>
+
+  </div>
+
+          </aside>
+              </div>
+    </div>
+
+
+    <div class="layout-content">
+      
+    </div>
+
+  </main>
+
+      <footer role="contentinfo">
+      <div class="container">
+          <div class="region region-footer">
+    <div id="block-footer" class="block block-block-content block-block-content5d020497-b279-47d4-a900-239a3168fa7d">
+  
+    
+        <div class="layout layout--onecol">
+    <div  class="layout__region layout__region--content">
+      <div class="block block-layout-builder block-field-blockblock-contentbasicbody">
+  
+    
+      
+            <div class="field field--name-body field--type-text-with-summary field--label-hidden field__item"><div class="row d-flex justify-content-between">
+  <div class="col-3 first-column">
+    <img src="/sites/all/themes/stats/img/BERK_FOOTER.svg" alt="UC Berkeley logo">
+    <a href="/giving" class="btn btn-white">Give Now</a>
+    <div class="cc">© 2021 UC Regents. All Rights Reserved.</div>
+  </div>
+  <div class="col-6 d-flex justify-content-center second-column">
+<div>
+      <p>
+        <strong class="title">Department of Statistics</strong><br>
+      3150 Gateway Building<br>
+ 2300 Hearst Ave<br>
+        Berkeley, CA 94720-3860<br>
+        T 510-642-2781  |  F 510-642-7892
+      </p>
+
+      <p style="font-size: 90%; line-height: 1.5; letter-spacing: normal; font-family: Open Sans,sans-serif;"><a style="display:inline-block; color:#fff;" href="https://dap.berkeley.edu/get-help/report-web-accessibility-issue" title="Report an accessibility issue">Accessibility</a> |  <a style="display:inline-block;color:#fff;" href="https://ophd.berkeley.edu/policies-and-procedures/nondiscrimination-policy-statement" title="Nondiscrimination policy">Nondiscrimination</a> | <a style="display:inline-block;color:#fff;" href="/privacy-statement">Privacy</a></p>
+</div>
+  </div>
+  <div class="col-3 third-column">
+    <ul class="social-grid">
+      <li class="linkedin">
+        <a class="hexagon" href="https://www.linkedin.com/school/berkeleystatistics/" title="LinkedIn" aria-label="Our LinkedIn page"><span class="fab fa-linkedin-in" aria-hidden="true"></span></a>
+      </li>
+      <li class="twitter">
+        <a class="hexagon" href="https://twitter.com/UCBStatistics" title="X" aria-label="Our X (Twitter) feed"><span class="fab fa-twitter" aria-hidden="true"></span></a>
+      </li>
+      <li class="youtube">
+        <a class="hexagon" href="https://www.youtube.com/channel/UC_LgCEN8gl-bqaLCpvtCuwQ" title="YouTube" aria-label="Our YouTube channel"><span class="fab fa-youtube" aria-hidden="true"></span></a>
+      </li>
+      <li class="instagram">
+        <a class="hexagon" href="https://www.instagram.com/berkeleystatistics/" title="Instagram" aria-label="Our Instagram page"><span class="fab fa-instagram" aria-hidden="true"></span></a>
+      </li>
+      <li class="facebook">
+        <a class="hexagon" href="https://www.facebook.com/berkeleystatistics" title="Facebook" aria-label="Our Facebook page"><span class="fab fa-facebook-f" aria-hidden="true"></span></a>
+      </li>
+    </ul>
+  </div>
+</div></div>
+      
+  </div>
+
+    </div>
+  </div>
+
+  </div>
+<div id="block-loginlinkblock" class="block block-stats-general block-stats-login-link-block">
+  
+    
+      <ul class="user-auth-menu"><li><a href="/cas?destination=/tech-reports/367">Log in</a></li></ul>
+  </div>
+
+  </div>
+
+      </div>
+    </footer>
+  
+</div>
+  </div>
+
+    
+    <script type="application/json" data-drupal-selector="drupal-settings-json">{"path":{"baseUrl":"\/","pathPrefix":"","currentPath":"node\/1789","currentPathIsAdmin":false,"isFront":false,"currentLanguage":"en"},"pluralDelimiter":"\u0003","suppressDeprecationErrors":true,"ajaxPageState":{"libraries":"eJxdjUEOwzAIBD_kxE-yMKYRCoXIkKr-fV0p6aEXBLMjFndqHNYLIFpvbJp_2_ropkHaEt5WNQuPDkcJqJ6_I02bcuvnAbJy0HMR9kj0DmHd7-A602a2CRVQkBGMnv9BEhh2RmnsaC_qI5sSmiQPiKmLVZDFY8x32wXVGiUfPstzBacPRCtUJw","theme":"stats","theme_token":null},"ajaxTrustedUrl":{"form_action_p_pvdeGsVG5zNF_XLGPTvYSKCf43t8qZYSwcfZl2uzM":true},"google_analytics":{"account":"G-R7GWSHH1MW","trackOutbound":true,"trackMailto":true,"trackTel":true,"trackDownload":true,"trackDownloadExtensions":"7z|aac|arc|arj|asf|asx|avi|bin|csv|doc(x|m)?|dot(x|m)?|exe|flv|gif|gz|gzip|hqx|jar|jpe?g|js|mp(2|3|4|e?g)|mov(ie)?|msi|msp|pdf|phps|png|ppt(x|m)?|pot(x|m)?|pps(x|m)?|ppam|sld(x|m)?|thmx|qtm?|ra(m|r)?|sea|sit|tar|tgz|torrent|txt|wav|wma|wmv|wpd|xls(x|m|b)?|xlt(x|m)|xlam|xml|z|zip","trackDomainMode":2,"trackCrossDomains":["statistics.berkeley.edu","live-statistics.pantheon.berkeley.edu","test-statistics.pantheon.berkeley.edu","dev-statistics.pantheon.berkeley.edu"]},"data":{"extlink":{"extTarget":true,"extTargetAppendNewWindowDisplay":true,"extTargetAppendNewWindowLabel":"(opens in a new window)","extTargetNoOverride":false,"extNofollow":false,"extTitleNoOverride":false,"extNoreferrer":true,"extFollowNoOverride":false,"extClass":"ext","extLabel":"(link is external)","extImgClass":false,"extSubdomains":false,"extExclude":"","extInclude":"","extCssExclude":"","extCssInclude":"","extCssExplicit":"","extAlert":false,"extAlertText":"This link will take you to an external web site. We are not responsible for their content.","extHideIcons":false,"mailtoClass":"mailto","telClass":"","mailtoLabel":"(link sends email)","telLabel":"(link is a phone number)","extUseFontAwesome":false,"extIconPlacement":"append","extPreventOrphan":false,"extPreventOrphanTextLike":true,"extFaLinkClasses":"fa fa-external-link","extFaMailtoClasses":"fa fa-envelope-o","extUseIcon":false,"extLinkIcon":"","extMailIcon":"","extTelIcon":"","extAdditionalLinkClasses":"","extAdditionalMailtoClasses":"","extAdditionalTelClasses":"","extFaTelClasses":"fa fa-phone","allowedDomains":[],"extExcludeNoreferrer":""}},"ckeditorAccordion":{"accordionStyle":{"collapseAll":1,"keepRowsOpen":0,"animateAccordionOpenAndClose":1,"openTabsWithHash":1,"allowHtmlInTitles":0}},"user":{"uid":0,"permissionsHash":"35995f2c1c8636ecfe2a2b98d766ac15f13a1381d15743e934c01bd2a99abfa5"}}</script>
+<script src="/core/assets/vendor/jquery/jquery.min.js?v=4.0.0"></script>
+<script src="/sites/all/modules/custom/stats_general/js/jquery4-compat.js?v=4.0.0"></script>
+<script src="/core/assets/vendor/once/once.min.js?v=1.0.1"></script>
+<script src="/core/misc/drupalSettingsLoader.js?v=11.4.14"></script>
+<script src="/core/misc/drupal.js?v=11.4.14"></script>
+<script src="/core/misc/drupal.init.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/version-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/data-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/disable-selection-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/jquery-patch-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/scroll-parent-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/unique-id-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/focusable-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/keycode-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/plugin-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widget-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/labels-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widgets/controlgroup-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/form-reset-mixin-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widgets/mouse-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widgets/checkboxradio-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widgets/draggable-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widgets/resizable-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widgets/button-min.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/jquery.ui/ui/widgets/dialog-min.js?v=11.4.14"></script>
+<script src="/sites/all/themes/stats/js/scripts.js?tprpzc"></script>
+<script src="/core/assets/vendor/tabbable/index.umd.min.js?v=6.3.0"></script>
+<script src="/core/assets/vendor/tua-body-scroll-lock/tua-bsl.umd.min.js?v=11.4.14"></script>
+<script src="/modules/contrib/ckeditor_accordion/js/accordion.frontend.min.js?tprpzc"></script>
+<script src="/modules/contrib/ckeditor_bootstrap_tabs/js/tabs.js?tprpzc"></script>
+<script src="/modules/contrib/extlink/js/extlink.js?tprpzc"></script>
+<script src="/modules/contrib/google_analytics/js/google_analytics.js?v=11.4.14"></script>
+<script src="/core/misc/progress.js?v=11.4.14"></script>
+<script src="/core/assets/vendor/loadjs/loadjs.min.js?v=4.3.0"></script>
+<script src="/core/misc/debounce.js?v=11.4.14"></script>
+<script src="/core/misc/announce.js?v=11.4.14"></script>
+<script src="/core/misc/message.js?v=11.4.14"></script>
+<script src="/core/misc/ajax.js?v=11.4.14"></script>
+<script src="/themes/contrib/stable/js/ajax.js?v=11.4.14"></script>
+<script src="/core/misc/displace.js?v=11.4.14"></script>
+<script src="/core/misc/position.js?v=11.4.14"></script>
+<script src="/core/misc/dialog/dialog-deprecation.js?v=11.4.14"></script>
+<script src="/core/misc/dialog/dialog.js?v=11.4.14"></script>
+<script src="/core/misc/dialog/dialog.position.js?v=11.4.14"></script>
+<script src="/core/misc/dialog/dialog.jquery-ui.js?v=11.4.14"></script>
+<script src="/core/modules/ckeditor5/js/ckeditor5.dialog.fix.js?v=11.4.14"></script>
+<script src="/core/misc/dialog/dialog.ajax.js?v=11.4.14"></script>
+<script src="/sites/all/themes/stats/dist/js/bootstrap.min.js?tprpzc"></script>
+<script src="/sites/all/themes/stats/js/jquery.touchSwipe.min.js?tprpzc"></script>
+<script src="/sites/all/themes/stats/js/embed-titles.js?tprpzc"></script>
+<script src="/sites/all/themes/stats/js/keyboard.js?tprpzc"></script>
+
+    <script async src="https://siteimproveanalytics.com/js/siteanalyze_6294756.js"></script>
+  </body>
+</html>

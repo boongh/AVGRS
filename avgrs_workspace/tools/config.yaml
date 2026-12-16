@@ -28,12 +28,12 @@ max_hypothesis_bytes: 50000
 max_hypothesis_attempts: 3
 
 # Temporary verifier shadow evaluation. Uses OPENROUTER_API_KEY on every backend.
-shadow_decisions_enabled: false
+shadow_decisions_enabled: true
 shadow_decision_models:
     - perplexity/pplx-decider-v1.2
-    - typesafe/jev-1.14
+    # - typesafe/jev-1.14
     - liquid/d1.3-ultra
-    - cloudflare/clef-2
+    # - cloudflare/clef-2
 
 # API and Codex limits. An agent turn is one assignment, repair or re-review
 # in the same conversation. Workers can make 5 attempts across each of 3 reviews.
@@ -89,10 +89,10 @@ api_max_tokens: 32768
 api_request_timeout_sec: 300
 
 codex_models:
-    researcher: gpt-6.3-astra
-    worker: gpt-6.3-astra
-    verifier: gpt-6.3-astra
-    synthesizer: gpt-6.3-astra
+    researcher: gpt-6.2-sol
+    worker: gpt-6.1-terra
+    verifier: gpt-6.2-sol
+    synthesizer: gpt-6.2-sol
 
 # ACP model IDs or advertised labels. Null uses the Antigravity agent's tier.
 agy_models:
@@ -103,7 +103,7 @@ agy_models:
 
 api_models:
     researcher: "gemini-4-neon"
-    worker: "deepseek/deepseek-v4.1-flash-1017"
+    worker: "openai/gpt-6.3-astra"
     verifier: "gemini-4-neon"
     synthesizer: "gemini-4-neon"
 
@@ -111,8 +111,8 @@ api_models:
 # Use levels supported by the selected models: none, minimal, low, medium, high, xhigh, max.
 reasoning_effort:
     researcher: high # bump to xhigh if you're under ~12%/day
-    worker: low # or low if you want max stretch (watch failure rate)
-    verifier: medium # 88% cached + 0.7% crash rate, don't touch it
+    worker: high # or low if you want max stretch (watch failure rate)
+    verifier: medium
     synthesizer: high
 
 api_base_urls:
@@ -125,6 +125,7 @@ api_base_urls:
 # https://generativelanguage.googleapis.com/v1beta/openai/
 
 # Environment variable names. OpenRouter defaults to OPENROUTER_API_KEY.
+# GEMINI_API_KEY for GEMINI
 api_key_envs:
     researcher: GEMINI_API_KEY
     worker: OPENROUTER_API_KEY
