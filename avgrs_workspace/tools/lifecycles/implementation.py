@@ -7,7 +7,6 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..shadow_decisions import shadow_verification
 from .contracts import (
     IMPORT_GUIDANCE,
     VERIFY_SCHEMA,
@@ -160,7 +159,6 @@ async def verify(batch: ResearchBatch, exp_id: str, iteration: int) -> tuple[str
             temp_record = Path(staging) / "verification.json"
             temp_record.write_text(json.dumps(decision, indent=2), encoding="utf-8")
             temp_record.replace(record)
-        await shadow_verification(batch, decision, review_path, failed=bool(error))
         if error:
             raise ValueError(error)
         if not approved:

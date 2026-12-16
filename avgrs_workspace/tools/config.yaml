@@ -27,14 +27,6 @@ max_error_log_bytes: 150000
 max_hypothesis_bytes: 50000
 max_hypothesis_attempts: 3
 
-# Temporary verifier shadow evaluation. Uses OPENROUTER_API_KEY on every backend.
-shadow_decisions_enabled: true
-shadow_decision_models:
-    - perplexity/pplx-decider-v1.2
-    # - typesafe/jev-1.14
-    - liquid/d1.3-ultra
-    # - cloudflare/clef-2
-
 # API and Codex limits. An agent turn is one assignment, repair or re-review
 # in the same conversation. Workers can make 5 attempts across each of 3 reviews.
 max_agent_turns:

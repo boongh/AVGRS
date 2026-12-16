@@ -1,24 +1,17 @@
-"""Collect OpenRouter predictions alongside the verifier's verdict."""
+"""Rebuild historical review packets and parse decision model replies for replay."""
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import math
-import os
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import httpx
 
 from .review_source import ReviewSource
 
-if TYPE_CHECKING:
-    from .research_batch import ResearchBatch
-
-ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 TIMEOUT_SEC = 15
 RUBRIC_VERSION = 1
 MAX_STATE_BYTES = 120_000
@@ -40,24 +33,10 @@ QUESTION = {
 }
 
 
-def _review_state(
-    batch: ResearchBatch, decision: dict, review_path: Path
-) -> tuple[str, int]:
-    return build_review_state(
-        ReviewSource(
-            batch.paths["workspace_dir"],
-            decision["commit_hash"],
-            decision["review_base_commit"],
-        ),
-        batch.artifact(decision["exp_id"], "HYPOTHESIS.md"),
-        review_path,
-    )
-
-
 def build_review_state(
     source: ReviewSource, hypothesis_path: Path, review_path: Path
 ) -> tuple[str, int]:
-    """Pack the same pinned evidence for live shadowing and historical replay."""
+    """Recreate the pinned evidence used in the original shadow run."""
     state = {
         "hypothesis": hypothesis_path.read_text(encoding="utf-8"),
         "review_diff": review_path.read_text(encoding="utf-8"),
@@ -83,7 +62,7 @@ def build_review_state(
 
 
 async def _predict(
-    client: httpx.AsyncClient, model: str, state: str, *, endpoint: str = ENDPOINT
+    client: httpx.AsyncClient, model: str, state: str, *, endpoint: str
 ) -> dict:
     started = time.monotonic()
     result = {"requested_model": model}
@@ -134,91 +113,3 @@ async def _predict(
         result["status"] = "invalid_response"
     result["latency_ms"] = round((time.monotonic() - started) * 1000)
     return result
-
-
-async def shadow_verification(
-    batch: ResearchBatch, decision: dict, review_path: Path, *, failed: bool
-) -> None:
-    """Append one row per configured model without using its answer for routing."""
-    if batch.config.get("shadow_decisions_enabled") is not True:
-        return
-    exp_id = decision["exp_id"]
-    try:
-        configured = batch.config.get("shadow_decision_models")
-        if (
-            not isinstance(configured, list)
-            or not configured
-            or any(
-                not isinstance(slug, str) or "/" not in slug or slug != slug.strip()
-                for slug in configured
-            )
-        ):
-            batch.log("Set shadow_decision_models to a list of OpenRouter model slugs.")
-            return
-        models = list(dict.fromkeys(configured))
-        state_bytes = None
-        state_sha256 = None
-        omitted_source_files = None
-        key = os.environ.get("OPENROUTER_API_KEY")
-        if not key:
-            results = [
-                {"requested_model": model, "status": "missing_api_key"}
-                for model in models
-            ]
-        else:
-            try:
-                state, omitted_source_files = _review_state(
-                    batch, decision, review_path
-                )
-            except Exception:  # Record evidence preparation failures for every model.
-                results = [
-                    {"requested_model": model, "status": "evidence_error"}
-                    for model in models
-                ]
-            else:
-                encoded = state.encode("utf-8")
-                state_bytes = len(encoded)
-                if not state:
-                    results = [
-                        {"requested_model": model, "status": "input_too_large"}
-                        for model in models
-                    ]
-                else:
-                    state_sha256 = hashlib.sha256(encoded).hexdigest()
-                    async with httpx.AsyncClient(
-                        headers={"Authorization": f"Bearer {key}"}
-                    ) as client:
-                        results = await asyncio.gather(
-                            *(_predict(client, model, state) for model in models)
-                        )
-        verifier_status = "approved" if decision["approved"] else "rejected"
-        if failed:
-            verifier_status = "error"
-        review = {
-            "recorded_at": time.time(),
-            "batch_id": batch.live.data["run_id"],
-            "harness": batch.harness,
-            "exp_id": exp_id,
-            "commit_hash": decision["commit_hash"],
-            "review_base_commit": decision["review_base_commit"],
-            "review_file": decision["review_file"],
-            "iteration": decision["iteration"],
-            "rubric_version": RUBRIC_VERSION,
-            "state_bytes": state_bytes,
-            "state_sha256": state_sha256,
-            "omitted_source_files": omitted_source_files,
-            "verifier_status": verifier_status,
-            "verifier_reason": decision["reason"],
-        }
-        log_path = batch.artifact(exp_id, "shadow_decisions.jsonl")
-        with log_path.open("a", encoding="utf-8") as log:
-            log.write(
-                "".join(json.dumps({**review, **result}) + "\n" for result in results)
-            )
-        failures = sum(result["status"] != "ok" for result in results)
-        batch.log(
-            f"{exp_id}: recorded {len(results)} shadow decisions "
-            f"({failures} unsuccessful)."
-        )
-    except Exception as exc:  # Shadow telemetry must never change the verifier outcome.
-        batch.log(f"{exp_id}: shadow decision logging failed ({type(exc).__name__}).")
