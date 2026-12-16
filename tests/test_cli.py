@@ -37,7 +37,6 @@ def test_backend_dispatch(monkeypatch, capsys, command, backend):
     ["run", "--goal", "test"],
     ["run", "--backend", "agy", "--backend", "api", "--goal", "test"],
     ["run", "--backend", "codex", "--goal", "test", "--mode", "staged"],
-    ["run", "--backend", "agy"],
     ["resume", "--backend", "api", "--rounds", "2"],
     ["synthesize", "--backend", "codex", "--detach-benchmark"],
 ])
@@ -45,6 +44,58 @@ def test_reject_ambiguous_or_incompatible_invocations(args):
     with pytest.raises(SystemExit) as error:
         cli.main(args)
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize("backend", cli.BACKENDS)
+def test_workspace_goal_file(tmp_path, monkeypatch, backend):
+    module = import_module(f"avgrs_workspace.tools.{backend}_workflow")
+    (tmp_path / "tools").mkdir()
+    config = tmp_path / "tools" / "config.yaml"
+    config.write_text("goal_file: research.md\n")
+    goal = tmp_path / "research.md"
+    goal.write_text("Compare replay.\n\nKeep ≤ 500 examples.\n", encoding="utf-8")
+    received = []
+
+    async def simulate(options):
+        received.append(options.goal)
+        return {}
+
+    monkeypatch.setattr(module, f"run_{backend}", simulate)
+    args = ["run", "--backend", backend, "--workspace", str(tmp_path), "--model", "test"]
+    assert cli.main(args) == 0
+    goal.write_text("Revised goal")
+    assert cli.main(args) == 0
+    goal.unlink()
+    assert cli.main([*args, "--goal", "One run"]) == 0
+    assert received == [
+        "Compare replay.\n\nKeep ≤ 500 examples.", "Revised goal", "One run",
+    ]
+
+
+@pytest.mark.parametrize("setting", [
+    "", "goal_file: 42", "goal_file: missing.md", "goal_file: empty.md",
+])
+def test_invalid_goal_file(tmp_path, capsys, setting):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "config.yaml").write_text(setting)
+    (tmp_path / "empty.md").write_text(" \n")
+    with pytest.raises(SystemExit) as error:
+        cli.main(["run", "--backend", "codex", "--workspace", str(tmp_path)])
+    assert error.value.code == 2
+    assert "goal_file" in capsys.readouterr().err
+
+
+def test_standalone_goal_and_non_research_commands(tmp_path):
+    from avgrs_workspace.tools import codex_workflow
+
+    (tmp_path / "tools").mkdir()
+    goal = tmp_path / "custom.md"
+    (tmp_path / "tools" / "config.yaml").write_text(f"goal_file: {goal}\n")
+    args = ["--workspace", str(tmp_path)]
+    for command in ("resume", "synthesize", "check"):
+        assert codex_workflow.parse_args(args, command=command).goal is None
+    goal.write_text("Absolute path")
+    assert codex_workflow.parse_args(args).goal == "Absolute path"
 
 
 def test_watch_and_interrupted_round_exit_codes(monkeypatch):

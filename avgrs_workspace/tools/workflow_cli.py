@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from tools._common import load_config, resolve_path
 from tools.research_batch import ResearchBatch, validate_rounds
 from tools.token_stats import record_for
 
@@ -85,7 +86,9 @@ def workflow_parser(backend, description, command=None):
                                   else "Request structured replies from every role (uses quota)"))
         parser.add_argument("--role", choices=ROLE_TIERS, help="Limit inference to this role (implies --response)")
     if command in (None, "run"):
-        parser.add_argument("--goal", required=command == "run")
+        parser.add_argument(
+            "--goal", help="Override goal_file from tools/config.yaml for this run"
+        )
         parser.add_argument("--rounds", type=int, help="Number of complete batches (default 1)")
         parser.add_argument("--ucb-c", type=float)
         parser.add_argument("--mode", choices=("pipelined",), help=argparse.SUPPRESS)
@@ -160,6 +163,25 @@ def run_workflow(operation, options):
     return int(result.get("rounds_completed") != result.get("rounds_requested"))
 
 
+def _research_goal(workspace: Path, override: str | None) -> str:
+    if override is not None:
+        if not override.strip():
+            raise ValueError("--goal cannot be blank")
+        return override
+    config = load_config(workspace)
+    filename = config.get("goal_file")
+    if not isinstance(filename, str) or not filename.strip():
+        raise ValueError("Provide --goal or set goal_file in tools/config.yaml")
+    path = resolve_path(config, "goal_file")
+    try:
+        goal = path.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Cannot read goal_file {path}: {exc}") from exc
+    if not goal:
+        raise ValueError(f"Empty goal_file: {path}")
+    return goal
+
+
 def validate_batch_arguments(parser, options):
     try:
         validate_rounds(vars(options))
@@ -173,9 +195,12 @@ def validate_batch_arguments(parser, options):
         options.role = options.role or "researcher"
     if options.watch_synthesis:
         options.synthesis_only = False
-    if not (options.check_models or options.check_auth or options.synthesis_only or options.watch_synthesis
-            or options.resume_only or (options.goal or "").strip()):
-        parser.error("--goal is required for a batch")
+    if not (options.check_models or options.check_auth or options.synthesis_only
+            or options.watch_synthesis or options.resume_only):
+        try:
+            options.goal = _research_goal(options.workspace, options.goal)
+        except ValueError as exc:
+            parser.error(str(exc))
     if options.batch_size < 1 or options.max_parallel < 1:
         parser.error("--batch-size and --max-parallel must be positive")
     for name in ("agent_timeout_sec", "poll_sec", "poll_timeout_sec"):

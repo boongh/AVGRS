@@ -21,10 +21,16 @@ Run `avgrs help` for the command overview or `avgrs help run --backend agy` for 
 Rebuild the dev container to install `avgrs`. In an existing container, substitute `python3 tools/cli.py` from `avgrs_workspace/`. The repository's editable Python installation also exposes `avgrs`. The command requires a checkout because the tools, agent instructions, configuration and inner repository live together.
 
 ```sh
-avgrs run --backend codex --goal "Test bounded replay" --require-daemon
-avgrs run --backend agy --goal "Test bounded replay" --require-daemon
-avgrs run --backend api --goal "Test bounded replay" --require-daemon
+avgrs run --backend codex --require-daemon
+avgrs run --backend agy --require-daemon
+avgrs run --backend api --require-daemon
 ```
+
+Edit [GOAL.md](avgrs_workspace/GOAL.md) to reuse a research goal across runs.
+Each launch reads the UTF-8 file once for all rounds. Set `goal_file` in
+[tools/config.yaml](avgrs_workspace/tools/config.yaml) to an absolute path or a
+path relative to the workspace root. Pass `--goal "Test bounded replay"` to
+override it for one run. Workspaces without `goal_file` still require `--goal`.
 
 Choose exactly one backend per invocation. `agy` uses the standalone Antigravity ACP client and `agy_models`. It never falls back to the API. The three transports share the [AVGRS evidence tools](avgrs_workspace/tools/tool_registry.py). Provider features such as Codex cached web search can still differ. Runs in the same workspace share experiment history and recovery, so consecutive invocations can receive different seeds or resume each other's work.
 

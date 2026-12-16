@@ -11,6 +11,9 @@ literature_artifacts_dir: state/artifacts/literature
 html_cache_dir: state/artifacts/html_cache
 reports_dir: state/reports
 
+# Relative to the workspace root. An explicit --goal overrides this file.
+goal_file: GOAL.md
+
 # Failed Stop checks per experiment. Each source file must fit this byte limit.
 max_worker_attempts: 5
 max_source_file_bytes: 100000

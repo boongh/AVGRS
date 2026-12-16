@@ -288,7 +288,7 @@ section_overview() {
 section_batch() {
   hdr "Shared Batch Options (api_workflow / codex_workflow / agy_workflow)"
   subhdr "Core Run Options"
-  opt_line "--goal TEXT" "Research goal (required unless check/synthesis flags used)"
+  opt_line "--goal TEXT" "Override goal_file from tools/config.yaml for this run"
   opt_line "--workspace PATH" "Path to avgrs_workspace (default: parent of tools/)"
   opt_line "--batch-size N" "Experiments per batch (default: 3)"
   opt_line "--rounds N" "Run N batches, waiting for synthesis and cleanup between batches (positive integer, default: 1)"
