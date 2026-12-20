@@ -12,6 +12,7 @@ Zero imports from `src/avgrs` are permitted.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 
 import pytest
 
@@ -22,6 +23,7 @@ from ._http import (
     assert_error,
     claim_lease_ok,
     create_accepted_node,
+    get_clock,
     idempotency_key,
     make_direction_payload,
     register_active_direction,
@@ -586,27 +588,35 @@ def test_deterministic_test_clock_contract(
     anon_client: ApiClient,
     server_health: dict[str, object],
 ) -> None:
-    """Verify /health test_clock_enabled, monotonic advance, and negative rejection."""
+    """Verify /health test_clock_enabled, GET /_test/clock, no-op advance(0),
+    monotonic advance, and negative rejection (Item 20 / Clarification 4)."""
     assert server_health["status"] == "ok"
     assert isinstance(server_health["protocol_version"], str)
     assert isinstance(server_health["schema_version"], str)
     assert server_health["test_clock_enabled"] is True
 
-    # Zero-second advance reads current clock without moving backward.
+    # GET /api/v1/_test/clock reads current logical clock without mutating it.
+    read0 = get_clock(anon_client)
+    t_read0 = float(read0["now"])
+
+    # Zero-second advance is a valid no-op read matching GET /_test/clock.
     t0_data = advance_clock(anon_client, 0.0)
     t0 = float(t0_data["now"])
     assert float(t0_data["advanced_by"]) == pytest.approx(0.0)
+    assert t0 == pytest.approx(t_read0, abs=1e-6)
 
     # Fractional positive advance moves clock deterministically.
     t1_data = advance_clock(anon_client, 42.5)
     t1 = float(t1_data["now"])
     assert float(t1_data["advanced_by"]) == pytest.approx(42.5)
     assert t1 == pytest.approx(t0 + 42.5, abs=1e-3)
+    assert float(get_clock(anon_client)["now"]) == pytest.approx(t1, abs=1e-6)
 
     # Sequential advances accumulate monotonically.
     t2_data = advance_clock(anon_client, 17.5)
     t2 = float(t2_data["now"])
     assert t2 == pytest.approx(t1 + 17.5, abs=1e-3)
+    assert float(get_clock(anon_client)["now"]) == pytest.approx(t2, abs=1e-6)
 
     # Negative clock advance is strictly forbidden (400 SCHEMA_VALIDATION_FAILED).
     neg_resp = anon_client.post(
@@ -618,7 +628,8 @@ def test_deterministic_test_clock_contract(
 
 
 def test_production_clock_guard_when_prod_url_configured() -> None:
-    """When AVGRS_PROD_BASE_URL is set (no --test-clock), clock endpoint returns 404."""
+    """When AVGRS_PROD_BASE_URL is set (no --test-clock), both GET /_test/clock
+    and POST /_test/clock/advance return 404 NOT_FOUND."""
     prod_url = os.environ.get("AVGRS_PROD_BASE_URL", "").strip()
     if not prod_url:
         pytest.skip("Set AVGRS_PROD_BASE_URL to verify production --test-clock guard.")
@@ -628,9 +639,116 @@ def test_production_clock_guard_when_prod_url_configured() -> None:
     assert health_resp.status == 200, health_resp.text()
     assert health_resp.json_dict()["test_clock_enabled"] is False
 
+    get_clock_resp = prod_client.get(f"{API_PREFIX}/_test/clock", auth=False)
+    assert_error(get_clock_resp, 404, "NOT_FOUND")
+
     clock_resp = prod_client.post(
         f"{API_PREFIX}/_test/clock/advance",
         json_body={"seconds": 10.0},
         auth=False,
     )
     assert_error(clock_resp, 404, "NOT_FOUND")
+
+
+def test_item20_test_clock_and_deadlines_persist_across_server_restart(
+    restart_server: Callable[[], None],
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    anon_client: ApiClient,
+) -> None:
+    """Item 20: Logical clock, stage deadlines, and lease expirations persist
+    unchanged across server restarts against the same persistent state and expire
+    deterministically at their exact boundaries (runs when AVGRS_RESTART_CMD is set)."""
+    direction = register_active_direction(
+        admin_client,
+        proposer_client=proposer_client,
+        stage_ttls={
+            "proposal_sec": 300.0,
+            "verified_sec": 600.0,
+            "evidenced_sec": 600.0,
+        },
+        max_lease_ttl=120.0,
+    )
+    dir_id = str(direction["direction_id"])
+
+    node = submit_proposal(proposer_client, dir_id)
+    node_id = str(node["node_id"])
+    stage_deadline = float(node["stage_deadline"])
+
+    lease = claim_lease_ok(
+        auditor_client,
+        "SEMANTIC_AUDIT",
+        direction_ids=[dir_id],
+        requested_ttl_sec=120.0,
+        worker_id="item20-restart-auditor",
+    )
+    lease_id = str(lease["lease_id"])
+    claim_token = str(lease["claim_token"])
+    lease_until = float(lease["lease_until"])
+
+    # Advance simulated time by 50s (before both lease_until and stage_deadline).
+    advance_clock(anon_client, 50.0)
+    t_before_restart = float(get_clock(anon_client)["now"])
+    assert t_before_restart < lease_until < stage_deadline
+
+    # Restart server against the same DB, blob root, and persisted logical clock.
+    restart_server()
+
+    # Logical clock neither rewound nor advanced during restart.
+    t_after_restart = float(get_clock(anon_client)["now"])
+    assert t_after_restart == pytest.approx(t_before_restart, abs=1e-3)
+    noop_after = advance_clock(anon_client, 0.0)
+    assert float(noop_after["now"]) == pytest.approx(t_before_restart, abs=1e-3)
+    assert float(noop_after["advanced_by"]) == pytest.approx(0.0)
+
+    # Node stage & absolute stage_deadline persisted identically across restart.
+    node_after = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}", auth=False
+    ).json_dict()
+    assert node_after["effective_stage"] == "PROPOSAL"
+    assert float(node_after["stage_deadline"]) == pytest.approx(
+        stage_deadline, abs=1e-3
+    )
+    assert node_after["active_lease_count"] == 1
+
+    # Advance to 1s before lease_until -> lease still active.
+    to_pre_lease = max(0.0, (lease_until - t_after_restart) - 1.0)
+    advance_clock(anon_client, to_pre_lease)
+    pre_lease_node = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}", auth=False
+    ).json_dict()
+    assert pre_lease_node["active_lease_count"] == 1
+
+    # Cross exact lease_until boundary -> lease derives LEASE_EXPIRED while node stays
+    # PROPOSAL until stage_deadline.
+    advance_clock(anon_client, 1.001)
+    expired_renew = auditor_client.post(
+        f"{API_PREFIX}/leases/{lease_id}/renew",
+        json_body={"claim_token": claim_token, "extend_sec": 60.0},
+    )
+    assert_error(expired_renew, 409, "LEASE_EXPIRED")
+
+    mid_node = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}", auth=False
+    ).json_dict()
+    assert mid_node["effective_stage"] == "PROPOSAL"
+
+    # Advance to 1s before stage_deadline -> node still PROPOSAL.
+    t_mid = float(get_clock(anon_client)["now"])
+    to_pre_stage = max(0.0, (stage_deadline - t_mid) - 1.0)
+    advance_clock(anon_client, to_pre_stage)
+    assert (
+        proposer_client.get(f"{API_PREFIX}/nodes/{node_id}", auth=False).json_dict()[
+            "effective_stage"
+        ]
+        == "PROPOSAL"
+    )
+
+    # Cross exact stage_deadline boundary -> node deterministically derives EXPIRED.
+    advance_clock(anon_client, 1.001)
+    final_node = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}", auth=False
+    ).json_dict()
+    assert final_node["base_stage"] == "PROPOSAL"
+    assert final_node["effective_stage"] == "EXPIRED"

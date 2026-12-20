@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import http.client
 import os
+import subprocess
+import time
+from collections.abc import Callable
 
 import pytest
 
@@ -171,3 +174,57 @@ def active_direction(
         admin_client,
         proposer_client=proposer_client,
     )
+
+
+@pytest.fixture
+def restart_server(base_url: str) -> Callable[[], None]:
+    """Return a callable that restarts the target server via `AVGRS_RESTART_CMD`.
+
+    Skips cleanly when `AVGRS_RESTART_CMD` is unset so the core conformance suite
+    runs unmodified against externally managed servers. When set, executes the
+    command and polls `GET /api/v1/health` over HTTP until the restarted server
+    reports `status == "ok"` again (strictly black-box, zero internal imports).
+    """
+    restart_cmd = os.environ.get("AVGRS_RESTART_CMD", "").strip()
+    if not restart_cmd:
+        pytest.skip(
+            "Set AVGRS_RESTART_CMD to a shell command that restarts the target "
+            "AVGRS server against the same DB, blob root, and persisted logical "
+            "clock to run Item 20 restart-persistence tests."
+        )
+    timeout_sec = float(os.environ.get("AVGRS_RESTART_TIMEOUT_SEC", "30.0"))
+
+    def _restart() -> None:
+        proc = subprocess.run(
+            restart_cmd,
+            shell=True,
+            capture_output=True,
+            text=True,
+            timeout=max(timeout_sec, 10.0),
+            check=False,
+        )
+        if proc.returncode != 0:
+            pytest.fail(
+                f"AVGRS_RESTART_CMD failed (exit {proc.returncode}): "
+                f"stdout={proc.stdout!r}, stderr={proc.stderr!r}"
+            )
+
+        client = ApiClient(base_url, token=None, timeout=5.0)
+        deadline = time.monotonic() + timeout_sec
+        last_error: str = "no health response received"
+        while time.monotonic() < deadline:
+            try:
+                resp = client.get(f"{API_PREFIX}/health", auth=False)
+                if resp.status == 200 and resp.json_dict().get("status") == "ok":
+                    return
+                last_error = f"HTTP {resp.status}: {resp.text()}"
+            except (OSError, http.client.HTTPException, AssertionError) as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+            time.sleep(0.1)
+
+        pytest.fail(
+            f"Target AVGRS server at {base_url!r} did not become healthy within "
+            f"{timeout_sec:.1f}s after AVGRS_RESTART_CMD ({last_error})."
+        )
+
+    return _restart

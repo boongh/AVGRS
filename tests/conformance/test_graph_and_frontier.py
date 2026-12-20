@@ -4,7 +4,8 @@ Covers Stage 3 (`NOVEL`/`EXPLOIT`/`COMBINED` invariants, Direction Isolation,
 Layer B non-tainting `REVISES` & cross-direction `PORTED_FROM`, `ACCEPTED`-only
 `SUPPORTS`/`CONTRADICTS` lifecycle coupling across undo/redo, domain-blind
 `ExternalRef` canonicalization, and `indexed_metrics` RFC 6901 JSON Pointer
-frontier sorting) and Stage 5.2 graph/lineage/subgraph/events/edges endpoints.
+frontier sorting + Item 17 multi-evidencer metric aggregation) and Stage 5.2
+graph/lineage/subgraph/events/edges endpoints.
 
 Zero imports from `src/avgrs` are permitted.
 """
@@ -27,6 +28,7 @@ from ._http import (
     create_accepted_node,
     idempotency_key,
     make_artifact_ref,
+    make_direction_payload,
     register_active_direction,
     submit_proposal,
     unique_id,
@@ -1070,3 +1072,264 @@ def test_external_refs_canonicalization_cross_direction_lookup_and_rejection(
         },
     )
     assert_error(bad_prop_ref, 400, "INVALID_EXTERNAL_REF")
+
+
+# ---------------------------------------------------------------------------
+# 6. Item 17: Multi-evidencer indexed_metrics aggregation & missing/null values
+# ---------------------------------------------------------------------------
+
+
+def test_item17_multi_evidencer_indexed_metrics_aggregation_and_missing_values(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    evidencer2_client: ApiClient,
+    evidencer3_client: ApiClient,
+    reviewer_client: ApiClient,
+) -> None:
+    """Multi-evidencer (k=3) indexed_metrics aggregates only present non-null
+    numeric values (median/mean/min/max), never substitutes 0, and leaves
+    all-missing/all-null metrics unindexed."""
+    # Invalid aggregation mode is rejected at Direction registration time.
+    bad_dir_payload = make_direction_payload(
+        indexed_metrics={
+            "accuracy": {
+                "pointer": "/metrics/accuracy",
+                "order": "desc",
+                "aggregation": "sum",
+            }
+        }
+    )
+    bad_dir_resp = proposer_client.post(
+        f"{API_PREFIX}/directions", json_body=bad_dir_payload
+    )
+    assert_error(bad_dir_resp, 400, "SCHEMA_VALIDATION_FAILED")
+
+    # Part A: Exact Item 17 median scenario (k=3):
+    # accuracy: [0.91, 0.89, 0.93] -> 0.91
+    # tier_3:   [0.75, missing, 0.81] -> even-count median = (0.75 + 0.81) / 2 = 0.78
+    # tier_4:   [missing, null, missing] -> unindexed (never 0)
+    median_dir = register_active_direction(
+        admin_client,
+        proposer_client=proposer_client,
+        required_evidence_count=3,
+        max_concurrent_leases=3,
+        evidence_schema={
+            "type": "object",
+            "required": ["metrics", "status"],
+            "properties": {
+                "metrics": {
+                    "type": "object",
+                    "required": ["accuracy"],
+                    "properties": {
+                        "accuracy": {"type": "number"},
+                        "tier_3": {"type": ["number", "null"]},
+                        "tier_4": {"type": ["number", "null"]},
+                    },
+                    "additionalProperties": True,
+                },
+                "status": {"type": "string"},
+            },
+            "additionalProperties": True,
+        },
+        indexed_metrics={
+            "accuracy": {
+                "pointer": "/metrics/accuracy",
+                "order": "desc",
+                "aggregation": "median",
+            },
+            "tier_3": {
+                "pointer": "/metrics/tier_3",
+                "order": "desc",
+                "aggregation": "median",
+            },
+            "tier_4": {
+                "pointer": "/metrics/tier_4",
+                "order": "desc",
+                "aggregation": "median",
+            },
+        },
+    )
+    median_dir_id = str(median_dir["direction_id"])
+
+    node_m = submit_proposal(proposer_client, median_dir_id)
+    node_m_id = str(node_m["node_id"])
+    advance_node_to_verified(median_dir_id, auditor_client=auditor_client)
+
+    _, m_r1 = advance_node_to_evidenced(
+        median_dir_id,
+        evidencer_client=evidencer_client,
+        evidence_payload={
+            "metrics": {"accuracy": 0.91, "tier_3": 0.75},
+            "status": "OK",
+        },
+        worker_id="item17-e1",
+    )
+    assert m_r1["gate_outcome"] == "PENDING"
+
+    _, m_r2 = advance_node_to_evidenced(
+        median_dir_id,
+        evidencer_client=evidencer2_client,
+        evidence_payload={
+            "metrics": {"accuracy": 0.89, "tier_4": None},
+            "status": "OK",
+        },
+        worker_id="item17-e2",
+    )
+    assert m_r2["gate_outcome"] == "PENDING"
+
+    _, m_r3 = advance_node_to_evidenced(
+        median_dir_id,
+        evidencer_client=evidencer3_client,
+        evidence_payload={
+            "metrics": {"accuracy": 0.93, "tier_3": 0.81},
+            "status": "OK",
+        },
+        worker_id="item17-e3",
+    )
+    assert m_r3["gate_outcome"] == "COMMIT"
+
+    advance_node_to_accepted(median_dir_id, reviewer_client=reviewer_client)
+
+    detail_m = _get_node(proposer_client, node_m_id)
+    metrics_m = detail_m["metrics"]
+    assert isinstance(metrics_m, dict)
+    assert set(metrics_m.keys()) == {"accuracy", "tier_3"}
+    assert "tier_4" not in metrics_m
+    assert float(metrics_m["accuracy"]) == pytest.approx(0.91, abs=1e-9)
+    assert float(metrics_m["tier_3"]) == pytest.approx(0.78, abs=1e-9)
+
+    frontier_m = proposer_client.get(
+        f"{API_PREFIX}/directions/{median_dir_id}/frontier",
+        params={"sort_by": "tier_3", "order": "desc"},
+        auth=False,
+    ).json_dict()["items"]
+    assert len(frontier_m) == 1
+    assert frontier_m[0]["node_id"] == node_m_id
+    assert set(frontier_m[0]["metrics"].keys()) == {"accuracy", "tier_3"}
+    assert float(frontier_m[0]["metrics"]["accuracy"]) == pytest.approx(0.91, abs=1e-9)
+    assert float(frontier_m[0]["metrics"]["tier_3"]) == pytest.approx(0.78, abs=1e-9)
+
+    # Part B: Verify default aggregation ("median") plus explicit mean / min / max
+    # across present, optional-with-null, and all-null metrics.
+    agg_dir = register_active_direction(
+        admin_client,
+        proposer_client=proposer_client,
+        required_evidence_count=3,
+        max_concurrent_leases=3,
+        evidence_schema={
+            "type": "object",
+            "required": ["metrics", "status"],
+            "properties": {
+                "metrics": {
+                    "type": "object",
+                    "required": ["val"],
+                    "properties": {
+                        "val": {"type": "number"},
+                        "opt": {"type": ["number", "null"]},
+                        "empty": {"type": ["number", "null"]},
+                    },
+                    "additionalProperties": True,
+                },
+                "status": {"type": "string"},
+            },
+            "additionalProperties": True,
+        },
+        indexed_metrics={
+            "val_default_median": {"pointer": "/metrics/val", "order": "desc"},
+            "val_mean": {
+                "pointer": "/metrics/val",
+                "order": "desc",
+                "aggregation": "mean",
+            },
+            "val_min": {
+                "pointer": "/metrics/val",
+                "order": "asc",
+                "aggregation": "min",
+            },
+            "val_max": {
+                "pointer": "/metrics/val",
+                "order": "desc",
+                "aggregation": "max",
+            },
+            "opt_mean": {
+                "pointer": "/metrics/opt",
+                "order": "desc",
+                "aggregation": "mean",
+            },
+            "opt_min": {
+                "pointer": "/metrics/opt",
+                "order": "asc",
+                "aggregation": "min",
+            },
+            "opt_max": {
+                "pointer": "/metrics/opt",
+                "order": "desc",
+                "aggregation": "max",
+            },
+            "empty_mean": {
+                "pointer": "/metrics/empty",
+                "order": "desc",
+                "aggregation": "mean",
+            },
+        },
+    )
+    agg_dir_id = str(agg_dir["direction_id"])
+
+    node_agg = submit_proposal(proposer_client, agg_dir_id)
+    node_agg_id = str(node_agg["node_id"])
+    advance_node_to_verified(agg_dir_id, auditor_client=auditor_client)
+
+    advance_node_to_evidenced(
+        agg_dir_id,
+        evidencer_client=evidencer_client,
+        evidence_payload={
+            "metrics": {"val": 10.0, "opt": 2.0, "empty": None},
+            "status": "OK",
+        },
+        worker_id="item17-agg-e1",
+    )
+    advance_node_to_evidenced(
+        agg_dir_id,
+        evidencer_client=evidencer2_client,
+        evidence_payload={
+            "metrics": {"val": 20.0, "opt": None},
+            "status": "OK",
+        },
+        worker_id="item17-agg-e2",
+    )
+    _, agg_commit = advance_node_to_evidenced(
+        agg_dir_id,
+        evidencer_client=evidencer3_client,
+        evidence_payload={
+            "metrics": {"val": 60.0, "opt": 8.0, "empty": None},
+            "status": "OK",
+        },
+        worker_id="item17-agg-e3",
+    )
+    assert agg_commit["gate_outcome"] == "COMMIT"
+
+    advance_node_to_accepted(agg_dir_id, reviewer_client=reviewer_client)
+
+    detail_agg = _get_node(proposer_client, node_agg_id)
+    metrics_agg = detail_agg["metrics"]
+    assert isinstance(metrics_agg, dict)
+    assert "empty_mean" not in metrics_agg
+    assert set(metrics_agg.keys()) == {
+        "val_default_median",
+        "val_mean",
+        "val_min",
+        "val_max",
+        "opt_mean",
+        "opt_min",
+        "opt_max",
+    }
+    assert float(metrics_agg["val_default_median"]) == pytest.approx(20.0, abs=1e-9)
+    assert float(metrics_agg["val_mean"]) == pytest.approx(30.0, abs=1e-9)
+    assert float(metrics_agg["val_min"]) == pytest.approx(10.0, abs=1e-9)
+    assert float(metrics_agg["val_max"]) == pytest.approx(60.0, abs=1e-9)
+    # Optional metric with [2.0, null, 8.0]: null omitted -> mean=5.0, min=2.0, max=8.0.
+    assert float(metrics_agg["opt_mean"]) == pytest.approx(5.0, abs=1e-9)
+    assert float(metrics_agg["opt_min"]) == pytest.approx(2.0, abs=1e-9)
+    assert float(metrics_agg["opt_max"]) == pytest.approx(8.0, abs=1e-9)

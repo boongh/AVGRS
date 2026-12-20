@@ -6,7 +6,16 @@ Progress seal, non-rejecting `MAX_VOID_DEPTH` and `max_voids_per_node` limits,
 atomic Fraud Kill-Switch bypassing cooldown, pure derived `EXPIRED`, derived
 transitive `TAINTED` quarantine / self-heal / permanent taint after seal, and
 the decoupled Dispute Pool with optimistic forward progress + `exclude_disputed`)
-and Stage 4.3 (`409 STAGE_INVALIDATED` early abort on `RENEW` / `SUBMIT`).
+and Stage 4.3 (`409 STAGE_INVALIDATED` early abort on `RENEW` / `SUBMIT`),
+plus Section 6 Architectural Resolutions:
+- Item 15: Transitive ancestor-rollback invalidation of stage-advancing leases
+  on descendants while preserving `DISPUTE_REVIEW` leases (no resurrection on Redo).
+- Item 16: Partial `PENDING` evidence attestation preservation across temporary
+  ancestor quarantine vs. invalidation via `attempt_epoch` on own-stage rollback.
+- Item 19: Lowering `max_voids_per_node` below historical void count supersedes
+  all `OPEN` disputes (blocking `UPHOLD_ROLLBACK` and `UPHOLD_KILL`), invalidates
+  active `DISPUTE_REVIEW` leases, preserves historical reads & forward progress,
+  and never reopens `SUPERSEDED` disputes if raised later.
 
 Zero imports from `src/avgrs` are permitted.
 """
@@ -1312,3 +1321,668 @@ def test_transitive_taint_quarantine_redo_self_heal_and_permanent_seal(
         parents=[{"parent_node_id": a_id, "parent_tx_id": a_acc_tx_2}],
     )
     assert fresh_branch["tainted"] is False
+
+
+# ---------------------------------------------------------------------------
+# 11. Item 15: Transitive lease invalidation on ancestor rollback
+# ---------------------------------------------------------------------------
+
+
+def test_item15_transitive_ancestor_rollback_invalidates_stage_leases_preserves_dispute(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    reviewer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+) -> None:
+    """Undo A invalidates stage-advancing leases on tainted descendants (C, D)
+    permanently (even after Redo A before worker contact), while keeping
+    descendant DISPUTE_REVIEW leases intact."""
+    direction = register_active_direction(
+        admin_client,
+        proposer_client=proposer_client,
+        appeal_cooldown_sec=0.0,
+        max_void_depth=5,
+        max_concurrent_leases=1,
+    )
+    dir_id = str(direction["direction_id"])
+
+    # Build A (ACCEPTED) -> B (ACCEPTED) -> C (VERIFIED) and sibling D (PROPOSAL).
+    node_a = create_accepted_node(
+        dir_id,
+        proposer_client=proposer_client,
+        auditor_client=auditor_client,
+        evidencer_client=evidencer_client,
+        reviewer_client=reviewer_client,
+        primary_score=0.70,
+    )
+    a_id = str(node_a["node_id"])
+    a_acc_tx = str(node_a["head_tx_id"])
+
+    node_b = create_accepted_node(
+        dir_id,
+        proposer_client=proposer_client,
+        auditor_client=auditor_client,
+        evidencer_client=evidencer_client,
+        reviewer_client=reviewer_client,
+        lineage_kind="EXPLOIT",
+        parents=[{"parent_node_id": a_id, "parent_tx_id": a_acc_tx}],
+        primary_score=0.80,
+    )
+    b_id = str(node_b["node_id"])
+    b_acc_tx = str(node_b["head_tx_id"])
+
+    node_c = submit_proposal(
+        proposer_client,
+        dir_id,
+        lineage_kind="EXPLOIT",
+        parents=[{"parent_node_id": b_id, "parent_tx_id": b_acc_tx}],
+    )
+    c_id = str(node_c["node_id"])
+    _, c_ver = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    c_ver_tx = str(c_ver["tx_ids"][0])
+
+    # Claim active EVIDENCE_RUN lease on C (stage-advancing lease).
+    evid_lease = claim_lease_ok(
+        evidencer_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        requested_ttl_sec=600.0,
+        worker_id="c-evidencer-original",
+    )
+    assert evid_lease["node_id"] == c_id
+    assert evid_lease["pinned_tx_id"] == c_ver_tx
+
+    # Sibling descendant D in PROPOSAL with an active SEMANTIC_AUDIT lease.
+    node_d = submit_proposal(
+        proposer_client,
+        dir_id,
+        lineage_kind="EXPLOIT",
+        parents=[{"parent_node_id": b_id, "parent_tx_id": b_acc_tx}],
+    )
+    d_id = str(node_d["node_id"])
+    sem_lease = claim_lease_ok(
+        auditor_client,
+        "SEMANTIC_AUDIT",
+        direction_ids=[dir_id],
+        requested_ttl_sec=600.0,
+        worker_id="d-auditor-original",
+    )
+    assert sem_lease["node_id"] == d_id
+
+    # Open a dispute on descendant C and claim its DISPUTE_REVIEW lease BEFORE Undo A.
+    # Clarification 1: DISPUTE_REVIEW leases on tainted descendants MUST stay intact.
+    disp_c = _open_dispute(
+        disputer_client,
+        c_id,
+        c_ver_tx,
+        reason_code="DESCENDANT_REVIEW",
+        rationale="Dispute on descendant C stays intact across ancestor rollback.",
+    )
+    disp_c_id = str(disp_c["dispute_id"])
+    disp_c_lease = claim_lease_ok(
+        arbiter_client,
+        "DISPUTE_REVIEW",
+        direction_ids=[dir_id],
+        requested_ttl_sec=600.0,
+        worker_id="arbiter-descendant-c",
+    )
+    assert disp_c_lease["dispute_id"] == disp_c_id
+
+    # --- Step 1: Undo A (without C's or D's stage workers contacting the server) ---
+    disp_a = _open_dispute(disputer_client, a_id, a_acc_tx, reason_code="UNDO_A_15")
+    disp_a_id = str(disp_a["dispute_id"])
+    disp_a_lease, undo_a = _adjudicate_dispute(
+        arbiter_client,
+        dir_id,
+        verdict="UPHOLD_ROLLBACK",
+        reason_code="UNDO_A_15",
+        worker_id="arbiter-undo-a",
+    )
+    assert disp_a_lease["dispute_id"] == disp_a_id
+    void_a_tx = str(undo_a["tx_ids"][0])
+
+    # B, C, and D are transitively TAINTED.
+    assert _get_node(proposer_client, b_id)["tainted"] is True
+    assert _get_node(proposer_client, c_id)["tainted"] is True
+    assert _get_node(proposer_client, d_id)["tainted"] is True
+
+    # Descendant DISPUTE_REVIEW lease remains intact and renewable while C is tainted!
+    disp_c_renew = arbiter_client.post(
+        f"{API_PREFIX}/leases/{disp_c_lease['lease_id']}/renew",
+        json_body={"claim_token": disp_c_lease["claim_token"], "extend_sec": 300.0},
+    )
+    assert disp_c_renew.status == 200, (
+        f"Expected descendant DISPUTE_REVIEW lease to stay intact while tainted, "
+        f"got {disp_c_renew.status}: {disp_c_renew.text()}"
+    )
+
+    # --- Step 2: Redo A BEFORE C's or D's stage workers contact the server ---
+    disp_redo = _open_dispute(disputer_client, a_id, void_a_tx, reason_code="REDO_A_15")
+    disp_redo_lease, redo_a = _adjudicate_dispute(
+        arbiter_client,
+        dir_id,
+        verdict="UPHOLD_ROLLBACK",
+        reason_code="REDO_A_15",
+        worker_id="arbiter-redo-a",
+    )
+    assert disp_redo_lease["dispute_id"] == disp_redo["dispute_id"]
+    assert redo_a["effective_stage"] == "ACCEPTED"
+
+    # C and D are healthy again, with C's own pinned_tx_id and total_voids unchanged.
+    c_healed = _get_node(proposer_client, c_id)
+    assert c_healed["tainted"] is False
+    assert c_healed["effective_stage"] == "VERIFIED"
+    assert c_healed["head_tx_id"] == c_ver_tx
+    assert c_healed["redo_stack"]["total_voids"] == 0
+    assert _get_node(proposer_client, d_id)["tainted"] is False
+
+    # --- Step 3: Original stage-advancing leases remain PERMANENTLY invalidated ---
+    evid_renew = evidencer_client.post(
+        f"{API_PREFIX}/leases/{evid_lease['lease_id']}/renew",
+        json_body={"claim_token": evid_lease["claim_token"], "extend_sec": 300.0},
+    )
+    assert_error(evid_renew, 409, "STAGE_INVALIDATED")
+
+    log_meta = upload_blob(
+        evidencer_client,
+        json.dumps({"score": 0.88}).encode("utf-8"),
+        media_type="application/json",
+    )
+    evid_submit = evidencer_client.post(
+        f"{API_PREFIX}/leases/{evid_lease['lease_id']}/submit",
+        json_body={
+            "claim_token": evid_lease["claim_token"],
+            "evidence_payload": {
+                "metrics": {"primary_score": 0.88},
+                "status": "OK",
+                "failure_reason": None,
+            },
+            "output_artifacts": [make_artifact_ref("evidence_log", log_meta)],
+        },
+        idem_key=idempotency_key("stale-c-evid"),
+    )
+    assert_error(evid_submit, 409, "STAGE_INVALIDATED")
+
+    sem_renew = auditor_client.post(
+        f"{API_PREFIX}/leases/{sem_lease['lease_id']}/renew",
+        json_body={"claim_token": sem_lease["claim_token"], "extend_sec": 300.0},
+    )
+    assert_error(sem_renew, 409, "STAGE_INVALIDATED")
+
+    # Descendant DISPUTE_REVIEW lease on C STILL completes cleanly with DISMISS.
+    disp_c_dismiss = arbiter_client.post(
+        f"{API_PREFIX}/leases/{disp_c_lease['lease_id']}/submit",
+        json_body={
+            "claim_token": disp_c_lease["claim_token"],
+            "verdict": "DISMISS",
+            "reason_code": "STILL_VALID_AFTER_ANCESTOR_UNDO_REDO",
+            "adjudication_receipt": {"ok": True},
+        },
+        idem_key=idempotency_key("dismiss-c-after-redo"),
+    )
+    assert disp_c_dismiss.status == 200, disp_c_dismiss.text()
+    assert disp_c_dismiss.json_dict()["dispute_status"] == "DISMISSED"
+
+    # --- Step 4: A fresh EVIDENCE_RUN claim on healthy C succeeds and commits ---
+    fresh_lease = claim_lease_ok(
+        evidencer_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        worker_id="c-evidencer-fresh",
+    )
+    assert fresh_lease["node_id"] == c_id
+    assert fresh_lease["lease_id"] != evid_lease["lease_id"]
+
+    fresh_submit = evidencer_client.post(
+        f"{API_PREFIX}/leases/{fresh_lease['lease_id']}/submit",
+        json_body={
+            "claim_token": fresh_lease["claim_token"],
+            "evidence_payload": {
+                "metrics": {"primary_score": 0.92},
+                "status": "OK",
+                "failure_reason": None,
+            },
+            "output_artifacts": [make_artifact_ref("evidence_log", log_meta)],
+        },
+        idem_key=idempotency_key("fresh-c-evid"),
+    )
+    assert fresh_submit.status == 200, fresh_submit.text()
+    assert fresh_submit.json_dict()["gate_outcome"] == "COMMIT"
+    assert fresh_submit.json_dict()["effective_stage"] == "EVIDENCED"
+
+
+# ---------------------------------------------------------------------------
+# 12. Item 16: Partial evidence preservation during temporary ancestor taint
+# ---------------------------------------------------------------------------
+
+
+def test_item16_partial_evidence_preserved_across_quarantine_and_reset_on_own_rollback(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    evidencer2_client: ApiClient,
+    evidencer3_client: ApiClient,
+    reviewer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+    anon_client: ApiClient,
+) -> None:
+    """Temporary ancestor quarantine preserves 2/3 PENDING attestations while
+    invalidating the 3rd active lease, blocking new claims, and ticking
+    stage_deadline; ancestor Redo resumes quorum with 1 more distinct Evidencer;
+    own-stage rollback invalidates partial attestations via attempt_epoch."""
+    direction = register_active_direction(
+        admin_client,
+        proposer_client=proposer_client,
+        required_evidence_count=3,
+        max_concurrent_leases=3,
+        appeal_cooldown_sec=0.0,
+        max_void_depth=5,
+        stage_ttls={
+            "proposal_sec": 3600.0,
+            "verified_sec": 600.0,
+            "evidenced_sec": 3600.0,
+        },
+    )
+    dir_id = str(direction["direction_id"])
+
+    # Create ACCEPTED ancestor A under required_evidence_count=3.
+    node_a = submit_proposal(proposer_client, dir_id)
+    a_id = str(node_a["node_id"])
+    advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, a_e1 = advance_node_to_evidenced(
+        dir_id, evidencer_client=evidencer_client, primary_score=0.71, worker_id="a-e1"
+    )
+    assert a_e1["gate_outcome"] == "PENDING"
+    _, a_e2 = advance_node_to_evidenced(
+        dir_id, evidencer_client=evidencer2_client, primary_score=0.72, worker_id="a-e2"
+    )
+    assert a_e2["gate_outcome"] == "PENDING"
+    _, a_e3 = advance_node_to_evidenced(
+        dir_id, evidencer_client=evidencer3_client, primary_score=0.73, worker_id="a-e3"
+    )
+    assert a_e3["gate_outcome"] == "COMMIT"
+    _, a_acc = advance_node_to_accepted(dir_id, reviewer_client=reviewer_client)
+    a_acc_tx = str(a_acc["tx_ids"][0])
+
+    # Create descendant B -> VERIFIED.
+    node_b = submit_proposal(
+        proposer_client,
+        dir_id,
+        lineage_kind="EXPLOIT",
+        parents=[{"parent_node_id": a_id, "parent_tx_id": a_acc_tx}],
+    )
+    b_id = str(node_b["node_id"])
+    advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    b_deadline_before = float(_get_node(proposer_client, b_id)["stage_deadline"])
+
+    # Commit 2 PENDING attestations on B (Evidencer 1 and Evidencer 2).
+    _, b_p1 = advance_node_to_evidenced(
+        dir_id, evidencer_client=evidencer_client, primary_score=0.81, worker_id="b-e1"
+    )
+    assert b_p1["gate_outcome"] == "PENDING"
+    assert b_p1["effective_stage"] == "VERIFIED"
+
+    _, b_p2 = advance_node_to_evidenced(
+        dir_id, evidencer_client=evidencer2_client, primary_score=0.82, worker_id="b-e2"
+    )
+    assert b_p2["gate_outcome"] == "PENDING"
+    assert b_p2["effective_stage"] == "VERIFIED"
+
+    b_before_undo = _get_node(proposer_client, b_id)
+    preserved_ids = {
+        a["attestation_id"] for a in b_before_undo["evidence_attestations"]
+    }
+    assert len(preserved_ids) == 2
+
+    # Evidencer 3 claims an active 3rd EVIDENCE_RUN lease (not yet submitted).
+    lease3 = claim_lease_ok(
+        evidencer3_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        requested_ttl_sec=400.0,
+        worker_id="b-e3-active",
+    )
+    assert lease3["node_id"] == b_id
+
+    # --- Undo ancestor A -> quarantine B ---
+    _open_dispute(disputer_client, a_id, a_acc_tx, reason_code="UNDO_A_16")
+    _, undo_a = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    void_a_tx = str(undo_a["tx_ids"][0])
+
+    # Active 3rd lease is invalidated (409 STAGE_INVALIDATED on RENEW & SUBMIT).
+    l3_renew = evidencer3_client.post(
+        f"{API_PREFIX}/leases/{lease3['lease_id']}/renew",
+        json_body={"claim_token": lease3["claim_token"], "extend_sec": 200.0},
+    )
+    assert_error(l3_renew, 409, "STAGE_INVALIDATED")
+
+    l3_meta = upload_blob(
+        evidencer3_client,
+        json.dumps({"score": 0.83}).encode("utf-8"),
+        media_type="application/json",
+    )
+    l3_submit = evidencer3_client.post(
+        f"{API_PREFIX}/leases/{lease3['lease_id']}/submit",
+        json_body={
+            "claim_token": lease3["claim_token"],
+            "evidence_payload": {
+                "metrics": {"primary_score": 0.83},
+                "status": "OK",
+                "failure_reason": None,
+            },
+            "output_artifacts": [make_artifact_ref("evidence_log", l3_meta)],
+        },
+        idem_key=idempotency_key("b-e3-stale"),
+    )
+    assert_error(l3_submit, 409, "STAGE_INVALIDATED")
+
+    # New claims on B are blocked while tainted (204 No Content).
+    blocked_claim = claim_lease(
+        evidencer3_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        worker_id="b-e3-tainted-retry",
+    )
+    assert blocked_claim.status == 204, blocked_claim.text()
+
+    # stage_deadline keeps ticking during quarantine (neither paused nor extended).
+    advance_clock(anon_client, 120.0)
+    b_tainted = _get_node(proposer_client, b_id)
+    assert b_tainted["tainted"] is True
+    assert b_tainted["effective_stage"] == "VERIFIED"
+    assert float(b_tainted["stage_deadline"]) == pytest.approx(
+        b_deadline_before, abs=1e-3
+    )
+    assert {
+        a["attestation_id"] for a in b_tainted["evidence_attestations"]
+    } == preserved_ids
+
+    # --- Redo ancestor A before stage_deadline expiry ---
+    _open_dispute(disputer_client, a_id, void_a_tx, reason_code="REDO_A_16")
+    _, redo_a = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    assert redo_a["effective_stage"] == "ACCEPTED"
+
+    b_healed = _get_node(proposer_client, b_id)
+    assert b_healed["tainted"] is False
+    assert b_healed["effective_stage"] == "VERIFIED"
+    assert float(b_healed["stage_deadline"]) == pytest.approx(
+        b_deadline_before, abs=1e-3
+    )
+    assert {
+        a["attestation_id"] for a in b_healed["evidence_attestations"]
+    } == preserved_ids
+
+    # Original 2 contributors remain excluded from reclaiming the same attempt.
+    for prior_client, label in (
+        (evidencer_client, "b-e1-reclaim"),
+        (evidencer2_client, "b-e2-reclaim"),
+    ):
+        reclaim = claim_lease(
+            prior_client,
+            "EVIDENCE_RUN",
+            direction_ids=[dir_id],
+            worker_id=label,
+        )
+        assert reclaim.status == 204, (
+            f"Expected prior contributor {label} to be excluded from reclaiming "
+            f"the same attempt (204), got {reclaim.status}: {reclaim.text()}"
+        )
+
+    # 1 additional distinct Evidencer (Evidencer 3) claims fresh lease & commits quorum.
+    fresh_lease3, b_commit = advance_node_to_evidenced(
+        dir_id,
+        evidencer_client=evidencer3_client,
+        primary_score=0.83,
+        worker_id="b-e3-fresh",
+    )
+    assert fresh_lease3["node_id"] == b_id
+    assert fresh_lease3["lease_id"] != lease3["lease_id"]
+    assert b_commit["gate_outcome"] == "COMMIT"
+    assert b_commit["effective_stage"] == "EVIDENCED"
+    assert len(b_commit["tx_ids"]) == 1
+
+    b_evidenced = _get_node(proposer_client, b_id)
+    assert b_evidenced["effective_stage"] == "EVIDENCED"
+    assert len(b_evidenced["evidence_attestations"]) == 3
+    assert preserved_ids.issubset(
+        {a["attestation_id"] for a in b_evidenced["evidence_attestations"]}
+    )
+
+    # --- Own-stage rollback invalidates partial attestations via attempt_epoch ---
+    node_d = submit_proposal(proposer_client, dir_id)
+    d_id = str(node_d["node_id"])
+    _, d_ver1 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    d_ver1_tx = str(d_ver1["tx_ids"][0])
+
+    # Evidencer 1 commits 1 PENDING attestation on D's first VERIFIED attempt.
+    _, d_old_p1 = advance_node_to_evidenced(
+        dir_id,
+        evidencer_client=evidencer_client,
+        primary_score=0.60,
+        worker_id="d-old-1",
+    )
+    assert d_old_p1["gate_outcome"] == "PENDING"
+    d_atts_before = _get_node(proposer_client, d_id)["evidence_attestations"]
+    assert len(d_atts_before) == 1
+    old_att_id = d_atts_before[0]["attestation_id"]
+    old_epoch = d_atts_before[0].get("attempt_epoch")
+
+    # Roll back D's own VERIFIED transition -> PROPOSAL, then re-verify D.
+    _open_dispute(disputer_client, d_id, d_ver1_tx, reason_code="OWN_STAGE_ROLLBACK")
+    _, d_undo = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    assert d_undo["effective_stage"] == "PROPOSAL"
+
+    _, d_ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    assert d_ver2["effective_stage"] == "VERIFIED"
+    assert str(d_ver2["tx_ids"][0]) != d_ver1_tx
+
+    # Evidencer 1 CAN contribute again on the new attempt (old attestation invalidated),
+    # and 2 new attestations stay PENDING (proving the old 1 is NOT counted toward k=3).
+    _, d_new_1 = advance_node_to_evidenced(
+        dir_id,
+        evidencer_client=evidencer_client,
+        primary_score=0.65,
+        worker_id="d-new-1",
+    )
+    assert d_new_1["gate_outcome"] == "PENDING"
+    assert d_new_1["effective_stage"] == "VERIFIED"
+
+    _, d_new_2 = advance_node_to_evidenced(
+        dir_id,
+        evidencer_client=evidencer2_client,
+        primary_score=0.66,
+        worker_id="d-new-2",
+    )
+    assert d_new_2["gate_outcome"] == "PENDING"
+    assert d_new_2["effective_stage"] == "VERIFIED"
+
+    _, d_new_3 = advance_node_to_evidenced(
+        dir_id,
+        evidencer_client=evidencer3_client,
+        primary_score=0.67,
+        worker_id="d-new-3",
+    )
+    assert d_new_3["gate_outcome"] == "COMMIT"
+    assert d_new_3["effective_stage"] == "EVIDENCED"
+
+    d_after = _get_node(proposer_client, d_id)
+    new_atts = d_after["evidence_attestations"]
+    assert len(new_atts) == 3
+    assert old_att_id not in {a["attestation_id"] for a in new_atts}
+    if old_epoch is not None:
+        assert all(
+            isinstance(a.get("attempt_epoch"), int)
+            and int(a["attempt_epoch"]) > int(old_epoch)
+            for a in new_atts
+        )
+
+
+# ---------------------------------------------------------------------------
+# 13. Item 19: Lowering max_voids_per_node below historical void count
+# ---------------------------------------------------------------------------
+
+
+def test_item19_lowering_max_voids_supersedes_open_disputes_and_preserves_history(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    reviewer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+) -> None:
+    """Lowering max_voids_per_node below historical voids keeps reads & forward
+    progress valid, transitions ALL OPEN disputes to SUPERSEDED (blocking both
+    UPHOLD_ROLLBACK and UPHOLD_KILL), invalidates DISPUTE_REVIEW leases, blocks
+    new disputes with VOID_LIMIT_REACHED, and raising cap never reopens SUPERSEDED."""
+    direction = register_active_direction(
+        admin_client,
+        proposer_client=proposer_client,
+        appeal_cooldown_sec=0.0,
+        max_void_depth=5,
+        max_voids_per_node=5,
+        max_concurrent_leases=1,
+    )
+    dir_id = str(direction["direction_id"])
+    created = submit_proposal(proposer_client, dir_id)
+    node_id = str(created["node_id"])
+
+    # Accumulate 2 historical voids: VERIFIED -> Undo -> VERIFIED -> Undo -> VERIFIED.
+    _, ver1 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _open_dispute(disputer_client, node_id, str(ver1["tx_ids"][0]))
+    _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+
+    _, ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _open_dispute(disputer_client, node_id, str(ver2["tx_ids"][0]))
+    _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+
+    _, ver3 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    ver3_tx = str(ver3["tx_ids"][0])
+
+    before_patch = _get_node(proposer_client, node_id)
+    assert before_patch["effective_stage"] == "VERIFIED"
+    assert before_patch["redo_stack"]["total_voids"] == 2
+    events_before_patch = _get_events(proposer_client, node_id)
+
+    # Open another eligible dispute while cap is 5 and claim its DISPUTE_REVIEW lease.
+    disp = _open_dispute(
+        disputer_client,
+        node_id,
+        ver3_tx,
+        reason_code="PRE_CAP_LOWER",
+        rationale="Eligible while max_voids_per_node == 5.",
+    )
+    disp_id = str(disp["dispute_id"])
+    disp_lease = claim_lease_ok(
+        arbiter_client,
+        "DISPUTE_REVIEW",
+        direction_ids=[dir_id],
+        requested_ttl_sec=600.0,
+        worker_id="arbiter-item19",
+    )
+    assert disp_lease["dispute_id"] == disp_id
+
+    # Lower max_voids_per_node below historical void count (2 -> cap 1).
+    lower_resp = admin_client.patch(
+        f"{API_PREFIX}/directions/{dir_id}/config",
+        json_body={"max_voids_per_node": 1},
+    )
+    assert lower_resp.status == 200, lower_resp.text()
+    assert lower_resp.json_dict()["max_voids_per_node"] == 1
+
+    # 1. Historical reads (GET /nodes/{id} & /events) remain valid and intact.
+    after_lower = _get_node(proposer_client, node_id)
+    assert after_lower["effective_stage"] == "VERIFIED"
+    assert after_lower["redo_stack"]["total_voids"] == 2
+    assert after_lower["disputes"] == {"open_count": 0, "contested_tx_ids": []}
+    assert _get_events(proposer_client, node_id) == events_before_patch
+
+    # 2. Previously OPEN dispute immediately transitioned to SUPERSEDED.
+    disp_after = disputer_client.get(
+        f"{API_PREFIX}/disputes/{disp_id}", auth=False
+    ).json_dict()
+    assert disp_after["status"] == "SUPERSEDED"
+
+    # 3. Active DISPUTE_REVIEW lease is invalidated (409 STAGE_INVALIDATED),
+    #    blocking RENEW, UPHOLD_ROLLBACK, and UPHOLD_KILL uniformly (Clarification 3).
+    renew_resp = arbiter_client.post(
+        f"{API_PREFIX}/leases/{disp_lease['lease_id']}/renew",
+        json_body={"claim_token": disp_lease["claim_token"], "extend_sec": 300.0},
+    )
+    assert_error(renew_resp, 409, "STAGE_INVALIDATED")
+
+    for verdict in ("UPHOLD_ROLLBACK", "UPHOLD_KILL"):
+        sub_resp = arbiter_client.post(
+            f"{API_PREFIX}/leases/{disp_lease['lease_id']}/submit",
+            json_body={
+                "claim_token": disp_lease["claim_token"],
+                "verdict": verdict,
+                "reason_code": f"BLOCKED_{verdict}",
+                "adjudication_receipt": {"verdict": verdict},
+            },
+            idem_key=idempotency_key(f"item19-{verdict.lower()}"),
+        )
+        assert_error(sub_resp, 409, "STAGE_INVALIDATED")
+
+    # Node was NOT rolled back or killed.
+    assert _get_node(proposer_client, node_id)["effective_stage"] == "VERIFIED"
+
+    # 4. Opening any new dispute on this node fails with 409 VOID_LIMIT_REACHED.
+    new_disp = disputer_client.post(
+        f"{API_PREFIX}/nodes/{node_id}/disputes",
+        json_body={
+            "target_tx_id": ver3_tx,
+            "reason_code": "POST_CAP_LOWER",
+            "rationale": "Should be blocked by lowered max_voids_per_node.",
+        },
+    )
+    assert_error(new_disp, 409, "VOID_LIMIT_REACHED")
+
+    # 5. Raising cap later does NOT reopen the SUPERSEDED dispute.
+    raise_resp = admin_client.patch(
+        f"{API_PREFIX}/directions/{dir_id}/config",
+        json_body={"max_voids_per_node": 5},
+    )
+    assert raise_resp.status == 200, raise_resp.text()
+    assert raise_resp.json_dict()["max_voids_per_node"] == 5
+
+    disp_still_superseded = disputer_client.get(
+        f"{API_PREFIX}/disputes/{disp_id}", auth=False
+    ).json_dict()
+    assert disp_still_superseded["status"] == "SUPERSEDED"
+    assert (
+        claim_lease(arbiter_client, "DISPUTE_REVIEW", direction_ids=[dir_id]).status
+        == 204
+    )
+
+    # 6. Lower cap back below historical count (1 < 2) and verify valid forward
+    #    progress (VERIFIED -> EVIDENCED -> ACCEPTED) still succeeds!
+    relower_resp = admin_client.patch(
+        f"{API_PREFIX}/directions/{dir_id}/config",
+        json_body={"max_voids_per_node": 1},
+    )
+    assert relower_resp.status == 200, relower_resp.text()
+
+    advance_node_to_evidenced(dir_id, evidencer_client=evidencer_client)
+    _, acc_res = advance_node_to_accepted(dir_id, reviewer_client=reviewer_client)
+    assert acc_res["effective_stage"] == "ACCEPTED"
+
+    final_node = _get_node(proposer_client, node_id)
+    assert final_node["effective_stage"] == "ACCEPTED"
+    assert final_node["redo_stack"]["total_voids"] == 2
+
+    # Voiding the newly ACCEPTED tx while cap=1 still fails with 409 VOID_LIMIT_REACHED.
+    post_acc_disp = disputer_client.post(
+        f"{API_PREFIX}/nodes/{node_id}/disputes",
+        json_body={
+            "target_tx_id": str(final_node["head_tx_id"]),
+            "reason_code": "STILL_CAPPED",
+            "rationale": "Lifetime voids (2) still exceed current cap (1).",
+        },
+    )
+    assert_error(post_acc_disp, 409, "VOID_LIMIT_REACHED")

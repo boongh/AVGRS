@@ -7,7 +7,7 @@ against the frozen `/api/v1/*` protocol (`AVGRS-Client-Server-Architecture-Plan.
 ## Strict Black-Box Purity Rules
 - **ZERO imports from `src/avgrs` anywhere in `tests/conformance/`.**
 - Uses only the Python standard library (`http.client`, `urllib.parse`, `json`,
-  `hashlib`, `uuid`, `os`) and `pytest`.
+  `hashlib`, `uuid`, `os`, `subprocess`, `time`) and `pytest`.
 - Speaks exclusively over HTTP against a live server configured via `AVGRS_BASE_URL`.
 - Never inspects SQLite tables, local filesystem blob directories, or Python internals.
 - Must run **identically** against the Python M2-I server and the Rust v1.0 server.
@@ -26,19 +26,30 @@ against the frozen `/api/v1/*` protocol (`AVGRS-Client-Server-Architecture-Plan.
   rejections, runner infra `RELEASE` (with `retry_after_sec`) vs. candidate failure
   empirical submission, unified leases (`CLAIM`, `RENEW`, `SUBMIT`, `RELEASE`,
   `INVALID_CLAIM_TOKEN`, derived `LEASE_EXPIRED`), transactional `Idempotency-Key`
-  replay & `IDEMPOTENCY_CONFLICT`, `max_concurrent_leases` + `active_lease_count`,
-  `k > 1` multi-evidencer `PENDING -> COMMIT`, anti-self-attestation
-  (`403 SELF_ATTESTATION_FORBIDDEN`) & `allow_self_attestation=True`.
+  replay & `IDEMPOTENCY_CONFLICT` (including Item 18 replay-after-rollback
+  precedence and non-caching of `4xx` responses), `max_concurrent_leases` +
+  `active_lease_count`, `k > 1` multi-evidencer `PENDING -> COMMIT`,
+  anti-self-attestation (`403 SELF_ATTESTATION_FORBIDDEN`) &
+  `allow_self_attestation=True`.
 - `test_disputes_and_taint.py` — Dispute pool, optimistic progress, surgical undo/redo,
   `appeal_cooldown_sec`, Truncate-on-Forward-Progress seal, void limits, Fraud
   Kill-Switch, `409 STAGE_INVALIDATED` on `RENEW`, derived `EXPIRED`, transitive
-  `TAINTED` quarantine/self-heal/permanence.
+  `TAINTED` quarantine/self-heal/permanence, plus Section 6 Items 15 (transitive
+  stage-lease invalidation while preserving `DISPUTE_REVIEW` leases), 16 (partial
+  `PENDING` evidence preservation across ancestor quarantine vs. `attempt_epoch`
+  invalidation on own-stage rollback), and 19 (lowering `max_voids_per_node`
+  supersedes all `OPEN` disputes including `UPHOLD_KILL`, invalidates active
+  `DISPUTE_REVIEW` leases, preserves history & forward progress).
 - `test_graph_and_frontier.py` — `NOVEL`/`EXPLOIT`/`COMBINED` & Direction isolation,
   `frontier`, `graph`, `events`, `lineage`, `subgraph`, `edges`, `external-refs`,
-  `REVISES`, cross-direction `PORTED_FROM`, `ACCEPTED`-only `SUPPORTS`/`CONTRADICTS`.
+  `REVISES`, cross-direction `PORTED_FROM`, `ACCEPTED`-only `SUPPORTS`/`CONTRADICTS`,
+  plus Item 17 multi-evidencer `indexed_metrics` aggregation (`median`/`mean`/`min`/`max`,
+  omitting missing/null, unindexed when all missing/null).
 - `test_auth_and_errors.py` — `UNAUTHORIZED`, `FORBIDDEN`, `RATE_LIMITED`, canonical
   `{"error": {"code", "message", "details"}}` envelope, cursor pagination, and
-  `--test-clock` contract.
+  Item 20 `--test-clock` contract (`GET /api/v1/_test/clock`, `advance(0)` no-op,
+  `404` production guard on both routes, and optional HTTP-only restart persistence
+  via `AVGRS_RESTART_CMD`).
 
 ## Environment Configuration
 
@@ -56,11 +67,16 @@ against the frozen `/api/v1/*` protocol (`AVGRS-Client-Server-Architecture-Plan.
 | `AVGRS_DISPUTER_TOKEN` | `avgrs-disputer-token` | Authenticated contributor opening disputes (`POST /nodes/{id}/disputes`) |
 | `AVGRS_UNPRIVILEGED_TOKEN` | `avgrs-unprivileged-token` | Authenticated non-admin actor (`403 FORBIDDEN` on admin/arbiter routes; allowed to upload artifacts for `429 RATE_LIMITED`) |
 | `AVGRS_INVALID_TOKEN` | `avgrs-invalid-token` | Invalid bearer token (`401 UNAUTHORIZED`) |
+| `AVGRS_PROD_BASE_URL` | *(unset; skips guard test)* | Optional production server URL (started **without** `--test-clock`) to assert `404 NOT_FOUND` on `GET /api/v1/_test/clock` and `POST /api/v1/_test/clock/advance` |
+| `AVGRS_RESTART_CMD` | *(unset; skips restart test)* | Optional shell command that restarts the target server against the **same** database, blob root, and persisted logical clock for Item 20 restart-persistence testing |
+| `AVGRS_RESTART_TIMEOUT_SEC` | `30.0` | Maximum seconds to poll `GET /api/v1/health` after `AVGRS_RESTART_CMD` completes |
 
 ### Target Server Requirements
 Start the target server (Python M2-I or Rust v1.0 built with `--features test-clock`)
 with:
-1. `--test-clock` enabled (exposes `POST /api/v1/_test/clock/advance`).
+1. `--test-clock` enabled (exposes `GET /api/v1/_test/clock` and
+   `POST /api/v1/_test/clock/advance` with `seconds >= 0`, persisting the logical
+   timestamp alongside the test DB across restarts).
 2. Multi-actor bearer token auth configured with distinct `actor_id`s for the tokens
    above (with `AVGRS_INVALID_TOKEN` rejected as `401 UNAUTHORIZED`):
    - **Worker tokens** (`AVGRS_AUDITOR_TOKEN`, `AVGRS_EVIDENCER_TOKEN`,
@@ -80,12 +96,29 @@ with:
 3. `auto_approve=False` recommended so `PENDING_APPROVAL -> ACTIVE | DENIED`
    governance transitions are exercised end-to-end.
 
+### Parallel Test Worker Isolation (Item 20)
+Because `--test-clock` advances a server-wide logical timestamp and `AVGRS_RESTART_CMD`
+restarts the target server process, **never point multiple parallel pytest workers
+(e.g., `pytest-xdist` or concurrent CI jobs) at the same server instance, database,
+or artifact root**. Each parallel worker MUST have its own isolated:
+- Server process bound to a dedicated port (`AVGRS_BASE_URL`),
+- Persistent database file (including its persisted `--test-clock` timestamp),
+- Artifact `BlobStore` root directory, and
+- Restart hook (`AVGRS_RESTART_CMD`, if enabled) targeting only that worker's server.
+
 ## Verification Commands
 ```bash
 # Lint & collection check (offline, requires no running server):
 .venv/bin/ruff check tests/conformance
+.venv/bin/ruff format --check tests/conformance
 .venv/bin/pytest --collect-only tests/conformance/
 
 # Execute full black-box conformance suite against a running server:
 AVGRS_BASE_URL=http://127.0.0.1:8000 .venv/bin/pytest tests/conformance/
+
+# Include Item 20 restart-persistence & production --test-clock guard checks:
+AVGRS_BASE_URL=http://127.0.0.1:8000 \
+AVGRS_RESTART_CMD="./scripts/restart_test_server.sh" \
+AVGRS_PROD_BASE_URL=http://127.0.0.1:8001 \
+  .venv/bin/pytest tests/conformance/
 ```

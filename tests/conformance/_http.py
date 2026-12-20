@@ -300,6 +300,22 @@ class ApiClient:
         )
 
 
+def get_clock(client: ApiClient) -> dict[str, object]:
+    """Read the server's deterministic `--test-clock` via `GET /api/v1/_test/clock`."""
+    resp = client.get(f"{API_PREFIX}/_test/clock", auth=False)
+    assert resp.status == 200, (
+        f"GET /_test/clock failed ({resp.status}): {resp.text()}. "
+        "Ensure target server was started with --test-clock."
+    )
+    data = resp.json_dict()
+    assert set(data.keys()) == {"now"}, f"Unexpected GET /_test/clock payload: {data!r}"
+    now = data["now"]
+    assert isinstance(now, (int, float)) and not isinstance(now, bool), (
+        f"Expected numeric 'now' in GET /_test/clock payload: {data!r}"
+    )
+    return data
+
+
 def advance_clock(client: ApiClient, seconds: float) -> dict[str, object]:
     """Advance the server's deterministic `--test-clock` by `seconds`."""
     resp = client.post(

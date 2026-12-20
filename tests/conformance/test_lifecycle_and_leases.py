@@ -11,6 +11,7 @@ Covers Stages 1, 2, 4, and 5:
   `runner_types` capability routing, `INVALID_CLAIM_TOKEN`, derived
   `LEASE_EXPIRED` via `--test-clock`, clamping to `stage_deadline`)
 - Transactional `Idempotency-Key` replay & `409 IDEMPOTENCY_CONFLICT`
+  (including Item 18 replay-after-rollback precedence & non-caching of `4xx`)
 - `max_concurrent_leases` cap, `active_lease_count` visibility, and unique
   active lease per `(item, actor_id)`
 - Multi-evidencer (`k > 1`) `PENDING -> COMMIT` attestation quorum
@@ -848,3 +849,201 @@ def test_proposal_and_evidence_schema_validation_enforced(
         idem_key=idempotency_key("bad-evid-schema"),
     )
     assert_error(bad_evid, 400, "SCHEMA_VALIDATION_FAILED")
+
+
+def test_item18_idempotency_replay_after_rollback_and_4xx_not_cached(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+) -> None:
+    """Item 18 + Clarification 2: Auth & actor-scoped idempotency resolution runs
+    BEFORE lifecycle/lease/stage/cooldown/taint checks; committed 2xx replays
+    identically even after rollback without side effects; mismatched body returns
+    409 IDEMPOTENCY_CONFLICT; new key on invalidated lease returns
+    409 STAGE_INVALIDATED; failed 4xx responses are NEVER cached."""
+    direction = register_active_direction(
+        admin_client,
+        proposer_client=proposer_client,
+        appeal_cooldown_sec=0.0,
+        max_void_depth=5,
+    )
+    dir_id = str(direction["direction_id"])
+
+    node = submit_proposal(proposer_client, dir_id)
+    node_id = str(node["node_id"])
+    advance_node_to_verified(dir_id, auditor_client=auditor_client)
+
+    # 1. Claim EVIDENCE_RUN lease and submit evidence successfully (2xx).
+    evid_lease = claim_lease_ok(
+        evidencer_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        worker_id="evid-item18-orig",
+    )
+    lease_id = str(evid_lease["lease_id"])
+    log_meta = upload_blob(
+        evidencer_client,
+        json.dumps({"score": 0.91, "run": "item18"}).encode("utf-8"),
+        media_type="application/json",
+    )
+    submit_body: dict[str, object] = {
+        "claim_token": evid_lease["claim_token"],
+        "evidence_payload": {
+            "metrics": {"primary_score": 0.91},
+            "status": "OK",
+            "failure_reason": None,
+        },
+        "output_artifacts": [make_artifact_ref("evidence_log", log_meta)],
+        "receipt": {"runner": "evid-item18-orig"},
+    }
+    orig_key = idempotency_key("evid-item18-ok")
+    orig_resp = evidencer_client.post(
+        f"{API_PREFIX}/leases/{lease_id}/submit",
+        json_body=submit_body,
+        idem_key=orig_key,
+    )
+    assert orig_resp.status == 200, orig_resp.text()
+    orig_data = orig_resp.json_dict()
+    assert orig_data["gate_outcome"] == "COMMIT"
+    assert orig_data["effective_stage"] == "EVIDENCED"
+    assert len(orig_data["tx_ids"]) == 1
+    evid_tx_id = str(orig_data["tx_ids"][0])
+
+    # 2. Roll back the resulting EVIDENCED transition via Dispute Gate.
+    open_disp = disputer_client.post(
+        f"{API_PREFIX}/nodes/{node_id}/disputes",
+        json_body={
+            "target_tx_id": evid_tx_id,
+            "reason_code": "ROLLBACK_FOR_ITEM18",
+            "rationale": "Roll back evidence commit before client replays retry.",
+        },
+    )
+    assert open_disp.status == 201, open_disp.text()
+    disp_lease = claim_lease_ok(
+        arbiter_client,
+        "DISPUTE_REVIEW",
+        direction_ids=[dir_id],
+        worker_id="arbiter-item18",
+    )
+    rb_resp = arbiter_client.post(
+        f"{API_PREFIX}/leases/{disp_lease['lease_id']}/submit",
+        json_body={
+            "claim_token": disp_lease["claim_token"],
+            "verdict": "UPHOLD_ROLLBACK",
+            "reason_code": "ROLLBACK_FOR_ITEM18",
+            "adjudication_receipt": {"ok": True},
+        },
+        idem_key=idempotency_key("arb-item18"),
+    )
+    assert rb_resp.status == 200, rb_resp.text()
+    assert rb_resp.json_dict()["effective_stage"] == "VERIFIED"
+
+    node_after_rb = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}", auth=False
+    ).json_dict()
+    assert node_after_rb["effective_stage"] == "VERIFIED"
+    events_after_rb = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}/events", auth=False
+    ).json_dict()["events"]
+
+    # 3. Replay original submission with SAME Idempotency-Key & body -> returns
+    #    exact original 2xx status & body and leaves rolled-back state unchanged!
+    replay_resp = evidencer_client.post(
+        f"{API_PREFIX}/leases/{lease_id}/submit",
+        json_body=submit_body,
+        idem_key=orig_key,
+    )
+    assert replay_resp.status == orig_resp.status, replay_resp.text()
+    assert replay_resp.json_dict() == orig_data
+
+    node_after_replay = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}", auth=False
+    ).json_dict()
+    assert node_after_replay["effective_stage"] == "VERIFIED"
+    assert node_after_replay["head_tx_id"] == node_after_rb["head_tx_id"]
+    events_after_replay = proposer_client.get(
+        f"{API_PREFIX}/nodes/{node_id}/events", auth=False
+    ).json_dict()["events"]
+    assert events_after_replay == events_after_rb
+
+    # 4. Same Idempotency-Key with DIFFERENT body -> 409 IDEMPOTENCY_CONFLICT.
+    conflict_body = {
+        **submit_body,
+        "evidence_payload": {
+            "metrics": {"primary_score": 0.42},
+            "status": "OK",
+            "failure_reason": None,
+        },
+    }
+    conflict_resp = evidencer_client.post(
+        f"{API_PREFIX}/leases/{lease_id}/submit",
+        json_body=conflict_body,
+        idem_key=orig_key,
+    )
+    assert_error(conflict_resp, 409, "IDEMPOTENCY_CONFLICT")
+
+    # 5. NEW Idempotency-Key on the invalidated lease -> 409 STAGE_INVALIDATED.
+    new_key_resp = evidencer_client.post(
+        f"{API_PREFIX}/leases/{lease_id}/submit",
+        json_body=submit_body,
+        idem_key=idempotency_key("evid-item18-new-key"),
+    )
+    assert_error(new_key_resp, 409, "STAGE_INVALIDATED")
+
+    # 6. Clarification 2: Failed 4xx response is NOT cached — a valid retry
+    #    using the exact same Idempotency-Key succeeds on a fresh lease!
+    fresh_lease = claim_lease_ok(
+        evidencer_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        worker_id="evid-item18-fresh",
+    )
+    fresh_lease_id = str(fresh_lease["lease_id"])
+    retry_key = idempotency_key("evid-item18-4xx-not-cached")
+
+    bad_attempt = evidencer_client.post(
+        f"{API_PREFIX}/leases/{fresh_lease_id}/submit",
+        json_body={
+            "claim_token": fresh_lease["claim_token"],
+            "evidence_payload": {"invalid": "missing required metrics and status"},
+            "output_artifacts": [make_artifact_ref("evidence_log", log_meta)],
+        },
+        idem_key=retry_key,
+    )
+    assert_error(bad_attempt, 400, "SCHEMA_VALIDATION_FAILED")
+
+    valid_retry_body: dict[str, object] = {
+        "claim_token": fresh_lease["claim_token"],
+        "evidence_payload": {
+            "metrics": {"primary_score": 0.94},
+            "status": "OK",
+            "failure_reason": None,
+        },
+        "output_artifacts": [make_artifact_ref("evidence_log", log_meta)],
+        "receipt": {"runner": "evid-item18-fresh"},
+    }
+    valid_retry = evidencer_client.post(
+        f"{API_PREFIX}/leases/{fresh_lease_id}/submit",
+        json_body=valid_retry_body,
+        idem_key=retry_key,
+    )
+    assert valid_retry.status == 200, (
+        f"Expected 4xx response NOT to be cached so valid retry with same "
+        f"Idempotency-Key succeeds (200), got {valid_retry.status}: "
+        f"{valid_retry.text()}"
+    )
+    retry_data = valid_retry.json_dict()
+    assert retry_data["gate_outcome"] == "COMMIT"
+    assert retry_data["effective_stage"] == "EVIDENCED"
+
+    # Replaying the now-committed 200 response with the same key returns it identically.
+    cached_replay = evidencer_client.post(
+        f"{API_PREFIX}/leases/{fresh_lease_id}/submit",
+        json_body=valid_retry_body,
+        idem_key=retry_key,
+    )
+    assert cached_replay.status == 200, cached_replay.text()
+    assert cached_replay.json_dict() == retry_data
