@@ -22,6 +22,7 @@ from types import MappingProxyType
 from avgrs.client.http_client import (
     ArtifactSlotSpec,
     AvgrsClient,
+    DirectionMetricSpec,
     DirectionSpec,
     ExecutionProfileSpec,
     WorkItem,
@@ -32,8 +33,8 @@ from avgrs.client.worker import (
     WorkerConfig,
     WorkerTickResult,
 )
-from avgrs.core.types import IndexedMetricSpec, JsonValue, MetricOrder, StageTTLs
-from avgrs.protocol.schemas import AuditVerdict, WorkKind
+from avgrs.core.types import JsonValue, MetricOrder, StageTTLs
+from avgrs.protocol.schemas import AuditVerdict, MetricAggregation, WorkKind
 
 __all__ = [
     "STARTER_EVIDENCE_SCHEMA",
@@ -106,6 +107,7 @@ def build_starter_direction_spec(
     allow_self_attestation: bool = False,
     required_evidence_count: int = 1,
     appeal_cooldown_sec: float = 0.0,
+    metric_aggregation: MetricAggregation | str | None = None,
 ) -> DirectionSpec:
     """Build the frozen `DirectionSpec` for `avgrs.official/mini-chess-arena-v1`."""
     return DirectionSpec(
@@ -148,10 +150,11 @@ def build_starter_direction_spec(
             "require_independent_reexecution": True,
         },
         indexed_metrics=(
-            IndexedMetricSpec(
+            DirectionMetricSpec(
                 name="win_rate",
                 pointer="/win_rate",
                 order=MetricOrder.DESC,
+                aggregation=metric_aggregation,
             ),
         ),
         stage_ttls=StageTTLs(
@@ -301,10 +304,13 @@ class StarterEvidenceRunner:
         M3-I contract:
         1. Locate `STARTER_INPUT_SLOT` on `work_item` and download with
            `verify_sha256=True`.
-        2. Run `evaluate_bot(...)` observing `cancel_event`.
+        2. Run `evaluate_bot(...)` observing `cancel_event` (aborting promptly
+           on Item 15 local or transitive ancestor-taint `409 STAGE_INVALIDATED`
+           without resurrecting the invalidated lease).
         3. Upload `match_transcript` via `client.upload_artifact(...)`.
         4. Return `SubmissionPayload` matching `EvidenceRunSubmission` (or
-           raise `CandidateExecutionFailure` / `RunnerInfraError`).
+           raise `CandidateExecutionFailure` / `RunnerInfraError`); submitted
+           with `Idempotency-Key` for Item 18 safe `2xx` replay.
         """
         raise NotImplementedError("M3-I: implement StarterEvidenceRunner.execute")
 

@@ -6,11 +6,17 @@ Coordinates the Stage 4.3 lifecycle for any of the four worker roles
 1. Poll `POST /api/v1/leases/claim` (handling `204 No Content` idle ticks).
 2. Run a background `RENEW` heartbeat thread extending `lease_until`.
 3. Immediately set `cancel_event` when `RENEW` raises `StageInvalidatedError`
-   (`409 STAGE_INVALIDATED`) or `LeaseExpiredError` (`409 LEASE_EXPIRED`).
-4. Enforce the Stage 4.2 failure boundary:
+   (`409 STAGE_INVALIDATED` — covering both local rollbacks and Item 15
+   transitive ancestor-taint invalidation of stage-advancing leases) or
+   `LeaseExpiredError` (`409 LEASE_EXPIRED`), aborting without attempting to
+   resurrect the invalidated lease.
+4. Enforce the Stage 4.2 failure boundary and Item 18 idempotency safety:
    - `RunnerInfraError` -> graceful `RELEASE` with backoff (`retry_after_sec`).
    - `CandidateExecutionFailure` -> `SUBMIT` empirical failure evidence with
      `Idempotency-Key` (never `RELEASE`).
+   - Retrying a `SUBMIT` with the same `Idempotency-Key` and body safely
+     replays the committed `2xx` response even if the lease or stage later
+     changed (`4xx`/`5xx` responses are never cached).
 """
 
 from __future__ import annotations
@@ -158,19 +164,25 @@ class LeaseWorker:
         M3-I contract:
         - Spawns a background daemon heartbeat thread calling
           `client.renew_lease(...)` every `config.renew_interval_sec`.
-        - If `renew_lease` raises `StageInvalidatedError` or
-          `LeaseExpiredError`, immediately sets `cancel_event`, stops renewing,
-          and skips `SUBMIT`, returning `WorkerTickStatus.CANCELLED`.
+        - If `renew_lease` raises `StageInvalidatedError` (including Item 15
+          transitive ancestor rollback invalidating a stage-advancing lease on
+          a tainted descendant) or `LeaseExpiredError`, immediately sets
+          `cancel_event`, stops renewing, skips `SUBMIT` and `RELEASE`, and
+          returns `WorkerTickStatus.CANCELLED` without attempting to resurrect
+          the invalidated lease (fresh work is acquired on a later `CLAIM`
+          tick, e.g. after ancestor `Redo`).
         - If `handler` raises `RunnerInfraError`, calls `client.release_lease`
           with `retry_after_sec` (falling back to `config.infra_retry_after_sec`)
           and returns `WorkerTickStatus.RELEASED`.
         - If `handler` raises `CandidateExecutionFailure`, builds an
           `EvidenceRunSubmission` body from `exc.evidence_payload`,
           `exc.output_artifacts`, and `exc.receipt`, submits it via
-          `client.submit_lease` with an `Idempotency-Key`, and returns
+          `client.submit_lease` with an `Idempotency-Key` (Item 18 safe `2xx`
+          replay across retries even if lease/stage later changed), and returns
           `WorkerTickStatus.SUBMITTED`.
         - On normal return, submits `payload.body` via `client.submit_lease`
-          with `Idempotency-Key` and returns `WorkerTickStatus.SUBMITTED`.
+          with `Idempotency-Key` (Item 18 safe `2xx` replay) and returns
+          `WorkerTickStatus.SUBMITTED`.
         - Always stops and joins the heartbeat thread in a `finally` block.
         """
         raise NotImplementedError("M3-I: implement LeaseWorker.process_work_item")

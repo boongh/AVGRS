@@ -17,8 +17,8 @@ client SDK and `tests/client/` run cleanly offline in `.venv`.
 | Module | Responsibility |
 | --- | --- |
 | `errors.py` | Concrete client exceptions (`ApiClientError`, `StageInvalidatedError`, `LeaseExpiredError`, `ArtifactIntegrityError`, `RunnerInfraError`, `CandidateExecutionFailure`) matching `ApiErrorCode` and Stage 4.2 failure isolation. |
-| `http_client.py` | Frozen DTOs (`DirectionSpec`, `ExecutionProfileSpec`, `ArtifactSlotSpec`, `ArtifactMetadata`, `ArtifactHead`, `DisputesSummary`, `LeaseHandle`, `WorkItem`, `LeaseRenewResult`, `LeaseSubmitResult`, `LeaseReleaseResult`, `Page`, `ExternalRefLookupResult`, `HealthStatus`) and `AvgrsClient` covering all 29 Stage 5.2 endpoints, raw streaming artifact upload/head/download with local SHA-256 verification, and automatic `Idempotency-Key` propagation on `submit_lease`. |
-| `worker.py` | `LeaseWorker` pull loop (`CLAIM` -> background `RENEW` heartbeat thread -> `SUBMIT` / `RELEASE`) with immediate `cancel_event` signaling on `409 STAGE_INVALIDATED`, `RELEASE` with backoff on `RunnerInfraError`, and empirical failure `SUBMIT` on `CandidateExecutionFailure`. |
+| `http_client.py` | Frozen DTOs (`DirectionMetricSpec`, `DirectionSpec`, `ExecutionProfileSpec`, `ArtifactSlotSpec`, `ArtifactMetadata`, `ArtifactHead`, `DisputesSummary`, `LeaseHandle`, `WorkItem`, `LeaseRenewResult`, `LeaseSubmitResult`, `LeaseReleaseResult`, `Page`, `ExternalRefLookupResult`, `HealthStatus`, `MetricAggregation`) and `AvgrsClient` covering all 30 Stage 5.2 endpoints (including `GET /api/v1/_test/clock` and `POST /api/v1/_test/clock/advance` with `seconds >= 0`), raw streaming artifact upload/head/download with local SHA-256 verification, Item 17 metric `aggregation`, and automatic `Idempotency-Key` propagation on `submit_lease` (Item 18 safe `2xx` replay). |
+| `worker.py` | `LeaseWorker` pull loop (`CLAIM` -> background `RENEW` heartbeat thread -> `SUBMIT` / `RELEASE`) with immediate `cancel_event` signaling on `409 STAGE_INVALIDATED` (including Item 15 transitive ancestor-taint invalidation without resurrecting leases), `RELEASE` with backoff on `RunnerInfraError`, and empirical failure `SUBMIT` on `CandidateExecutionFailure`. |
 | `starter_runner.py` | Fast pure-Python starter Direction contract (`avgrs.official/mini-chess-arena-v1`), `StarterEvidenceRunner` (`EVIDENCE_RUN`), and independent `StarterAcceptanceVerifier` (`ACCEPTANCE_REVIEW`, demonstrating Stage 4.2 `REVIEWER_LEASE` anti-forgery re-execution and `actor_id` separation). |
 | `hidden_benchmark_adapter.py` | `HiddenBenchmarkEvidenceClient` adapting `hidden_benchmark/daemon.py` (`runner_type="avgrs.official/cl-gpu-docker-v2"`, `exclude_disputed=True`) strictly over HTTP with SHA-256 verification before container launch and **zero** SQLite or filesystem queue access. |
 
@@ -32,8 +32,9 @@ client SDK and `tests/client/` run cleanly offline in `.venv`.
   `Idempotency-Key` so the failure is recorded as empirical evidence
   (`EVIDENCED`) for `Acceptance Gate` to adjudicate to `REJECTED`.
 - **`StageInvalidatedError` (`409 STAGE_INVALIDATED`)** during background
-  `RENEW` -> sets `cancel_event` immediately so in-flight compute aborts early
-  and skips `SUBMIT`.
+  `RENEW` (from a local rollback or Item 15 transitive ancestor rollback) ->
+  sets `cancel_event` immediately so in-flight compute aborts early and skips
+  `SUBMIT` without attempting to resurrect the invalidated lease.
 
 ## M3-T -> M3-I TDD Handoff
 

@@ -121,10 +121,15 @@ class ApiClientError(AvgrsClientError):
 
 
 class StageInvalidatedError(ApiClientError):
-    """Raised on `409 STAGE_INVALIDATED` when a node rolls back mid-lease.
+    """Raised on `409 STAGE_INVALIDATED` when a stage or ancestor rolls back.
 
-    Signals `LeaseWorker` heartbeats to trigger immediate cancellation so
-    in-flight compute or verification work aborts cleanly.
+    Per Item 15, both local stage rollbacks and transitive ancestor rollbacks
+    permanently invalidate active stage-advancing leases (`SEMANTIC_AUDIT`,
+    `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`) on affected nodes (leaving descendant
+    `DISPUTE_REVIEW` leases intact). Ancestor `Redo` restores fresh-claim
+    eligibility without resurrecting invalidated leases. Signals `LeaseWorker`
+    heartbeats to trigger immediate cancellation so in-flight compute or
+    verification work aborts cleanly.
     """
 
     def __init__(

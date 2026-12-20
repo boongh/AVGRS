@@ -34,6 +34,7 @@ from avgrs.protocol.schemas import (
     DisputeVerdict,
     GateSubmitOutcome,
     LineageDirection,
+    MetricAggregation,
     WorkKind,
 )
 
@@ -43,6 +44,7 @@ __all__ = [
     "ArtifactMetadata",
     "ArtifactSlotSpec",
     "AvgrsClient",
+    "DirectionMetricSpec",
     "DirectionSpec",
     "DisputesSummary",
     "ExecutionProfileSpec",
@@ -52,6 +54,7 @@ __all__ = [
     "LeaseReleaseResult",
     "LeaseRenewResult",
     "LeaseSubmitResult",
+    "MetricAggregation",
     "Page",
     "ProposalInformationalEdge",
     "WorkItem",
@@ -121,11 +124,41 @@ class ExecutionProfileSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class DirectionMetricSpec(IndexedMetricSpec):
+    """Direction-declared indexed metric with optional Item 17 `aggregation`.
+
+    Subclasses `avgrs.core.types.IndexedMetricSpec` so it remains drop-in
+    compatible with core callers while exposing optional multi-evidencer
+    aggregation (`"median" | "mean" | "min" | "max"`, server default
+    `"median"`). Missing or `null` values are omitted during aggregation
+    (never substituted with `0`; metrics absent/null across all payloads stay
+    unindexed; even-count `median` is the arithmetic mean of the two middle
+    values).
+    """
+
+    aggregation: MetricAggregation | str | None = None
+
+    def __post_init__(self) -> None:
+        if self.aggregation is not None and not isinstance(
+            self.aggregation, MetricAggregation
+        ):
+            try:
+                coerced = MetricAggregation(self.aggregation)
+            except ValueError as exc:
+                allowed = ", ".join(m.value for m in MetricAggregation)
+                raise ValueError(
+                    f"Indexed metric aggregation must be one of ({allowed}), "
+                    f"got {self.aggregation!r}"
+                ) from exc
+            object.__setattr__(self, "aggregation", coerced)
+
+
+@dataclass(frozen=True, slots=True)
 class DirectionSpec:
     """Immutable registration contract for a Research Direction (`POST /directions`).
 
-    Enforces Stage 4.2 `REVIEWER_LEASE`-only acceptance criteria at
-    construction time.
+    Enforces Stage 4.2 `REVIEWER_LEASE`-only acceptance criteria and Item 17
+    `indexed_metrics` `aggregation` validation at construction time.
     """
 
     title: str
@@ -172,6 +205,17 @@ class DirectionSpec:
                 "verification_rubric",
                 MappingProxyType(dict(self.verification_rubric)),
             )
+        for spec in self.indexed_metrics:
+            agg = getattr(spec, "aggregation", None)
+            if agg is not None and not isinstance(agg, MetricAggregation):
+                try:
+                    MetricAggregation(agg)
+                except ValueError as exc:
+                    allowed = ", ".join(m.value for m in MetricAggregation)
+                    raise ValueError(
+                        f"Indexed metric {spec.name!r} aggregation must be one of "
+                        f"({allowed}), got {agg!r}"
+                    ) from exc
         object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
 
     def to_create_payload(self) -> dict[str, JsonValue]:
@@ -181,10 +225,18 @@ class DirectionSpec:
             if isinstance(self.verification_rubric, Mapping)
             else self.verification_rubric
         )
-        metrics: dict[str, JsonValue] = {
-            spec.name: {"pointer": spec.pointer, "order": spec.order.value}
-            for spec in self.indexed_metrics
-        }
+        metrics: dict[str, JsonValue] = {}
+        for spec in self.indexed_metrics:
+            entry: dict[str, JsonValue] = {
+                "pointer": spec.pointer,
+                "order": spec.order.value,
+            }
+            agg = getattr(spec, "aggregation", None)
+            if agg is not None:
+                entry["aggregation"] = (
+                    agg.value if isinstance(agg, MetricAggregation) else str(agg)
+                )
+            metrics[spec.name] = entry
         payload: dict[str, JsonValue] = {
             "title": self.title,
             "description": self.description,
@@ -492,8 +544,26 @@ class AvgrsClient:
         """Fetch readiness and protocol version (`GET /api/v1/health`)."""
         raise NotImplementedError("M3-I: implement AvgrsClient.health")
 
+    def get_test_clock(self) -> float:
+        """Read dev/test server logical clock (`GET /api/v1/_test/clock`).
+
+        Returns the current persisted logical timestamp (`now`) as a `float`.
+        Mounted ONLY when the server runs with `--test-clock` (or Rust
+        `#[cfg(feature = "test-clock")]`); raises `ApiClientError`
+        (`404 NOT_FOUND`) in production. The logical clock is persisted across
+        server restarts alongside the test DB (Item 20).
+        """
+        raise NotImplementedError("M3-I: implement AvgrsClient.get_test_clock")
+
     def advance_test_clock(self, seconds: float) -> dict[str, JsonValue]:
-        """Advance dev/test server clock (`POST /api/v1/_test/clock/advance`)."""
+        """Advance dev/test server clock (`POST /api/v1/_test/clock/advance`).
+
+        Accepts `seconds >= 0`, where `0` is a valid no-op read returning
+        `{"now": <float>, "advanced_by": 0.0}`. Persisted across server
+        restarts alongside the test DB and returns `404 NOT_FOUND` unless
+        `--test-clock` / Rust `#[cfg(feature = "test-clock")]` is enabled
+        (Item 20).
+        """
         raise NotImplementedError("M3-I: implement AvgrsClient.advance_test_clock")
 
     # ---- Directions ----
@@ -762,6 +832,15 @@ class AvgrsClient:
 
         Raises `StageInvalidatedError` on `409 STAGE_INVALIDATED` and
         `LeaseExpiredError` on `409 LEASE_EXPIRED`.
+
+        Item 15 (transitive ancestor-taint invalidation): rolling back any
+        structural ancestor permanently invalidates all active stage-advancing
+        leases (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`) on
+        transitively `TAINTED` descendants while leaving descendant
+        `DISPUTE_REVIEW` leases intact. Even if the ancestor is later restored
+        via `Redo`, previously invalidated leases are never resurrected and
+        continue to fail with `409 STAGE_INVALIDATED`; callers must abort
+        in-flight work and claim a fresh lease.
         """
         raise NotImplementedError("M3-I: implement AvgrsClient.renew_lease")
 
@@ -778,6 +857,18 @@ class AvgrsClient:
         Always sends an `Idempotency-Key` header (auto-generating a UUIDv4 key
         if `idempotency_key` is omitted) and merges `claim_token` into the flat
         submission JSON body.
+
+        Item 18 (idempotency replay precedence): after authentication, the
+        server resolves the actor-scoped `Idempotency-Key` *before* lifecycle,
+        lease, stage, cooldown, or taint checks, caching ONLY committed `2xx`
+        responses (never `4xx`/`5xx`). Replaying an identical request body with
+        the same `Idempotency-Key` safely returns the original `2xx` status and
+        body with zero re-applied side effects even if the lease later expired
+        or the stage advanced, was rolled back, or became `TAINTED`. Reusing
+        the same key with a different body raises `ApiClientError`
+        (`409 IDEMPOTENCY_CONFLICT`); submitting with a new key on an
+        invalidated lease raises `StageInvalidatedError`
+        (`409 STAGE_INVALIDATED`).
         """
         raise NotImplementedError("M3-I: implement AvgrsClient.submit_lease")
 

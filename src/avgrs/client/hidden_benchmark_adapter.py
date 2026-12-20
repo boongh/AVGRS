@@ -11,7 +11,9 @@ communicate strictly over the AVGRS REST API via `AvgrsClient` and
 - Verifies `candidate_bundle` SHA-256 locally *before* unpacking or launching
   any container.
 - Pulses HTTP `RENEW` heartbeats via `LeaseWorker` and aborts container runs
-  immediately on `409 STAGE_INVALIDATED`.
+  immediately on `409 STAGE_INVALIDATED` (including Item 15 transitive
+  ancestor-taint invalidation) without resurrecting the invalidated lease, and
+  submits evidence with `Idempotency-Key` for Item 18 safe `2xx` replay.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from typing import Protocol
 from avgrs.client.http_client import (
     ArtifactSlotSpec,
     AvgrsClient,
+    DirectionMetricSpec,
     DirectionSpec,
     ExecutionProfileSpec,
     WorkItem,
@@ -36,8 +39,8 @@ from avgrs.client.worker import (
     WorkerConfig,
     WorkerTickResult,
 )
-from avgrs.core.types import IndexedMetricSpec, JsonValue, MetricOrder, StageTTLs
-from avgrs.protocol.schemas import WorkKind
+from avgrs.core.types import JsonValue, MetricOrder, StageTTLs
+from avgrs.protocol.schemas import MetricAggregation, WorkKind
 
 __all__ = [
     "CANDIDATE_BUNDLE_SLOT",
@@ -103,6 +106,7 @@ def build_hidden_benchmark_direction_spec(
     *,
     direction_id: str = "continual-learning-gpu-v2",
     allow_self_attestation: bool = False,
+    metric_aggregation: MetricAggregation | str | None = None,
 ) -> DirectionSpec:
     """Build the frozen `DirectionSpec` for `avgrs.official/cl-gpu-docker-v2`."""
     return DirectionSpec(
@@ -154,10 +158,11 @@ def build_hidden_benchmark_direction_spec(
             "require_real_benchmark": True,
         },
         indexed_metrics=(
-            IndexedMetricSpec(
+            DirectionMetricSpec(
                 name="primary_score",
                 pointer="/metrics/primary_score",
                 order=MetricOrder.DESC,
+                aggregation=metric_aggregation,
             ),
         ),
         stage_ttls=StageTTLs(
@@ -331,7 +336,9 @@ class HiddenBenchmarkEvidenceClient:
         1. Download & SHA-256 verify `candidate_bundle` before running container.
         2. Invoke `container_runner` (or default subprocess Docker runner)
            while `LeaseWorker` pulses `RENEW` heartbeats; terminate early if
-           `cancel_event` fires (`409 STAGE_INVALIDATED`).
+           `cancel_event` fires (`409 STAGE_INVALIDATED`, including Item 15
+           transitive ancestor-taint invalidation) without resurrecting the
+           invalidated lease.
         3. Raise `RunnerInfraError` on Docker/host infra failure (`RELEASE`).
         4. Validate telemetry provenance (`benchmark_mode`, `tiers`,
            `tier_reached`), upload `telemetry_json` via `client.upload_artifact`,
