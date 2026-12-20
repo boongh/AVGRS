@@ -1,0 +1,5136 @@
+{
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "info": {
+    "title": "AVGRS REST API",
+    "version": "0.1.0",
+    "description": "Field-agnostic AVGRS v0.1 REST wire contract shared across the Python server, client SDK, HTTP black-box conformance suite, and future Rust v1.0 implementation."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8000",
+      "description": "Local AVGRS server"
+    }
+  ],
+  "paths": {
+    "/api/v1/directions": {
+      "post": {
+        "operationId": "createDirection",
+        "summary": "Register a Research Direction.",
+        "tags": [
+          "Directions"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED, INVALID_POLICY, INVALID_POINTER).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (INVALID_TRANSITION, IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDirectionRequest"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listDirections",
+        "summary": "List Research Directions with optional status/runner filters.",
+        "tags": [
+          "Directions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by Direction lifecycle status.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING_APPROVAL",
+                "ACTIVE",
+                "DENIED",
+                "ARCHIVED"
+              ]
+            }
+          },
+          {
+            "name": "runner_type",
+            "in": "query",
+            "required": false,
+            "description": "Filter by execution_profile.runner_type.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/directions/{direction_id}": {
+      "get": {
+        "operationId": "getDirection",
+        "summary": "Fetch a Direction's immutable contract and operational config.",
+        "tags": [
+          "Directions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Unique Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/directions/{direction_id}/approve": {
+      "post": {
+        "operationId": "approveDirection",
+        "summary": "Approve a PENDING_APPROVAL Direction into ACTIVE.",
+        "tags": [
+          "Directions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (INVALID_TRANSITION, IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Unique Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectionLifecycleActionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/directions/{direction_id}/deny": {
+      "post": {
+        "operationId": "denyDirection",
+        "summary": "Deny a PENDING_APPROVAL Direction into DENIED.",
+        "tags": [
+          "Directions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (INVALID_TRANSITION, IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Unique Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectionLifecycleActionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/directions/{direction_id}/archive": {
+      "post": {
+        "operationId": "archiveDirection",
+        "summary": "Archive an ACTIVE Direction into ARCHIVED (blocks new proposals).",
+        "tags": [
+          "Directions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (INVALID_TRANSITION, IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Unique Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectionLifecycleActionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/directions/{direction_id}/config": {
+      "patch": {
+        "operationId": "updateDirectionConfig",
+        "summary": "Prospectively update admin-tunable operational knobs only.",
+        "tags": [
+          "Directions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (IMMUTABLE_FIELD, SCHEMA_VALIDATION_FAILED, INVALID_POLICY).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Unique Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDirectionConfigRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artifacts": {
+      "post": {
+        "operationId": "uploadArtifact",
+        "summary": "Stream raw immutable artifact bytes (SHA-256 content-addressed).",
+        "tags": [
+          "Artifacts"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactMetadata"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactMetadata"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (ARTIFACT_HASH_MISMATCH, ARTIFACT_MEDIA_TYPE_MISMATCH).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Structured error response (ARTIFACT_SIZE_EXCEEDED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Expected-Sha256",
+            "in": "header",
+            "required": false,
+            "description": "Optional client-asserted lowercase hex SHA-256 digest.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Raw immutable binary byte stream (max 100 MiB).",
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "contentEncoding": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artifacts/{sha256}": {
+      "head": {
+        "operationId": "headArtifact",
+        "summary": "Check artifact existence and metadata headers without body.",
+        "tags": [
+          "Artifacts"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "headers": {
+              "Content-Type": {
+                "description": "Immutable stored MIME media type.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Exact artifact byte size.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Quoted SHA-256 digest (`\"<sha256>\"`).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Always `\"immutable\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sha256",
+            "in": "path",
+            "required": true,
+            "description": "64-char lowercase hex SHA-256 artifact digest.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      },
+      "get": {
+        "operationId": "downloadArtifact",
+        "summary": "Stream raw immutable artifact bytes.",
+        "tags": [
+          "Artifacts"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "headers": {
+              "Content-Type": {
+                "description": "Immutable stored MIME media type.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "Exact artifact byte size.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Quoted SHA-256 digest (`\"<sha256>\"`).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Always `\"immutable\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "contentEncoding": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sha256",
+            "in": "path",
+            "required": true,
+            "description": "64-char lowercase hex SHA-256 artifact digest.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/directions/{direction_id}/nodes": {
+      "post": {
+        "operationId": "createNode",
+        "summary": "Submit a self-contained PROPOSAL node into an ACTIVE Direction.",
+        "tags": [
+          "Nodes"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED, INVALID_LINEAGE, ARTIFACT_MEDIA_TYPE_MISMATCH, INVALID_EXTERNAL_REF).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (DIRECTION_NOT_ACTIVE, PARENT_NOT_ACCEPTED, PARENT_TAINTED, IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Structured error response (ARTIFACT_SIZE_EXCEEDED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Target ACTIVE Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNodeRequest"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listDirectionNodes",
+        "summary": "List projected nodes in a Direction with stage/taint/dispute filters.",
+        "tags": [
+          "Nodes"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "description": "Filter by derived effective_stage.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PROPOSAL",
+                "VERIFIED",
+                "EVIDENCED",
+                "ACCEPTED",
+                "REJECTED",
+                "EXPIRED"
+              ]
+            }
+          },
+          {
+            "name": "exclude_tainted",
+            "in": "query",
+            "required": false,
+            "description": "Exclude nodes with derived tainted=true.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "exclude_disputed",
+            "in": "query",
+            "required": false,
+            "description": "Exclude nodes with open_count > 0.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/directions/{direction_id}/frontier": {
+      "get": {
+        "operationId": "getDirectionFrontier",
+        "summary": "Query eligible ACCEPTED non-TAINTED parent frontier sorted by metric.",
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrontierResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "description": "Direction indexed_metrics key to sort by.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "Sort order override (asc or desc).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "exclude_tainted",
+            "in": "query",
+            "required": false,
+            "description": "Exclude tainted nodes (defaults to true on frontier).",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "exclude_disputed",
+            "in": "query",
+            "required": false,
+            "description": "Exclude nodes with active open disputes.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/directions/{direction_id}/graph": {
+      "get": {
+        "operationId": "getDirectionGraph",
+        "summary": "Export compact Direction-wide topology without artifact blobs.",
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionGraphResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "path",
+            "required": true,
+            "description": "Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "include_informational",
+            "in": "query",
+            "required": false,
+            "description": "Include active informational edges.",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{node_id}": {
+      "get": {
+        "operationId": "getNode",
+        "summary": "Fetch full projected node state, taint root cause, and active edges.",
+        "tags": [
+          "Nodes"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "description": "Node identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{node_id}/events": {
+      "get": {
+        "operationId": "getNodeEvents",
+        "summary": "Fetch raw append-only NodeEvent log ordered by seq=1..N.",
+        "tags": [
+          "Nodes"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeEventsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "description": "Node identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{node_id}/lineage": {
+      "get": {
+        "operationId": "getNodeLineage",
+        "summary": "Query directed structural (and optional informational) neighborhood.",
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubgraphResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "description": "Seed node identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "description": "Traversal direction: ancestors, descendants, or both.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ancestors",
+                "descendants",
+                "both"
+              ],
+              "default": "both"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "description": "Maximum traversal hop depth.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "default": 3
+            }
+          },
+          {
+            "name": "include_informational",
+            "in": "query",
+            "required": false,
+            "description": "Include active informational edges in neighborhood.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/graph/subgraph": {
+      "post": {
+        "operationId": "querySubgraph",
+        "summary": "Multi-seed subgraph extraction across structural/informational edges.",
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubgraphResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubgraphRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edges": {
+      "get": {
+        "operationId": "listEdges",
+        "summary": "Query filterable informational edges across Directions.",
+        "tags": [
+          "Graph"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "relation",
+            "in": "query",
+            "required": false,
+            "description": "Filter by informational edge relation.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "REVISES",
+                "PORTED_FROM",
+                "SUPPORTS",
+                "CONTRADICTS"
+              ]
+            }
+          },
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter where source or target belongs to direction_id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "source_node_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter by source_node_id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "target_node_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter by target_node_id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "description": "Include deactivated edges whose source_tx_id was voided.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/external-refs": {
+      "get": {
+        "operationId": "lookupExternalRef",
+        "summary": "Cross-Direction lookup of all nodes citing a canonicalized URI.",
+        "tags": [
+          "ExternalRefs"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalRefLookupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (INVALID_EXTERNAL_REF, SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "uri",
+            "in": "query",
+            "required": true,
+            "description": "External reference URI (DOI, arXiv, or URL).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/leases/claim": {
+      "post": {
+        "operationId": "claimLease",
+        "summary": "Atomically claim an eligible work lease (204 when queue is empty).",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseClaimResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No eligible work item available."
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseClaimRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leases/{lease_id}/renew": {
+      "post": {
+        "operationId": "renewLease",
+        "summary": "Heartbeat lease extension; returns 409 STAGE_INVALIDATED on rollback.",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseRenewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN, INVALID_CLAIM_TOKEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (LEASE_EXPIRED, STAGE_INVALIDATED, STAGE_EXPIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "lease_id",
+            "in": "path",
+            "required": true,
+            "description": "Lease identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseRenewRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leases/{lease_id}/submit": {
+      "post": {
+        "operationId": "submitLease",
+        "summary": "Submit gate decision/evidence for a leased item (idempotent).",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseSubmitResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED, ARTIFACT_MEDIA_TYPE_MISMATCH).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN, INVALID_CLAIM_TOKEN, SELF_ATTESTATION_FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (LEASE_EXPIRED, STAGE_INVALIDATED, STAGE_EXPIRED, APPEAL_COOLDOWN_ACTIVE, VOID_LIMIT_REACHED, INVALID_TRANSITION, IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Structured error response (ARTIFACT_SIZE_EXCEEDED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "lease_id",
+            "in": "path",
+            "required": true,
+            "description": "Lease identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseSubmitRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leases/{lease_id}/release": {
+      "post": {
+        "operationId": "releaseLease",
+        "summary": "Gracefully surrender a lease on runner infrastructure failure.",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseReleaseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN, INVALID_CLAIM_TOKEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (LEASE_EXPIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "lease_id",
+            "in": "path",
+            "required": true,
+            "description": "Lease identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseReleaseRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nodes/{node_id}/disputes": {
+      "post": {
+        "operationId": "openDispute",
+        "summary": "Open a Direction-scoped dispute targeting a non-NODE_CREATED tx_id.",
+        "tags": [
+          "Disputes"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisputeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (STAGE_EXPIRED, VOID_LIMIT_REACHED, INVALID_TRANSITION, IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "description": "Target node identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDisputeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/disputes": {
+      "get": {
+        "operationId": "listDisputes",
+        "summary": "List disputes filtered by direction_id, status, and/or node_id.",
+        "tags": [
+          "Disputes"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisputeListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter by Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by DisputeStatus.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "DISMISSED",
+                "EXPIRED",
+                "SUPERSEDED",
+                "UPHELD_ROLLBACK",
+                "UPHELD_KILL"
+              ]
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter by disputed node_id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/disputes/{dispute_id}": {
+      "get": {
+        "operationId": "getDispute",
+        "summary": "Fetch dispute detail and adjudication resolution.",
+        "tags": [
+          "Disputes"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisputeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "dispute_id",
+            "in": "path",
+            "required": true,
+            "description": "Dispute identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Readiness probe returning protocol and schema versions.",
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/_test/clock/advance": {
+      "post": {
+        "operationId": "advanceTestClock",
+        "summary": "Dev/test-only deterministic clock advance (mounted ONLY when --test-clock is enabled; returns 404 in production).",
+        "tags": [
+          "TestClock"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestClockAdvanceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "x-avgrs-dev-only": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestClockAdvanceRequest"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Bearer API token mapped by Ingress AuthPolicy."
+      }
+    },
+    "schemas": {
+      "ErrorBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "UNAUTHORIZED",
+              "FORBIDDEN",
+              "RATE_LIMITED",
+              "NOT_FOUND",
+              "SCHEMA_VALIDATION_FAILED",
+              "INVALID_LINEAGE",
+              "PARENT_NOT_ACCEPTED",
+              "PARENT_TAINTED",
+              "DIRECTION_NOT_ACTIVE",
+              "STAGE_EXPIRED",
+              "APPEAL_COOLDOWN_ACTIVE",
+              "VOID_LIMIT_REACHED",
+              "STAGE_INVALIDATED",
+              "LEASE_EXPIRED",
+              "SELF_ATTESTATION_FORBIDDEN",
+              "ARTIFACT_HASH_MISMATCH",
+              "ARTIFACT_SIZE_EXCEEDED",
+              "ARTIFACT_MEDIA_TYPE_MISMATCH",
+              "IDEMPOTENCY_CONFLICT",
+              "INVALID_TRANSITION",
+              "INVALID_POLICY",
+              "INVALID_POINTER",
+              "INVALID_EXTERNAL_REF",
+              "INVALID_EVENT_LOG",
+              "INVALID_CLAIM_TOKEN",
+              "IMMUTABLE_FIELD",
+              "INTERNAL_ERROR"
+            ],
+            "description": "Stable machine-readable AVGRS API error code."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Human-readable diagnostic message."
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Structured machine-readable error metadata."
+          }
+        }
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          }
+        }
+      },
+      "StageTTLs": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "proposal_sec",
+          "verified_sec",
+          "evidenced_sec"
+        ],
+        "properties": {
+          "proposal_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "verified_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "evidenced_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "ArtifactSlotSpec": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "media_type",
+          "max_bytes",
+          "required"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "media_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 104857600
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "ExecutionProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runner_type",
+          "input_slots",
+          "evidence_schema",
+          "output_slots"
+        ],
+        "properties": {
+          "runner_type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque namespaced runner identifier."
+          },
+          "input_slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactSlotSpec"
+            }
+          },
+          "evidence_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "JSON Schema validating submitted evidence payloads."
+          },
+          "output_slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactSlotSpec"
+            }
+          }
+        }
+      },
+      "IndexedMetricSpec": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pointer",
+          "order"
+        ],
+        "properties": {
+          "pointer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "RFC 6901 JSON Pointer into evidence_payload."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "AcceptanceCriteria": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Acceptance Gate review criteria. Only REVIEWER_LEASE is permitted; server-side AUTO_RULE is forbidden.",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "REVIEWER_LEASE"
+          }
+        }
+      },
+      "ArtifactRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slot",
+          "sha256",
+          "media_type",
+          "size_bytes"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "media_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 104857600
+          }
+        }
+      },
+      "ArtifactMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sha256",
+          "media_type",
+          "size_bytes",
+          "created_at"
+        ],
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "media_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 104857600
+          },
+          "created_at": {
+            "type": "number"
+          }
+        }
+      },
+      "PinnedParent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "parent_node_id",
+          "parent_tx_id"
+        ],
+        "properties": {
+          "parent_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "ProposalInformationalEdgeInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_node_id",
+          "relation"
+        ],
+        "properties": {
+          "target_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "REVISES",
+              "PORTED_FROM"
+            ]
+          },
+          "target_tx_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AcceptanceInformationalEdgeInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_node_id",
+          "relation"
+        ],
+        "properties": {
+          "target_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "SUPPORTS",
+              "CONTRADICTS"
+            ]
+          },
+          "target_tx_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "InformationalEdgeRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_node_id",
+          "source_direction_id",
+          "target_node_id",
+          "target_direction_id",
+          "relation",
+          "source_tx_id",
+          "target_tx_id",
+          "active"
+        ],
+        "properties": {
+          "edge_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "REVISES",
+              "PORTED_FROM",
+              "SUPPORTS",
+              "CONTRADICTS"
+            ]
+          },
+          "source_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_tx_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StructuralEdgeRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "parent_node_id",
+          "parent_tx_id",
+          "child_node_id",
+          "direction_id",
+          "lineage_kind",
+          "pin_valid"
+        ],
+        "properties": {
+          "parent_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "child_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lineage_kind": {
+            "type": "string",
+            "enum": [
+              "NOVEL",
+              "EXPLOIT",
+              "COMBINED"
+            ]
+          },
+          "pin_valid": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DisputesSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "open_count",
+          "contested_tx_ids"
+        ],
+        "properties": {
+          "open_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contested_tx_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "BrokenPin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "parent_node_id",
+          "parent_tx_id"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "TaintReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tainted",
+          "broken_pins"
+        ],
+        "properties": {
+          "tainted": {
+            "type": "boolean"
+          },
+          "broken_pins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrokenPin"
+            }
+          }
+        }
+      },
+      "RedoStackMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "depth",
+          "void_depth",
+          "total_voids",
+          "last_void_tx_id",
+          "voided_tx_ids"
+        ],
+        "properties": {
+          "depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "void_depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_voids": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_void_tx_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voided_tx_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "EvidenceAttestation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "attestation_id",
+          "actor_id",
+          "evidence_payload",
+          "output_artifacts",
+          "submitted_at"
+        ],
+        "properties": {
+          "attestation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_payload": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "output_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "receipt": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "submitted_at": {
+            "type": "number"
+          }
+        }
+      },
+      "NodeCreatedEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "seq",
+          "tx_id",
+          "timestamp",
+          "actor_id",
+          "node_id",
+          "direction_id",
+          "lineage_kind",
+          "parents",
+          "payload_hash",
+          "input_artifacts",
+          "stage_ttl_sec"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "NODE_CREATED"
+          },
+          "seq": {
+            "type": "integer",
+            "const": 1
+          },
+          "tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lineage_kind": {
+            "type": "string",
+            "enum": [
+              "NOVEL",
+              "EXPLOIT",
+              "COMBINED"
+            ]
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedParent"
+            }
+          },
+          "payload_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "input_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "stage_ttl_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "StageAdvancedEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "seq",
+          "tx_id",
+          "timestamp",
+          "actor_id",
+          "from_stage",
+          "to_stage",
+          "gate",
+          "gate_receipt_hash",
+          "artifact_refs",
+          "stage_ttl_sec"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "STAGE_ADVANCED"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED"
+            ]
+          },
+          "to_stage": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "SEMANTIC",
+              "EVIDENCE",
+              "ACCEPTANCE"
+            ]
+          },
+          "gate_receipt_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "artifact_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "stage_ttl_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "NodeRejectedEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "seq",
+          "tx_id",
+          "timestamp",
+          "actor_id",
+          "from_stage",
+          "gate",
+          "reason_code",
+          "gate_receipt_hash"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "NODE_REJECTED"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "SEMANTIC",
+              "ACCEPTANCE",
+              "DISPUTE"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gate_receipt_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "TxVoidedEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "seq",
+          "tx_id",
+          "timestamp",
+          "actor_id",
+          "target_tx_id",
+          "reason_code",
+          "gate_receipt_hash",
+          "cooldown_sec",
+          "restored_stage_ttl_sec"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "TX_VOIDED"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason_code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gate_receipt_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "cooldown_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "restored_stage_ttl_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "NodeEvent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NodeCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/StageAdvancedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/NodeRejectedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TxVoidedEvent"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "NODE_CREATED": "#/components/schemas/NodeCreatedEvent",
+            "STAGE_ADVANCED": "#/components/schemas/StageAdvancedEvent",
+            "NODE_REJECTED": "#/components/schemas/NodeRejectedEvent",
+            "TX_VOIDED": "#/components/schemas/TxVoidedEvent"
+          }
+        }
+      },
+      "CreateDirectionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "hypothesis_schema",
+          "verification_rubric",
+          "execution_profile",
+          "acceptance_criteria",
+          "stage_ttls"
+        ],
+        "properties": {
+          "direction_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "default": ""
+          },
+          "hypothesis_schema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "verification_rubric": {
+            "type": [
+              "object",
+              "string"
+            ]
+          },
+          "execution_profile": {
+            "$ref": "#/components/schemas/ExecutionProfile"
+          },
+          "acceptance_criteria": {
+            "$ref": "#/components/schemas/AcceptanceCriteria"
+          },
+          "indexed_metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IndexedMetricSpec"
+            },
+            "default": {}
+          },
+          "supersedes_direction_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "stage_ttls": {
+            "$ref": "#/components/schemas/StageTTLs"
+          },
+          "appeal_cooldown_sec": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0.0
+          },
+          "dispute_ttl": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 86400.0
+          },
+          "max_void_depth": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 3
+          },
+          "max_voids_per_node": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 10
+          },
+          "max_concurrent_leases": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          },
+          "max_lease_ttl": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 900.0
+          },
+          "required_evidence_count": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          },
+          "max_structural_parents": {
+            "type": "integer",
+            "minimum": 2,
+            "default": 2
+          },
+          "allow_self_attestation": {
+            "type": "boolean",
+            "default": false
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "default": {}
+          }
+        }
+      },
+      "DirectionLifecycleActionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateDirectionConfigRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Prospective updates to admin-tunable operational knobs only. Semantic and execution contract fields are immutable and rejected.",
+        "properties": {
+          "stage_ttls": {
+            "$ref": "#/components/schemas/StageTTLs"
+          },
+          "appeal_cooldown_sec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dispute_ttl": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "max_voids_per_node": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_concurrent_leases": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_lease_ttl": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "description": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "DirectionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "direction_id",
+          "status",
+          "title",
+          "description",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "supersedes_direction_id",
+          "hypothesis_schema",
+          "verification_rubric",
+          "execution_profile",
+          "acceptance_criteria",
+          "indexed_metrics",
+          "stage_ttls",
+          "appeal_cooldown_sec",
+          "dispute_ttl",
+          "max_void_depth",
+          "max_voids_per_node",
+          "max_concurrent_leases",
+          "max_lease_ttl",
+          "required_evidence_count",
+          "max_structural_parents",
+          "allow_self_attestation",
+          "metadata"
+        ],
+        "properties": {
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_APPROVAL",
+              "ACTIVE",
+              "DENIED",
+              "ARCHIVED"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "created_at": {
+            "type": "number"
+          },
+          "updated_at": {
+            "type": "number"
+          },
+          "supersedes_direction_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hypothesis_schema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "verification_rubric": {
+            "type": [
+              "object",
+              "string"
+            ]
+          },
+          "execution_profile": {
+            "$ref": "#/components/schemas/ExecutionProfile"
+          },
+          "acceptance_criteria": {
+            "$ref": "#/components/schemas/AcceptanceCriteria"
+          },
+          "indexed_metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IndexedMetricSpec"
+            }
+          },
+          "stage_ttls": {
+            "$ref": "#/components/schemas/StageTTLs"
+          },
+          "appeal_cooldown_sec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dispute_ttl": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "max_void_depth": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_voids_per_node": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_concurrent_leases": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_lease_ttl": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "required_evidence_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_structural_parents": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "allow_self_attestation": {
+            "type": "boolean"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "DirectionListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectionResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CreateNodeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lineage_kind",
+          "parents",
+          "payload"
+        ],
+        "properties": {
+          "lineage_kind": {
+            "type": "string",
+            "enum": [
+              "NOVEL",
+              "EXPLOIT",
+              "COMBINED"
+            ]
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedParent"
+            }
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Hypothesis payload validated against hypothesis_schema."
+          },
+          "input_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            },
+            "default": []
+          },
+          "informational_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposalInformationalEdgeInput"
+            },
+            "default": []
+          },
+          "external_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "default": []
+          }
+        }
+      },
+      "NodeSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "direction_id",
+          "lineage_kind",
+          "parents",
+          "payload_hash",
+          "base_stage",
+          "effective_stage",
+          "head_tx_id",
+          "tainted",
+          "disputes",
+          "active_lease_count",
+          "max_concurrent_leases",
+          "stage_deadline",
+          "cooldown_until",
+          "metrics",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lineage_kind": {
+            "type": "string",
+            "enum": [
+              "NOVEL",
+              "EXPLOIT",
+              "COMBINED"
+            ]
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedParent"
+            }
+          },
+          "payload_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "base_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED"
+            ]
+          },
+          "effective_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "head_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "disputes": {
+            "$ref": "#/components/schemas/DisputesSummary"
+          },
+          "active_lease_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_concurrent_leases": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "stage_deadline": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cooldown_until": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "created_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "created_at": {
+            "type": "number"
+          }
+        }
+      },
+      "NodeListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "FrontierResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "GraphNodeSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "direction_id",
+          "lineage_kind",
+          "effective_stage",
+          "head_tx_id",
+          "tainted",
+          "disputes",
+          "metrics",
+          "created_at"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lineage_kind": {
+            "type": "string",
+            "enum": [
+              "NOVEL",
+              "EXPLOIT",
+              "COMBINED"
+            ]
+          },
+          "effective_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "head_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "disputes": {
+            "$ref": "#/components/schemas/DisputesSummary"
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "created_at": {
+            "type": "number"
+          }
+        }
+      },
+      "DirectionGraphResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "direction_id",
+          "generated_at",
+          "nodes",
+          "structural_edges",
+          "informational_edges"
+        ],
+        "properties": {
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "generated_at": {
+            "type": "number"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GraphNodeSummary"
+            }
+          },
+          "structural_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StructuralEdgeRecord"
+            }
+          },
+          "informational_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InformationalEdgeRecord"
+            }
+          }
+        }
+      },
+      "NodeDetailResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "direction_id",
+          "lineage_kind",
+          "parents",
+          "payload",
+          "payload_hash",
+          "input_artifacts",
+          "output_artifacts",
+          "evidence_attestations",
+          "base_stage",
+          "effective_stage",
+          "head_tx_id",
+          "active_chain",
+          "redo_stack",
+          "tainted",
+          "taint_report",
+          "disputes",
+          "metrics",
+          "informational_edges",
+          "external_refs",
+          "active_lease_count",
+          "max_concurrent_leases",
+          "stage_deadline",
+          "cooldown_until",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lineage_kind": {
+            "type": "string",
+            "enum": [
+              "NOVEL",
+              "EXPLOIT",
+              "COMBINED"
+            ]
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedParent"
+            }
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "payload_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "input_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "output_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "evidence_attestations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceAttestation"
+            }
+          },
+          "base_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED"
+            ]
+          },
+          "effective_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "head_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "active_chain": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeEvent"
+            }
+          },
+          "redo_stack": {
+            "$ref": "#/components/schemas/RedoStackMetadata"
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "taint_report": {
+            "$ref": "#/components/schemas/TaintReport"
+          },
+          "disputes": {
+            "$ref": "#/components/schemas/DisputesSummary"
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "informational_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InformationalEdgeRecord"
+            }
+          },
+          "external_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "active_lease_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_concurrent_leases": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "stage_deadline": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cooldown_until": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "created_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "created_at": {
+            "type": "number"
+          }
+        }
+      },
+      "NodeEventsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "direction_id",
+          "events"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeEvent"
+            }
+          }
+        }
+      },
+      "SubgraphRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seed_node_ids"
+        ],
+        "properties": {
+          "seed_node_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20,
+            "default": 2
+          },
+          "include_informational": {
+            "type": "boolean",
+            "default": true
+          },
+          "include_cross_direction": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "SubgraphResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seed_node_ids",
+          "nodes",
+          "structural_edges",
+          "informational_edges"
+        ],
+        "properties": {
+          "seed_node_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GraphNodeSummary"
+            }
+          },
+          "structural_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StructuralEdgeRecord"
+            }
+          },
+          "informational_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InformationalEdgeRecord"
+            }
+          }
+        }
+      },
+      "EdgeListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InformationalEdgeRecord"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ExternalRefNodeHit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "direction_id",
+          "effective_stage",
+          "tainted",
+          "created_at"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effective_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "number"
+          }
+        }
+      },
+      "ExternalRefLookupResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canonical_uri",
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "canonical_uri": {
+            "type": "string",
+            "minLength": 1
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalRefNodeHit"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LeaseClaimRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "work_kind",
+          "worker_id"
+        ],
+        "properties": {
+          "work_kind": {
+            "type": "string",
+            "enum": [
+              "SEMANTIC_AUDIT",
+              "EVIDENCE_RUN",
+              "ACCEPTANCE_REVIEW",
+              "DISPUTE_REVIEW"
+            ]
+          },
+          "worker_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "runner_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exclude_disputed": {
+            "type": "boolean",
+            "default": false
+          },
+          "requested_ttl_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "LeaseClaimResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lease_id",
+          "claim_token",
+          "work_kind",
+          "direction_id",
+          "node_id",
+          "dispute_id",
+          "pinned_tx_id",
+          "lease_until",
+          "node",
+          "artifacts",
+          "disputes",
+          "dispute"
+        ],
+        "properties": {
+          "lease_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "work_kind": {
+            "type": "string",
+            "enum": [
+              "SEMANTIC_AUDIT",
+              "EVIDENCE_RUN",
+              "ACCEPTANCE_REVIEW",
+              "DISPUTE_REVIEW"
+            ]
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dispute_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pinned_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lease_until": {
+            "type": "number"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeDetailResponse"
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "disputes": {
+            "$ref": "#/components/schemas/DisputesSummary"
+          },
+          "dispute": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisputeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "LeaseRenewRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_token"
+        ],
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "extend_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "LeaseRenewResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lease_id",
+          "lease_until",
+          "pinned_tx_id"
+        ],
+        "properties": {
+          "lease_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lease_until": {
+            "type": "number"
+          },
+          "pinned_tx_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "SemanticAuditSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_token",
+          "verdict",
+          "rubric_receipt"
+        ],
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL"
+            ]
+          },
+          "rubric_receipt": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EvidenceRunSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_token",
+          "evidence_payload"
+        ],
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_payload": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "output_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            },
+            "default": []
+          },
+          "receipt": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "AcceptanceReviewSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_token",
+          "verdict",
+          "review_receipt"
+        ],
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL"
+            ]
+          },
+          "review_receipt": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "informational_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceInformationalEdgeInput"
+            },
+            "default": []
+          }
+        }
+      },
+      "DisputeReviewSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_token",
+          "verdict",
+          "reason_code",
+          "adjudication_receipt"
+        ],
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "DISMISS",
+              "UPHOLD_ROLLBACK",
+              "UPHOLD_KILL"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "adjudication_receipt": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "LeaseSubmitRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SemanticAuditSubmission"
+          },
+          {
+            "$ref": "#/components/schemas/EvidenceRunSubmission"
+          },
+          {
+            "$ref": "#/components/schemas/AcceptanceReviewSubmission"
+          },
+          {
+            "$ref": "#/components/schemas/DisputeReviewSubmission"
+          }
+        ]
+      },
+      "LeaseSubmitResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gate_outcome",
+          "tx_ids",
+          "effective_stage"
+        ],
+        "properties": {
+          "gate_outcome": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "COMMIT"
+            ]
+          },
+          "tx_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "effective_stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "attestation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dispute_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "OPEN",
+              "DISMISSED",
+              "EXPIRED",
+              "SUPERSEDED",
+              "UPHELD_ROLLBACK",
+              "UPHELD_KILL",
+              null
+            ]
+          }
+        }
+      },
+      "LeaseReleaseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_token",
+          "reason"
+        ],
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "retry_after_sec": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0.0
+          }
+        }
+      },
+      "LeaseReleaseResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lease_id",
+          "released",
+          "available_at"
+        ],
+        "properties": {
+          "lease_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "released": {
+            "type": "boolean"
+          },
+          "available_at": {
+            "type": "number"
+          }
+        }
+      },
+      "CreateDisputeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_tx_id",
+          "reason_code",
+          "rationale"
+        ],
+        "properties": {
+          "target_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason_code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            },
+            "default": []
+          }
+        }
+      },
+      "DisputeResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dispute_id",
+          "direction_id",
+          "node_id",
+          "target_tx_id",
+          "status",
+          "reason_code",
+          "rationale",
+          "evidence_artifacts",
+          "opened_by",
+          "opened_at",
+          "expires_at",
+          "resolved_by",
+          "resolved_at",
+          "resolution_tx_ids",
+          "resolution_reason_code"
+        ],
+        "properties": {
+          "dispute_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "DISMISSED",
+              "EXPIRED",
+              "SUPERSEDED",
+              "UPHELD_ROLLBACK",
+              "UPHELD_KILL"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "opened_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "opened_at": {
+            "type": "number"
+          },
+          "expires_at": {
+            "type": "number"
+          },
+          "resolved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "resolution_tx_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "resolution_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DisputeListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DisputeResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "protocol_version",
+          "schema_version",
+          "test_clock_enabled"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          },
+          "protocol_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "schema_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "test_clock_enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TestClockAdvanceRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seconds"
+        ],
+        "properties": {
+          "seconds": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "TestClockAdvanceResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "now",
+          "advanced_by"
+        ],
+        "properties": {
+          "now": {
+            "type": "number"
+          },
+          "advanced_by": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}
