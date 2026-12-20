@@ -2,19 +2,25 @@
 
 Defines immutable request/response DTOs and the `AvgrsClient` interface
 covering every Stage 5.2 endpoint in `avgrs.protocol.schemas.ENDPOINT_SPECS`.
-Operational methods are documented `NotImplementedError` stubs for M3-T and
-will be implemented using pure Python stdlib (`http.client`, `urllib.request`,
-`hashlib`, `json`) in M3-I.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+import hashlib
+import json
+import shutil
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+from http.client import HTTPConnection, HTTPResponse, HTTPSConnection
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 from types import MappingProxyType, TracebackType
 from typing import BinaryIO, Self, overload
+from urllib.parse import quote, urlencode, urlsplit
+from uuid import uuid4
 
+from avgrs.client.errors import ApiClientError, ArtifactIntegrityError
 from avgrs.core.types import (
     ArtifactRef,
     IndexedMetricSpec,
@@ -27,6 +33,7 @@ from avgrs.core.types import (
     StageTTLs,
 )
 from avgrs.protocol.schemas import (
+    API_PREFIX,
     DEFAULT_PAGE_LIMIT,
     AuditVerdict,
     DirectionStatus,
@@ -494,6 +501,22 @@ class HealthStatus:
 # ---------------------------------------------------------------------------
 
 
+def _encode(value: object) -> object:
+    if isinstance(value, (ProposalInformationalEdge, AcceptanceInformationalEdge)):
+        return value.to_dict()
+    if isinstance(value, (ArtifactRef, PinnedParent)):
+        return asdict(value)
+    if isinstance(value, Mapping):
+        return dict(value)
+    raise TypeError(f"Unsupported JSON value {type(value).__name__}")
+
+
+def _segment(value: str) -> str:
+    if value in {"", ".", ".."}:
+        raise ValueError("Invalid resource identifier")
+    return quote(value, safe="")
+
+
 class AvgrsClient:
     """Thin pure-stdlib HTTP client for the AVGRS `/api/v1/*` REST API.
 
@@ -524,6 +547,76 @@ class AvgrsClient:
         self.chunk_size: int = chunk_size
         self.user_agent: str = user_agent
 
+    @contextmanager
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        data: bytes | Iterable[bytes] | None = None,
+        headers: Mapping[str, str] | None = None,
+        key: str | None = None,
+    ) -> Iterator[HTTPResponse]:
+        # Per-request connections avoid proxies, redirects and shared socket
+        # state between the runner and its concurrent heartbeat.
+        url = urlsplit(self.base_url)
+        if url.scheme not in ("http", "https") or not url.hostname:
+            raise ValueError("Expected HTTP(S) base URL")
+        transport = HTTPSConnection if url.scheme == "https" else HTTPConnection
+        conn = transport(url.hostname, url.port, timeout=self.timeout_sec)
+        fields = {"User-Agent": self.user_agent, **(headers or {})}
+        if self.bearer_token is not None:
+            fields["Authorization"] = f"Bearer {self.bearer_token}"
+        if key is not None:
+            fields["Idempotency-Key"] = key
+        try:
+            conn.request(method, url.path + API_PREFIX + path, data, fields)
+            with conn.getresponse() as response:
+                if not 200 <= response.status < 300 and not (
+                    method == "HEAD" and response.status == 404
+                ):
+                    try:
+                        envelope = json.load(response)
+                    except (ValueError, UnicodeError):
+                        envelope = {}
+                    raise ApiClientError.from_envelope(
+                        response.status,
+                        envelope if isinstance(envelope, dict) else {},
+                        request_id=response.getheader("X-Request-Id"),
+                    )
+                yield response
+        finally:
+            conn.close()
+
+    def _json(
+        self,
+        method: str,
+        path: str,
+        body: object = None,
+        key: str | None = None,
+        **query: object,
+    ) -> dict:
+        params = {
+            k: str(v).lower() if isinstance(v, bool) else v
+            for k, v in query.items()
+            if v is not None
+        }
+        if params:
+            path += "?" + urlencode(params)
+        data = None
+        headers = {}
+        if body is not None:
+            data = json.dumps(body, default=_encode, allow_nan=False).encode()
+            headers["Content-Type"] = "application/json"
+        with self._request(
+            method, path, data=data, headers=headers, key=key
+        ) as response:
+            return {} if response.status == 204 else json.load(response)
+
+    def _page(self, path: str, **query: object) -> Page[dict[str, JsonValue]]:
+        result = self._json("GET", path, **query)
+        return Page(tuple(result["items"]), result.get("next_cursor"))
+
     def close(self) -> None:
         """Release any underlying HTTP connection resources."""
 
@@ -542,7 +635,7 @@ class AvgrsClient:
 
     def health(self) -> HealthStatus:
         """Fetch readiness and protocol version (`GET /api/v1/health`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.health")
+        return HealthStatus(**self._json("GET", "/health"))
 
     def get_test_clock(self) -> float:
         """Read dev/test server logical clock (`GET /api/v1/_test/clock`).
@@ -553,7 +646,7 @@ class AvgrsClient:
         (`404 NOT_FOUND`) in production. The logical clock is persisted across
         server restarts alongside the test DB (Item 20).
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_test_clock")
+        return float(self._json("GET", "/_test/clock")["now"])
 
     def advance_test_clock(self, seconds: float) -> dict[str, JsonValue]:
         """Advance dev/test server clock (`POST /api/v1/_test/clock/advance`).
@@ -564,7 +657,7 @@ class AvgrsClient:
         `--test-clock` / Rust `#[cfg(feature = "test-clock")]` is enabled
         (Item 20).
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.advance_test_clock")
+        return self._json("POST", "/_test/clock/advance", {"seconds": seconds})
 
     # ---- Directions ----
 
@@ -575,7 +668,8 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> dict[str, JsonValue]:
         """Register a Research Direction (`POST /api/v1/directions`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.create_direction")
+        payload = spec.to_create_payload() if isinstance(spec, DirectionSpec) else spec
+        return self._json("POST", "/directions", payload, idempotency_key)
 
     def list_directions(
         self,
@@ -586,11 +680,17 @@ class AvgrsClient:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Page[dict[str, JsonValue]]:
         """List Directions with optional filters (`GET /api/v1/directions`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.list_directions")
+        return self._page(
+            "/directions",
+            status=status,
+            runner_type=runner_type,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def get_direction(self, direction_id: str) -> dict[str, JsonValue]:
         """Fetch a Direction's full contract (`GET /api/v1/directions/{id}`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_direction")
+        return self._json("GET", f"/directions/{_segment(direction_id)}")
 
     def approve_direction(
         self,
@@ -600,7 +700,12 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> dict[str, JsonValue]:
         """Approve a Direction into ACTIVE (`POST /api/v1/directions/{id}/approve`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.approve_direction")
+        return self._json(
+            "POST",
+            f"/directions/{_segment(direction_id)}/approve",
+            {"reason": reason} if reason is not None else {},
+            idempotency_key,
+        )
 
     def deny_direction(
         self,
@@ -610,7 +715,12 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> dict[str, JsonValue]:
         """Deny a Direction (`POST /api/v1/directions/{id}/deny`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.deny_direction")
+        return self._json(
+            "POST",
+            f"/directions/{_segment(direction_id)}/deny",
+            {"reason": reason} if reason is not None else {},
+            idempotency_key,
+        )
 
     def archive_direction(
         self,
@@ -620,7 +730,12 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> dict[str, JsonValue]:
         """Archive an ACTIVE Direction (`POST /api/v1/directions/{id}/archive`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.archive_direction")
+        return self._json(
+            "POST",
+            f"/directions/{_segment(direction_id)}/archive",
+            {"reason": reason} if reason is not None else {},
+            idempotency_key,
+        )
 
     def update_direction_config(
         self,
@@ -632,7 +747,9 @@ class AvgrsClient:
         Attempting to modify immutable semantic/execution fields raises
         `ApiClientError` with `ApiErrorCode.IMMUTABLE_FIELD`.
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.update_direction_config")
+        return self._json(
+            "PATCH", f"/directions/{_segment(direction_id)}/config", updates
+        )
 
     # ---- Content-Addressed Artifacts (Raw Byte Streaming + Local SHA-256) ----
 
@@ -651,14 +768,54 @@ class AvgrsClient:
         streaming and raises `ArtifactIntegrityError` if the server-returned
         digest disagrees with the locally computed digest.
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.upload_artifact")
+        digest = hashlib.sha256()
+
+        def chunks() -> Iterator[bytes]:
+            if isinstance(data, Path):
+                with data.open("rb") as stream:
+                    yield from iter(lambda: stream.read(self.chunk_size), b"")
+            elif isinstance(data, bytes):
+                for offset in range(0, len(data), self.chunk_size):
+                    yield data[offset : offset + self.chunk_size]
+            elif hasattr(data, "read"):
+                yield from iter(lambda: data.read(self.chunk_size), b"")
+            else:
+                yield from data
+
+        def hashed() -> Iterator[bytes]:
+            for chunk in chunks():
+                digest.update(chunk)
+                yield chunk
+
+        headers = {"Content-Type": media_type}
+        if expected_sha256 is not None:
+            headers["X-Expected-Sha256"] = expected_sha256
+        with self._request(
+            "POST", "/artifacts", data=hashed(), headers=headers, key=idempotency_key
+        ) as response:
+            metadata = ArtifactMetadata(**json.load(response))
+        if digest.hexdigest() != metadata.sha256:
+            raise ArtifactIntegrityError(
+                expected_sha256=digest.hexdigest(), actual_sha256=metadata.sha256
+            )
+        return metadata
 
     def head_artifact(self, sha256: str) -> ArtifactHead:
         """Check existence and metadata via `HEAD /api/v1/artifacts/{sha256}`.
 
         Returns `ArtifactHead(sha256=sha256, exists=False)` on HTTP 404.
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.head_artifact")
+        with self._request("HEAD", f"/artifacts/{_segment(sha256)}") as response:
+            if response.status == 404:
+                return ArtifactHead(sha256, False)
+            return ArtifactHead(
+                sha256,
+                True,
+                response.getheader("Content-Type"),
+                int(response.headers["Content-Length"]),
+                response.getheader("ETag"),
+                response.getheader("Cache-Control"),
+            )
 
     @overload
     def download_artifact(
@@ -691,7 +848,27 @@ class AvgrsClient:
         is True (the default), raises `ArtifactIntegrityError` on digest
         mismatch and ensures no corrupted file is left at `dest`.
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.download_artifact")
+        digest = hashlib.sha256()
+        # Stage bytes before publishing to paths or non-seekable destinations.
+        with SpooledTemporaryFile(max_size=self.chunk_size) as staged:
+            with self._request("GET", f"/artifacts/{_segment(sha256)}") as response:
+                while chunk := response.read(self.chunk_size):
+                    digest.update(chunk)
+                    staged.write(chunk)
+            if verify_sha256 and digest.hexdigest() != sha256:
+                raise ArtifactIntegrityError(
+                    expected_sha256=sha256, actual_sha256=digest.hexdigest()
+                )
+            count = staged.tell()
+            staged.seek(0)
+            if dest is None:
+                return staged.read()
+            if isinstance(dest, Path):
+                with dest.open("wb") as stream:
+                    shutil.copyfileobj(staged, stream, self.chunk_size)
+            else:
+                shutil.copyfileobj(staged, dest, self.chunk_size)
+            return count
 
     # ---- Nodes, Events, Frontier, Graph, Lineage, Subgraph, Edges, Refs ----
 
@@ -710,7 +887,19 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> dict[str, JsonValue]:
         """Submit a self-contained PROPOSAL (`POST /api/v1/directions/{id}/nodes`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.create_node")
+        return self._json(
+            "POST",
+            f"/directions/{_segment(direction_id)}/nodes",
+            {
+                "lineage_kind": lineage_kind,
+                "parents": parents,
+                "payload": payload,
+                "input_artifacts": input_artifacts,
+                "informational_edges": informational_edges,
+                "external_refs": external_refs,
+            },
+            idempotency_key,
+        )
 
     def list_nodes(
         self,
@@ -723,7 +912,14 @@ class AvgrsClient:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Page[dict[str, JsonValue]]:
         """List projected nodes in a Direction (`GET /api/v1/directions/{id}/nodes`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.list_nodes")
+        return self._page(
+            f"/directions/{_segment(direction_id)}/nodes",
+            stage=stage,
+            exclude_tainted=exclude_tainted,
+            exclude_disputed=exclude_disputed,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def get_frontier(
         self,
@@ -737,7 +933,15 @@ class AvgrsClient:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Page[dict[str, JsonValue]]:
         """Query eligible ACCEPTED frontier (`GET /api/v1/directions/{id}/frontier`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_frontier")
+        return self._page(
+            f"/directions/{_segment(direction_id)}/frontier",
+            sort_by=sort_by,
+            order=order,
+            exclude_tainted=exclude_tainted,
+            exclude_disputed=exclude_disputed,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def get_graph(
         self,
@@ -746,15 +950,19 @@ class AvgrsClient:
         include_informational: bool = True,
     ) -> dict[str, JsonValue]:
         """Export compact Direction topology (`GET /api/v1/directions/{id}/graph`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_graph")
+        return self._json(
+            "GET",
+            f"/directions/{_segment(direction_id)}/graph",
+            include_informational=include_informational,
+        )
 
     def get_node(self, node_id: str) -> dict[str, JsonValue]:
         """Fetch full projected node state (`GET /api/v1/nodes/{node_id}`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_node")
+        return self._json("GET", f"/nodes/{_segment(node_id)}")
 
     def get_node_events(self, node_id: str) -> dict[str, JsonValue]:
         """Fetch raw append-only event log (`GET /api/v1/nodes/{node_id}/events`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_node_events")
+        return self._json("GET", f"/nodes/{_segment(node_id)}/events")
 
     def get_lineage(
         self,
@@ -765,7 +973,13 @@ class AvgrsClient:
         include_informational: bool = False,
     ) -> dict[str, JsonValue]:
         """Query directed lineage neighborhood (`GET /api/v1/nodes/{id}/lineage`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_lineage")
+        return self._json(
+            "GET",
+            f"/nodes/{_segment(node_id)}/lineage",
+            direction=direction,
+            depth=depth,
+            include_informational=include_informational,
+        )
 
     def query_subgraph(
         self,
@@ -776,7 +990,16 @@ class AvgrsClient:
         include_cross_direction: bool = False,
     ) -> dict[str, JsonValue]:
         """Extract multi-seed subgraph (`POST /api/v1/graph/subgraph`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.query_subgraph")
+        return self._json(
+            "POST",
+            "/graph/subgraph",
+            {
+                "seed_node_ids": seed_node_ids,
+                "depth": depth,
+                "include_informational": include_informational,
+                "include_cross_direction": include_cross_direction,
+            },
+        )
 
     def list_edges(
         self,
@@ -790,7 +1013,16 @@ class AvgrsClient:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Page[dict[str, JsonValue]]:
         """Query filterable informational edges (`GET /api/v1/edges`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.list_edges")
+        return self._page(
+            "/edges",
+            relation=relation,
+            direction_id=direction_id,
+            source_node_id=source_node_id,
+            target_node_id=target_node_id,
+            include_inactive=include_inactive,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def lookup_external_ref(
         self,
@@ -800,7 +1032,12 @@ class AvgrsClient:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> ExternalRefLookupResult:
         """Lookup cross-Direction nodes citing a URI (`GET /api/v1/external-refs`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.lookup_external_ref")
+        result = self._json(
+            "GET", "/external-refs", uri=uri, cursor=cursor, limit=limit
+        )
+        return ExternalRefLookupResult(
+            result["canonical_uri"], tuple(result["items"]), result.get("next_cursor")
+        )
 
     # ---- Unified Pull-Based Leases ----
 
@@ -819,7 +1056,40 @@ class AvgrsClient:
 
         Returns `None` when the server responds with `204 No Content`.
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.claim_lease")
+        result = self._json(
+            "POST",
+            "/leases/claim",
+            {
+                "work_kind": work_kind,
+                "worker_id": worker_id,
+                "direction_ids": direction_ids,
+                "runner_types": runner_types,
+                "exclude_disputed": exclude_disputed,
+                "requested_ttl_sec": requested_ttl_sec,
+            },
+            idempotency_key,
+        )
+        if not result:
+            return None
+        summary = result["disputes"]
+        return WorkItem(
+            lease=LeaseHandle(
+                lease_id=result["lease_id"],
+                claim_token=result["claim_token"],
+                work_kind=WorkKind(result["work_kind"]),
+                direction_id=result["direction_id"],
+                node_id=result["node_id"],
+                pinned_tx_id=result["pinned_tx_id"],
+                lease_until=result["lease_until"],
+                dispute_id=result.get("dispute_id"),
+            ),
+            node=result["node"],
+            artifacts=tuple(ArtifactRef(**ref) for ref in result["artifacts"]),
+            disputes=DisputesSummary(
+                summary["open_count"], tuple(summary["contested_tx_ids"])
+            ),
+            dispute=result.get("dispute"),
+        )
 
     def renew_lease(
         self,
@@ -842,7 +1112,13 @@ class AvgrsClient:
         continue to fail with `409 STAGE_INVALIDATED`; callers must abort
         in-flight work and claim a fresh lease.
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.renew_lease")
+        return LeaseRenewResult(
+            **self._json(
+                "POST",
+                f"/leases/{_segment(lease_id)}/renew",
+                {"claim_token": claim_token, "extend_sec": extend_sec},
+            )
+        )
 
     def submit_lease(
         self,
@@ -870,7 +1146,20 @@ class AvgrsClient:
         invalidated lease raises `StageInvalidatedError`
         (`409 STAGE_INVALIDATED`).
         """
-        raise NotImplementedError("M3-I: implement AvgrsClient.submit_lease")
+        result = self._json(
+            "POST",
+            f"/leases/{_segment(lease_id)}/submit",
+            {**payload, "claim_token": claim_token},
+            idempotency_key if idempotency_key is not None else str(uuid4()),
+        )
+        status = result.get("dispute_status")
+        return LeaseSubmitResult(
+            GateSubmitOutcome(result["gate_outcome"]),
+            tuple(result["tx_ids"]),
+            NodeStage(result["effective_stage"]),
+            result.get("attestation_id"),
+            DisputeStatus(status) if status else None,
+        )
 
     def submit_semantic_audit(
         self,
@@ -883,7 +1172,16 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> LeaseSubmitResult:
         """Typed helper submitting a `SemanticAuditSubmission` payload."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.submit_semantic_audit")
+        return self.submit_lease(
+            lease_id,
+            claim_token=claim_token,
+            payload={
+                "verdict": verdict,
+                "rubric_receipt": rubric_receipt,
+                "reason_code": reason_code,
+            },
+            idempotency_key=idempotency_key,
+        )
 
     def submit_evidence(
         self,
@@ -896,7 +1194,16 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> LeaseSubmitResult:
         """Typed helper submitting an `EvidenceRunSubmission` payload."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.submit_evidence")
+        return self.submit_lease(
+            lease_id,
+            claim_token=claim_token,
+            payload={
+                "evidence_payload": evidence_payload,
+                "output_artifacts": output_artifacts,
+                "receipt": receipt,
+            },
+            idempotency_key=idempotency_key,
+        )
 
     def submit_acceptance_review(
         self,
@@ -912,8 +1219,16 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> LeaseSubmitResult:
         """Typed helper submitting an `AcceptanceReviewSubmission` payload."""
-        raise NotImplementedError(
-            "M3-I: implement AvgrsClient.submit_acceptance_review"
+        return self.submit_lease(
+            lease_id,
+            claim_token=claim_token,
+            payload={
+                "verdict": verdict,
+                "review_receipt": review_receipt,
+                "reason_code": reason_code,
+                "informational_edges": informational_edges,
+            },
+            idempotency_key=idempotency_key,
         )
 
     def submit_dispute_review(
@@ -927,7 +1242,16 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> LeaseSubmitResult:
         """Typed helper submitting a `DisputeReviewSubmission` payload."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.submit_dispute_review")
+        return self.submit_lease(
+            lease_id,
+            claim_token=claim_token,
+            payload={
+                "verdict": verdict,
+                "reason_code": reason_code,
+                "adjudication_receipt": adjudication_receipt,
+            },
+            idempotency_key=idempotency_key,
+        )
 
     def release_lease(
         self,
@@ -938,7 +1262,17 @@ class AvgrsClient:
         retry_after_sec: float = 0.0,
     ) -> LeaseReleaseResult:
         """Gracefully surrender a lease (`POST /api/v1/leases/{id}/release`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.release_lease")
+        return LeaseReleaseResult(
+            **self._json(
+                "POST",
+                f"/leases/{_segment(lease_id)}/release",
+                {
+                    "claim_token": claim_token,
+                    "reason": reason,
+                    "retry_after_sec": retry_after_sec,
+                },
+            )
+        )
 
     # ---- Disputes ----
 
@@ -953,7 +1287,17 @@ class AvgrsClient:
         idempotency_key: str | None = None,
     ) -> dict[str, JsonValue]:
         """Open a Direction-scoped dispute (`POST /api/v1/nodes/{id}/disputes`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.open_dispute")
+        return self._json(
+            "POST",
+            f"/nodes/{_segment(node_id)}/disputes",
+            {
+                "target_tx_id": target_tx_id,
+                "reason_code": reason_code,
+                "rationale": rationale,
+                "evidence_artifacts": evidence_artifacts,
+            },
+            idempotency_key,
+        )
 
     def list_disputes(
         self,
@@ -965,8 +1309,15 @@ class AvgrsClient:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Page[dict[str, JsonValue]]:
         """List disputes with optional filters (`GET /api/v1/disputes`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.list_disputes")
+        return self._page(
+            "/disputes",
+            direction_id=direction_id,
+            status=status,
+            node_id=node_id,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def get_dispute(self, dispute_id: str) -> dict[str, JsonValue]:
         """Fetch dispute detail and resolution (`GET /api/v1/disputes/{id}`)."""
-        raise NotImplementedError("M3-I: implement AvgrsClient.get_dispute")
+        return self._json("GET", f"/disputes/{_segment(dispute_id)}")

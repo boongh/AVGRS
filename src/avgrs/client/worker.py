@@ -23,11 +23,19 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import StrEnum
+from http.client import HTTPException
 from types import MappingProxyType
 from typing import Protocol
 
+from avgrs.client.errors import (
+    ApiClientError,
+    CandidateExecutionFailure,
+    LeaseExpiredError,
+    RunnerInfraError,
+    StageInvalidatedError,
+)
 from avgrs.client.http_client import (
     AvgrsClient,
     LeaseReleaseResult,
@@ -131,12 +139,7 @@ class WorkHandler(Protocol):
 
 
 class LeaseWorker:
-    """Generic pull-based lease worker with background `RENEW` heartbeats.
-
-    Operational methods (`process_work_item`, `run_once`, `run_forever`) are
-    documented `NotImplementedError` stubs for M3-T and will be implemented in
-    M3-I using pure Python stdlib `threading`.
-    """
+    """Generic pull-based lease worker with background `RENEW` heartbeats."""
 
     def __init__(
         self,
@@ -147,7 +150,8 @@ class LeaseWorker:
         self.client: AvgrsClient = client
         self.config: WorkerConfig = config
         self.handler: WorkHandler = handler
-        self._stop_event: threading.Event = threading.Event()
+        self._stop_event = threading.Event()
+        self._active_cancel: threading.Event | None = None
 
     @property
     def is_stopped(self) -> bool:
@@ -157,6 +161,8 @@ class LeaseWorker:
     def stop(self) -> None:
         """Signal the polling loop and active heartbeat thread to stop cleanly."""
         self._stop_event.set()
+        if cancel := self._active_cancel:
+            cancel.set()
 
     def process_work_item(self, work_item: WorkItem) -> WorkerTickResult:
         """Execute a claimed `WorkItem` under a background `RENEW` heartbeat.
@@ -185,11 +191,101 @@ class LeaseWorker:
           `WorkerTickStatus.SUBMITTED`.
         - Always stops and joins the heartbeat thread in a `finally` block.
         """
-        raise NotImplementedError("M3-I: implement LeaseWorker.process_work_item")
+        cancel = threading.Event()
+        done = threading.Event()
+        error: Exception | None = None
+        lease_id, node_id = work_item.lease_id, work_item.node_id
+
+        def heartbeat() -> None:
+            nonlocal error
+            while not done.wait(self.config.renew_interval_sec):
+                if cancel.is_set():
+                    return
+                try:
+                    self.client.renew_lease(
+                        lease_id,
+                        claim_token=work_item.claim_token,
+                        extend_sec=self.config.requested_ttl_sec,
+                    )
+                except (ApiClientError, OSError, HTTPException) as exc:
+                    error = exc
+                    cancel.set()
+                    return
+
+        self._active_cancel = cancel
+        thread = threading.Thread(target=heartbeat, daemon=True)
+        thread.start()
+        outcome: RunnerInfraError | SubmissionPayload
+        try:
+            if self.is_stopped:
+                return WorkerTickResult(WorkerTickStatus.CANCELLED, lease_id, node_id)
+            outcome = self.handler(work_item, cancel)
+        except CandidateExecutionFailure as exc:
+            outcome = SubmissionPayload(
+                {
+                    "evidence_payload": dict(exc.evidence_payload),
+                    "output_artifacts": [asdict(ref) for ref in exc.output_artifacts],
+                    "receipt": dict(exc.receipt) if exc.receipt is not None else None,
+                }
+            )
+        except RunnerInfraError as exc:
+            outcome = exc
+        except (OSError, HTTPException) as exc:
+            outcome = RunnerInfraError(str(exc))
+        finally:
+            done.set()
+            thread.join()
+            self._active_cancel = None
+
+        # Never race a renewal with completion or release stale credentials.
+        if cancel.is_set() or self.is_stopped:
+            return WorkerTickResult(
+                WorkerTickStatus.CANCELLED, lease_id, node_id, error=error
+            )
+        try:
+            if isinstance(outcome, RunnerInfraError):
+                released = self.client.release_lease(
+                    lease_id,
+                    claim_token=work_item.claim_token,
+                    reason=outcome.reason,
+                    retry_after_sec=outcome.retry_after_sec
+                    or self.config.infra_retry_after_sec,
+                )
+                return WorkerTickResult(
+                    WorkerTickStatus.RELEASED,
+                    lease_id,
+                    node_id,
+                    release_result=released,
+                    error=outcome,
+                )
+            submitted = self.client.submit_lease(
+                lease_id,
+                claim_token=work_item.claim_token,
+                payload=outcome.body,
+                idempotency_key=outcome.idempotency_key,
+            )
+            return WorkerTickResult(
+                WorkerTickStatus.SUBMITTED, lease_id, node_id, submit_result=submitted
+            )
+        except (StageInvalidatedError, LeaseExpiredError) as exc:
+            return WorkerTickResult(
+                WorkerTickStatus.CANCELLED, lease_id, node_id, error=exc
+            )
 
     def run_once(self) -> WorkerTickResult:
         """Claim at most one lease and process it (or return `IDLE` on HTTP 204)."""
-        raise NotImplementedError("M3-I: implement LeaseWorker.run_once")
+        cfg = self.config
+        item = self.client.claim_lease(
+            work_kind=cfg.work_kind,
+            worker_id=cfg.worker_id,
+            direction_ids=cfg.direction_ids,
+            runner_types=cfg.runner_types,
+            exclude_disputed=cfg.exclude_disputed,
+            requested_ttl_sec=cfg.requested_ttl_sec,
+        )
+        if item is None:
+            return WorkerTickResult(WorkerTickStatus.IDLE)
+        return self.process_work_item(item)
 
     def run_forever(
         self,
@@ -201,4 +297,12 @@ class LeaseWorker:
         Sleeps up to `config.poll_interval_sec` via `self._stop_event.wait(...)`
         after `IDLE` ticks so `stop()` wakes the loop immediately.
         """
-        raise NotImplementedError("M3-I: implement LeaseWorker.run_forever")
+        results: list[WorkerTickResult] = []
+        while not self.is_stopped and (
+            max_iterations is None or len(results) < max_iterations
+        ):
+            tick = self.run_once()
+            results.append(tick)
+            if tick.status is WorkerTickStatus.IDLE and len(results) != max_iterations:
+                self._stop_event.wait(self.config.poll_interval_sec)
+        return tuple(results)
