@@ -224,6 +224,112 @@ class TestLeaseWorkerCancellation:
         assert isinstance(result.error, LeaseExpiredError)
         assert len(mock_server.submissions) == 0
 
+    def test_transitive_ancestor_rollback_cancels_descendant_and_fresh_claim_succeeds(
+        self, mock_server: MockAvgrsServer, client: AvgrsClient
+    ):
+        """Item 15: ancestor rollback invalidates descendant work lease permanently.
+
+        Even if the ancestor is restored via Redo before the worker's next
+        heartbeat, the invalidated `EVIDENCE_RUN` lease is never resurrected
+        (`409 STAGE_INVALIDATED` -> immediate cancellation), any descendant
+        `DISPUTE_REVIEW` lease stays intact, and a fresh claim succeeds on the
+        next tick.
+        """
+        mock_server.seed_lease_job(
+            SeededLeaseJob(
+                work_kind=WorkKind.EVIDENCE_RUN,
+                direction_id="dir-lineage",
+                runner_type="avgrs.official/test-v1",
+                node_id="node-descendant-c",
+                pinned_tx_id="tx-c-ver",
+                lease_id="lease-desc-1",
+                claim_token="tok-desc-1",
+            )
+        )
+        # Descendant DISPUTE_REVIEW lease must remain intact across ancestor rollback
+        dispute_work_item = make_work_item(
+            lease_id="lease-desc-dispute",
+            claim_token="tok-desc-dispute",
+            work_kind=WorkKind.DISPUTE_REVIEW,
+            direction_id="dir-lineage",
+            node_id="node-descendant-c",
+            pinned_tx_id="tx-c-ver",
+            dispute_id="disp-c-1",
+        )
+        mock_server.seed_active_lease(dispute_work_item)
+
+        cancel_observed = threading.Event()
+        handled_leases: list[str] = []
+
+        def handler(item: WorkItem, cancel: threading.Event) -> SubmissionPayload:
+            handled_leases.append(item.lease_id)
+            if item.lease_id == "lease-desc-1":
+                assert mock_server.wait_for_renew(item.lease_id, count=1, timeout=3.0)
+                # Ancestor A rollback transitively taints descendant C
+                invalidated = mock_server.invalidate_stage_leases_for_nodes(
+                    ["node-descendant-c"]
+                )
+                assert invalidated == ["lease-desc-1"]
+                # Ancestor A Redo restores fresh-claim eligibility without
+                # resurrecting lease-desc-1
+                mock_server.seed_lease_job(
+                    SeededLeaseJob(
+                        work_kind=WorkKind.EVIDENCE_RUN,
+                        direction_id="dir-lineage",
+                        runner_type="avgrs.official/test-v1",
+                        node_id="node-descendant-c",
+                        pinned_tx_id="tx-c-ver",
+                        lease_id="lease-desc-2",
+                        claim_token="tok-desc-2",
+                    )
+                )
+                if cancel.wait(timeout=3.0):
+                    cancel_observed.set()
+            return SubmissionPayload(
+                body={"evidence_payload": {"status": "COMPLETED", "score": 0.9}},
+                idempotency_key=f"idem-{item.lease_id}",
+            )
+
+        worker = LeaseWorker(client, _worker_config(renew_interval_sec=0.03), handler)
+
+        # Tick 1: in-flight lease-desc-1 is cancelled on 409 STAGE_INVALIDATED
+        tick1 = worker.run_once()
+        assert cancel_observed.is_set()
+        assert tick1.status is WorkerTickStatus.CANCELLED
+        assert tick1.lease_id == "lease-desc-1"
+        assert isinstance(tick1.error, StageInvalidatedError)
+        assert tick1.submit_result is None
+        assert (
+            len(
+                mock_server.requests_for(
+                    "POST", f"{API_PREFIX}/leases/lease-desc-1/submit"
+                )
+            )
+            == 0
+        )
+        assert (
+            len(
+                mock_server.requests_for(
+                    "POST", f"{API_PREFIX}/leases/lease-desc-1/release"
+                )
+            )
+            == 0
+        )
+
+        # Descendant DISPUTE_REVIEW lease remained intact and renewable
+        renewed_disp = client.renew_lease(
+            "lease-desc-dispute", claim_token="tok-desc-dispute"
+        )
+        assert renewed_disp.lease_id == "lease-desc-dispute"
+
+        # Tick 2: fresh claim on restored descendant C succeeds and submits
+        tick2 = worker.run_once()
+        assert tick2.status is WorkerTickStatus.SUBMITTED
+        assert tick2.lease_id == "lease-desc-2"
+        assert tick2.submit_result is not None
+        assert tick2.submit_result.effective_stage is NodeStage.EVIDENCED
+        assert handled_leases == ["lease-desc-1", "lease-desc-2"]
+
 
 class TestLeaseWorkerFailureBoundary:
     def test_graceful_release_with_explicit_backoff_on_runner_infra_error(

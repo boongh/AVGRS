@@ -16,6 +16,7 @@ from avgrs.client import (
     ArtifactMetadata,
     ArtifactSlotSpec,
     AvgrsClient,
+    DirectionMetricSpec,
     DirectionSpec,
     ExecutionProfileSpec,
     ExternalRefLookupResult,
@@ -24,10 +25,12 @@ from avgrs.client import (
     LeaseReleaseResult,
     LeaseRenewResult,
     LeaseSubmitResult,
+    MetricAggregation,
     Page,
     ProposalInformationalEdge,
     StageInvalidatedError,
     WorkItem,
+    build_hidden_benchmark_direction_spec,
     build_starter_direction_spec,
 )
 from avgrs.core.types import (
@@ -137,10 +140,43 @@ class TestSystemAndClock:
         assert status.protocol_version == PROTOCOL_VERSION
         assert status.test_clock_enabled is True
 
+    def test_get_test_clock_returns_logical_timestamp(self, client: AvgrsClient):
+        t0 = client.get_test_clock()
+        assert isinstance(t0, float)
+
+        adv = client.advance_test_clock(60.0)
+        assert adv["advanced_by"] == 60.0
+        assert adv["now"] == pytest.approx(t0 + 60.0)
+
+        t1 = client.get_test_clock()
+        assert t1 == pytest.approx(t0 + 60.0)
+
     def test_advance_test_clock(self, client: AvgrsClient):
         resp = client.advance_test_clock(125.5)
         assert resp["advanced_by"] == 125.5
         assert isinstance(resp["now"], (int, float))
+
+    def test_advance_test_clock_zero_is_valid_noop_read(self, client: AvgrsClient):
+        t0 = client.get_test_clock()
+        resp = client.advance_test_clock(0.0)
+        assert resp["advanced_by"] == 0.0
+        assert resp["now"] == pytest.approx(t0)
+        assert client.get_test_clock() == pytest.approx(t0)
+
+    def test_test_clock_disabled_returns_404_not_found(self):
+        with (
+            MockAvgrsServer(test_clock_enabled=False) as prod_srv,
+            AvgrsClient(prod_srv.base_url, timeout_sec=5.0) as prod_cli,
+        ):
+            with pytest.raises(ApiClientError) as exc_get:
+                prod_cli.get_test_clock()
+            assert exc_get.value.status_code == 404
+            assert exc_get.value.code is ApiErrorCode.NOT_FOUND
+
+            with pytest.raises(ApiClientError) as exc_adv:
+                prod_cli.advance_test_clock(0.0)
+            assert exc_adv.value.status_code == 404
+            assert exc_adv.value.code is ApiErrorCode.NOT_FOUND
 
 
 # ---------------------------------------------------------------------------
@@ -210,6 +246,146 @@ class TestDirectionCrud:
             )
         assert exc_info.value.status_code == 400
         assert exc_info.value.code is ApiErrorCode.IMMUTABLE_FIELD
+
+    def test_direction_spec_indexed_metrics_aggregation_serialization(self):
+        base = _make_direction_spec("dir-agg-dto")
+        spec = DirectionSpec(
+            direction_id="dir-agg-dto",
+            title="Aggregation Serialization",
+            hypothesis_schema=base.hypothesis_schema,
+            verification_rubric=base.verification_rubric,
+            execution_profile=base.execution_profile,
+            stage_ttls=base.stage_ttls,
+            indexed_metrics=(
+                IndexedMetricSpec(
+                    name="default_metric",
+                    pointer="/metrics/default",
+                    order=MetricOrder.DESC,
+                ),
+                DirectionMetricSpec(
+                    name="med_metric",
+                    pointer="/metrics/med",
+                    order=MetricOrder.DESC,
+                    aggregation=MetricAggregation.MEDIAN,
+                ),
+                DirectionMetricSpec(
+                    name="mean_metric",
+                    pointer="/metrics/mean",
+                    order=MetricOrder.ASC,
+                    aggregation="mean",
+                ),
+                DirectionMetricSpec(
+                    name="min_metric",
+                    pointer="/metrics/min",
+                    order=MetricOrder.ASC,
+                    aggregation=MetricAggregation.MIN,
+                ),
+                DirectionMetricSpec(
+                    name="max_metric",
+                    pointer="/metrics/max",
+                    order=MetricOrder.DESC,
+                    aggregation="max",
+                ),
+            ),
+        )
+        payload = spec.to_create_payload()
+        assert payload["indexed_metrics"] == {
+            "default_metric": {"pointer": "/metrics/default", "order": "desc"},
+            "med_metric": {
+                "pointer": "/metrics/med",
+                "order": "desc",
+                "aggregation": "median",
+            },
+            "mean_metric": {
+                "pointer": "/metrics/mean",
+                "order": "asc",
+                "aggregation": "mean",
+            },
+            "min_metric": {
+                "pointer": "/metrics/min",
+                "order": "asc",
+                "aggregation": "min",
+            },
+            "max_metric": {
+                "pointer": "/metrics/max",
+                "order": "desc",
+                "aggregation": "max",
+            },
+        }
+
+        starter_payload = build_starter_direction_spec(
+            metric_aggregation=MetricAggregation.MEAN
+        ).to_create_payload()
+        assert starter_payload["indexed_metrics"] == {
+            "win_rate": {
+                "pointer": "/win_rate",
+                "order": "desc",
+                "aggregation": "mean",
+            }
+        }
+        gpu_payload = build_hidden_benchmark_direction_spec(
+            metric_aggregation="max"
+        ).to_create_payload()
+        assert gpu_payload["indexed_metrics"] == {
+            "primary_score": {
+                "pointer": "/metrics/primary_score",
+                "order": "desc",
+                "aggregation": "max",
+            }
+        }
+
+        with pytest.raises(ValueError, match="aggregation"):
+            DirectionMetricSpec(
+                name="bad",
+                pointer="/metrics/bad",
+                order=MetricOrder.DESC,
+                aggregation="sum",
+            )
+
+    def test_create_direction_serializes_indexed_metric_aggregation(
+        self, mock_server: MockAvgrsServer, client: AvgrsClient
+    ):
+        base = _make_direction_spec("dir-agg-http")
+        spec = DirectionSpec(
+            direction_id="dir-agg-http",
+            title="HTTP Metric Aggregation",
+            hypothesis_schema=base.hypothesis_schema,
+            verification_rubric=base.verification_rubric,
+            execution_profile=base.execution_profile,
+            stage_ttls=base.stage_ttls,
+            indexed_metrics=(
+                DirectionMetricSpec(
+                    name="accuracy",
+                    pointer="/metrics/accuracy",
+                    order=MetricOrder.DESC,
+                    aggregation=MetricAggregation.MEDIAN,
+                ),
+                DirectionMetricSpec(
+                    name="tier_3",
+                    pointer="/metrics/tier_3",
+                    order=MetricOrder.DESC,
+                    aggregation=MetricAggregation.MEAN,
+                ),
+            ),
+            required_evidence_count=3,
+            max_concurrent_leases=3,
+        )
+        created = client.create_direction(spec)
+        expected_metrics = {
+            "accuracy": {
+                "pointer": "/metrics/accuracy",
+                "order": "desc",
+                "aggregation": "median",
+            },
+            "tier_3": {
+                "pointer": "/metrics/tier_3",
+                "order": "desc",
+                "aggregation": "mean",
+            },
+        }
+        assert created["indexed_metrics"] == expected_metrics
+        post_reqs = mock_server.requests_for("POST", f"{API_PREFIX}/directions")
+        assert post_reqs[-1].json_body()["indexed_metrics"] == expected_metrics
 
 
 # ---------------------------------------------------------------------------
@@ -590,6 +766,84 @@ class TestLeaseOperationsAndIdempotency:
             )
         assert exc_info.value.status_code == 409
         assert exc_info.value.code is ApiErrorCode.IDEMPOTENCY_CONFLICT
+
+    def test_submit_lease_item18_replay_after_rollback_and_4xx_not_cached(
+        self, mock_server: MockAvgrsServer, client: AvgrsClient
+    ):
+        mock_server.seed_lease_job(
+            SeededLeaseJob(
+                work_kind=WorkKind.EVIDENCE_RUN,
+                direction_id="dir-1",
+                node_id="node-item18",
+                pinned_tx_id="tx-item18-ver",
+                lease_id="lease-item18",
+                claim_token="tok-item18",
+            )
+        )
+        item = client.claim_lease(work_kind=WorkKind.EVIDENCE_RUN, worker_id="w-18")
+        assert item is not None
+
+        payload = {"evidence_payload": {"status": "COMPLETED", "score": 0.91}}
+
+        # 1. Failed 4xx response must NOT be cached under the Idempotency-Key
+        with pytest.raises(ApiClientError) as exc_4xx:
+            client.submit_lease(
+                item.lease_id,
+                claim_token="wrong-claim-token",
+                payload=payload,
+                idempotency_key="idem-item18-key",
+            )
+        assert exc_4xx.value.status_code == 403
+        assert exc_4xx.value.code is ApiErrorCode.INVALID_CLAIM_TOKEN
+        assert len(mock_server.submissions) == 0
+
+        # 2. Valid retry with the SAME key succeeds and caches the committed 2xx
+        first = client.submit_lease(
+            item.lease_id,
+            claim_token=item.claim_token,
+            payload=payload,
+            idempotency_key="idem-item18-key",
+        )
+        assert first.gate_outcome is GateSubmitOutcome.COMMIT
+        assert first.effective_stage is NodeStage.EVIDENCED
+        assert len(mock_server.submissions) == 1
+
+        # 3. Roll back / invalidate the lease after commit (Item 18)
+        assert mock_server.invalidate_lease(item.lease_id) is True
+
+        # 4. Identical replay with same Idempotency-Key returns original 2xx
+        #    before lease/stage checks and applies zero side effects
+        replayed = client.submit_lease(
+            item.lease_id,
+            claim_token=item.claim_token,
+            payload=payload,
+            idempotency_key="idem-item18-key",
+        )
+        assert replayed.tx_ids == first.tx_ids
+        assert replayed.effective_stage is first.effective_stage
+        assert len(mock_server.submissions) == 1
+
+        # 5. Reusing the same key with a different body -> 409 IDEMPOTENCY_CONFLICT
+        with pytest.raises(ApiClientError) as exc_conflict:
+            client.submit_lease(
+                item.lease_id,
+                claim_token=item.claim_token,
+                payload={"evidence_payload": {"status": "COMPLETED", "score": 0.12}},
+                idempotency_key="idem-item18-key",
+            )
+        assert exc_conflict.value.status_code == 409
+        assert exc_conflict.value.code is ApiErrorCode.IDEMPOTENCY_CONFLICT
+
+        # 6. A fresh Idempotency-Key against the invalidated lease fails 409
+        with pytest.raises(StageInvalidatedError) as exc_inv:
+            client.submit_lease(
+                item.lease_id,
+                claim_token=item.claim_token,
+                payload=payload,
+                idempotency_key="idem-item18-fresh-key",
+            )
+        assert exc_inv.value.status_code == 409
+        assert exc_inv.value.code is ApiErrorCode.STAGE_INVALIDATED
 
     def test_typed_submit_helpers_send_canonical_wire_bodies(
         self, mock_server: MockAvgrsServer, client: AvgrsClient

@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import tarfile
 import threading
 import time
@@ -44,7 +45,16 @@ from avgrs.protocol.schemas import (
     DirectionStatus,
     DisputeStatus,
     GateSubmitOutcome,
+    MetricAggregation,
     WorkKind,
+)
+
+_STAGE_ADVANCING_WORK_KINDS: frozenset[WorkKind] = frozenset(
+    {
+        WorkKind.SEMANTIC_AUDIT,
+        WorkKind.EVIDENCE_RUN,
+        WorkKind.ACCEPTANCE_REVIEW,
+    }
 )
 
 
@@ -346,6 +356,8 @@ class _ActiveLease:
     renew_count: int = 0
     released: bool = False
     submitted: bool = False
+    invalidated: bool = False
+    invalidation_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -372,6 +384,7 @@ class MockAvgrsServer:
         require_auth: bool = False,
         valid_tokens: Mapping[str, str] | None = None,
         reject_self_attestation: bool = True,
+        test_clock_enabled: bool = True,
     ) -> None:
         self._lock = threading.RLock()
         self._renew_cond = threading.Condition(self._lock)
@@ -379,6 +392,7 @@ class MockAvgrsServer:
         self._seq: int = 0
 
         self.require_auth: bool = require_auth
+        self.test_clock_enabled: bool = test_clock_enabled
         self.valid_tokens: dict[str, str] = dict(
             valid_tokens
             or {
@@ -600,6 +614,45 @@ class MockAvgrsServer:
         with self._lock:
             self._renew_expire_after[lease_id] = after_calls
 
+    def invalidate_lease(
+        self,
+        lease_id: str,
+        *,
+        reason: str = "Node stage rolled back while lease was active",
+    ) -> bool:
+        """Permanently invalidate an active lease (`409 STAGE_INVALIDATED`)."""
+        with self._lock:
+            lease = self._active_leases.get(lease_id)
+            if lease is None:
+                return False
+            lease.invalidated = True
+            lease.invalidation_reason = reason
+            return True
+
+    def invalidate_stage_leases_for_nodes(
+        self,
+        node_ids: Sequence[str],
+        *,
+        reason: str = "Ancestor rollback transitively tainted descendant node",
+    ) -> list[str]:
+        """Permanently invalidate stage-advancing leases on `node_ids` (Item 15).
+
+        Invalidates ONLY `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, and
+        `ACCEPTANCE_REVIEW` leases while keeping `DISPUTE_REVIEW` leases intact.
+        """
+        targets = set(node_ids)
+        invalidated_ids: list[str] = []
+        with self._lock:
+            for lease_id, lease in self._active_leases.items():
+                if (
+                    lease.job.node_id in targets
+                    and lease.job.work_kind in _STAGE_ADVANCING_WORK_KINDS
+                ):
+                    lease.invalidated = True
+                    lease.invalidation_reason = reason
+                    invalidated_ids.append(lease_id)
+        return sorted(invalidated_ids)
+
     def wait_for_renew(
         self,
         lease_id: str,
@@ -771,7 +824,7 @@ class MockAvgrsServer:
                     details=err.details,
                 )
 
-            # 2. Health check (always public)
+            # 2. Health check & dev-only test clock (auth_required=False)
             if req.method == "GET" and req.path == f"{API_PREFIX}/health":
                 return self._json_response(
                     200,
@@ -779,9 +832,38 @@ class MockAvgrsServer:
                         "status": "ok",
                         "protocol_version": PROTOCOL_VERSION,
                         "schema_version": SCHEMA_VERSION,
-                        "test_clock_enabled": True,
+                        "test_clock_enabled": self.test_clock_enabled,
                     },
                 )
+            if req.method == "GET" and req.path == f"{API_PREFIX}/_test/clock":
+                if not self.test_clock_enabled:
+                    return self._error_response(
+                        ApiErrorCode.NOT_FOUND,
+                        "Test clock endpoint is disabled",
+                    )
+                return self._json_response(200, {"now": self._now})
+            if req.method == "POST" and req.path == f"{API_PREFIX}/_test/clock/advance":
+                if not self.test_clock_enabled:
+                    return self._error_response(
+                        ApiErrorCode.NOT_FOUND,
+                        "Test clock endpoint is disabled",
+                    )
+                body = req.json_body()
+                raw_sec = body.get("seconds")
+                if (
+                    isinstance(raw_sec, bool)
+                    or not isinstance(raw_sec, (int, float))
+                    or not math.isfinite(float(raw_sec))
+                    or float(raw_sec) < 0.0
+                ):
+                    return self._error_response(
+                        ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+                        "seconds must be a finite number >= 0",
+                        details={"field": "seconds"},
+                    )
+                sec = float(raw_sec)
+                self._now += sec
+                return self._json_response(200, {"now": self._now, "advanced_by": sec})
 
             # 3. Bearer auth check
             actor_id, ok = self._resolve_actor(req)
@@ -800,16 +882,30 @@ class MockAvgrsServer:
             subpath = req.path[len(API_PREFIX) :]
             return self._route(req, subpath, actor_id)
 
+    def _request_fingerprint(self, req: RecordedRequest) -> str:
+        ct = req.headers.get("content-type", "").lower()
+        if ct.startswith("application/json") and req.body:
+            try:
+                parsed = json.loads(req.body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return sha256_hex(req.body)
+            canonical = json.dumps(
+                parsed, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            return sha256_hex(canonical)
+        return sha256_hex(req.body)
+
     def _check_idempotency(
         self,
         req: RecordedRequest,
         actor_id: str,
     ) -> tuple[str | None, tuple[int, dict[str, str], bytes] | None]:
+        """Resolve actor-scoped idempotency record BEFORE lifecycle/lease checks."""
         idem_key = req.headers.get("idempotency-key")
         if not idem_key:
             return None, None
         cache_key = (actor_id, req.method, req.path, idem_key)
-        body_hash = sha256_hex(req.body)
+        body_hash = self._request_fingerprint(req)
         cached = self._idempotency.get(cache_key)
         if cached is not None:
             prev_hash, prev_status, prev_body, prev_ct = cached
@@ -829,11 +925,12 @@ class MockAvgrsServer:
         idem_key: str | None,
         response: tuple[int, dict[str, str], bytes],
     ) -> tuple[int, dict[str, str], bytes]:
+        """Cache ONLY committed `2xx` responses (Item 18; never `4xx`/`5xx`)."""
         if idem_key is not None and 200 <= response[0] < 300:
             cache_key = (actor_id, req.method, req.path, idem_key)
             ct = response[1].get("Content-Type", "application/json")
             self._idempotency[cache_key] = (
-                sha256_hex(req.body),
+                self._request_fingerprint(req),
                 response[0],
                 response[2],
                 ct,
@@ -846,13 +943,6 @@ class MockAvgrsServer:
         subpath: str,
         actor_id: str,
     ) -> tuple[int, dict[str, str], bytes]:
-        # Test clock
-        if req.method == "POST" and subpath == "/_test/clock/advance":
-            body = req.json_body()
-            sec = float(body["seconds"])  # type: ignore[arg-type]
-            self._now += sec
-            return self._json_response(200, {"now": self._now, "advanced_by": sec})
-
         # Directions
         if subpath == "/directions":
             if req.method == "POST":
@@ -957,6 +1047,19 @@ class MockAvgrsServer:
                 ApiErrorCode.SCHEMA_VALIDATION_FAILED,
                 "Only REVIEWER_LEASE acceptance mode is permitted",
             )
+        raw_metrics = body.get("indexed_metrics", {})
+        if isinstance(raw_metrics, Mapping):
+            valid_aggs = {a.value for a in MetricAggregation}
+            for metric_name, spec in raw_metrics.items():
+                if isinstance(spec, Mapping) and "aggregation" in spec:
+                    agg_val = spec["aggregation"]
+                    if not isinstance(agg_val, str) or agg_val not in valid_aggs:
+                        return self._error_response(
+                            ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+                            f"Invalid aggregation {agg_val!r} for metric "
+                            f"{metric_name!r}",
+                            details={"metric": str(metric_name)},
+                        )
         direction_id = str(body.get("direction_id") or self._next_id("dir"))
         record: dict[str, JsonValue] = {
             "direction_id": direction_id,
@@ -1525,8 +1628,22 @@ class MockAvgrsServer:
                 ApiErrorCode.INVALID_CLAIM_TOKEN, "Claim token mismatch"
             )
 
+        if lease.invalidated:
+            lease.renew_count += 1
+            self._renew_cond.notify_all()
+            return self._error_response(
+                ApiErrorCode.STAGE_INVALIDATED,
+                lease.invalidation_reason
+                or "Node stage rolled back while lease was active",
+                details={
+                    "lease_id": lease_id,
+                    "pinned_tx_id": lease.job.pinned_tx_id,
+                },
+            )
+
         invalidate_after = self._renew_invalidate_after.get(lease_id)
         if invalidate_after is not None and lease.renew_count >= invalidate_after:
+            lease.invalidated = True
             lease.renew_count += 1
             self._renew_cond.notify_all()
             return self._error_response(
@@ -1539,7 +1656,9 @@ class MockAvgrsServer:
             )
 
         expire_after = self._renew_expire_after.get(lease_id)
-        if expire_after is not None and lease.renew_count >= expire_after:
+        if (
+            expire_after is not None and lease.renew_count >= expire_after
+        ) or lease.lease_until <= self._now:
             lease.renew_count += 1
             self._renew_cond.notify_all()
             return self._error_response(
@@ -1583,6 +1702,22 @@ class MockAvgrsServer:
         if body.get("claim_token") != lease.claim_token:
             return self._error_response(
                 ApiErrorCode.INVALID_CLAIM_TOKEN, "Claim token mismatch"
+            )
+        if lease.invalidated:
+            return self._error_response(
+                ApiErrorCode.STAGE_INVALIDATED,
+                lease.invalidation_reason
+                or "Node stage rolled back while lease was active",
+                details={
+                    "lease_id": lease_id,
+                    "pinned_tx_id": lease.job.pinned_tx_id,
+                },
+            )
+        if lease.lease_until <= self._now:
+            return self._error_response(
+                ApiErrorCode.LEASE_EXPIRED,
+                "Lease deadline has expired",
+                details={"lease_id": lease_id},
             )
 
         if (
@@ -1647,6 +1782,22 @@ class MockAvgrsServer:
         if body.get("claim_token") != lease.claim_token:
             return self._error_response(
                 ApiErrorCode.INVALID_CLAIM_TOKEN, "Claim token mismatch"
+            )
+        if lease.invalidated:
+            return self._error_response(
+                ApiErrorCode.STAGE_INVALIDATED,
+                lease.invalidation_reason
+                or "Node stage rolled back while lease was active",
+                details={
+                    "lease_id": lease_id,
+                    "pinned_tx_id": lease.job.pinned_tx_id,
+                },
+            )
+        if lease.lease_until <= self._now:
+            return self._error_response(
+                ApiErrorCode.LEASE_EXPIRED,
+                "Lease deadline has expired",
+                details={"lease_id": lease_id},
             )
         retry_after = float(body.get("retry_after_sec") or 0.0)  # type: ignore[arg-type]
         reason = str(body["reason"])
