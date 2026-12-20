@@ -14,11 +14,21 @@ for rapid offline swarm simulation and end-to-end verification of:
 
 from __future__ import annotations
 
+import ast
+import hashlib
+import json
+import operator
+import random
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from types import MappingProxyType
 
+from avgrs.client.errors import (
+    ArtifactIntegrityError,
+    CandidateExecutionFailure,
+    RunnerInfraError,
+)
 from avgrs.client.http_client import (
     ArtifactSlotSpec,
     AvgrsClient,
@@ -245,10 +255,156 @@ class StarterVerificationDecision:
         )
 
 
+class _Bot:
+    """Interpret move selectors without executing arbitrary uploaded code.
+
+    Supports local assignments, for/if, return, indexing, comparisons and a
+    few deterministic builtins. No imports, attribute access, or user calls.
+    """
+
+    _functions = {"sorted": sorted, "len": len, "min": min, "max": max}
+    _comparisons = {
+        ast.Eq: operator.eq,
+        ast.NotEq: operator.ne,
+        ast.In: lambda a, b: a in b,
+        ast.NotIn: lambda a, b: a not in b,
+        ast.Lt: operator.lt,
+        ast.Gt: operator.gt,
+        ast.LtE: operator.le,
+        ast.GtE: operator.ge,
+    }
+
+    def __init__(self, source: bytes, name: str) -> None:
+        if len(source) > 262144:
+            raise ValueError("Oversized source")
+        tree = ast.parse(source.decode("utf-8"))
+        functions = [
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == name
+        ]
+        if len(functions) != 1 or len(tree.body) != 1:
+            raise ValueError("Expected one self-contained entry function")
+        self.fn = functions[0]
+        args = self.fn.args
+        if self.fn.decorator_list or args.kwonlyargs or args.vararg or args.kwarg:
+            raise ValueError("Expected a plain two-argument selector")
+        self.board_arg, self.moves_arg = (arg.arg for arg in self.fn.args.args)
+
+    def _step(self) -> None:
+        self.remaining -= 1
+        if self.remaining < 0:
+            raise ValueError("Bot step budget exhausted")
+
+    def _expr(self, node: ast.expr) -> object:
+        self._step()
+        match node:
+            case ast.Name(id=name):
+                return self.scope[name]
+            case ast.Constant(value=str(value)) if len(value) <= 128:
+                return value
+            case ast.Constant(value=int(value)):
+                return value
+            case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=int(number))):
+                return -number
+            case ast.Subscript(value=value, slice=index):
+                return self._expr(value)[self._expr(index)]
+            case ast.Call(func=ast.Name(id=name), args=[arg], keywords=[]):
+                return self._functions[name](self._expr(arg))
+            case ast.Compare(left=left, ops=[op], comparators=[right]):
+                return self._comparisons[type(op)](self._expr(left), self._expr(right))
+            case ast.IfExp(test=test, body=yes, orelse=no):
+                return self._expr(yes if self._expr(test) else no)
+            case _:
+                raise ValueError("Unsupported bot expression")
+
+    def _block(self, statements: list[ast.stmt]) -> str | None:
+        for statement in statements:
+            self._step()
+            match statement:
+                case ast.Return(value=ast.expr() as expr):
+                    move = self._expr(expr)
+                    if not isinstance(move, str):
+                        raise ValueError("Expected move string")
+                    return move
+                case ast.Assign(targets=[ast.Name(id=name)], value=expr):
+                    self.scope[name] = self._expr(expr)
+                case ast.If(test=test, body=yes, orelse=no):
+                    result = self._block(yes if self._expr(test) else no)
+                    if result is not None:
+                        return result
+                case ast.For(target=ast.Name(id=name), iter=expr, body=body, orelse=[]):
+                    for item in self._expr(expr):
+                        self.scope[name] = item
+                        result = self._block(body)
+                        if result is not None:
+                            return result
+                case _:
+                    raise ValueError("Unsupported bot statement")
+        return None
+
+    def move(self, board: dict[str, str], moves: list[str]) -> str:
+        self.remaining = 1000
+        self.scope = {self.board_arg: board, self.moves_arg: moves}
+        move = self._block(self.fn.body)
+        if move not in moves:
+            raise ValueError("Illegal move")
+        return move
+
+
+def _legal_moves(board: dict[str, str], color: str) -> list[str]:
+    moves = []
+    for square, piece in board.items():
+        if piece != color:
+            continue
+        rank = int(square[1]) + (1 if color == "white" else -1)
+        for offset in (-1, 0, 1):
+            target = chr(ord(square[0]) + offset) + str(rank)
+            advances = offset == 0 and target not in board
+            captures = offset != 0 and target in board and board[target] != color
+            if advances or captures:
+                moves.append(square + target)
+    return sorted(moves)
+
+
+def _game(
+    bot: _Bot, side: str, rng: random.Random, cancel: threading.Event
+) -> tuple[bool, list[str]]:
+    board = {
+        file + rank: color
+        for file in "abcd"
+        for rank, color in [("1", "white"), ("4", "black")]
+    }
+    turn = "white"
+    history = []
+    while True:
+        if cancel.is_set():
+            raise RunnerInfraError("Match cancelled")
+        moves = _legal_moves(board, turn)
+        if not moves:
+            return turn != side, history
+        move = bot.move(board, moves) if turn == side else rng.choice(moves)
+        history.append(move)
+        board[move[2:]] = board.pop(move[:2])
+        if move[-1] in "14":
+            return turn == side, history
+        turn = "black" if turn == "white" else "white"
+
+
+def _source(client: AvgrsClient, item: WorkItem) -> bytes:
+    ref = item.artifact_by_slot(STARTER_INPUT_SLOT)
+    if ref is None:
+        raise RunnerInfraError("Missing bot_source")
+    return client.download_artifact(ref.sha256)
+
+
 class StarterEvidenceRunner:
     """Reference fast computer-verifiable Evidence Runner (`EVIDENCE_RUN`).
 
-    Operational methods are M3-T `NotImplementedError` stubs implemented in M3-I.
+    The starter game is 4x4 pawn chess. The bot receives a dictionary mapping
+    occupied squares to "white" or "black" and legal moves like "a1a2".
+    Bot and seeded baseline alternate colors. Promotion or immobilizing
+    the opponent wins. Only a bounded Python subset runs on worker hosts.
     """
 
     def __init__(
@@ -292,7 +448,45 @@ class StarterEvidenceRunner:
         Raises `CandidateExecutionFailure` if candidate code fails to parse,
         raises an exception, or returns illegal moves.
         """
-        raise NotImplementedError("M3-I: implement StarterEvidenceRunner.evaluate_bot")
+        if not 1 <= games_per_match <= 1024:
+            raise ValueError("Expected 1 to 1024 games")
+        rng = random.Random(seed)
+        games = []
+        wins = plies = 0
+        try:
+            bot = _Bot(bot_source, entry_symbol)
+            for idx in range(games_per_match):
+                side = "white" if idx % 2 == 0 else "black"
+                won, moves = _game(bot, side, rng, cancel_event)
+                games.append({"side": side, "won": won, "moves": moves})
+                wins += won
+                plies += len(moves)
+        except (ValueError, SyntaxError, TypeError, LookupError, RecursionError) as exc:
+            failure = StarterEvaluationResult(
+                "CANDIDATE_FAILED",
+                0.0,
+                0,
+                0.0,
+                seed,
+                b"{}",
+                hashlib.sha256(b"{}").hexdigest(),
+                str(exc)[:200],
+            )
+            raise CandidateExecutionFailure(
+                "CANDIDATE_FAILED", failure.to_evidence_payload()
+            ) from exc
+        transcript = json.dumps(
+            {"seed": seed, "games": games}, sort_keys=True, separators=(",", ":")
+        ).encode()
+        return StarterEvaluationResult(
+            "COMPLETED",
+            wins / games_per_match,
+            games_per_match,
+            plies / games_per_match,
+            seed,
+            transcript,
+            hashlib.sha256(transcript).hexdigest(),
+        )
 
     def execute(
         self,
@@ -312,11 +506,41 @@ class StarterEvidenceRunner:
            raise `CandidateExecutionFailure` / `RunnerInfraError`); submitted
            with `Idempotency-Key` for Item 18 safe `2xx` replay.
         """
-        raise NotImplementedError("M3-I: implement StarterEvidenceRunner.execute")
+        payload = work_item.node["payload"]
+        try:
+            result = self.evaluate_bot(
+                _source(self.client, work_item),
+                entry_symbol=payload["entry_symbol"],
+                seed=payload.get("seed", self.config.seed),
+                games_per_match=self.config.games_per_match,
+                cancel_event=cancel_event,
+            )
+        except CandidateExecutionFailure as exc:
+            # The output slot is required even when there are no legal moves.
+            empty = self.client.upload_artifact(b"{}", media_type="application/json")
+            raise CandidateExecutionFailure(
+                exc.reason_code,
+                exc.evidence_payload,
+                output_artifacts=(empty.to_artifact_ref(STARTER_OUTPUT_SLOT),),
+            ) from exc
+        artifact = self.client.upload_artifact(
+            result.transcript_bytes,
+            media_type="application/json",
+            expected_sha256=result.transcript_sha256,
+        )
+        return SubmissionPayload(
+            {
+                "evidence_payload": result.to_evidence_payload(),
+                "output_artifacts": [
+                    asdict(artifact.to_artifact_ref(STARTER_OUTPUT_SLOT))
+                ],
+                "receipt": {"worker_id": self.config.worker_id},
+            }
+        )
 
     def run_once(self) -> WorkerTickResult:
         """Claim and process a single `EVIDENCE_RUN` work item."""
-        raise NotImplementedError("M3-I: implement StarterEvidenceRunner.run_once")
+        return self.build_worker().run_once()
 
 
 class StarterAcceptanceVerifier:
@@ -371,7 +595,72 @@ class StarterAcceptanceVerifier:
            below `min_win_rate`; otherwise return `AuditVerdict.PASS` with a
            signed/structured independent `review_receipt`.
         """
-        raise NotImplementedError("M3-I: implement StarterAcceptanceVerifier.verify")
+        attestations = work_item.node["evidence_attestations"]
+        claimed = recomputed = None
+
+        def decision(reason: str | None) -> StarterVerificationDecision:
+            return StarterVerificationDecision(
+                AuditVerdict.FAIL if reason else AuditVerdict.PASS,
+                reason,
+                claimed,
+                recomputed,
+                reason == "TAMPERED_EVIDENCE",
+                {
+                    "actor_id": self.config.actor_id,
+                    "worker_id": self.config.worker_id,
+                    "claimed_win_rate": claimed,
+                    "recomputed_win_rate": recomputed,
+                    "attestation_ids": [a["attestation_id"] for a in attestations],
+                },
+            )
+
+        if not self.config.allow_self_attestation and any(
+            a["actor_id"] == self.config.actor_id for a in attestations
+        ):
+            return decision("SELF_ATTESTATION_FORBIDDEN")
+        if not attestations:
+            return decision("MISSING_EVIDENCE")
+
+        payload = work_item.node["payload"]
+        source = _source(self.client, work_item)
+        runner = StarterEvidenceRunner(
+            self.client, StarterEvidenceConfig(worker_id=self.config.worker_id)
+        )
+        for att in attestations:
+            recomputed = None
+            evidence = att["evidence_payload"]
+            claimed = evidence["win_rate"]
+            if evidence["status"] == "CANDIDATE_FAILED":
+                return decision("CANDIDATE_FAILED")
+            digest = evidence["transcript_sha256"]
+            if not any(
+                ref["slot"] == STARTER_OUTPUT_SLOT and ref["sha256"] == digest
+                for ref in att["output_artifacts"]
+            ):
+                return decision("TAMPERED_EVIDENCE")
+            try:
+                transcript = self.client.download_artifact(digest)
+                result = runner.evaluate_bot(
+                    source,
+                    entry_symbol=payload["entry_symbol"],
+                    seed=evidence["seed"],
+                    games_per_match=evidence["games_played"],
+                    cancel_event=cancel_event,
+                )
+            except (CandidateExecutionFailure, ArtifactIntegrityError, ValueError):
+                return decision("TAMPERED_EVIDENCE")
+            recomputed = result.win_rate
+            if (
+                abs(claimed - recomputed) > self.config.win_rate_tolerance
+                or transcript != result.transcript_bytes
+                or digest != result.transcript_sha256
+                or evidence["avg_plies"] != result.avg_plies
+                or payload.get("seed", result.seed) != result.seed
+            ):
+                return decision("TAMPERED_EVIDENCE")
+            if recomputed < self.config.min_win_rate:
+                return decision("BELOW_MIN_WIN_RATE")
+        return decision(None)
 
     def handle_work_item(
         self,
@@ -379,10 +668,15 @@ class StarterAcceptanceVerifier:
         cancel_event: threading.Event,
     ) -> SubmissionPayload:
         """Execute `verify(...)` and wrap result as `AcceptanceReviewSubmission`."""
-        raise NotImplementedError(
-            "M3-I: implement StarterAcceptanceVerifier.handle_work_item"
+        result = self.verify(work_item, cancel_event)
+        return SubmissionPayload(
+            {
+                "verdict": result.verdict,
+                "reason_code": result.reason_code,
+                "review_receipt": dict(result.review_receipt),
+            }
         )
 
     def run_once(self) -> WorkerTickResult:
         """Claim and process a single `ACCEPTANCE_REVIEW` work item."""
-        raise NotImplementedError("M3-I: implement StarterAcceptanceVerifier.run_once")
+        return self.build_worker().run_once()
