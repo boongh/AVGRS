@@ -4,6 +4,38 @@ This document defines the exact implementation boundary for Milestone **M2-I**
 against the locked **M2-T** HTTP black-box conformance suite (`tests/conformance/`)
 and frozen wire protocol (`src/avgrs/protocol/`).
 
+## Start the reference server
+
+From the repository root, install the server extra and launch a local conformance instance.
+
+```sh
+uv sync --extra server
+state_dir=$(mktemp -d)
+.venv/bin/python -m avgrs.server --port 8000 \
+    --db-path "$state_dir/state.sqlite" --blob-root "$state_dir/blobs" \
+    --conformance-tokens --test-clock --mcp
+```
+
+Reuse the same paths on restart to preserve events, artifacts and logical time.
+Each concurrent suite needs a separate port and state directory. Omitting
+`--test-clock` removes both clock routes and their MCP tools. The CLI restricts
+test mode, fixture credentials and `--allow-unauthenticated-dev` to loopback.
+
+By default, mutations require a bearer token. Set `AVGRS_ADMIN_TOKEN`,
+`AVGRS_PROPOSER_TOKEN` and the other actor-specific environment variables
+listed in [the conformance guide](../../../tests/conformance/README.md) to
+distinct private values for the roles you want to enable. The public test
+credentials are accepted only with `--conformance-tokens`. New Directions
+require admin approval unless `--auto-approve` is supplied.
+
+The REST API lives under `/api/v1`. The optional `--mcp` flag enables
+Streamable HTTP at `/mcp`. Each JSON tool uses its OpenAPI operation ID,
+takes path and query parameters as named arguments, and accepts the JSON
+request under `body`. Supply `idempotency_key` on submissions. Authenticate
+using the same HTTP Authorization header as REST. Upload and download
+artifact bytes through REST, then pass their immutable references to tools.
+Run `.venv/bin/pytest tests/server/` to check REST and MCP parity.
+
 ## Architecture & Module Boundaries
 
 ```text
