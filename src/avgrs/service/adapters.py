@@ -12,12 +12,14 @@ import hashlib
 import json
 import math
 import os
+import queue
 import re
 import secrets
 import sqlite3
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
@@ -30,6 +32,7 @@ from typing import Never, Protocol, runtime_checkable
 from avgrs.core import (
     DirectionPolicy,
     NodeCreatedEvent,
+    NodeRejectedEvent,
     StageAdvancedEvent,
     TxVoidedEvent,
     compute_taint,
@@ -60,8 +63,12 @@ from avgrs.protocol.schemas import (
     DEFAULT_PAGE_LIMIT,
     MAX_ARTIFACT_BYTES,
     MAX_PAGE_LIMIT,
+    ActivityKind,
+    DirectionEventKind,
     DirectionStatus,
     DisputeStatus,
+    FrictionKind,
+    LeaseStatus,
     LineageDirection,
     MetricAggregation,
     WorkKind,
@@ -76,6 +83,9 @@ STAGE_ADVANCING_WORK_KINDS: frozenset[WorkKind] = frozenset(
         WorkKind.ACCEPTANCE_REVIEW,
     }
 )
+
+RECORDED_FRICTION_STATUS_CODES: frozenset[int] = frozenset({400, 403, 409, 413, 429})
+_BEARER_PATTERN = re.compile(r"(?i)\bbearer\s+\S+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,6 +384,124 @@ class ExternalRefLookupResult:
     canonical_uri: str
     items: tuple[ExternalRefNodeHit, ...]
     next_cursor: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalRefSummary:
+    """Indexed canonical external reference summary for directory listing."""
+
+    canonical_uri: str
+    node_count: int
+    direction_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LeaseSummary:
+    """Read-only lease summary (`claim_token` is permanently omitted)."""
+
+    lease_id: str
+    work_kind: WorkKind
+    direction_id: str
+    node_id: str
+    dispute_id: str | None
+    pinned_tx_id: str
+    actor_id: str
+    worker_id: str
+    claimed_at: float
+    lease_until: float
+    stage_deadline: float | None
+    invalidated_at: float | None
+    completed: bool
+    status: LeaseStatus
+
+
+@dataclass(frozen=True, slots=True)
+class DirectionEventRecord:
+    """Append-only audit record persisted in `direction_events`."""
+
+    id: int
+    direction_id: str
+    seq: int
+    kind: DirectionEventKind
+    actor_id: str
+    timestamp: float
+    data: JsonObject = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class FrictionEvent:
+    """Bounded in-memory friction telemetry entry (never 401 or Bearer tokens)."""
+
+    id: str
+    timestamp: float
+    kind: FrictionKind
+    actor_id: str
+    method: str
+    path: str
+    status_code: int
+    error_code: str | None
+    message: str
+    direction_id: str | None = None
+    node_id: str | None = None
+    lease_id: str | None = None
+    retry_after_sec: float | None = None
+
+    def to_dict(self) -> JsonObject:
+        """Serialize to a wire dict matching `FRICTION_EVENT_SCHEMA`."""
+        data: JsonObject = {
+            "id": self.id,
+            "timestamp": self.timestamp,
+            "kind": self.kind.value,
+            "actor_id": self.actor_id,
+            "method": self.method,
+            "path": self.path,
+            "status_code": self.status_code,
+            "error_code": self.error_code,
+            "message": self.message,
+            "direction_id": self.direction_id,
+            "node_id": self.node_id,
+            "lease_id": self.lease_id,
+        }
+        if self.retry_after_sec is not None:
+            data["retry_after_sec"] = self.retry_after_sec
+        return data
+
+
+@dataclass(frozen=True, slots=True)
+class ActivityItem:
+    """Unified chronological activity entry across all 6 observability sources."""
+
+    id: str
+    timestamp: float
+    kind: ActivityKind
+    actor_id: str | None
+    direction_id: str | None
+    node_id: str | None
+    lease_id: str | None
+    dispute_id: str | None
+    summary: str
+    details: JsonObject = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ActorSummary:
+    """Per-actor activity counts for `GET /api/v1/actors`."""
+
+    actor_id: str
+    event_count: int
+    lease_count: int
+    attestation_count: int
+    dispute_count: int
+    friction_count: int
+    last_seen_at: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class BroadcastEvent:
+    """Single fan-out SSE event (`event: domain` or `event: friction`)."""
+
+    event: str
+    data: JsonObject
 
 
 @dataclass(frozen=True, slots=True)
@@ -1000,6 +1128,77 @@ class StateStore(Protocol):
         """List Dispute Pool entries with derived expiry evaluated at `now`."""
         ...
 
+    # -- Observability & Audit (v0.1.1 additive) -----------------------------------
+
+    def list_direction_events(
+        self, direction_id: str
+    ) -> tuple[DirectionEventRecord, ...]:
+        """Return append-only audit records for `direction_id` ordered by `seq`."""
+        ...
+
+    def list_external_refs_index(
+        self,
+        *,
+        direction_id: str | None = None,
+        q: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[ExternalRefSummary]:
+        """List indexed canonical external URIs with citing counts and Directions."""
+        ...
+
+    def get_lease_summary(
+        self,
+        lease_id: str,
+        *,
+        now: float,
+    ) -> LeaseSummary | None:
+        """Return a redacted lease summary (`claim_token` omitted), or `None`."""
+        ...
+
+    def list_leases(
+        self,
+        *,
+        direction_id: str | None = None,
+        work_kind: WorkKind | None = None,
+        actor_id: str | None = None,
+        status: LeaseStatus | None = None,
+        now: float,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[LeaseSummary]:
+        """List redacted lease summaries (`claim_token` permanently omitted)."""
+        ...
+
+    def list_activity(
+        self,
+        *,
+        direction_id: str | None = None,
+        actor_id: str | None = None,
+        kinds: Sequence[ActivityKind] | None = None,
+        since: float | None = None,
+        order: MetricOrder = MetricOrder.DESC,
+        now: float,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+        friction_entries: Sequence[FrictionEvent] = (),
+    ) -> CursorPage[ActivityItem]:
+        """Return unified chronological activity feed with stable keyset pagination."""
+        ...
+
+    def list_actors(
+        self,
+        *,
+        direction_id: str | None = None,
+        friction_entries: Sequence[FrictionEvent] = (),
+    ) -> tuple[ActorSummary, ...]:
+        """Aggregate per-actor activity counts across DB tables and friction."""
+        ...
+
+    def list_admin_direction_ids(self, actor_id: str) -> tuple[str, ...]:
+        """Return sorted Direction IDs where `actor_id` has stored admin ownership."""
+        ...
+
 
 # -- Reference adapters
 
@@ -1125,6 +1324,134 @@ class NoopEventSink:
     def publish(self, notification: DomainNotification) -> None:
         """Discard post-commit notifications in tests."""
         return None
+
+
+def _scrub_bearer(text: str) -> str:
+    """Redact any accidental `Bearer <token>` values before storing telemetry."""
+    return _BEARER_PATTERN.sub("Bearer [REDACTED]", text)
+
+
+class FrictionRingBuffer:
+    """Thread-safe bounded in-memory ring buffer for swarm friction telemetry."""
+
+    def __init__(self, *, maxlen: int = 500) -> None:
+        if maxlen < 1:
+            raise ValueError("maxlen must be positive")
+        self._lock = threading.Lock()
+        self._entries: deque[FrictionEvent] = deque(maxlen=maxlen)
+
+    @property
+    def maxlen(self) -> int:
+        """Return the configured maximum capacity of the ring buffer."""
+        return self._entries.maxlen or 0
+
+    def record(self, entry: FrictionEvent) -> FrictionEvent | None:
+        """Append a friction entry if eligible (never records HTTP 401)."""
+        if (
+            entry.kind == FrictionKind.HTTP_ERROR
+            and entry.status_code not in RECORDED_FRICTION_STATUS_CODES
+        ):
+            return None
+        sanitized = FrictionEvent(
+            id=entry.id,
+            timestamp=entry.timestamp,
+            kind=entry.kind,
+            actor_id=entry.actor_id or "anonymous",
+            method=entry.method,
+            path=_scrub_bearer(entry.path),
+            status_code=entry.status_code,
+            error_code=entry.error_code,
+            message=_scrub_bearer(entry.message),
+            direction_id=entry.direction_id,
+            node_id=entry.node_id,
+            lease_id=entry.lease_id,
+            retry_after_sec=entry.retry_after_sec,
+        )
+        with self._lock:
+            self._entries.append(sanitized)
+        return sanitized
+
+    def snapshot(self) -> tuple[FrictionEvent, ...]:
+        """Return a thread-safe chronological snapshot of retained entries."""
+        with self._lock:
+            return tuple(self._entries)
+
+
+class BroadcasterEventSink:
+    """Thread-safe fan-out `EventSink` with bounded per-subscriber queues.
+
+    Slow or stalled SSE readers never block post-commit publication: when a
+    subscriber's queue is full, the oldest unread event is evicted without
+    blocking the publisher.
+    """
+
+    def __init__(self, *, max_queue_size: int = 256) -> None:
+        if max_queue_size < 1:
+            raise ValueError("max_queue_size must be positive")
+        self._max_queue_size = max_queue_size
+        self._lock = threading.Lock()
+        self._subscribers: dict[int, queue.Queue[BroadcastEvent]] = {}
+
+    def subscribe(self) -> queue.Queue[BroadcastEvent]:
+        """Register and return a bounded queue for a new SSE subscriber."""
+        subscriber: queue.Queue[BroadcastEvent] = queue.Queue(
+            maxsize=self._max_queue_size
+        )
+        with self._lock:
+            self._subscribers[id(subscriber)] = subscriber
+        return subscriber
+
+    def unsubscribe(self, subscriber: queue.Queue[BroadcastEvent]) -> None:
+        """Unregister a subscriber queue on SSE disconnect."""
+        with self._lock:
+            self._subscribers.pop(id(subscriber), None)
+
+    @property
+    def subscriber_count(self) -> int:
+        """Return the number of currently active subscribers."""
+        with self._lock:
+            return len(self._subscribers)
+
+    def _broadcast(self, item: BroadcastEvent) -> None:
+        with self._lock:
+            queues = tuple(self._subscribers.values())
+        for subscriber in queues:
+            try:
+                subscriber.put_nowait(item)
+            except queue.Full:
+                try:
+                    subscriber.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    subscriber.put_nowait(item)
+                except queue.Full:
+                    pass
+
+    def publish(self, notification: DomainNotification) -> None:
+        """Fan out a post-commit `DomainNotification` as SSE `event: domain`."""
+        self._broadcast(
+            BroadcastEvent(
+                event="domain",
+                data={
+                    "event_type": notification.event_type,
+                    "timestamp": notification.timestamp,
+                    "direction_id": notification.direction_id,
+                    "node_id": notification.node_id,
+                    "tx_ids": list(notification.tx_ids),
+                    "payload": dict(notification.payload),
+                },
+            )
+        )
+
+    def publish_friction(self, entry: FrictionEvent) -> None:
+        """Fan out a `FrictionEvent` as SSE `event: friction`."""
+        self._broadcast(
+            BroadcastEvent(
+                event="friction",
+                data=entry.to_dict(),
+            )
+        )
 
 
 class EarliestDeadlineLeaseScheduler:
@@ -1357,6 +1684,54 @@ def _load(data: str) -> object:
     return decode(json.loads(data))
 
 
+def _to_json(value: object) -> JsonValue:
+    """Convert dataclasses, enums, and tuples into plain JSON values."""
+    if isinstance(value, StrEnum):
+        return value.value
+    if is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _to_json(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, Mapping):
+        return {str(k): _to_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, frozenset)):
+        return [_to_json(v) for v in value]
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    return str(value)
+
+
+def _config_snapshot(d: DirectionRecord) -> JsonObject:
+    """Serialize mutable operational config fields for audit diffing."""
+    cfg = d.config
+    return {
+        "stage_ttls": {
+            "proposal_sec": cfg.stage_ttls.proposal_sec,
+            "verified_sec": cfg.stage_ttls.verified_sec,
+            "evidenced_sec": cfg.stage_ttls.evidenced_sec,
+        },
+        "appeal_cooldown_sec": cfg.appeal_cooldown_sec,
+        "dispute_ttl": cfg.dispute_ttl,
+        "max_voids_per_node": cfg.max_voids_per_node,
+        "max_concurrent_leases": cfg.max_concurrent_leases,
+        "max_lease_ttl": cfg.max_lease_ttl,
+        "description": d.description,
+        "metadata": _to_json(cfg.metadata),
+    }
+
+
+@dataclass(slots=True)
+class _ActorCounts:
+    event_count: int = 0
+    lease_count: int = 0
+    attestation_count: int = 0
+    dispute_count: int = 0
+    friction_count: int = 0
+    last_seen_at: float | None = None
+
+    def see(self, ts: float) -> None:
+        if self.last_seen_at is None or ts > self.last_seen_at:
+            self.last_seen_at = ts
+
+
 # Every list has a total order: missing metric last, sort value, immutable ID.
 type _PageKey = tuple[bool, float, str]
 type _Query = tuple[object, ...]
@@ -1482,6 +1857,19 @@ class SqliteStateStore(GraphQueries):
         CREATE TABLE IF NOT EXISTS idempotency(
           actor TEXT,endpoint TEXT,key TEXT,data TEXT NOT NULL,
           PRIMARY KEY(actor,endpoint,key));
+        CREATE TABLE IF NOT EXISTS direction_events(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          direction_id TEXT NOT NULL REFERENCES directions(id),
+          seq INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          actor_id TEXT NOT NULL,
+          timestamp REAL NOT NULL,
+          data TEXT NOT NULL,
+          UNIQUE(direction_id,seq));
+        CREATE INDEX IF NOT EXISTS by_direction_events_dir
+          ON direction_events(direction_id,seq);
+        CREATE INDEX IF NOT EXISTS by_direction_events_ts
+          ON direction_events(timestamp,id);
         """)
 
     @contextmanager
@@ -1534,6 +1922,35 @@ class SqliteStateStore(GraphQueries):
             (_dump(direction), direction.direction_id),
         )
         return direction
+
+    def _record_direction_event(
+        self,
+        *,
+        direction_id: str,
+        kind: DirectionEventKind,
+        actor_id: str,
+        timestamp: float,
+        data: JsonObject,
+    ) -> None:
+        (next_seq,) = self._db.execute(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM direction_events "
+            "WHERE direction_id=?",
+            (direction_id,),
+        ).fetchone()
+        self._db.execute(
+            "INSERT INTO direction_events"
+            "(direction_id,seq,kind,actor_id,timestamp,data) VALUES(?,?,?,?,?,?)",
+            (
+                direction_id,
+                next_seq,
+                kind.value,
+                actor_id,
+                timestamp,
+                json.dumps(
+                    data, ensure_ascii=True, allow_nan=False, separators=(",", ":")
+                ),
+            ),
+        )
 
     @property
     def idempotency(self) -> IdempotencyStore:
@@ -1708,6 +2125,17 @@ class SqliteStateStore(GraphQueries):
             "INSERT INTO directions VALUES (?,?)",
             (direction.direction_id, _dump(direction)),
         )
+        self._record_direction_event(
+            direction_id=direction.direction_id,
+            kind=DirectionEventKind.CREATED,
+            actor_id=direction.created_by,
+            timestamp=direction.created_at,
+            data={
+                "title": direction.title,
+                "status": direction.status.value,
+                "runner_type": direction.execution_profile.runner_type,
+            },
+        )
         return direction
 
     @_read
@@ -1756,7 +2184,26 @@ class SqliteStateStore(GraphQueries):
             (DirectionStatus.ACTIVE, DirectionStatus.ARCHIVED),
         }:
             _fail(Code.INVALID_TRANSITION, "Invalid direction status change")
-        return self._update_direction(replace(d, status=target_status, updated_at=now))
+        updated = self._update_direction(
+            replace(d, status=target_status, updated_at=now)
+        )
+        event_kind = {
+            DirectionStatus.ACTIVE: DirectionEventKind.APPROVED,
+            DirectionStatus.DENIED: DirectionEventKind.DENIED,
+            DirectionStatus.ARCHIVED: DirectionEventKind.ARCHIVED,
+        }[target_status]
+        self._record_direction_event(
+            direction_id=direction_id,
+            kind=event_kind,
+            actor_id=actor_id,
+            timestamp=now,
+            data={
+                "from_status": d.status.value,
+                "to_status": target_status.value,
+                "reason": reason,
+            },
+        )
+        return updated
 
     @_atomic
     def patch_direction_config_atomic(
@@ -1773,6 +2220,7 @@ class SqliteStateStore(GraphQueries):
             for f in fields(patch)
             if getattr(patch, f.name) is not None
         }
+        patched_keys = list(updates.keys())
         description = updates.pop("description", d.description)
         config = replace(d.config, **updates)
         updated = replace(d, config=config, description=description, updated_at=now)
@@ -1781,7 +2229,28 @@ class SqliteStateStore(GraphQueries):
             for node in self._projections(now, direction_id).values():
                 if node.total_voids >= config.max_voids_per_node:
                     self._supersede(node, now, exhausted=True)
-        return self._update_direction(updated)
+        before_all = _config_snapshot(d)
+        after_all = _config_snapshot(updated)
+        changed_fields = [k for k in patched_keys if before_all[k] != after_all[k]]
+        before = {k: before_all[k] for k in patched_keys}
+        after = {k: after_all[k] for k in patched_keys}
+        diff: JsonObject = {
+            k: {"before": before_all[k], "after": after_all[k]} for k in patched_keys
+        }
+        saved = self._update_direction(updated)
+        self._record_direction_event(
+            direction_id=direction_id,
+            kind=DirectionEventKind.CONFIG_UPDATED,
+            actor_id=actor_id,
+            timestamp=now,
+            data={
+                "changed_fields": changed_fields,
+                "before": before,
+                "after": after,
+                "diff": diff,
+            },
+        )
+        return saved
 
     @_atomic
     def register_blob_metadata(self, metadata: BlobMetadata) -> BlobMetadata:
@@ -2575,3 +3044,565 @@ class SqliteStateStore(GraphQueries):
             ("disputes", direction_id, status, node_id),
             lambda d: (False, d.opened_at, d.dispute_id),
         )
+
+    # -- Observability & Audit (v0.1.1 additive) -----------------------------------
+
+    def _lease_summary(
+        self,
+        data: str,
+        completed_int: int,
+        invalidated_ts: float | None,
+        now: float,
+    ) -> LeaseSummary:
+        lease = _load(data)
+        completed = bool(completed_int)
+        invalidated_at = (
+            invalidated_ts if invalidated_ts is not None else lease.invalidated_at
+        )
+        if completed:
+            status = LeaseStatus.COMPLETED
+        elif invalidated_at is not None:
+            status = LeaseStatus.INVALIDATED
+        elif now >= lease.lease_until:
+            status = LeaseStatus.EXPIRED
+        else:
+            status = LeaseStatus.ACTIVE
+        return LeaseSummary(
+            lease_id=lease.lease_id,
+            work_kind=lease.work_kind,
+            direction_id=lease.direction_id,
+            node_id=lease.node_id,
+            dispute_id=lease.dispute_id,
+            pinned_tx_id=lease.pinned_tx_id,
+            actor_id=lease.actor_id,
+            worker_id=lease.worker_id,
+            claimed_at=lease.claimed_at,
+            lease_until=lease.lease_until,
+            stage_deadline=lease.stage_deadline,
+            invalidated_at=invalidated_at,
+            completed=completed,
+            status=status,
+        )
+
+    @_read
+    def list_direction_events(
+        self, direction_id: str
+    ) -> tuple[DirectionEventRecord, ...]:
+        """Return append-only audit records for `direction_id` ordered by `seq`."""
+        rows = self._db.execute(
+            "SELECT id,direction_id,seq,kind,actor_id,timestamp,data "
+            "FROM direction_events WHERE direction_id=? ORDER BY seq",
+            (direction_id,),
+        )
+        return tuple(
+            DirectionEventRecord(
+                id=row_id,
+                direction_id=did,
+                seq=seq,
+                kind=DirectionEventKind(kind),
+                actor_id=actor_id,
+                timestamp=ts,
+                data=json.loads(raw),
+            )
+            for row_id, did, seq, kind, actor_id, ts, raw in rows
+        )
+
+    @_read
+    def list_external_refs_index(
+        self,
+        *,
+        direction_id: str | None = None,
+        q: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[ExternalRefSummary]:
+        """List indexed canonical external URIs with citing counts and Directions."""
+        if direction_id is None:
+            rows = self._db.execute(
+                "SELECT er.uri, er.node, n.direction "
+                "FROM external_refs er JOIN nodes n ON n.id=er.node"
+            )
+        else:
+            rows = self._db.execute(
+                "SELECT er.uri, er.node, n.direction "
+                "FROM external_refs er JOIN nodes n ON n.id=er.node "
+                "WHERE n.direction=?",
+                (direction_id,),
+            )
+        needle = q.strip().lower() if q is not None else ""
+        grouped_nodes: dict[str, set[str]] = {}
+        grouped_dirs: dict[str, set[str]] = {}
+        for uri, nid, did in rows:
+            if needle and needle not in uri.lower():
+                continue
+            grouped_nodes.setdefault(uri, set()).add(nid)
+            grouped_dirs.setdefault(uri, set()).add(did)
+        items = [
+            ExternalRefSummary(
+                canonical_uri=uri,
+                node_count=len(nids),
+                direction_ids=tuple(sorted(grouped_dirs[uri])),
+            )
+            for uri, nids in grouped_nodes.items()
+        ]
+        return _page(
+            items,
+            cursor,
+            limit,
+            ("external-refs-index", direction_id, needle),
+            lambda s: (False, -float(s.node_count), s.canonical_uri),
+        )
+
+    @_read
+    def get_lease_summary(
+        self,
+        lease_id: str,
+        *,
+        now: float,
+    ) -> LeaseSummary | None:
+        """Return a redacted lease summary (`claim_token` omitted), or `None`."""
+        row = self._db.execute(
+            "SELECT data,completed,invalidated FROM leases WHERE id=?",
+            (lease_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._lease_summary(row[0], row[1], row[2], now)
+
+    @_read
+    def list_leases(
+        self,
+        *,
+        direction_id: str | None = None,
+        work_kind: WorkKind | None = None,
+        actor_id: str | None = None,
+        status: LeaseStatus | None = None,
+        now: float,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[LeaseSummary]:
+        """List redacted lease summaries (`claim_token` permanently omitted)."""
+        rows = self._db.execute("SELECT data,completed,invalidated FROM leases")
+        summaries = (
+            self._lease_summary(raw, comp, inv, now) for raw, comp, inv in rows
+        )
+        filtered = (
+            s
+            for s in summaries
+            if (not direction_id or s.direction_id == direction_id)
+            and (not work_kind or s.work_kind == work_kind)
+            and (not actor_id or s.actor_id == actor_id)
+            and (not status or s.status == status)
+        )
+        return _page(
+            filtered,
+            cursor,
+            limit,
+            ("leases", direction_id, work_kind, actor_id, status),
+            lambda s: (False, -s.claimed_at, s.lease_id),
+        )
+
+    @staticmethod
+    def _node_event_summary(node_id: str, event: NodeEvent) -> str:
+        if isinstance(event, NodeCreatedEvent):
+            return f"Node {node_id} created ({event.lineage_kind.value})"
+        if isinstance(event, StageAdvancedEvent):
+            return (
+                f"Node {node_id} advanced {event.from_stage.value} -> "
+                f"{event.to_stage.value} ({event.gate.value})"
+            )
+        if isinstance(event, NodeRejectedEvent):
+            return (
+                f"Node {node_id} rejected at {event.from_stage.value} "
+                f"({event.reason_code})"
+            )
+        if isinstance(event, TxVoidedEvent):
+            return f"Tx {event.target_tx_id} voided on {node_id} ({event.reason_code})"
+        return f"Event on {node_id}"
+
+    @_read
+    def list_activity(
+        self,
+        *,
+        direction_id: str | None = None,
+        actor_id: str | None = None,
+        kinds: Sequence[ActivityKind] | None = None,
+        since: float | None = None,
+        order: MetricOrder = MetricOrder.DESC,
+        now: float,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+        friction_entries: Sequence[FrictionEvent] = (),
+    ) -> CursorPage[ActivityItem]:
+        """Return unified chronological activity feed with stable keyset pagination."""
+        selected = (
+            frozenset(kinds)
+            if kinds is not None and len(kinds) > 0
+            else frozenset(ActivityKind)
+        )
+        items: list[ActivityItem] = []
+
+        def keep(item: ActivityItem) -> None:
+            if direction_id is not None and item.direction_id != direction_id:
+                return
+            if actor_id is not None and item.actor_id != actor_id:
+                return
+            if since is not None and item.timestamp < since:
+                return
+            items.append(item)
+
+        if ActivityKind.NODE_EVENT in selected:
+            if direction_id is None:
+                ev_rows = self._db.execute(
+                    "SELECT e.node, n.direction, e.data "
+                    "FROM events e JOIN nodes n ON n.id=e.node"
+                )
+            else:
+                ev_rows = self._db.execute(
+                    "SELECT e.node, n.direction, e.data "
+                    "FROM events e JOIN nodes n ON n.id=e.node WHERE n.direction=?",
+                    (direction_id,),
+                )
+            for nid, did, raw in ev_rows:
+                ev = _load(raw)
+                details = _to_json(ev)
+                keep(
+                    ActivityItem(
+                        id=f"node_event:{nid}:{ev.seq:06d}:{ev.tx_id}",
+                        timestamp=ev.timestamp,
+                        kind=ActivityKind.NODE_EVENT,
+                        actor_id=ev.actor_id,
+                        direction_id=did,
+                        node_id=nid,
+                        lease_id=None,
+                        dispute_id=None,
+                        summary=self._node_event_summary(nid, ev),
+                        details=details if isinstance(details, dict) else {},
+                    )
+                )
+
+        if ActivityKind.ATTESTATION in selected:
+            for tx_col, raw in self._db.execute(
+                "SELECT tx, data FROM stage_attestations"
+            ):
+                att = _load(raw)
+                keep(
+                    ActivityItem(
+                        id=f"attestation:{att.attestation_id}",
+                        timestamp=att.submitted_at,
+                        kind=ActivityKind.ATTESTATION,
+                        actor_id=att.actor_id,
+                        direction_id=att.direction_id,
+                        node_id=att.node_id,
+                        lease_id=att.lease_id,
+                        dispute_id=None,
+                        summary=(
+                            f"{att.gate.value} attestation on {att.node_id} "
+                            f"(epoch {att.attempt_epoch})"
+                        ),
+                        details={
+                            "attestation_id": att.attestation_id,
+                            "gate": att.gate.value,
+                            "pinned_tx_id": att.pinned_tx_id,
+                            "tx_id": tx_col,
+                            "attempt_epoch": att.attempt_epoch,
+                            "receipt_hash": att.receipt_hash,
+                            "receipt": _to_json(att.receipt),
+                            "artifact_count": len(att.artifact_refs),
+                        },
+                    )
+                )
+
+        if ActivityKind.DISPUTE in selected:
+            for (did,) in self._db.execute("SELECT id FROM disputes"):
+                disp = self.get_dispute(did, now=now)
+                if disp is None:
+                    continue
+                keep(
+                    ActivityItem(
+                        id=f"dispute:{disp.dispute_id}:opened",
+                        timestamp=disp.opened_at,
+                        kind=ActivityKind.DISPUTE,
+                        actor_id=disp.opened_by,
+                        direction_id=disp.direction_id,
+                        node_id=disp.node_id,
+                        lease_id=None,
+                        dispute_id=disp.dispute_id,
+                        summary=(
+                            f"Dispute {disp.dispute_id} opened on {disp.node_id} "
+                            f"({disp.reason_code})"
+                        ),
+                        details={
+                            "action": "opened",
+                            "dispute_id": disp.dispute_id,
+                            "status": disp.status.value,
+                            "target_tx_id": disp.target_tx_id,
+                            "reason_code": disp.reason_code,
+                            "rationale": disp.rationale,
+                            "expires_at": disp.expires_at,
+                        },
+                    )
+                )
+                if disp.resolved_at is not None:
+                    keep(
+                        ActivityItem(
+                            id=f"dispute:{disp.dispute_id}:resolved",
+                            timestamp=disp.resolved_at,
+                            kind=ActivityKind.DISPUTE,
+                            actor_id=disp.resolved_by,
+                            direction_id=disp.direction_id,
+                            node_id=disp.node_id,
+                            lease_id=None,
+                            dispute_id=disp.dispute_id,
+                            summary=(
+                                f"Dispute {disp.dispute_id} resolved as "
+                                f"{disp.status.value}"
+                            ),
+                            details={
+                                "action": "resolved",
+                                "dispute_id": disp.dispute_id,
+                                "status": disp.status.value,
+                                "target_tx_id": disp.target_tx_id,
+                                "resolution_reason_code": disp.resolution_reason_code,
+                                "resolution_tx_ids": list(disp.resolution_tx_ids),
+                            },
+                        )
+                    )
+
+        if ActivityKind.LEASE in selected:
+            for raw, comp, inv in self._db.execute(
+                "SELECT data,completed,invalidated FROM leases"
+            ):
+                ls = self._lease_summary(raw, comp, inv, now)
+                keep(
+                    ActivityItem(
+                        id=f"lease:{ls.lease_id}:claimed",
+                        timestamp=ls.claimed_at,
+                        kind=ActivityKind.LEASE,
+                        actor_id=ls.actor_id,
+                        direction_id=ls.direction_id,
+                        node_id=ls.node_id,
+                        lease_id=ls.lease_id,
+                        dispute_id=ls.dispute_id,
+                        summary=(
+                            f"{ls.work_kind.value} lease claimed by {ls.actor_id} "
+                            f"({ls.worker_id})"
+                        ),
+                        details={
+                            "action": "claimed",
+                            "work_kind": ls.work_kind.value,
+                            "worker_id": ls.worker_id,
+                            "pinned_tx_id": ls.pinned_tx_id,
+                            "lease_until": ls.lease_until,
+                            "stage_deadline": ls.stage_deadline,
+                            "completed": ls.completed,
+                            "status": ls.status.value,
+                        },
+                    )
+                )
+                if ls.invalidated_at is not None:
+                    keep(
+                        ActivityItem(
+                            id=f"lease:{ls.lease_id}:invalidated",
+                            timestamp=ls.invalidated_at,
+                            kind=ActivityKind.LEASE,
+                            actor_id=ls.actor_id,
+                            direction_id=ls.direction_id,
+                            node_id=ls.node_id,
+                            lease_id=ls.lease_id,
+                            dispute_id=ls.dispute_id,
+                            summary=(
+                                f"{ls.work_kind.value} lease {ls.lease_id} invalidated"
+                            ),
+                            details={
+                                "action": "invalidated",
+                                "work_kind": ls.work_kind.value,
+                                "worker_id": ls.worker_id,
+                                "pinned_tx_id": ls.pinned_tx_id,
+                                "invalidated_at": ls.invalidated_at,
+                                "status": ls.status.value,
+                            },
+                        )
+                    )
+
+        if ActivityKind.DIRECTION_EVENT in selected:
+            if direction_id is None:
+                de_rows = self._db.execute(
+                    "SELECT direction_id,seq,kind,actor_id,timestamp,data "
+                    "FROM direction_events"
+                )
+            else:
+                de_rows = self._db.execute(
+                    "SELECT direction_id,seq,kind,actor_id,timestamp,data "
+                    "FROM direction_events WHERE direction_id=?",
+                    (direction_id,),
+                )
+            for did, seq, kind_str, aid, ts, raw in de_rows:
+                parsed: JsonObject = json.loads(raw)
+                if kind_str == DirectionEventKind.CONFIG_UPDATED.value:
+                    changed = parsed.get("changed_fields")
+                    label = (
+                        ", ".join(str(c) for c in changed)
+                        if isinstance(changed, list) and changed
+                        else "no changes"
+                    )
+                    summary = f"Direction {did} config updated ({label})"
+                else:
+                    summary = f"Direction {did} {kind_str.lower()}"
+                keep(
+                    ActivityItem(
+                        id=f"direction_event:{did}:{seq:06d}",
+                        timestamp=ts,
+                        kind=ActivityKind.DIRECTION_EVENT,
+                        actor_id=aid,
+                        direction_id=did,
+                        node_id=None,
+                        lease_id=None,
+                        dispute_id=None,
+                        summary=summary,
+                        details={"event_kind": kind_str, "seq": seq, **parsed},
+                    )
+                )
+
+        if ActivityKind.FRICTION in selected:
+            for fe in friction_entries:
+                if fe.kind == FrictionKind.LEASE_RELEASED:
+                    summary = f"Lease {fe.lease_id} released: {fe.message}"
+                else:
+                    code_str = fe.error_code or "ERROR"
+                    summary = f"HTTP {fe.status_code} {code_str} {fe.method} {fe.path}"
+                keep(
+                    ActivityItem(
+                        id=f"friction:{fe.id}",
+                        timestamp=fe.timestamp,
+                        kind=ActivityKind.FRICTION,
+                        actor_id=fe.actor_id,
+                        direction_id=fe.direction_id,
+                        node_id=fe.node_id,
+                        lease_id=fe.lease_id,
+                        dispute_id=None,
+                        summary=summary,
+                        details=fe.to_dict(),
+                    )
+                )
+
+        canonical_kinds = tuple(sorted(k.value for k in selected))
+        query: _Query = (
+            "activity",
+            direction_id,
+            actor_id,
+            canonical_kinds,
+            since,
+            order.value,
+        )
+        if order == MetricOrder.ASC:
+            return _page(
+                items,
+                cursor,
+                limit,
+                query,
+                lambda item: (False, item.timestamp, item.id),
+            )
+        return _page(
+            items,
+            cursor,
+            limit,
+            query,
+            lambda item: (False, -item.timestamp, item.id),
+        )
+
+    @_read
+    def list_actors(
+        self,
+        *,
+        direction_id: str | None = None,
+        friction_entries: Sequence[FrictionEvent] = (),
+    ) -> tuple[ActorSummary, ...]:
+        """Aggregate per-actor activity counts across DB tables and friction."""
+        stats: dict[str, _ActorCounts] = {}
+
+        def bucket(aid: str, ts: float) -> _ActorCounts:
+            acc = stats.get(aid)
+            if acc is None:
+                acc = _ActorCounts()
+                stats[aid] = acc
+            acc.see(ts)
+            return acc
+
+        if direction_id is None:
+            ev_rows = self._db.execute("SELECT data FROM events")
+        else:
+            ev_rows = self._db.execute(
+                "SELECT e.data FROM events e JOIN nodes n ON n.id=e.node "
+                "WHERE n.direction=?",
+                (direction_id,),
+            )
+        for (raw,) in ev_rows:
+            ev = _load(raw)
+            bucket(ev.actor_id, ev.timestamp).event_count += 1
+
+        if direction_id is None:
+            de_rows = self._db.execute(
+                "SELECT actor_id,timestamp FROM direction_events"
+            )
+        else:
+            de_rows = self._db.execute(
+                "SELECT actor_id,timestamp FROM direction_events WHERE direction_id=?",
+                (direction_id,),
+            )
+        for aid, ts in de_rows:
+            bucket(aid, ts).event_count += 1
+
+        for (raw,) in self._db.execute("SELECT data FROM leases"):
+            lease = _load(raw)
+            if direction_id is None or lease.direction_id == direction_id:
+                bucket(lease.actor_id, lease.claimed_at).lease_count += 1
+
+        for (raw,) in self._db.execute("SELECT data FROM stage_attestations"):
+            att = _load(raw)
+            if direction_id is None or att.direction_id == direction_id:
+                bucket(att.actor_id, att.submitted_at).attestation_count += 1
+
+        for (raw,) in self._db.execute("SELECT data FROM disputes"):
+            disp = _load(raw)
+            if direction_id is not None and disp.direction_id != direction_id:
+                continue
+            bucket(disp.opened_by, disp.opened_at).dispute_count += 1
+            if disp.resolved_by is not None and disp.resolved_at is not None:
+                bucket(disp.resolved_by, disp.resolved_at).dispute_count += 1
+
+        for fe in friction_entries:
+            if direction_id is not None and fe.direction_id != direction_id:
+                continue
+            bucket(fe.actor_id, fe.timestamp).friction_count += 1
+
+        summaries = [
+            ActorSummary(
+                actor_id=aid,
+                event_count=acc.event_count,
+                lease_count=acc.lease_count,
+                attestation_count=acc.attestation_count,
+                dispute_count=acc.dispute_count,
+                friction_count=acc.friction_count,
+                last_seen_at=acc.last_seen_at,
+            )
+            for aid, acc in stats.items()
+        ]
+        summaries.sort(
+            key=lambda s: (
+                -(s.last_seen_at if s.last_seen_at is not None else -math.inf),
+                s.actor_id,
+            )
+        )
+        return tuple(summaries)
+
+    @_read
+    def list_admin_direction_ids(self, actor_id: str) -> tuple[str, ...]:
+        """Return sorted Direction IDs where `actor_id` has stored admin ownership."""
+        admin_dirs: list[str] = []
+        for (data,) in self._db.execute("SELECT data FROM directions"):
+            direction = _load(data)
+            admins = direction.config.metadata.get("admin_actor_ids")
+            if isinstance(admins, list) and actor_id in admins:
+                admin_dirs.append(direction.direction_id)
+        return tuple(sorted(admin_dirs))

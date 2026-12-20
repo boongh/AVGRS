@@ -48,18 +48,25 @@ from avgrs.protocol.schemas import (
     MAX_ARTIFACT_BYTES,
     PROTOCOL_VERSION,
     SCHEMA_VERSION,
+    ActivityKind,
     DirectionStatus,
     DisputeStatus,
+    FrictionKind,
     GateSubmitOutcome,
+    LeaseStatus,
     LineageDirection,
     MetricAggregation,
     WorkKind,
 )
 from avgrs.service import adapters
 from avgrs.service.adapters import (
+    RECORDED_FRICTION_STATUS_CODES,
+    ActivityItem,
+    ActorSummary,
     ArtifactSlotSpec,
     BlobMetadata,
     BlobStore,
+    BroadcasterEventSink,
     Clock,
     CursorPage,
     DirectionRecord,
@@ -68,11 +75,15 @@ from avgrs.service.adapters import (
     EventSink,
     ExecutionProfile,
     ExternalRefLookupResult,
+    ExternalRefSummary,
+    FrictionEvent,
+    FrictionRingBuffer,
     IdempotencyRecord,
     InformationalEdgeRecord,
     LeaseRecord,
     LeaseReleaseResult,
     LeaseScheduler,
+    LeaseSummary,
     NodeView,
     OperationalConfig,
     OperationalConfigPatch,
@@ -189,6 +200,15 @@ class TestClockAdvanceResult:
     advanced_by: float
 
 
+@dataclass(frozen=True, slots=True)
+class MeInfo:
+    """Payload returned by `GET /api/v1/me`."""
+
+    actor_id: str
+    roles: tuple[str, ...]
+    admin_direction_ids: tuple[str, ...]
+
+
 def _required[T](value: T | None) -> T:
     if value is None:
         raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Resource not found")
@@ -293,13 +313,29 @@ def _write(method: Callable) -> Callable:
             except CoreError as exc:
                 raise ServiceError.from_core_error(exc) from exc
         if result is not None and name != "extract_subgraph":
+            direction_id = request.get("direction_id")
+            node_id = request.get("node_id")
+            if direction_id is None:
+                if hasattr(result, "direction_id"):
+                    direction_id = result.direction_id
+                elif hasattr(result, "lease"):
+                    direction_id = result.lease.direction_id
+                elif hasattr(result, "projected"):
+                    direction_id = result.projected.direction_id
+            if node_id is None:
+                if hasattr(result, "node_id"):
+                    node_id = result.node_id
+                elif hasattr(result, "lease"):
+                    node_id = result.lease.node_id
+                elif hasattr(result, "projected"):
+                    node_id = result.projected.node_id
             try:
                 self._event_sink.publish(
                     DomainNotification(
                         name,
                         now,
-                        direction_id=request.get("direction_id"),
-                        node_id=request.get("node_id"),
+                        direction_id=direction_id,
+                        node_id=node_id,
                         tx_ids=getattr(result, "tx_ids", ()),
                     )
                 )
@@ -415,6 +451,7 @@ class AvgrsService:
         clock: Clock,
         lease_scheduler: LeaseScheduler,
         event_sink: EventSink,
+        friction_buffer: FrictionRingBuffer | None = None,
         auto_approve_directions: bool = False,
         max_artifact_bytes: int = MAX_ARTIFACT_BYTES,
         enable_test_clock: bool = False,
@@ -428,6 +465,9 @@ class AvgrsService:
         self._clock = clock
         self._lease_scheduler = lease_scheduler
         self._event_sink = event_sink
+        self._friction_buffer = (
+            friction_buffer if friction_buffer is not None else FrictionRingBuffer()
+        )
         self._auto_approve_directions = auto_approve_directions
         self._max_artifact_bytes = max_artifact_bytes
         self._enable_test_clock = enable_test_clock
@@ -440,9 +480,88 @@ class AvgrsService:
         return self._auth_policy
 
     @property
+    def event_sink(self) -> EventSink:
+        """Expose configured post-commit `EventSink` (e.g. `BroadcasterEventSink`)."""
+        return self._event_sink
+
+    @property
+    def friction_buffer(self) -> FrictionRingBuffer:
+        """Expose the bounded in-memory `FrictionRingBuffer`."""
+        return self._friction_buffer
+
+    @property
     def test_clock_enabled(self) -> bool:
         """Return whether deterministic `--test-clock` advancement is enabled."""
         return self._enable_test_clock
+
+    def record_friction(
+        self,
+        *,
+        kind: FrictionKind | str,
+        actor_id: str,
+        method: str,
+        path: str,
+        status_code: int,
+        error_code: str | None,
+        message: str,
+        direction_id: str | None = None,
+        node_id: str | None = None,
+        lease_id: str | None = None,
+        retry_after_sec: float | None = None,
+        timestamp: float | None = None,
+    ) -> FrictionEvent | None:
+        """Record a 4xx friction error (never 401) or lease surrender and fan out."""
+        friction_kind = FrictionKind(kind)
+        if (
+            friction_kind == FrictionKind.HTTP_ERROR
+            and status_code not in RECORDED_FRICTION_STATUS_CODES
+        ):
+            return None
+        entry = FrictionEvent(
+            id=uuid4().hex,
+            timestamp=self._clock.now() if timestamp is None else timestamp,
+            kind=friction_kind,
+            actor_id=actor_id or "anonymous",
+            method=method,
+            path=path,
+            status_code=status_code,
+            error_code=error_code,
+            message=message,
+            direction_id=direction_id,
+            node_id=node_id,
+            lease_id=lease_id,
+            retry_after_sec=retry_after_sec,
+        )
+        recorded = self._friction_buffer.record(entry)
+        if recorded is not None and isinstance(self._event_sink, BroadcasterEventSink):
+            try:
+                self._event_sink.publish_friction(recorded)
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Friction broadcast notification failed"
+                )
+        return recorded
+
+    def authorize_observability(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str | None = None,
+    ) -> float:
+        """Authorize `AuthAction.READ_OBSERVABILITY` and return current timestamp."""
+        now = self._clock.now()
+        direction = (
+            self._state_store.get_direction(direction_id)
+            if direction_id is not None
+            else None
+        )
+        self._auth_policy.authorize(
+            actor,
+            AuthAction.READ_OBSERVABILITY,
+            direction=direction,
+            now=now,
+        )
+        return now
 
     def _admin(self, actor: Actor, direction_id: str) -> float:
         now = self._clock.now()
@@ -1024,13 +1143,30 @@ class AvgrsService:
         idempotency_key: str | None = None,
     ) -> LeaseReleaseResult:
         """`POST /api/v1/leases/{lease_id}/release` — Infra-error surrender."""
-        return self._state_store.release_lease_atomic(
+        now = self._clock.now()
+        result = self._state_store.release_lease_atomic(
             lease_id=lease_id,
             claim_token=claim_token,
             reason=reason,
             retry_after_sec=retry_after_sec,
-            now=self._clock.now(),
+            now=now,
         )
+        summary = self._state_store.get_lease_summary(lease_id, now=now)
+        self.record_friction(
+            kind=FrictionKind.LEASE_RELEASED,
+            actor_id=actor.actor_id,
+            method="POST",
+            path=f"/api/v1/leases/{lease_id}/release",
+            status_code=200,
+            error_code=None,
+            message=reason,
+            direction_id=summary.direction_id if summary is not None else None,
+            node_id=summary.node_id if summary is not None else None,
+            lease_id=lease_id,
+            retry_after_sec=retry_after_sec,
+            timestamp=now,
+        )
+        return result
 
     # -- Dispute Pool & System (Stage 5.2) -----------------------------------------
 
@@ -1102,6 +1238,122 @@ class AvgrsService:
             protocol_version=self._protocol_version,
             schema_version=self._schema_version,
             test_clock_enabled=self._enable_test_clock,
+        )
+
+    # -- Authenticated Observability & Audit (v0.1.1 additive) ---------------------
+
+    def get_me(self, actor: Actor) -> MeInfo:
+        """`GET /api/v1/me` — Caller identity, roles, and admin Directions."""
+        self.authorize_observability(actor)
+        admin_ids = tuple(
+            sorted(
+                set(actor.admin_direction_ids)
+                | set(self._state_store.list_admin_direction_ids(actor.actor_id))
+            )
+        )
+        return MeInfo(
+            actor_id=actor.actor_id,
+            roles=tuple(sorted(actor.roles)),
+            admin_direction_ids=admin_ids,
+        )
+
+    def list_external_refs_directory(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str | None = None,
+        q: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[ExternalRefSummary]:
+        """`GET /api/v1/external-refs` (list mode) — Authenticated URI directory."""
+        self.authorize_observability(actor, direction_id=direction_id)
+        return self._state_store.list_external_refs_index(
+            direction_id=direction_id,
+            q=q,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    def list_leases(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str | None = None,
+        work_kind: WorkKind | None = None,
+        actor_id: str | None = None,
+        status: LeaseStatus | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[LeaseSummary]:
+        """`GET /api/v1/leases` — Redacted active & historical lease listing."""
+        now = self.authorize_observability(actor, direction_id=direction_id)
+        return self._state_store.list_leases(
+            direction_id=direction_id,
+            work_kind=work_kind,
+            actor_id=actor_id,
+            status=status,
+            now=now,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    def list_activity(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str | None = None,
+        actor_id: str | None = None,
+        kinds: Sequence[ActivityKind | str] | str | None = None,
+        since: float | None = None,
+        order: MetricOrder | str = MetricOrder.DESC,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[ActivityItem]:
+        """`GET /api/v1/activity` — Unified chronological audit & telemetry feed."""
+        now = self.authorize_observability(actor, direction_id=direction_id)
+        parsed_kinds: tuple[ActivityKind, ...] | None = None
+        if kinds is not None:
+            raw_tokens = (
+                [tok.strip() for tok in kinds.split(",")]
+                if isinstance(kinds, str)
+                else [str(tok).strip() for tok in kinds]
+            )
+            if not raw_tokens or any(not tok for tok in raw_tokens):
+                raise _invalid("Invalid kinds filter")
+            try:
+                parsed_kinds = tuple(ActivityKind(tok) for tok in raw_tokens)
+            except ValueError as exc:
+                raise _invalid("Unknown activity kind") from exc
+        if since is not None and not math.isfinite(since):
+            raise _invalid("Invalid since timestamp")
+        try:
+            parsed_order = MetricOrder(order)
+        except ValueError as exc:
+            raise _invalid("Invalid order") from exc
+        return self._state_store.list_activity(
+            direction_id=direction_id,
+            actor_id=actor_id,
+            kinds=parsed_kinds,
+            since=since,
+            order=parsed_order,
+            now=now,
+            cursor=cursor,
+            limit=limit,
+            friction_entries=self._friction_buffer.snapshot(),
+        )
+
+    def list_actors(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str | None = None,
+    ) -> tuple[ActorSummary, ...]:
+        """`GET /api/v1/actors` — Per-actor activity counts across tables & friction."""
+        self.authorize_observability(actor, direction_id=direction_id)
+        return self._state_store.list_actors(
+            direction_id=direction_id,
+            friction_entries=self._friction_buffer.snapshot(),
         )
 
     def get_test_clock(self) -> TestClockStatus:

@@ -39,6 +39,8 @@ class AuthAction(StrEnum):
     UPLOAD_ARTIFACT = "UPLOAD_ARTIFACT"
     CLAIM_LEASE = "CLAIM_LEASE"
     OPEN_DISPUTE = "OPEN_DISPUTE"
+    READ_DIRECTION = "READ_DIRECTION"
+    READ_OBSERVABILITY = "READ_OBSERVABILITY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +154,10 @@ class BearerTokenAuthPolicy:
             direction is not None and actor.is_admin_for(direction.direction_id)
         )
         allowed = admin
-        if action == AuthAction.CLAIM_LEASE:
+        if action in {AuthAction.READ_OBSERVABILITY, AuthAction.READ_DIRECTION}:
+            # When direction is supplied, future per-Direction visibility hooks here.
+            allowed = actor.is_authenticated or self._allow_open_dev
+        elif action == AuthAction.CLAIM_LEASE:
             role = {
                 WorkKind.SEMANTIC_AUDIT: ActorRole.AUDITOR,
                 WorkKind.EVIDENCE_RUN: ActorRole.EVIDENCER,
