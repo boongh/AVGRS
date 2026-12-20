@@ -442,7 +442,7 @@ a:focus-visible,
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #f8dfdf;
+  background: var(--danger-bg-hover);
   border-color: var(--danger-solid);
 }
 
@@ -812,7 +812,7 @@ a:focus-visible,
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(19, 24, 32, 0.42);
+  background: var(--backdrop-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -838,7 +838,7 @@ a:focus-visible,
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(19, 24, 32, 0.28);
+  background: var(--backdrop-drawer);
   display: flex;
   justify-content: flex-end;
   z-index: 50;
@@ -914,6 +914,67 @@ a:focus-visible,
 .kv-value {
   font-size: 13.5px;
   color: var(--text-primary);
+}
+
+/* Visually hidden helper for screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Color-scheme toggle (pure-CSS icon/label branching keyed off <meta> + OS) */
+.theme-toggle {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.theme-toggle .theme-opt-light {
+  display: none;
+}
+
+.theme-toggle .theme-opt-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name='color-scheme'][content='light']))
+    .theme-toggle
+    .theme-opt-dark {
+    display: none;
+  }
+
+  :root:not(:has(> head > meta[name='color-scheme'][content='light']))
+    .theme-toggle
+    .theme-opt-light {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark'])
+  .theme-toggle
+  .theme-opt-dark {
+  display: none;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark'])
+  .theme-toggle
+  .theme-opt-light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* Mobile menu button (hidden on desktop) */

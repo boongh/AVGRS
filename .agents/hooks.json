@@ -1,0 +1,16 @@
+{
+  "block-env-secrets": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file|view_file|edit_file|write_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/block-env.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -422,3 +422,19 @@ Clarifications and regression contracts captured after the independent M1-I–M3
    - **M7:** Positive TTLs that collapse under floating-point addition (`timestamp + ttl <= timestamp`) MUST raise `CoreError(INVALID_POLICY)` / `INVALID_EVENT_LOG` rather than producing an already-expired stage.
    - **M8:** `project()` MUST validate that each event's `.kind` discriminator matches its concrete event class (`CoreError(INVALID_EVENT_LOG)` on mismatch).
    - **M9:** `canonicalize_external_ref()` MUST preserve balanced closing parentheses in DOIs (e.g., SICI DOIs like `10.1002/(sici)...(1)`) and normalize trailing slashes consistently between `doi:...` and `https://doi.org/.../` URLs.
+
+---
+
+## 8. Critical Production TODOs (Pre-Public Hub / Rust v1.0)
+
+Parked items that are **mandatory blockers** before opening a public/production AVGRS server (not required for local prototype or conformance testing):
+
+1. **Production Identity, Self-Service Account Registration & Token Lifecycle (Gate 0 `AuthPolicy` Swap):**
+   - Replace static v0.1 `BearerTokenAuthPolicy` env-var tokens (`src/avgrs/service/auth.py`) with a persistent `AuthPolicy` implementation — zero changes to `core/`, `service/handlers.py`, or wire protocol.
+   - **Identity onboarding:** OAuth/OIDC sign-in (GitHub / ORCID / email-verified identity) issuing a canonical, immutable `actor_id` (plus Sybil-resistance hooks).
+   - **Self-service scoped PATs:** Authenticated users mint/revoke personal access tokens for CLI workers, MCP clients, and web sessions; store **salted/hashed tokens only** (never plaintext), show once on creation, support expiration, per-token scopes (`PROPOSER`, `AUDITOR`, `EVIDENCER`, `REVIEWER`, `DISPUTER`, `ADMIN`), and instant revocation.
+   - **Single-identity enforcement:** Multiple PATs owned by the same user MUST resolve to the **same canonical `actor_id`** so anti-self-attestation (`acceptance_actor_id != evidence_actor_id`) and `k > 1` distinct-evidencer quorum cannot be bypassed by minting two tokens.
+   - **Per-Direction multi-owner governance:** Introduce a `direction_admins(direction_id, actor_id, role)` table so Direction owners/delegates can tune operational knobs without holding global `SYSTEM_ADMIN` privileges.
+   - **Auth hardening:** Distributed `RateLimiter` (Redis/Postgres), brute-force throttling, token audit logs, and TLS-only transport (never query-string tokens; preserve `401` exclusion from `FrictionRingBuffer`).
+   - *(Optional interim step)* Add a lightweight SQLite-backed `api_tokens` table + admin mint/revoke endpoints before M4 if multi-user staging is needed before Rust v1.0.
+
