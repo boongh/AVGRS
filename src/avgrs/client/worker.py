@@ -22,6 +22,7 @@ Coordinates the Stage 4.3 lifecycle for any of the four worker roles
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from enum import StrEnum
@@ -169,7 +170,8 @@ class LeaseWorker:
 
         M3-I contract:
         - Spawns a background daemon heartbeat thread calling
-          `client.renew_lease(...)` every `config.renew_interval_sec`.
+          `client.renew_lease(...)` after at most half the remaining grant,
+          capped by `config.renew_interval_sec`.
         - If `renew_lease` raises `StageInvalidatedError` (including Item 15
           transitive ancestor rollback invalidating a stage-advancing lease on
           a tainted descendant) or `LeaseExpiredError`, immediately sets
@@ -198,19 +200,35 @@ class LeaseWorker:
 
         def heartbeat() -> None:
             nonlocal error
-            while not done.wait(self.config.renew_interval_sec):
-                if cancel.is_set():
-                    return
-                try:
-                    self.client.renew_lease(
+            deadline = work_item.lease_until
+            try:
+                # The wire supplies absolute Unix deadlines. A logical test
+                # clock can live outside the local wall-clock grant window.
+                remaining = deadline - time.time()
+                logical = (
+                    not 0 < remaining <= self.config.requested_ttl_sec
+                    and self.client.health().test_clock_enabled
+                )
+                while not done.is_set() and not cancel.is_set():
+                    now = self.client.get_test_clock() if logical else time.time()
+                    remaining = deadline - now
+                    if remaining <= 0:
+                        raise LeaseExpiredError(lease_id=lease_id)
+                    interval = min(
+                        self.config.renew_interval_sec,
+                        min(remaining, self.config.requested_ttl_sec) / 2,
+                    )
+                    if done.wait(interval) or cancel.is_set():
+                        return
+                    renewal = self.client.renew_lease(
                         lease_id,
                         claim_token=work_item.claim_token,
                         extend_sec=self.config.requested_ttl_sec,
                     )
-                except (ApiClientError, OSError, HTTPException) as exc:
-                    error = exc
-                    cancel.set()
-                    return
+                    deadline = renewal.lease_until
+            except (ApiClientError, OSError, HTTPException) as exc:
+                error = exc
+                cancel.set()
 
         self._active_cancel = cancel
         thread = threading.Thread(target=heartbeat, daemon=True)
