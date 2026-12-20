@@ -13,8 +13,14 @@ uv sync --extra server
 state_dir=$(mktemp -d)
 .venv/bin/python -m avgrs.server --port 8000 \
     --db-path "$state_dir/state.sqlite" --blob-root "$state_dir/blobs" \
-    --conformance-tokens --test-clock --mcp
+    --conformance-tokens --test-clock --mcp \
+    --cors-origins http://localhost:5173
 ```
+
+Pass `--cors-origins` (comma-separated or repeatable) to enable browser CORS for
+the standalone thin web client (`web/`). It permits `Authorization`,
+`Content-Type`, `Idempotency-Key`, and `X-Expected-Sha256`, and exposes `ETag`
+and `Content-Length`.
 
 Reuse the same paths on restart to preserve events, artifacts and logical time.
 Each concurrent suite needs a separate port and state directory. Omitting
@@ -139,7 +145,7 @@ remain 100% HTTP-only black-box (zero imports from `src/avgrs`).
 | `AuthPolicy` | `BearerTokenAuthPolicy` (open dev or token-gated) | OAuth / GitHub / ORCID / allowlists |
 | `RateLimiter` | `InMemoryRateLimiter` (token bucket) | Redis-backed limiter |
 | `LeaseScheduler` | `EarliestDeadlineLeaseScheduler` (EDF / FIFO) | Fair-share / urgency scheduler |
-| `EventSink` | `NoopEventSink` | SSE / WebSocket live UI broadcaster |
+| `EventSink` | `BroadcasterEventSink` (+ `FrictionRingBuffer`) | Multi-node Redis / NATS pub-sub broadcaster |
 
 ## Verification Gate for M2-I
 

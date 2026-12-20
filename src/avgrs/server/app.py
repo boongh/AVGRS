@@ -6,9 +6,13 @@ transport loads the MCP SDK only when explicitly enabled.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import math
 import os
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+import queue
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -20,17 +24,22 @@ from avgrs.protocol.schemas import (
     PROTOCOL_VERSION,
     SCHEMA_VERSION,
     EndpointSchemaSpec,
+    FrictionKind,
     build_openapi_spec,
 )
 from avgrs.service import (
+    RECORDED_FRICTION_STATUS_CODES,
     Actor,
     ActorRole,
     BearerTokenAuthPolicy,
+    BroadcasterEventSink,
+    BroadcastEvent,
     EarliestDeadlineLeaseScheduler,
+    EventSink,
+    FrictionRingBuffer,
     GateRegistry,
     InMemoryRateLimiter,
     LocalFsBlobStore,
-    NoopEventSink,
     QuorumEvidenceGate,
     ReviewerLeaseAcceptanceGate,
     ServiceError,
@@ -85,6 +94,8 @@ class ServerConfig:
     protocol_version: str = PROTOCOL_VERSION
     schema_version: str = SCHEMA_VERSION
     conformance_tokens: bool = False
+    cors_origins: tuple[str, ...] = ()
+    sse_keepalive_sec: float = 15.0
 
 
 def _tokens(conformance: bool) -> dict[str, Actor]:
@@ -117,7 +128,13 @@ def _tokens(conformance: bool) -> dict[str, Actor]:
     return tokens
 
 
-def _service(cfg: ServerConfig, test_clock: bool) -> AvgrsService:
+def _service(
+    cfg: ServerConfig,
+    test_clock: bool,
+    *,
+    event_sink: EventSink | None = None,
+    friction_buffer: FrictionRingBuffer | None = None,
+) -> AvgrsService:
     store = SqliteStateStore(cfg.db_path)
     clock = TestClock(state_store=store) if test_clock else SystemClock()
     return AvgrsService(
@@ -136,7 +153,10 @@ def _service(cfg: ServerConfig, test_clock: bool) -> AvgrsService:
         ),
         clock=clock,
         lease_scheduler=EarliestDeadlineLeaseScheduler(),
-        event_sink=NoopEventSink(),
+        event_sink=event_sink if event_sink is not None else BroadcasterEventSink(),
+        friction_buffer=friction_buffer
+        if friction_buffer is not None
+        else FrictionRingBuffer(),
         auto_approve_directions=cfg.auto_approve_directions,
         max_artifact_bytes=cfg.max_artifact_bytes,
         enable_test_clock=test_clock,
@@ -145,8 +165,14 @@ def _service(cfg: ServerConfig, test_clock: bool) -> AvgrsService:
     )
 
 
-def _actor(service: AvgrsService, spec: EndpointSchemaSpec, auth: str | None) -> Actor:
-    if spec.auth_required or auth is not None:
+def _actor(
+    service: AvgrsService,
+    spec: EndpointSchemaSpec,
+    auth: str | None,
+    *,
+    force_auth: bool = False,
+) -> Actor:
+    if spec.auth_required or force_auth or auth is not None:
         return service.auth_policy.authenticate(auth)
     return Actor("anonymous", is_authenticated=False)
 
@@ -198,12 +224,147 @@ def _artifact(
     return StreamingResponse(chunks, headers=headers)
 
 
+def _str_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _float_or_none(value: object) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        result = float(value)
+        if math.isfinite(result):
+            return result
+    return None
+
+
+def _record_http_friction(
+    service: AvgrsService, request: Request, exc: ServiceError
+) -> None:
+    """Record 400/403/409/413/429 HTTP errors into `FrictionRingBuffer`.
+
+    Security invariant: never records HTTP 401 or inspects Authorization headers.
+    """
+    if exc.status_code not in RECORDED_FRICTION_STATUS_CODES:
+        return
+    actor_id = _str_or_none(getattr(request.state, "actor_id", None)) or "anonymous"
+    direction_id = (
+        _str_or_none(request.path_params.get("direction_id"))
+        or _str_or_none(request.query_params.get("direction_id"))
+        or _str_or_none(getattr(request.state, "direction_id", None))
+        or _str_or_none(exc.details.get("direction_id"))
+    )
+    node_id = (
+        _str_or_none(request.path_params.get("node_id"))
+        or _str_or_none(request.query_params.get("node_id"))
+        or _str_or_none(exc.details.get("node_id"))
+    )
+    lease_id = _str_or_none(request.path_params.get("lease_id")) or _str_or_none(
+        exc.details.get("lease_id")
+    )
+    service.record_friction(
+        kind=FrictionKind.HTTP_ERROR,
+        actor_id=actor_id,
+        method=request.method,
+        path=request.url.path,
+        status_code=exc.status_code,
+        error_code=str(exc.code),
+        message=exc.message,
+        direction_id=direction_id,
+        node_id=node_id,
+        lease_id=lease_id,
+        retry_after_sec=_float_or_none(exc.details.get("retry_after_sec")),
+    )
+
+
+def _next_event(
+    subscriber: queue.Queue[BroadcastEvent], timeout: float
+) -> BroadcastEvent | None:
+    try:
+        return subscriber.get(timeout=timeout)
+    except queue.Empty:
+        return None
+
+
+def _sse_endpoint(
+    service: AvgrsService,
+    spec: EndpointSchemaSpec,
+    *,
+    keepalive_sec: float,
+) -> Callable:
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import StreamingResponse
+
+    async def handle(request: Request) -> StreamingResponse:
+        actor = _actor(service, spec, request.headers.get("authorization"))
+        request.state.actor_id = actor.actor_id
+        await run_in_threadpool(service.authorize_observability, actor)
+        sink = service.event_sink
+
+        async def event_stream() -> AsyncIterator[str]:
+            subscriber = (
+                sink.subscribe() if isinstance(sink, BroadcasterEventSink) else None
+            )
+            try:
+                yield ": keepalive\n\n"
+                last_emit = time.monotonic()
+                poll_sec = min(0.1, max(0.01, keepalive_sec))
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    if subscriber is not None:
+                        try:
+                            item: BroadcastEvent | None = subscriber.get_nowait()
+                        except queue.Empty:
+                            item = await run_in_threadpool(
+                                _next_event, subscriber, poll_sec
+                            )
+                        if item is not None:
+                            payload = json.dumps(
+                                item.data,
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                            )
+                            yield f"event: {item.event}\ndata: {payload}\n\n"
+                            last_emit = time.monotonic()
+                            continue
+                    else:
+                        await asyncio.sleep(poll_sec)
+                    if time.monotonic() - last_emit >= keepalive_sec:
+                        yield ": keepalive\n\n"
+                        last_emit = time.monotonic()
+            except asyncio.CancelledError:
+                raise
+            finally:
+                if subscriber is not None and isinstance(sink, BroadcasterEventSink):
+                    sink.unsubscribe(subscriber)
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    return handle
+
+
 def _endpoint(service: AvgrsService, spec: EndpointSchemaSpec) -> Callable:
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse, Response
 
     async def handle(request: Request) -> Response:
-        actor = _actor(service, spec, request.headers.get("authorization"))
+        force_auth = (
+            spec.operation_id == "lookupExternalRef"
+            and "uri" not in request.query_params
+        )
+        actor = _actor(
+            service,
+            spec,
+            request.headers.get("authorization"),
+            force_auth=force_auth,
+        )
+        request.state.actor_id = actor.actor_id
         key = request.headers.get("idempotency-key")
         if spec.tag == "Artifacts":
             return await run_in_threadpool(_artifact, service, actor, request, key)
@@ -218,6 +379,8 @@ def _endpoint(service: AvgrsService, spec: EndpointSchemaSpec) -> Callable:
                     raise invalid("Malformed JSON") from exc
                 if not isinstance(body, dict):
                     raise invalid("Expected a JSON object")
+                if isinstance(body.get("direction_id"), str):
+                    request.state.direction_id = body["direction_id"]
         result = await run_in_threadpool(
             dispatch,
             service,
@@ -240,21 +403,28 @@ def create_app(
     *,
     config: ServerConfig | None = None,
     enable_test_clock: bool = False,
+    event_sink: EventSink | None = None,
+    friction_buffer: FrictionRingBuffer | None = None,
 ) -> AsgiApplication:
     """Create the AVGRS HTTP ASGI application over `AvgrsService`.
 
-    M2-I implementation contract:
-    1. If `service` is `None`, wire default v0.1 adapters from `config`
+    M2-I + v0.1.1 implementation contract:
+    1. If `service` is `None`, wire default v0.1/v0.1.1 adapters from `config`
        (`SqliteStateStore`, `LocalFsBlobStore`, `BearerTokenAuthPolicy`,
-       `InMemoryRateLimiter`, `EarliestDeadlineLeaseScheduler`, `NoopEventSink`,
-       persistent `TestClock` alongside `config.db_path` if `enable_test_clock`
-       else `SystemClock`, and the 4 v0.1 Gates including `REVIEWER_LEASE`-only
-       `ReviewerLeaseAcceptanceGate`).
-    2. Mount every Stage 5.2 route under `/api/v1/...` matching
-       `src/avgrs/protocol/openapi.json` and `src/avgrs/protocol/schemas.py`.
+       `InMemoryRateLimiter`, `EarliestDeadlineLeaseScheduler`,
+       `BroadcasterEventSink`, `FrictionRingBuffer`, persistent `TestClock`
+       alongside `config.db_path` if `enable_test_clock` else `SystemClock`,
+       and the 4 v0.1 Gates including `REVIEWER_LEASE`-only
+       `ReviewerLeaseAcceptanceGate`). Callers/tests may override `event_sink`
+       or `friction_buffer`.
+    2. Mount every Stage 5.2 + v0.1.1 observability route under `/api/v1/...`
+       matching `src/avgrs/protocol/openapi.json` and `schemas.py`, including
+       authenticated `GET /api/v1/events/stream` SSE over `BroadcasterEventSink`.
     3. Map `ServiceError` and `CoreError` to the canonical JSON error envelope:
-       `{"error": {"code": "...", "message": "...", "details": {...}}}` (and
-       never cache `4xx`/`5xx` error responses in `IdempotencyStore`, Item 18).
+       `{"error": {"code": "...", "message": "...", "details": {...}}}` (never
+       caching `4xx`/`5xx` in `IdempotencyStore`, Item 18) and record `400`,
+       `403`, `409`, `413`, `429` into `FrictionRingBuffer` (never `401` or
+       Authorization/Bearer credentials).
     4. Stream raw artifact bytes on `POST`/`HEAD`/`GET /api/v1/artifacts` with
        `Content-Type`, `Content-Length`, `ETag: "<sha256>"`, and
        `Cache-Control: immutable` (never JSON/base64 wrapped).
@@ -265,16 +435,39 @@ def create_app(
        neither route may be mounted (`404`). Restarting against the same DB and
        blob root must preserve the persisted logical timestamp and all absolute
        deadlines verbatim.
-    6. When `config.enable_mcp` is `True`, call `mount_mcp(app, service, path=...)`.
+    6. When `config.cors_origins` is non-empty, mount `CORSMiddleware` allowing
+       `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Expected-Sha256`,
+       and exposing `ETag`, `Content-Length`.
+    7. When `config.enable_mcp` is `True`, call `mount_mcp(app, service, path=...)`.
     """
     from fastapi import FastAPI
+    from starlette.concurrency import run_in_threadpool
+    from starlette.middleware.cors import CORSMiddleware
     from starlette.responses import JSONResponse
 
     cfg = config or ServerConfig()
     test_clock = enable_test_clock or cfg.enable_test_clock
     if service is None:
-        service = _service(cfg, test_clock)
+        service = _service(
+            cfg,
+            test_clock,
+            event_sink=event_sink,
+            friction_buffer=friction_buffer,
+        )
     app = FastAPI(title="AVGRS")
+    if cfg.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(cfg.cors_origins),
+            allow_methods=["GET", "POST", "PATCH", "HEAD", "OPTIONS"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "Idempotency-Key",
+                "X-Expected-Sha256",
+            ],
+            expose_headers=["ETag", "Content-Length"],
+        )
     app.state.service = service
     app.state.test_clock = test_clock
     document = build_openapi_spec()
@@ -282,9 +475,14 @@ def create_app(
         if spec.dev_only and not test_clock:
             document["paths"].pop(spec.path, None)
             continue
+        handler = (
+            _sse_endpoint(service, spec, keepalive_sec=cfg.sse_keepalive_sec)
+            if spec.response_content_type == "text/event-stream"
+            else _endpoint(service, spec)
+        )
         app.add_route(
             spec.path,
-            _endpoint(service, spec),
+            handler,
             methods=[spec.method],
             name=spec.operation_id,
         )
@@ -300,6 +498,8 @@ def create_app(
             exc = ServiceError(
                 code=ApiErrorCode.NOT_FOUND, message="Resource not found"
             )
+        if exc.status_code in RECORDED_FRICTION_STATUS_CODES:
+            await run_in_threadpool(_record_http_friction, service, request, exc)
         return JSONResponse(exc.to_envelope(), status_code=exc.status_code)
 
     @app.exception_handler(Exception)
@@ -326,7 +526,6 @@ def mount_mcp(
     swarms can exercise real Proposer/Auditor/Evidencer/Reviewer/Arbiter flows
     and adversarial edge cases without custom glue code.
     """
-    from collections.abc import AsyncIterator
     from contextlib import asynccontextmanager
 
     from fastapi import FastAPI
@@ -339,11 +538,12 @@ def mount_mcp(
     if not isinstance(app, FastAPI):
         raise TypeError("MCP transport requires a FastAPI application")
 
-    # Artifacts stay raw HTTP streams. MCP tool arguments carry their immutable refs.
+    # Artifacts stay raw HTTP streams; SSE streams stay HTTP-only.
     endpoints = {
         spec.operation_id: spec
         for spec in ENDPOINT_SPECS
         if spec.tag != "Artifacts"
+        and spec.response_content_type != "text/event-stream"
         and (not spec.dev_only or getattr(app.state, "test_clock", False))
     }
 
@@ -400,7 +600,8 @@ def mount_mcp(
             if not spec:
                 raise invalid("Unknown tool")
             auth = ctx.request.headers.get("authorization") if ctx.request else None
-            actor = _actor(service, spec, auth)
+            force_auth = spec.operation_id == "lookupExternalRef" and "uri" not in args
+            actor = _actor(service, spec, auth, force_auth=force_auth)
             route = {k: args[k] for k, _ in spec.path_params}
             result = await run_in_threadpool(
                 dispatch,

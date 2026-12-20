@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, is_dataclass
 from functools import cache
 from typing import TYPE_CHECKING
@@ -23,6 +24,7 @@ from avgrs.protocol.schemas import (
     DirectionStatus,
     DisputeStatus,
     EndpointSchemaSpec,
+    LeaseStatus,
     LineageDirection,
     WorkKind,
 )
@@ -32,6 +34,9 @@ from avgrs.service import (
     ClaimLeaseResult,
     CursorPage,
     DirectionRecord,
+    ExternalRefSummary,
+    LeaseSummary,
+    MeInfo,
     NodeView,
     OperationalConfigPatch,
     ServiceError,
@@ -61,12 +66,17 @@ def _validator(name: str) -> Draft202012Validator:
 def _query(spec: EndpointSchemaSpec, raw: dict) -> dict:
     from jsonschema import Draft202012Validator
 
+    status_enum = {
+        "Directions": DirectionStatus,
+        "Leases": LeaseStatus,
+    }.get(spec.tag, DisputeStatus)
     enums = {
         "order": MetricOrder,
         "stage": NodeStage,
         "relation": InformationalRelation,
         "direction": LineageDirection,
-        "status": DirectionStatus if spec.tag == "Directions" else DisputeStatus,
+        "work_kind": WorkKind,
+        "status": status_enum,
     }
     result = {}
     for param in spec.query_params:
@@ -84,6 +94,15 @@ def _query(spec: EndpointSchemaSpec, raw: dict) -> dict:
                     value = int(value)
                 except ValueError as error:
                     raise invalid(f"Invalid {key}") from error
+            elif param.schema["type"] == "number":
+                try:
+                    value = float(value)
+                except ValueError as error:
+                    raise invalid(f"Invalid {key}") from error
+                if not math.isfinite(value):
+                    raise invalid(f"Invalid {key}")
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise invalid(f"Invalid {key}")
         if not Draft202012Validator(param.schema).is_valid(value):
             raise invalid(f"Invalid {key}")
         result[key] = enums[key](value) if key in enums else value
@@ -164,6 +183,36 @@ def _record(result: object, *, detail: bool = True) -> object:
             for m in result.indexed_metrics
         }
         return data
+    if isinstance(result, MeInfo):
+        return dict(
+            actor_id=result.actor_id,
+            roles=list(result.roles),
+            admin_direction_ids=list(result.admin_direction_ids),
+        )
+    if isinstance(result, ExternalRefSummary):
+        return dict(
+            canonical_uri=result.canonical_uri,
+            node_count=result.node_count,
+            direction_ids=list(result.direction_ids),
+        )
+    if isinstance(result, LeaseSummary):
+        # Security invariant: claim_token is NEVER serialized in read responses.
+        return dict(
+            lease_id=result.lease_id,
+            work_kind=result.work_kind,
+            direction_id=result.direction_id,
+            node_id=result.node_id,
+            dispute_id=result.dispute_id,
+            pinned_tx_id=result.pinned_tx_id,
+            actor_id=result.actor_id,
+            worker_id=result.worker_id,
+            claimed_at=result.claimed_at,
+            lease_until=result.lease_until,
+            stage_deadline=result.stage_deadline,
+            invalidated_at=result.invalidated_at,
+            completed=result.completed,
+            status=result.status,
+        )
     if isinstance(result, CursorPage):
         return dict(
             items=[_record(item, detail=False) for item in result.items],
@@ -211,6 +260,7 @@ _METHODS = {
     "querySubgraph": "extract_subgraph",
     "listEdges": "list_edges",
     "lookupExternalRef": "find_external_refs",
+    "listLeases": "list_leases",
     "claimLease": "claim_lease",
     "renewLease": "renew_lease",
     "submitLease": "submit_lease",
@@ -218,6 +268,9 @@ _METHODS = {
     "openDispute": "open_dispute",
     "listDisputes": "list_disputes",
     "getDispute": "get_dispute",
+    "getMe": "get_me",
+    "listActivity": "list_activity",
+    "listActors": "list_actors",
 }
 
 
@@ -271,6 +324,18 @@ def dispatch(
         )
 
     kwargs = {**path, **_query(spec, query)}
+    if op == "lookupExternalRef":
+        if "uri" in kwargs:
+            lookup_kwargs = {
+                k: v for k, v in kwargs.items() if k in {"uri", "cursor", "limit"}
+            }
+            return _record(service.find_external_refs(actor, **lookup_kwargs))
+        dir_kwargs = {
+            k: v
+            for k, v in kwargs.items()
+            if k in {"direction_id", "q", "cursor", "limit"}
+        }
+        return _record(service.list_external_refs_directory(actor, **dir_kwargs))
     if spec.supports_idempotency or op in {
         "renewLease",
         "releaseLease",
@@ -316,6 +381,8 @@ def dispatch(
     else:
         kwargs.update(body)
     result = getattr(service, _METHODS[op])(actor, **kwargs)
+    if op == "listActors":
+        return dict(items=[asdict(item) for item in result])
     if op == "getNodeEvents":
         return dict(
             node_id=result[0].node_id,
