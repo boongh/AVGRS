@@ -7,12 +7,14 @@ and only the final expiry check uses the caller's observation time.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from math import isfinite
 
 from .errors import CoreError, CoreErrorCode
 from .types import (
     ACTIVE_STAGES,
     DirectionPolicy,
+    EventKind,
     GateType,
     NodeCreatedEvent,
     NodeEvent,
@@ -23,6 +25,12 @@ from .types import (
     TxVoidedEvent,
 )
 
+_EVENT_KINDS = {
+    NodeCreatedEvent: EventKind.NODE_CREATED,
+    StageAdvancedEvent: EventKind.STAGE_ADVANCED,
+    NodeRejectedEvent: EventKind.NODE_REJECTED,
+    TxVoidedEvent: EventKind.TX_VOIDED,
+}
 _ADVANCES = {
     (NodeStage.PROPOSAL, NodeStage.VERIFIED, GateType.SEMANTIC),
     (NodeStage.VERIFIED, NodeStage.EVIDENCED, GateType.EVIDENCE),
@@ -40,6 +48,14 @@ def _finite(value: float) -> bool:
         return not isinstance(value, bool) and isfinite(value)
     except (OverflowError, TypeError):
         return False
+
+
+def _deadline(start: float, duration: float) -> float:
+    """A positive duration must advance the clock even at large timestamps."""
+    end = start + duration
+    if not _finite(end) or end <= start:
+        raise CoreError(CoreErrorCode.INVALID_EVENT_LOG, "Unrepresentable deadline")
+    return end
 
 
 def validate_policy(policy: DirectionPolicy) -> None:
@@ -85,6 +101,9 @@ def _validate_log(
     seen: set[str] = set()
     previous = created.timestamp
     for seq, event in enumerate(events, start=1):
+        expected = _EVENT_KINDS.get(type(event))
+        if expected is None or event.kind is not expected:
+            raise CoreError(invalid, f"Invalid event kind at sequence {seq}")
         if isinstance(event, NodeCreatedEvent) and seq != 1:
             raise CoreError(invalid, "Duplicate node creation")
         if type(event.seq) is not int or event.seq != seq:
@@ -115,19 +134,32 @@ def _validate_log(
 type _Transition = StageAdvancedEvent | NodeRejectedEvent
 
 
+@dataclass(frozen=True, slots=True)
+class _Undo:
+    tx_id: str
+    suffix: tuple[NodeCreatedEvent | _Transition, ...]
+    cooldown_until: float | None
+
+
 class _History:
-    """Local replay state. Only the most recently suspended suffix can return."""
+    """Nested suspensions can be restored only in reverse order."""
 
     def __init__(self, created: NodeCreatedEvent, policy: DirectionPolicy) -> None:
         self.policy = policy
         self.active: tuple[NodeCreatedEvent | _Transition, ...] = (created,)
-        self.redo: tuple[NodeCreatedEvent | _Transition, ...] = ()
-        self.last_void: str | None = None
+        self.pending: list[_Undo] = []
         self.last_redo: tuple[str, str] | None = None  # redo ID and restored root
         self.depths: dict[str, int] = {}
         self.depth = 0
         self.total = 0
-        self.cooldown: float | None = None
+
+    @property
+    def cooldown(self) -> float | None:
+        # Config changes can give an inner undo a shorter window than its parent.
+        return max(
+            (u.cooldown_until for u in self.pending if u.cooldown_until is not None),
+            default=None,
+        )
 
     @property
     def stage(self) -> NodeStage:
@@ -145,18 +177,18 @@ class _History:
             valid = (event.from_stage, event.gate) in _REJECTIONS
         if not valid or event.from_stage != self.stage:
             raise CoreError(CoreErrorCode.INVALID_TRANSITION, "Invalid gate or stage")
+        cooldown = self.cooldown
         if (
-            self.cooldown is not None
-            and event.timestamp < self.cooldown
+            cooldown is not None
+            and event.timestamp < cooldown
             and event.gate != GateType.DISPUTE
         ):
             raise CoreError(CoreErrorCode.APPEAL_COOLDOWN_ACTIVE, "Appeal pending")
 
         self.active += (event,)
-        self.redo = ()
-        self.last_void = self.last_redo = None
+        self.pending.clear()
+        self.last_redo = None
         self.depth = 0
-        self.cooldown = None
 
     def overturn(self, event: TxVoidedEvent) -> None:
         target = event.target_tx_id
@@ -165,15 +197,13 @@ class _History:
         if self.total >= self.policy.max_voids_per_node:
             raise CoreError(CoreErrorCode.VOID_LIMIT_REACHED, "Node void cap reached")
 
-        if self.redo and target == self.last_void:
-            root = self.redo[0].tx_id
+        if self.pending and target == self.pending[-1].tx_id:
+            undo = self.pending.pop()
+            root = undo.suffix[0].tx_id
             self._increment_depth(root)
             self.depths[event.tx_id] = self.depth
-            self.active += self.redo
-            self.redo = ()
-            self.last_void = None
+            self.active += undo.suffix
             self.last_redo = (event.tx_id, root)
-            self.cooldown = None
         else:
             if self.last_redo and target == self.last_redo[0]:
                 target = self.last_redo[1]
@@ -183,13 +213,13 @@ class _History:
             if index is None:
                 raise CoreError(CoreErrorCode.INVALID_TRANSITION, "Inactive target")
             self._increment_depth(target)
-            self.active, self.redo = self.active[:index], self.active[index:]
-            self.last_void = event.tx_id
-            self.last_redo = None
             cd = event.cooldown_sec
             if cd is None:
                 cd = self.policy.appeal_cooldown_sec
-            self.cooldown = event.timestamp + cd if cd > 0 else None
+            cooldown = _deadline(event.timestamp, cd) if cd > 0 else None
+            self.pending.append(_Undo(event.tx_id, self.active[index:], cooldown))
+            self.active = self.active[:index]
+            self.last_redo = None
         self.total += 1
 
     def _increment_depth(self, root: str) -> None:
@@ -221,6 +251,8 @@ def project(
        - Any explicit per-event TTL (`stage_ttl_sec`, `restored_stage_ttl_sec`) must be
          finite and `> 0`; explicit `cooldown_sec` must be finite and `>= 0`.
        - Only `events[0]` may be `NodeCreatedEvent`.
+       - Each event's `kind` must match its concrete class. Positive durations
+         must produce finite deadlines strictly later than their start.
 
     2. **Pure Derived Expiry (Option A — No `NODE_EXPIRED` Event):**
        - Active stages are `PROPOSAL`, `VERIFIED`, `EVIDENCED`. Terminal stages
@@ -272,18 +304,21 @@ def project(
          `CoreError(VOID_LIMIT_REACHED)`.
        - **Case A — Redo (`redo_stack` non-empty and
          `target_tx_id == last_void_tx_id`):**
-         - If `void_depth >= policy.max_void_depth`, raise
+         - Check the depth of the suspended root transition. If it is already
+           at `policy.max_void_depth`, raise
            `CoreError(VOID_LIMIT_REACHED)`.
-         - Restore `redo_stack` back onto `active_chain`; clear `redo_stack = ()`.
-         - Increment `void_depth += 1`, increment `total_voids += 1`.
+         - Restore the top suspended suffix onto `active_chain`. Expose the
+           next pending suffix and its void ID, if any.
+         - Set `void_depth` to the suspended root's prior depth plus one, and
+           increment `total_voids`.
          - Record chain depth on the restored root transition (`redo_root_tx_id`) and
-           on `event.tx_id`; set `last_void_tx_id = None` and
-           `last_redo_tx_id = event.tx_id`.
-         - Clear `cooldown_until = None`.
+           on `event.tx_id`; set `last_redo_tx_id = event.tx_id`.
+         - Retain the latest cooldown among any remaining pending undos.
          - Recompute `stage_deadline`: if restored `base_stage in ACTIVE_STAGES`,
            use `event.restored_stage_ttl_sec` if set, else
            `policy.stage_ttls.for_stage(base_stage)`; set
-           `stage_deadline = event.timestamp + ttl`; else `stage_deadline = None`.
+           `stage_deadline = max(event.timestamp, remaining cooldown) + ttl`;
+           else `stage_deadline = None`.
        - **Case B — Undo (`target_tx_id` is an active post-creation tx in
          `active_chain`, OR `target_tx_id == last_redo_tx_id` resolving to
          `redo_root_tx_id` in `active_chain`):**
@@ -301,8 +336,9 @@ def project(
            `tx_chain_depth[resolved_target_tx_id] = void_depth`.
          - Compute cooldown and fresh TTL for the reverted active stage:
            use `event.cooldown_sec` if set, else `policy.appeal_cooldown_sec`;
-           set `cooldown_until = event.timestamp + cd if cd > 0.0 else None`,
-           `effective_unlock = event.timestamp + cd`, and
+           retain the latest cooldown among all pending undos (including
+           `event.timestamp + cd` when `cd > 0`),
+           `effective_unlock = max(event.timestamp, latest cooldown)`, and
            `ttl = event.restored_stage_ttl_sec` if set else
            `policy.stage_ttls.for_stage(reverted_base_stage)`, with
            `stage_deadline = effective_unlock + ttl`.
@@ -329,14 +365,15 @@ def project(
         if history.stage in ACTIVE_STAGES:
             if ttl is None:
                 ttl = policy.stage_ttls.for_stage(history.stage)
-            start = history.cooldown
-            deadline = (start if start is not None else event.timestamp) + ttl
-            if not _finite(deadline):
-                raise CoreError(CoreErrorCode.INVALID_EVENT_LOG, "Deadline overflow")
+            start = event.timestamp
+            if (cooldown := history.cooldown) is not None:
+                start = max(start, cooldown)
+            deadline = _deadline(start, ttl)
         else:
             deadline = None
 
     expired = deadline is not None and now >= deadline
+    top = history.pending[-1] if history.pending else None
     return ProjectedNode(
         node_id=created.node_id,
         direction_id=created.direction_id,
@@ -347,8 +384,8 @@ def project(
         active_chain=history.active,
         active_tx_ids=frozenset(e.tx_id for e in history.active),
         head_tx_id=history.active[-1].tx_id,
-        redo_stack=history.redo,
-        last_void_tx_id=history.last_void,
+        redo_stack=top.suffix if top else (),
+        last_void_tx_id=top.tx_id if top else None,
         void_depth=history.depth,
         total_voids=history.total,
         cooldown_until=history.cooldown,
