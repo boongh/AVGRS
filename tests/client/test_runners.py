@@ -929,3 +929,314 @@ class TestHiddenBenchmarkEvidenceClient:
         )
         with pytest.raises(CandidateExecutionFailure):
             cand_adapter.execute(work_item, threading.Event())
+
+    def test_h5_hidden_benchmark_missing_dataset_raises_runner_infra_error(
+        self, mock_server: MockAvgrsServer, evidencer_client: AvgrsClient
+    ):
+        """H5: Host missing-dataset FAILED telemetry must RELEASE (RunnerInfraError)."""
+        files = _make_candidate_bundle_files()
+        bundle_bytes = make_tar_gz_bundle(files)
+        bundle_sha = mock_server.seed_blob(bundle_bytes, media_type="application/gzip")
+        bundle_ref = ArtifactRef(
+            slot=CANDIDATE_BUNDLE_SLOT,
+            sha256=bundle_sha,
+            media_type="application/gzip",
+            size_bytes=len(bundle_bytes),
+        )
+        work_item = make_work_item(
+            lease_id="lease-missing-data",
+            claim_token="tok-missing-data",
+            direction_id="continual-learning-gpu-v2",
+            node_id="node-missing-data",
+            node=make_node_detail(
+                node_id="node-missing-data",
+                direction_id="continual-learning-gpu-v2",
+                payload={"title": "Missing data", "source_entry": "src/learner.py"},
+                input_artifacts=(bundle_ref,),
+            ),
+            artifacts=(bundle_ref,),
+        )
+        # runner.py:310 emits FAILED telemetry with "Unable to load tier 1 data: ..."
+        missing_data_tel = make_valid_hidden_benchmark_telemetry(
+            benchmark_mode="real",
+            status="FAILED",
+            tier_reached=0,
+            primary_score=None,
+            source_entry="src/learner.py",
+            source_hashes=_bundle_source_hashes(files),
+        )
+        missing_data_tel["abort_reason"] = (
+            "Unable to load tier 1 data: FileNotFoundError: MNIST not found"
+        )
+        missing_data_tel["experiment_id"] = "node-missing-data"
+
+        adapter = HiddenBenchmarkEvidenceClient(
+            evidencer_client,
+            HiddenBenchmarkConfig(
+                worker_id="gpu-missing-data",
+                synthetic=False,
+                data_dir=Path("/nonexistent/datasets"),
+            ),
+            container_runner=_RecordingContainerRunner(
+                ContainerExecutionResult(
+                    returncode=1,
+                    telemetry=missing_data_tel,
+                    telemetry_bytes=json.dumps(missing_data_tel).encode("utf-8"),
+                )
+            ),
+        )
+        with pytest.raises(RunnerInfraError):
+            adapter.execute(work_item, threading.Event())
+
+    def test_m3_hidden_benchmark_rejects_telemetry_from_wrong_node_id(
+        self, mock_server: MockAvgrsServer, evidencer_client: AvgrsClient
+    ):
+        """M3: Telemetry claiming another experiment_id must be rejected."""
+        files = _make_candidate_bundle_files()
+        bundle_bytes = make_tar_gz_bundle(files)
+        bundle_sha = mock_server.seed_blob(bundle_bytes, media_type="application/gzip")
+        bundle_ref = ArtifactRef(
+            slot=CANDIDATE_BUNDLE_SLOT,
+            sha256=bundle_sha,
+            media_type="application/gzip",
+            size_bytes=len(bundle_bytes),
+        )
+        work_item = make_work_item(
+            lease_id="lease-wrong-exp",
+            claim_token="tok-wrong-exp",
+            direction_id="continual-learning-gpu-v2",
+            node_id="node-expected-1",
+            node=make_node_detail(
+                node_id="node-expected-1",
+                direction_id="continual-learning-gpu-v2",
+                payload={"title": "Wrong exp", "source_entry": "src/learner.py"},
+                input_artifacts=(bundle_ref,),
+            ),
+            artifacts=(bundle_ref,),
+        )
+        wrong_tel = make_valid_hidden_benchmark_telemetry(
+            benchmark_mode="synthetic",
+            status="COMPLETED",
+            tier_reached=1,
+            primary_score=0.88,
+            source_entry="src/learner.py",
+            source_hashes=_bundle_source_hashes(files),
+        )
+        wrong_tel["experiment_id"] = "node-completely-different-999"
+
+        adapter = HiddenBenchmarkEvidenceClient(
+            evidencer_client,
+            HiddenBenchmarkConfig(worker_id="gpu-wrong-exp", synthetic=True),
+            container_runner=_RecordingContainerRunner(
+                ContainerExecutionResult(
+                    returncode=0,
+                    telemetry=wrong_tel,
+                    telemetry_bytes=json.dumps(wrong_tel).encode("utf-8"),
+                )
+            ),
+        )
+        with pytest.raises(RunnerInfraError):
+            adapter.execute(work_item, threading.Event())
+
+
+class TestStarterAdversarialRegressions:
+    def test_h3_starter_verifier_enforces_registered_direction_acceptance_criteria(
+        self,
+        mock_server: MockAvgrsServer,
+        evidencer_client: AvgrsClient,
+        reviewer_client: AvgrsClient,
+    ):
+        """H3: Verifier must read Direction's acceptance_criteria, not local default."""
+        # Register Direction with strict min_win_rate=0.95 (exceeding bot's score).
+        strict_spec = build_starter_direction_spec(
+            direction_id="chess-strict-95",
+            min_win_rate=0.95,
+        )
+        evidencer_client.create_direction(strict_spec)
+
+        runner = StarterEvidenceRunner(
+            evidencer_client,
+            StarterEvidenceConfig(worker_id="ev-h3", games_per_match=8, seed=42),
+        )
+        eval_result = runner.evaluate_bot(
+            GOOD_BOT_SOURCE,
+            entry_symbol="choose_move",
+            seed=42,
+            games_per_match=8,
+            cancel_event=threading.Event(),
+        )
+        assert eval_result.win_rate < 0.95
+
+        bot_sha = mock_server.seed_blob(GOOD_BOT_SOURCE, media_type="text/x-python")
+        tr_sha = mock_server.seed_blob(
+            eval_result.transcript_bytes, media_type="application/json"
+        )
+        bot_ref = ArtifactRef(
+            slot=STARTER_INPUT_SLOT,
+            sha256=bot_sha,
+            media_type="text/x-python",
+            size_bytes=len(GOOD_BOT_SOURCE),
+        )
+        tr_ref = ArtifactRef(
+            slot=STARTER_OUTPUT_SLOT,
+            sha256=tr_sha,
+            media_type="application/json",
+            size_bytes=len(eval_result.transcript_bytes),
+        )
+        work_item = make_work_item(
+            work_kind=WorkKind.ACCEPTANCE_REVIEW,
+            direction_id="chess-strict-95",
+            node_id="node-h3",
+            pinned_tx_id="tx-ev-h3",
+            node=make_node_detail(
+                node_id="node-h3",
+                direction_id="chess-strict-95",
+                payload={
+                    "title": "H3 bot",
+                    "summary": "Scores below Direction's 0.95 bar",
+                    "entry_symbol": "choose_move",
+                    "seed": 42,
+                },
+                input_artifacts=(bot_ref,),
+                output_artifacts=(tr_ref,),
+                evidence_attestations=[
+                    {
+                        "attestation_id": "att-h3",
+                        "actor_id": "actor-evidencer",
+                        "evidence_payload": eval_result.to_evidence_payload(),
+                        "output_artifacts": [
+                            {
+                                "slot": STARTER_OUTPUT_SLOT,
+                                "sha256": tr_sha,
+                                "media_type": "application/json",
+                                "size_bytes": len(eval_result.transcript_bytes),
+                            }
+                        ],
+                        "receipt": {"worker_id": "ev-h3"},
+                        "submitted_at": 1_700_000_010.0,
+                    }
+                ],
+                base_stage=NodeStage.EVIDENCED,
+                head_tx_id="tx-ev-h3",
+            ),
+            artifacts=(bot_ref, tr_ref),
+        )
+
+        # Reviewer local config has permissive min_win_rate=0.0, yet Direction demands
+        # 0.95 — reviewer MUST honor Direction's registered acceptance_criteria!
+        verifier = StarterAcceptanceVerifier(
+            reviewer_client,
+            StarterVerifierConfig(
+                worker_id="ver-h3",
+                actor_id="actor-reviewer",
+                min_win_rate=0.0,
+            ),
+        )
+        decision = verifier.verify(work_item, threading.Event())
+        assert isinstance(decision, StarterVerificationDecision)
+        assert decision.verdict is AuditVerdict.FAIL
+
+    def test_h4_starter_direction_pins_sample_size_and_rejects_undersampled_evidence(
+        self,
+        mock_server: MockAvgrsServer,
+        evidencer_client: AvgrsClient,
+        reviewer_client: AvgrsClient,
+    ):
+        """H4: Starter evidence schema & verifier must reject 1-game cherry-picking."""
+        spec = build_starter_direction_spec(direction_id="chess-h4", min_win_rate=0.0)
+        games_prop = spec.execution_profile.evidence_schema["properties"][  # type: ignore[index]
+            "games_played"
+        ]
+        # Direction schema must constrain games_played >= 8 (not allow 0 or 1 game).
+        min_games = games_prop.get("const", games_prop.get("minimum", 0))  # type: ignore[union-attr]
+        assert isinstance(min_games, int) and min_games >= 8
+
+        evidencer_client.create_direction(spec)
+        runner = StarterEvidenceRunner(
+            evidencer_client,
+            StarterEvidenceConfig(worker_id="ev-h4", games_per_match=1, seed=42),
+        )
+        one_game = runner.evaluate_bot(
+            GOOD_BOT_SOURCE,
+            entry_symbol="choose_move",
+            seed=42,
+            games_per_match=1,
+            cancel_event=threading.Event(),
+        )
+        bot_sha = mock_server.seed_blob(GOOD_BOT_SOURCE, media_type="text/x-python")
+        tr_sha = mock_server.seed_blob(
+            one_game.transcript_bytes, media_type="application/json"
+        )
+        bot_ref = ArtifactRef(
+            slot=STARTER_INPUT_SLOT,
+            sha256=bot_sha,
+            media_type="text/x-python",
+            size_bytes=len(GOOD_BOT_SOURCE),
+        )
+        tr_ref = ArtifactRef(
+            slot=STARTER_OUTPUT_SLOT,
+            sha256=tr_sha,
+            media_type="application/json",
+            size_bytes=len(one_game.transcript_bytes),
+        )
+        work_item = make_work_item(
+            work_kind=WorkKind.ACCEPTANCE_REVIEW,
+            direction_id="chess-h4",
+            node_id="node-h4",
+            pinned_tx_id="tx-ev-h4",
+            node=make_node_detail(
+                node_id="node-h4",
+                direction_id="chess-h4",
+                payload={
+                    "title": "Undersampled 1-game bot",
+                    "summary": "Cherry-picked 1-game match",
+                    "entry_symbol": "choose_move",
+                    "seed": 42,
+                },
+                input_artifacts=(bot_ref,),
+                output_artifacts=(tr_ref,),
+                evidence_attestations=[
+                    {
+                        "attestation_id": "att-h4",
+                        "actor_id": "actor-evidencer",
+                        "evidence_payload": one_game.to_evidence_payload(),
+                        "output_artifacts": [
+                            {
+                                "slot": STARTER_OUTPUT_SLOT,
+                                "sha256": tr_sha,
+                                "media_type": "application/json",
+                                "size_bytes": len(one_game.transcript_bytes),
+                            }
+                        ],
+                        "receipt": {"worker_id": "ev-h4"},
+                        "submitted_at": 1_700_000_010.0,
+                    }
+                ],
+                base_stage=NodeStage.EVIDENCED,
+                head_tx_id="tx-ev-h4",
+            ),
+            artifacts=(bot_ref, tr_ref),
+        )
+        verifier = StarterAcceptanceVerifier(
+            reviewer_client,
+            StarterVerifierConfig(
+                worker_id="ver-h4", actor_id="actor-reviewer", min_win_rate=0.0
+            ),
+        )
+        decision = verifier.verify(work_item, threading.Event())
+        assert decision.verdict is AuditVerdict.FAIL
+
+    def test_m4_starter_verifier_scopes_claims_to_starter_runner_type(
+        self,
+        reviewer_client: AvgrsClient,
+    ):
+        """M4: StarterAcceptanceVerifier must scope lease claims to starter runner."""
+        verifier = StarterAcceptanceVerifier(
+            reviewer_client,
+            StarterVerifierConfig(
+                worker_id="ver-m4",
+                actor_id="actor-reviewer",
+            ),
+        )
+        worker = verifier.build_worker()
+        assert worker.config.runner_types == (STARTER_RUNNER_TYPE,)

@@ -344,6 +344,7 @@ class SeededLeaseJob:
     effective_stage_after_submit: NodeStage = NodeStage.EVIDENCED
     attestation_id: str | None = "att-1"
     dispute_status: DisputeStatus | None = None
+    granted_ttl_sec: float | None = None
 
 
 @dataclass(slots=True)
@@ -548,6 +549,11 @@ class MockAvgrsServer:
         """Return a snapshot of all recorded HTTP requests."""
         with self._lock:
             return tuple(self._requests)
+
+    def set_now(self, timestamp: float) -> None:
+        """Set the mock server's current logical timestamp."""
+        with self._lock:
+            self._now = float(timestamp)
 
     def requests_for(
         self,
@@ -1588,7 +1594,12 @@ class MockAvgrsServer:
         job = self._lease_queue.pop(match_idx)
         lease_id = job.lease_id or self._next_id("lease")
         claim_token = job.claim_token or self._next_id("claim-tok")
-        lease_until = self._now + requested_ttl
+        effective_ttl = (
+            min(requested_ttl, job.granted_ttl_sec)
+            if job.granted_ttl_sec is not None
+            else requested_ttl
+        )
+        lease_until = self._now + effective_ttl
         self._active_leases[lease_id] = _ActiveLease(
             lease_id=lease_id,
             claim_token=claim_token,

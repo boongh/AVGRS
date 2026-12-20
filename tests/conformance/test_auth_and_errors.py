@@ -752,3 +752,140 @@ def test_item20_test_clock_and_deadlines_persist_across_server_restart(
     ).json_dict()
     assert final_node["base_stage"] == "PROPOSAL"
     assert final_node["effective_stage"] == "EXPIRED"
+
+
+def test_h6_cursor_pagination_survives_dispute_resolution_without_skipping(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    reviewer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+    anon_client: ApiClient,
+) -> None:
+    """H6: Resolving page 1's dispute must not skip remaining disputes or 400."""
+    direction = register_active_direction(admin_client)
+    dir_id = str(direction["direction_id"])
+
+    # Create 3 distinct ACCEPTED nodes and open 1 dispute on each (A, B, C).
+    dispute_ids: list[str] = []
+    for idx in range(3):
+        node = create_accepted_node(
+            dir_id,
+            proposer_client=proposer_client,
+            auditor_client=auditor_client,
+            evidencer_client=evidencer_client,
+            reviewer_client=reviewer_client,
+            primary_score=0.70 + 0.05 * idx,
+        )
+        d_resp = disputer_client.post(
+            f"{API_PREFIX}/nodes/{node['node_id']}/disputes",
+            json_body={
+                "target_tx_id": str(node["head_tx_id"]),
+                "reason_code": f"H6_DISP_{idx}",
+                "rationale": f"Dispute {idx} for H6 keyset pagination test.",
+            },
+        )
+        assert d_resp.status == 201, d_resp.text()
+        dispute_ids.append(str(d_resp.json_dict()["dispute_id"]))
+
+    # 1. Fetch page 1 (limit=1) of BOTH unfiltered and status=OPEN dispute listings.
+    unfiltered_p1 = anon_client.get(
+        f"{API_PREFIX}/disputes",
+        params={"direction_id": dir_id, "limit": 1},
+        auth=False,
+    )
+    assert unfiltered_p1.status == 200, unfiltered_p1.text()
+    u_body = unfiltered_p1.json_dict()
+    first_id = str(u_body["items"][0]["dispute_id"])
+    u_cursor = str(u_body["next_cursor"])
+
+    open_p1 = anon_client.get(
+        f"{API_PREFIX}/disputes",
+        params={"direction_id": dir_id, "status": "OPEN", "limit": 1},
+        auth=False,
+    )
+    assert open_p1.status == 200, open_p1.text()
+    o_body = open_p1.json_dict()
+    open_first_id = str(o_body["items"][0]["dispute_id"])
+    o_cursor = str(o_body["next_cursor"])
+    assert open_first_id == first_id
+
+    # 2. Resolve the first dispute (mutating its status OPEN -> DISMISSED).
+    d_lease = claim_lease_ok(
+        arbiter_client,
+        "DISPUTE_REVIEW",
+        direction_ids=[dir_id],
+        worker_id="h6-arbiter",
+    )
+    # Walk claims if scheduler returned a different dispute first; release others.
+    held_to_release: list[dict[str, object]] = []
+    while str(d_lease["dispute_id"]) != first_id:
+        held_to_release.append(d_lease)
+        d_lease = claim_lease_ok(
+            arbiter_client,
+            "DISPUTE_REVIEW",
+            direction_ids=[dir_id],
+            worker_id=f"h6-arbiter-{len(held_to_release)}",
+        )
+    dismiss = arbiter_client.post(
+        f"{API_PREFIX}/leases/{d_lease['lease_id']}/submit",
+        json_body={
+            "claim_token": d_lease["claim_token"],
+            "verdict": "DISMISS",
+            "reason_code": "H6_DISMISSED",
+            "adjudication_receipt": {"note": "Resolve page 1 dispute"},
+        },
+        idem_key=idempotency_key("h6-dismiss"),
+    )
+    assert dismiss.status == 200, dismiss.text()
+    for other in held_to_release:
+        arbiter_client.post(
+            f"{API_PREFIX}/leases/{other['lease_id']}/release",
+            json_body={"claim_token": other["claim_token"], "reason": "cleanup"},
+        )
+
+    expected_remaining = set(dispute_ids) - {first_id}
+
+    # 3. Continuing unfiltered pagination from u_cursor MUST yield the remaining 2.
+    seen_unfiltered: list[str] = []
+    cur: str | None = u_cursor
+    while cur is not None:
+        nxt = anon_client.get(
+            f"{API_PREFIX}/disputes",
+            params={"direction_id": dir_id, "limit": 1, "cursor": cur},
+            auth=False,
+        )
+        assert nxt.status == 200, nxt.text()
+        body = nxt.json_dict()
+        seen_unfiltered.extend(str(item["dispute_id"]) for item in body["items"])
+        cur = body["next_cursor"]
+    assert expected_remaining.issubset(set(seen_unfiltered)), (
+        f"Unfiltered pagination skipped disputes after resolving {first_id}: "
+        f"expected {expected_remaining}, got {seen_unfiltered}"
+    )
+
+    # 4. Continuing status=OPEN pagination from o_cursor MUST NOT 400 and MUST yield
+    #    both remaining OPEN disputes!
+    seen_open: list[str] = []
+    cur = o_cursor
+    while cur is not None:
+        nxt = anon_client.get(
+            f"{API_PREFIX}/disputes",
+            params={
+                "direction_id": dir_id,
+                "status": "OPEN",
+                "limit": 1,
+                "cursor": cur,
+            },
+            auth=False,
+        )
+        assert nxt.status == 200, nxt.text()
+        body = nxt.json_dict()
+        seen_open.extend(str(item["dispute_id"]) for item in body["items"])
+        cur = body["next_cursor"]
+    assert set(seen_open) == expected_remaining, (
+        f"Filtered status=OPEN pagination skipped disputes: "
+        f"expected {expected_remaining}, got {seen_open}"
+    )

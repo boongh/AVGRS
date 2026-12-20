@@ -51,6 +51,31 @@ class TestDoiCanonicalization:
     def test_doi_variants(self, raw, expected):
         assert canonicalize_external_ref(raw) == expected
 
+    def test_doi_preserves_balanced_parens_and_normalizes_trailing_slash(self):
+        """M9: Legitimate balanced `)` in DOIs is preserved; trailing `/` normalized."""
+        sici = "doi:10.1002/(SICI)1097-4571(1999)50:1<1::AID-ASI1>3.0.CO;2-N"
+        assert (
+            canonicalize_external_ref(sici)
+            == "doi:10.1002/(sici)1097-4571(1999)50:1<1::aid-asi1>3.0.co;2-n"
+        )
+        # Balanced trailing `)` must NOT be stripped and collapse distinct DOIs.
+        with_paren = canonicalize_external_ref("doi:10.1000/foo(1)")
+        without_paren = canonicalize_external_ref("doi:10.1000/foo(1")
+        assert with_paren == "doi:10.1000/foo(1)"
+        assert with_paren != without_paren
+
+        # Resolver URL with trailing slash matches direct DOI identically.
+        assert canonicalize_external_ref(
+            "https://doi.org/10.1000/abc/"
+        ) == canonicalize_external_ref("doi:10.1000/abc")
+        assert canonicalize_external_ref("doi:10.1000/abc/") == "doi:10.1000/abc"
+
+        # Unbalanced prose punctuation trailing `)` is still safely stripped.
+        assert (
+            canonicalize_external_ref("doi:10.1038/s41586-021-03819-2).")
+            == "doi:10.1038/s41586-021-03819-2"
+        )
+
 
 class TestHttpUrlCanonicalization:
     @pytest.mark.parametrize(

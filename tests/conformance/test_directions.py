@@ -476,3 +476,49 @@ def test_direction_create_idempotency_replay_and_conflict(
         f"{API_PREFIX}/directions", json_body=different_payload, idem_key=key
     )
     assert_error(r3, 409, "IDEMPOTENCY_CONFLICT")
+
+
+@pytest.mark.parametrize(
+    ("field", "float_val"),
+    [
+        ("max_void_depth", 3.0),
+        ("max_voids_per_node", 5.0),
+        ("max_concurrent_leases", 2.0),
+        ("required_evidence_count", 1.0),
+        ("max_structural_parents", 2.0),
+    ],
+)
+def test_h2_float_integer_policy_fields_rejected_at_registration(
+    admin_client: ApiClient,
+    field: str,
+    float_val: float,
+) -> None:
+    """H2: JSON float values like 3.0 for integer policy fields MUST be rejected."""
+    payload = make_direction_payload(title=f"Float {field} Direction")
+    payload[field] = float_val
+    resp = admin_client.post(f"{API_PREFIX}/directions", json_body=payload)
+    assert resp.status == 400, resp.text()
+    assert resp.error_code() in ("SCHEMA_VALIDATION_FAILED", "INVALID_POLICY")
+
+
+@pytest.mark.parametrize(
+    ("field", "float_val"),
+    [
+        ("max_voids_per_node", 4.0),
+        ("max_concurrent_leases", 2.0),
+    ],
+)
+def test_h2_float_integer_fields_rejected_on_config_patch(
+    admin_client: ApiClient,
+    field: str,
+    float_val: float,
+) -> None:
+    """H2: PATCH /config also rejects JSON floats for integer operational knobs."""
+    direction = register_active_direction(admin_client)
+    dir_id = str(direction["direction_id"])
+    resp = admin_client.patch(
+        f"{API_PREFIX}/directions/{dir_id}/config",
+        json_body={field: float_val},
+    )
+    assert resp.status == 400, resp.text()
+    assert resp.error_code() in ("SCHEMA_VALIDATION_FAILED", "INVALID_POLICY")

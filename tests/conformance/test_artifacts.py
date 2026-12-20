@@ -21,9 +21,11 @@ from ._http import (
     MAX_ARTIFACT_BYTES,
     ApiClient,
     HttpResponse,
+    advance_clock,
     advance_node_to_verified,
     assert_error,
     claim_lease_ok,
+    get_clock,
     idempotency_key,
     make_artifact_ref,
     register_active_direction,
@@ -349,3 +351,27 @@ def test_artifact_upload_idempotency_replay_and_conflict(
         idem_key=key,
     )
     assert_error(r3, 409, "IDEMPOTENCY_CONFLICT")
+
+
+def test_m6_artifact_created_at_uses_logical_test_clock(
+    proposer_client: ApiClient,
+    anon_client: ApiClient,
+) -> None:
+    """M6: Artifact `created_at` must come from injected Clock.now(), not wall clock."""
+    t0 = float(get_clock(anon_client)["now"])
+    m1 = upload_blob(
+        proposer_client,
+        f"clock-art-1-{uuid.uuid4().hex}".encode(),
+        media_type="text/plain",
+    )
+    assert abs(float(m1["created_at"]) - t0) < 5.0
+
+    advance_clock(anon_client, 500.0)
+    t1 = float(get_clock(anon_client)["now"])
+    m2 = upload_blob(
+        proposer_client,
+        f"clock-art-2-{uuid.uuid4().hex}".encode(),
+        media_type="text/plain",
+    )
+    assert abs(float(m2["created_at"]) - t1) < 5.0
+    assert float(m2["created_at"]) >= float(m1["created_at"]) + 499.0

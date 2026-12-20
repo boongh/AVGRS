@@ -1986,3 +1986,221 @@ def test_item19_lowering_max_voids_supersedes_open_disputes_and_preserves_histor
         },
     )
     assert_error(post_acc_disp, 409, "VOID_LIMIT_REACHED")
+
+
+# ---------------------------------------------------------------------------
+# 11. Adversarial Review Regressions (H1, A2, M1)
+# ---------------------------------------------------------------------------
+
+
+def test_h1_nested_rollback_redo_preserves_outer_appeal_cooldown(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    reviewer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+    anon_client: ApiClient,
+) -> None:
+    """H1: undo(acc) -> undo(evid) -> redo(evid) must NOT erase acc's cooldown."""
+    direction = register_active_direction(
+        admin_client,
+        appeal_cooldown_sec=600.0,
+        stage_ttls={
+            "proposal_sec": 3600.0,
+            "verified_sec": 3600.0,
+            "evidenced_sec": 3600.0,
+        },
+    )
+    dir_id = str(direction["direction_id"])
+    node = create_accepted_node(
+        dir_id,
+        proposer_client=proposer_client,
+        auditor_client=auditor_client,
+        evidencer_client=evidencer_client,
+        reviewer_client=reviewer_client,
+    )
+    node_id = str(node["node_id"])
+    ev_tx = str(node["active_chain"][2]["tx_id"])
+    acc_tx = str(node["active_chain"][3]["tx_id"])
+
+    # t+0: Undo acceptance -> EVIDENCED, cooldown_until = t+600
+    _open_dispute(disputer_client, node_id, acc_tx, reason_code="H1_UNDO_ACC")
+    _, undo1 = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    assert undo1["effective_stage"] == "EVIDENCED"
+
+    # t+1: Undo evidence -> VERIFIED, cooldown_until = t+601
+    advance_clock(anon_client, 1.0)
+    _open_dispute(disputer_client, node_id, ev_tx, reason_code="H1_UNDO_EV")
+    _, undo2 = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    assert undo2["effective_stage"] == "VERIFIED"
+    undo2_tx = str(undo2["tx_ids"][0])
+
+    # t+2: Redo second undo -> EVIDENCED; outer appeal cooldown MUST still hold!
+    advance_clock(anon_client, 1.0)
+    _open_dispute(disputer_client, node_id, undo2_tx, reason_code="H1_REDO_EV")
+    _, redo2 = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    assert redo2["effective_stage"] == "EVIDENCED"
+
+    # t+3: Claiming ACCEPTANCE_REVIEW MUST remain blocked (204) by outer cooldown.
+    advance_clock(anon_client, 1.0)
+    after_nested = _get_node(proposer_client, node_id)
+    assert after_nested["cooldown_until"] is not None
+    blocked = claim_lease(
+        reviewer_client,
+        "ACCEPTANCE_REVIEW",
+        direction_ids=[dir_id],
+        worker_id="h1-early-reviewer",
+    )
+    assert blocked.status == 204, blocked.text()
+
+    # After the 600s outer cooldown elapses, fresh acceptance succeeds.
+    advance_clock(anon_client, 600.0)
+    _, acc_res = advance_node_to_accepted(dir_id, reviewer_client=reviewer_client)
+    assert acc_res["effective_stage"] == "ACCEPTED"
+
+
+def test_a2_uphold_kill_works_on_accepted_but_rejected_on_redo_target(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    reviewer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+) -> None:
+    """A2: UPHOLD_KILL works targeting ACCEPTED (tainting children), not Redo."""
+    direction = register_active_direction(admin_client, appeal_cooldown_sec=60.0)
+    dir_id = str(direction["direction_id"])
+
+    # 1. Killing an ACCEPTED node directly pops tx_accepted and taints descendants.
+    parent = create_accepted_node(
+        dir_id,
+        proposer_client=proposer_client,
+        auditor_client=auditor_client,
+        evidencer_client=evidencer_client,
+        reviewer_client=reviewer_client,
+    )
+    p_id = str(parent["node_id"])
+    p_acc_tx = str(parent["head_tx_id"])
+    child = submit_proposal(
+        proposer_client,
+        dir_id,
+        lineage_kind="EXPLOIT",
+        parents=[{"parent_node_id": p_id, "parent_tx_id": p_acc_tx}],
+    )
+    c_id = str(child["node_id"])
+
+    _open_dispute(disputer_client, p_id, p_acc_tx, reason_code="A2_FRAUD")
+    _, kill_res = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_KILL")
+    assert kill_res["effective_stage"] == "REJECTED"
+    assert _get_node(proposer_client, c_id)["tainted"] is True
+
+    # 2. On a second ACCEPTED node, undo acceptance, open a Redo dispute on tx_void,
+    #    and verify UPHOLD_KILL on that Redo dispute returns 409 INVALID_TRANSITION.
+    node2 = create_accepted_node(
+        dir_id,
+        proposer_client=proposer_client,
+        auditor_client=auditor_client,
+        evidencer_client=evidencer_client,
+        reviewer_client=reviewer_client,
+    )
+    n2_id = str(node2["node_id"])
+    n2_acc_tx = str(node2["head_tx_id"])
+
+    _open_dispute(disputer_client, n2_id, n2_acc_tx, reason_code="A2_UNDO")
+    _, undo_res = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    undo_tx = str(undo_res["tx_ids"][0])
+
+    _open_dispute(disputer_client, n2_id, undo_tx, reason_code="A2_APPEAL_REDO")
+    d_lease = claim_lease_ok(
+        arbiter_client,
+        "DISPUTE_REVIEW",
+        direction_ids=[dir_id],
+        worker_id="a2-arbiter",
+    )
+    bad_kill = arbiter_client.post(
+        f"{API_PREFIX}/leases/{d_lease['lease_id']}/submit",
+        json_body={
+            "claim_token": d_lease["claim_token"],
+            "verdict": "UPHOLD_KILL",
+            "reason_code": "INVALID_REDO_KILL",
+            "adjudication_receipt": {"note": "Cannot kill via Redo restoring ACCEPTED"},
+        },
+        idem_key=idempotency_key("a2-bad-kill"),
+    )
+    assert_error(bad_kill, 409, "INVALID_TRANSITION")
+
+    # Resolving the same Redo dispute via UPHOLD_ROLLBACK (Redo) succeeds cleanly.
+    ok_redo = arbiter_client.post(
+        f"{API_PREFIX}/leases/{d_lease['lease_id']}/submit",
+        json_body={
+            "claim_token": d_lease["claim_token"],
+            "verdict": "UPHOLD_ROLLBACK",
+            "reason_code": "A2_REDO_OK",
+            "adjudication_receipt": {"note": "Restore ACCEPTED"},
+        },
+        idem_key=idempotency_key("a2-ok-redo"),
+    )
+    assert ok_redo.status == 200, ok_redo.text()
+    assert ok_redo.json_dict()["effective_stage"] == "ACCEPTED"
+
+
+def test_m1_stage_rollback_clears_prior_release_backoff(
+    admin_client: ApiClient,
+    proposer_client: ApiClient,
+    auditor_client: ApiClient,
+    evidencer_client: ApiClient,
+    disputer_client: ApiClient,
+    arbiter_client: ApiClient,
+    anon_client: ApiClient,
+) -> None:
+    """M1: Prior RELEASE retry_after_sec backoff must not survive a stage rollback."""
+    direction = register_active_direction(admin_client, appeal_cooldown_sec=0.0)
+    dir_id = str(direction["direction_id"])
+    node = submit_proposal(proposer_client, dir_id)
+    node_id = str(node["node_id"])
+
+    _, ver_res = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    ver_tx = str(ver_res["tx_ids"][0])
+
+    # Evidencer claims VERIFIED and releases with a long 600s backoff.
+    ev_lease = claim_lease_ok(
+        evidencer_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        worker_id="m1-ev-backoff",
+    )
+    rel = evidencer_client.post(
+        f"{API_PREFIX}/leases/{ev_lease['lease_id']}/release",
+        json_body={
+            "claim_token": ev_lease["claim_token"],
+            "reason": "host_gpu_oom",
+            "retry_after_sec": 600.0,
+        },
+    )
+    assert rel.status == 200, rel.text()
+    assert (
+        claim_lease(evidencer_client, "EVIDENCE_RUN", direction_ids=[dir_id]).status
+        == 204
+    )
+
+    # Roll back VERIFIED -> PROPOSAL and re-verify as a brand-new attempt at t+5s.
+    _open_dispute(disputer_client, node_id, ver_tx, reason_code="M1_UNDO_VER")
+    _, undo_ver = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
+    assert undo_ver["effective_stage"] == "PROPOSAL"
+
+    advance_clock(anon_client, 5.0)
+    _, ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    assert ver2["effective_stage"] == "VERIFIED"
+
+    # Fresh VERIFIED attempt MUST be immediately claimable (old 600s backoff cleared).
+    fresh_claim = claim_lease(
+        evidencer_client,
+        "EVIDENCE_RUN",
+        direction_ids=[dir_id],
+        worker_id="m1-ev-fresh",
+    )
+    assert fresh_claim.status == 200, fresh_claim.text()
+    assert fresh_claim.json_dict()["node_id"] == node_id

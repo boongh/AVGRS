@@ -513,3 +513,42 @@ class TestLeaseWorkerRunForeverAndShutdown:
         # Must wake immediately on stop(), not sleep through poll_interval_sec=10.0
         assert elapsed < 2.0
         assert len(results_holder) == 1
+
+    def test_m2_heartbeat_clamps_below_granted_lease_ttl(
+        self, mock_server: MockAvgrsServer, client: AvgrsClient
+    ):
+        """M2: Heartbeat interval must clamp below granted lease_until - now."""
+        mock_server.set_now(time.time())
+        mock_server.seed_lease_job(
+            SeededLeaseJob(
+                work_kind=WorkKind.EVIDENCE_RUN,
+                direction_id="dir-short-lease",
+                runner_type="avgrs.official/test-v1",
+                node_id="node-short-lease",
+                pinned_tx_id="tx-short-lease",
+                lease_id="lease-short-hb",
+                claim_token="tok-short-hb",
+                granted_ttl_sec=0.30,
+            )
+        )
+        saw_renew = False
+
+        def handler(item: WorkItem, cancel: threading.Event) -> SubmissionPayload:
+            nonlocal saw_renew
+            # Worker is configured with a 60s heartbeat, but server granted 0.30s!
+            # A clamped heartbeat (~0.10-0.15s) MUST fire well within 0.45s.
+            saw_renew = mock_server.wait_for_renew(item.lease_id, count=1, timeout=0.45)
+            return SubmissionPayload(
+                body={"evidence_payload": {"status": "COMPLETED"}},
+                idempotency_key="idem-short-hb",
+            )
+
+        worker = LeaseWorker(
+            client,
+            _worker_config(renew_interval_sec=60.0),
+            handler,
+        )
+        result = worker.run_once()
+        assert result.status is WorkerTickStatus.SUBMITTED
+        assert saw_renew is True
+        assert mock_server.renew_count("lease-short-hb") >= 1

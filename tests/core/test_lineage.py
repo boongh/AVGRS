@@ -409,3 +409,48 @@ class TestInformationalEdges:
         b_redo = make_void(6, "b_6", 120.0, target_tx_id="b_5")
         projs["b1"] = apply_event([*b_log, b_undo], b_redo, pol_b)
         assert is_informational_edge_active(good_edge, projs) is True
+
+    def test_revises_allows_healthy_accepted_and_active_targets_without_tainting(self):
+        """A1: REVISES intentionally allows healthy ACCEPTED and active targets."""
+        policy = make_policy("dir_a")
+        healthy_acc = make_accepted_log("a_acc", direction_id="dir_a", prefix="aa")
+        active_prop = [
+            make_created(
+                node_id="a_prop", direction_id="dir_a", tx_id="ap_1", timestamp=20.0
+            )
+        ]
+        rev_acc = make_accepted_log(
+            "a_rev1", direction_id="dir_a", prefix="r1", t0=50.0
+        )
+        rev_prop = [
+            make_created(
+                node_id="a_rev2", direction_id="dir_a", tx_id="r2_1", timestamp=60.0
+            )
+        ]
+        projs = {
+            "a_acc": project(healthy_acc, policy, 100.0),
+            "a_prop": project(active_prop, policy, 100.0),
+            "a_rev1": project(rev_acc, policy, 100.0),
+            "a_rev2": project(rev_prop, policy, 100.0),
+        }
+
+        edge_acc = InformationalEdge(
+            source_node_id="a_rev1",
+            target_node_id="a_acc",
+            relation=InformationalRelation.REVISES,
+            source_tx_id="r1_1",
+        )
+        edge_prop = InformationalEdge(
+            source_node_id="a_rev2",
+            target_node_id="a_prop",
+            relation=InformationalRelation.REVISES,
+            source_tx_id="r2_1",
+        )
+        validate_informational_edge(edge_acc, projs)
+        validate_informational_edge(edge_prop, projs)
+        assert is_informational_edge_active(edge_acc, projs) is True
+        assert is_informational_edge_active(edge_prop, projs) is True
+        # Target remains healthy ACCEPTED and untainted.
+        assert projs["a_acc"].effective_stage is NodeStage.ACCEPTED
+        assert compute_taint("a_acc", projs).tainted is False
+        assert compute_taint("a_rev1", projs).tainted is False

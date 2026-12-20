@@ -9,8 +9,13 @@ import pytest
 from avgrs.core import (
     CoreError,
     CoreErrorCode,
+    EventKind,
     GateType,
+    NodeCreatedEvent,
+    NodeRejectedEvent,
     NodeStage,
+    StageAdvancedEvent,
+    TxVoidedEvent,
     apply_event,
     apply_events,
     project,
@@ -445,4 +450,165 @@ class TestVoidUndoRedoCooldownAndSealing:
         e1 = make_created()
         with pytest.raises(CoreError) as exc_info:
             apply_events([e1], [], policy)
+        assert exc_info.value.code is CoreErrorCode.INVALID_EVENT_LOG
+
+    def test_nested_rollback_redo_preserves_outer_appeal_cooldown(self):
+        """H1: undo(tx4) -> undo(tx3) -> redo(tx3) must NOT erase tx4's cooldown."""
+        policy = make_policy(
+            proposal_sec=1000.0,
+            verified_sec=1000.0,
+            evidenced_sec=1000.0,
+            appeal_cooldown_sec=600.0,
+        )
+        events = make_accepted_log(t0=10.0)  # tx_1..tx_4, ACCEPTED at t=40
+        undo_acc = make_void(5, "tx_5", 50.0, target_tx_id="tx_4")  # cooldown -> 650
+        undo_ev = make_void(6, "tx_6", 51.0, target_tx_id="tx_3")  # cooldown -> 651
+        redo_ev = make_void(7, "tx_7", 52.0, target_tx_id="tx_6")  # restores EVIDENCED
+
+        nested_log = [*events, undo_acc, undo_ev, redo_ev]
+        p = project(nested_log, policy, now=52.0)
+        assert p.effective_stage is NodeStage.EVIDENCED
+        assert p.cooldown_until is not None
+        assert p.cooldown_until >= 650.0
+
+        # At t=53, committing a fresh ACCEPTED MUST be blocked by tx_4's appeal window.
+        early_acc = make_advance(
+            8,
+            "tx_8",
+            53.0,
+            NodeStage.EVIDENCED,
+            NodeStage.ACCEPTED,
+            GateType.ACCEPTANCE,
+        )
+        with pytest.raises(CoreError) as exc_info:
+            apply_event(nested_log, early_acc, policy)
+        assert exc_info.value.code is CoreErrorCode.APPEAL_COOLDOWN_ACTIVE
+
+        # Once outer appeal cooldown elapses (t >= cooldown_until), forward succeeds.
+        after_cd = make_advance(
+            8,
+            "tx_8",
+            p.cooldown_until,
+            NodeStage.EVIDENCED,
+            NodeStage.ACCEPTED,
+            GateType.ACCEPTANCE,
+        )
+        p_done = apply_event(nested_log, after_cd, policy)
+        assert p_done.effective_stage is NodeStage.ACCEPTED
+
+    def test_fraud_kill_switch_cannot_follow_redo_restoring_terminal(self):
+        """A2: Killing ACCEPTED works via TX_VOIDED(tx_4)+REJECT; Redo+REJECT fails."""
+        policy = make_policy(appeal_cooldown_sec=60.0)
+        events = make_accepted_log(t0=10.0)  # tx_1..tx_4
+
+        # Killing ACCEPTED directly via TX_VOIDED(tx_4) + NODE_REJECTED(DISPUTE) works
+        # and pops tx_4 off active_tx_ids (so descendants become TAINTED).
+        kill_ok = apply_events(
+            events,
+            [
+                make_void(5, "tx_5", 50.0, target_tx_id="tx_4", reason_code="FRAUD"),
+                make_reject(
+                    6,
+                    "tx_6",
+                    50.0,
+                    NodeStage.EVIDENCED,
+                    GateType.DISPUTE,
+                    reason_code="FRAUD",
+                ),
+            ],
+            policy,
+        )
+        assert kill_ok.effective_stage is NodeStage.REJECTED
+        assert "tx_4" not in kill_ok.active_tx_ids
+
+        # Trying to append NODE_REJECTED(DISPUTE) after a Redo that restores ACCEPTED
+        # MUST fail with INVALID_TRANSITION (terminal stages cannot be rejected without
+        # first popping the terminal tx off active_chain).
+        undo_acc = make_void(5, "tx_5", 50.0, target_tx_id="tx_4")
+        redo_acc = make_void(6, "tx_6", 55.0, target_tx_id="tx_5")
+        bad_rej = make_reject(
+            7, "tx_7", 55.0, NodeStage.ACCEPTED, GateType.DISPUTE, reason_code="FRAUD"
+        )
+        with pytest.raises(CoreError) as exc_info:
+            apply_events([*events, undo_acc], [redo_acc, bad_rej], policy)
+        assert exc_info.value.code is CoreErrorCode.INVALID_TRANSITION
+
+    def test_float_precision_ttl_collapse_rejected(self):
+        """M7: Positive TTL collapsing under float addition must not silently expire."""
+        policy = make_policy(proposal_sec=1e-10)
+        e1 = make_created(timestamp=1e16)
+        assert e1.timestamp + policy.stage_ttls.proposal_sec == e1.timestamp
+        with pytest.raises(CoreError) as exc_info:
+            project([e1], policy, now=1e16)
+        assert exc_info.value.code in {
+            CoreErrorCode.INVALID_EVENT_LOG,
+            CoreErrorCode.INVALID_POLICY,
+        }
+
+    def test_contradictory_event_kind_discriminator_rejected(self):
+        """M8: Event dataclass whose `.kind` disagrees with its class is rejected."""
+        policy = make_policy()
+        e1 = make_created(seq=1, tx_id="tx_1", timestamp=10.0)
+
+        bad_created = NodeCreatedEvent(
+            seq=1,
+            tx_id="tx_1",
+            timestamp=10.0,
+            actor_id="a",
+            node_id="n1",
+            direction_id="dir_alpha",
+            lineage_kind=e1.lineage_kind,
+            parents=(),
+            payload_hash="a" * 64,
+            kind=EventKind.TX_VOIDED,
+        )
+        with pytest.raises(CoreError) as exc_info:
+            project([bad_created], policy, now=10.0)
+        assert exc_info.value.code is CoreErrorCode.INVALID_EVENT_LOG
+
+        bad_adv = StageAdvancedEvent(
+            seq=2,
+            tx_id="tx_2",
+            timestamp=20.0,
+            actor_id="a",
+            from_stage=NodeStage.PROPOSAL,
+            to_stage=NodeStage.VERIFIED,
+            gate=GateType.SEMANTIC,
+            gate_receipt_hash="b" * 64,
+            kind=EventKind.TX_VOIDED,
+        )
+        with pytest.raises(CoreError) as exc_info:
+            apply_event([e1], bad_adv, policy)
+        assert exc_info.value.code is CoreErrorCode.INVALID_EVENT_LOG
+
+        bad_rej = NodeRejectedEvent(
+            seq=2,
+            tx_id="tx_2",
+            timestamp=20.0,
+            actor_id="a",
+            from_stage=NodeStage.PROPOSAL,
+            gate=GateType.SEMANTIC,
+            reason_code="FAIL",
+            gate_receipt_hash="c" * 64,
+            kind=EventKind.STAGE_ADVANCED,
+        )
+        with pytest.raises(CoreError) as exc_info:
+            apply_event([e1], bad_rej, policy)
+        assert exc_info.value.code is CoreErrorCode.INVALID_EVENT_LOG
+
+        e2 = make_advance(
+            2, "tx_2", 20.0, NodeStage.PROPOSAL, NodeStage.VERIFIED, GateType.SEMANTIC
+        )
+        bad_void = TxVoidedEvent(
+            seq=3,
+            tx_id="tx_3",
+            timestamp=30.0,
+            actor_id="a",
+            target_tx_id="tx_2",
+            reason_code="VOID",
+            gate_receipt_hash="d" * 64,
+            kind=EventKind.NODE_REJECTED,
+        )
+        with pytest.raises(CoreError) as exc_info:
+            apply_event([e1, e2], bad_void, policy)
         assert exc_info.value.code is CoreErrorCode.INVALID_EVENT_LOG
