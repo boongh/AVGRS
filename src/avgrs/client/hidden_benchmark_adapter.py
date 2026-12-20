@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import tarfile
 import threading
@@ -305,8 +306,35 @@ def _run_container(
         raise RunnerInfraError(f"Container execution failed: {exc}") from exc
 
 
+def _infrastructure_failure(reason: str) -> bool:
+    """Recognize v2 runner errors before publishing any candidate evidence."""
+    # runner.py wraps loader failures as "RuntimeError: Unable to load tier ...".
+    # Match the runner's prefixes, since a generic exception (e.g. missing a
+    # candidate file) or a guardrail abort such as BENCHMARK_OOM is evidence.
+    message = re.sub(r"^[A-Za-z]+Error:\s*", "", reason.strip())
+    return message.startswith(
+        (
+            "BENCHMARK_DATA_ERROR",
+            "BENCHMARK_ENVIRONMENT_ERROR",
+            "BENCHMARK_INFRA_ERROR",
+            "Benchmark dataset directory does not exist",
+            "Real benchmark mode requires --data-dir",
+            "--synthetic cannot be combined with --data-dir",
+            "Found no NVIDIA driver",
+            "No CUDA GPUs are available",
+            "Torch not compiled with CUDA enabled",
+            "CUDA driver initialization failed",
+        )
+    ) or bool(re.match(r"Unable to load tier [0-9]+ data\b", message))
+
+
 def _validate_telemetry(
-    result: ContainerExecutionResult, mode: str, root: Path, entry: str, max_tier: int
+    result: ContainerExecutionResult,
+    mode: str,
+    root: Path,
+    entry: str,
+    max_tier: int,
+    node_id: str,
 ) -> dict:
     if (
         result.timed_out
@@ -326,7 +354,8 @@ def _validate_telemetry(
     tiers = data.get("tiers")
     reached = data.get("tier_reached")
     if (
-        data.get("benchmark_mode") != mode
+        data.get("experiment_id") != node_id
+        or data.get("benchmark_mode") != mode
         or status not in ("COMPLETED", "FAILED", "ABORTED")
         or not isinstance(tiers, dict)
         or type(reached) is not int
@@ -335,6 +364,9 @@ def _validate_telemetry(
         or (status == "COMPLETED" and (not reached or result.returncode != 0))
     ):
         raise RunnerInfraError("Invalid telemetry provenance")
+    reason = data.get("abort_reason")
+    if isinstance(reason, str) and _infrastructure_failure(reason):
+        raise RunnerInfraError(reason)
     for i, source in enumerate(("mnist", "cifar10", "cifar100")[:reached], 1):
         tier = tiers[f"tier{i}"]
         if not isinstance(tier, dict) or tier.get("data_source") != (
@@ -558,7 +590,7 @@ class HiddenBenchmarkEvidenceClient:
            transitive ancestor-taint invalidation) without resurrecting the
            invalidated lease.
         3. Raise `RunnerInfraError` on Docker/host infra failure (`RELEASE`).
-        4. Validate telemetry provenance (`benchmark_mode`, `tiers`,
+        4. Validate telemetry provenance (`experiment_id`, `benchmark_mode`, `tiers`,
            `tier_reached`), upload `telemetry_json` via `client.upload_artifact`,
            and either raise `CandidateExecutionFailure` on candidate failure or
            return a `SubmissionPayload` for `EvidenceRunSubmission`.
@@ -589,7 +621,7 @@ class HiddenBenchmarkEvidenceClient:
             if cancel_event.is_set():
                 raise RunnerInfraError("Cancelled after execution")
             evidence = _validate_telemetry(
-                result, mode, root, payload["source_entry"], tier
+                result, mode, root, payload["source_entry"], tier, work_item.node_id
             )
         metadata = self.client.upload_artifact(
             result.telemetry_bytes, media_type="application/json"
