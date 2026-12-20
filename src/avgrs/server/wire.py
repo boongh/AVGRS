@@ -1,0 +1,331 @@
+"""Adapters between the frozen JSON protocol and service-layer records."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, is_dataclass
+from functools import cache
+from typing import TYPE_CHECKING
+
+from avgrs.core.types import (
+    ArtifactRef,
+    InformationalEdge,
+    InformationalRelation,
+    LineageKind,
+    MetricOrder,
+    NodeStage,
+    PinnedParent,
+    StageTTLs,
+)
+from avgrs.protocol.errors import ApiErrorCode
+from avgrs.protocol.schemas import (
+    COMPONENT_SCHEMAS,
+    IMMUTABLE_DIRECTION_FIELDS,
+    DirectionStatus,
+    DisputeStatus,
+    EndpointSchemaSpec,
+    LineageDirection,
+    WorkKind,
+)
+from avgrs.service import (
+    Actor,
+    AvgrsService,
+    ClaimLeaseResult,
+    CursorPage,
+    DirectionRecord,
+    NodeView,
+    OperationalConfigPatch,
+    ServiceError,
+)
+
+if TYPE_CHECKING:
+    from jsonschema import Draft202012Validator
+
+
+def invalid(message: str) -> ServiceError:
+    """Construct an API input error without leaking raw caller secrets."""
+    return ServiceError(code=ApiErrorCode.SCHEMA_VALIDATION_FAILED, message=message)
+
+
+@cache
+def _validator(name: str) -> Draft202012Validator:
+    from jsonschema import Draft202012Validator
+
+    return Draft202012Validator(
+        {
+            "components": {"schemas": dict(COMPONENT_SCHEMAS)},
+            "$ref": "#/components/schemas/" + name,
+        }
+    )
+
+
+def _query(spec: EndpointSchemaSpec, raw: dict) -> dict:
+    from jsonschema import Draft202012Validator
+
+    enums = {
+        "order": MetricOrder,
+        "stage": NodeStage,
+        "relation": InformationalRelation,
+        "direction": LineageDirection,
+        "status": DirectionStatus if spec.tag == "Directions" else DisputeStatus,
+    }
+    result = {}
+    for param in spec.query_params:
+        key = param.name
+        if key not in raw:
+            if param.required:
+                raise invalid(f"Missing {key}")
+            continue
+        value = raw[key]
+        if isinstance(value, str):
+            if param.schema["type"] == "boolean":
+                value = {"true": True, "false": False}.get(value.lower())
+            elif param.schema["type"] == "integer":
+                try:
+                    value = int(value)
+                except ValueError as error:
+                    raise invalid(f"Invalid {key}") from error
+        if not Draft202012Validator(param.schema).is_valid(value):
+            raise invalid(f"Invalid {key}")
+        result[key] = enums[key](value) if key in enums else value
+    return result
+
+
+def _node(view: NodeView, *, detail: bool) -> dict:
+    p = view.projected
+    node = dict(
+        node_id=p.node_id,
+        direction_id=p.direction_id,
+        lineage_kind=p.lineage_kind,
+        parents=[asdict(parent) for parent in p.parents],
+        payload_hash=view.payload_hash,
+        base_stage=p.base_stage,
+        effective_stage=p.effective_stage,
+        head_tx_id=p.head_tx_id,
+        tainted=view.taint.tainted,
+        disputes=asdict(view.disputes),
+        active_lease_count=view.active_lease_count,
+        max_concurrent_leases=view.max_concurrent_leases,
+        stage_deadline=p.stage_deadline,
+        cooldown_until=p.cooldown_until,
+        metrics=view.metrics,
+        created_by=view.created_by,
+        created_at=view.created_at,
+    )
+    if detail:
+        node.update(
+            payload=view.payload,
+            input_artifacts=[asdict(ref) for ref in view.input_artifacts],
+            output_artifacts=[asdict(ref) for ref in view.output_artifacts],
+            evidence_attestations=[
+                dict(
+                    attestation_id=a.attestation_id,
+                    actor_id=a.actor_id,
+                    evidence_payload=a.payload["evidence_payload"],
+                    output_artifacts=[asdict(ref) for ref in a.artifact_refs],
+                    receipt=a.receipt,
+                    submitted_at=a.submitted_at,
+                    attempt_epoch=a.attempt_epoch,
+                )
+                for a in view.evidence_attestations
+            ],
+            active_chain=[asdict(event) for event in p.active_chain],
+            redo_stack=dict(
+                depth=len(p.redo_stack),
+                void_depth=p.void_depth,
+                total_voids=p.total_voids,
+                last_void_tx_id=p.last_void_tx_id,
+                voided_tx_ids=[event.tx_id for event in p.redo_stack],
+            ),
+            taint_report=dict(
+                tainted=view.taint.tainted,
+                broken_pins=[
+                    dict(node_id=n, **asdict(pin)) for n, pin in view.taint.broken_pins
+                ],
+            ),
+            informational_edges=[asdict(e) for e in view.informational_edges],
+            external_refs=view.external_refs,
+        )
+    return node
+
+
+def _record(result: object, *, detail: bool = True) -> object:
+    if isinstance(result, NodeView):
+        return _node(result, detail=detail)
+    if isinstance(result, DirectionRecord):
+        data = asdict(result)
+        data.update(data.pop("config"))
+        aggregations = data.pop("indexed_metric_aggregations")
+        data["indexed_metrics"] = {
+            m.name: dict(
+                pointer=m.pointer,
+                order=m.order,
+                aggregation=aggregations.get(m.name, "median"),
+            )
+            for m in result.indexed_metrics
+        }
+        return data
+    if isinstance(result, CursorPage):
+        return dict(
+            items=[_record(item, detail=False) for item in result.items],
+            next_cursor=result.next_cursor,
+        )
+    if isinstance(result, ClaimLeaseResult):
+        lease = result.lease
+        node = _node(result.node, detail=True)
+        artifacts = node["input_artifacts"] + node["output_artifacts"]
+        if result.dispute:
+            artifacts.extend(asdict(ref) for ref in result.dispute.evidence_artifacts)
+        return dict(
+            lease_id=lease.lease_id,
+            claim_token=lease.claim_token,
+            work_kind=lease.work_kind,
+            direction_id=lease.direction_id,
+            node_id=lease.node_id,
+            dispute_id=lease.dispute_id,
+            pinned_tx_id=lease.pinned_tx_id,
+            lease_until=lease.lease_until,
+            node=node,
+            artifacts=artifacts,
+            disputes=node["disputes"],
+            dispute=_record(result.dispute),
+        )
+    return asdict(result) if is_dataclass(result) else result
+
+
+# The protocol uses descriptive operation IDs, distinct from service method names.
+_METHODS = {
+    "createDirection": "create_direction",
+    "listDirections": "list_directions",
+    "getDirection": "get_direction",
+    "approveDirection": "approve_direction",
+    "denyDirection": "deny_direction",
+    "archiveDirection": "archive_direction",
+    "updateDirectionConfig": "patch_direction_config",
+    "createNode": "create_node",
+    "listDirectionNodes": "list_nodes",
+    "getDirectionFrontier": "get_frontier",
+    "getDirectionGraph": "get_direction_graph",
+    "getNode": "get_node",
+    "getNodeEvents": "get_node_events",
+    "getNodeLineage": "get_node_lineage",
+    "querySubgraph": "extract_subgraph",
+    "listEdges": "list_edges",
+    "lookupExternalRef": "find_external_refs",
+    "claimLease": "claim_lease",
+    "renewLease": "renew_lease",
+    "submitLease": "submit_lease",
+    "releaseLease": "release_lease",
+    "openDispute": "open_dispute",
+    "listDisputes": "list_disputes",
+    "getDispute": "get_dispute",
+}
+
+
+def _edges(values: list[dict]) -> tuple[InformationalEdge, ...]:
+    # Source IDs are allocated by the transaction that commits these edges.
+    return tuple(
+        InformationalEdge(
+            source_node_id="",
+            source_tx_id="",
+            target_node_id=v["target_node_id"],
+            target_tx_id=v.get("target_tx_id"),
+            relation=InformationalRelation(v["relation"]),
+        )
+        for v in values
+    )
+
+
+def dispatch(
+    service: AvgrsService,
+    spec: EndpointSchemaSpec,
+    actor: Actor,
+    path: dict,
+    query: dict,
+    body: dict,
+    key: str | None,
+) -> object:
+    """Validate the same transport input and call the same facade for REST and MCP."""
+    op = spec.operation_id
+    if spec.idempotency_required and not (key and key.strip()):
+        raise invalid("Idempotency-Key is required")
+    if op == "updateDirectionConfig" and IMMUTABLE_DIRECTION_FIELDS.intersection(body):
+        raise ServiceError(
+            code=ApiErrorCode.IMMUTABLE_FIELD, message="Immutable Direction field"
+        )
+    if spec.request_schema:
+        error = next(_validator(spec.request_schema).iter_errors(body), None)
+        if error:
+            location = ".".join(map(str, error.absolute_path)) or spec.request_schema
+            raise invalid(f"Invalid {location} ({error.validator})")
+    if op == "getHealth":
+        return _record(service.health())
+    if op == "getTestClock":
+        return _record(service.get_test_clock())
+    if op == "advanceTestClock":
+        return _record(
+            service.advance_test_clock(
+                body["seconds"],
+                actor=actor if actor.is_authenticated else None,
+                idempotency_key=key,
+            )
+        )
+
+    kwargs = {**path, **_query(spec, query)}
+    if spec.supports_idempotency or op in {
+        "renewLease",
+        "releaseLease",
+        "querySubgraph",
+    }:
+        kwargs["idempotency_key"] = key
+    if op == "createDirection":
+        kwargs["payload"] = body
+    elif op == "updateDirectionConfig":
+        patch = body.copy()
+        if "stage_ttls" in patch:
+            patch["stage_ttls"] = StageTTLs(**patch["stage_ttls"])
+        kwargs["patch"] = OperationalConfigPatch(**patch)
+    elif op == "createNode":
+        kwargs.update(
+            lineage_kind=LineageKind(body["lineage_kind"]),
+            parents=tuple(PinnedParent(**p) for p in body["parents"]),
+            payload=body["payload"],
+            input_artifacts=tuple(
+                ArtifactRef(**r) for r in body.get("input_artifacts", [])
+            ),
+            informational_edges=_edges(body.get("informational_edges", [])),
+            external_refs=tuple(body.get("external_refs", [])),
+        )
+    elif op == "claimLease":
+        kwargs.update(body)
+        kwargs["work_kind"] = WorkKind(body["work_kind"])
+    elif op == "submitLease":
+        payload = body.copy()
+        kwargs.update(
+            claim_token=payload.pop("claim_token"),
+            artifact_refs=tuple(
+                ArtifactRef(**r) for r in payload.pop("output_artifacts", [])
+            ),
+            informational_edges=_edges(payload.pop("informational_edges", [])),
+            payload=payload,
+        )
+    elif op == "openDispute":
+        kwargs.update(body)
+        kwargs["evidence_artifacts"] = tuple(
+            ArtifactRef(**r) for r in body.get("evidence_artifacts", [])
+        )
+    else:
+        kwargs.update(body)
+    result = getattr(service, _METHODS[op])(actor, **kwargs)
+    if op == "getNodeEvents":
+        return dict(
+            node_id=result[0].node_id,
+            direction_id=result[0].direction_id,
+            events=[asdict(e) for e in result],
+        )
+    if op == "renewLease":
+        return dict(
+            lease_id=result.lease_id,
+            lease_until=result.lease_until,
+            pinned_tx_id=result.pinned_tx_id,
+        )
+    return _record(result)
