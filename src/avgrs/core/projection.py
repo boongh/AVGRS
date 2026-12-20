@@ -1,14 +1,45 @@
 """Pure stack-based event projection for AVGRS node lifecycles.
 
-M1-I implementation target. Must remain 100% pure (no I/O, no wall-clock reads,
-no mutation of input sequences).
+All replay state belongs to a single call. Event timestamps drive transitions,
+and only the final expiry check uses the caller's observation time.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import isfinite
 
-from .types import DirectionPolicy, NodeEvent, ProjectedNode
+from .errors import CoreError, CoreErrorCode
+from .types import (
+    ACTIVE_STAGES,
+    DirectionPolicy,
+    GateType,
+    NodeCreatedEvent,
+    NodeEvent,
+    NodeRejectedEvent,
+    NodeStage,
+    ProjectedNode,
+    StageAdvancedEvent,
+    TxVoidedEvent,
+)
+
+_ADVANCES = {
+    (NodeStage.PROPOSAL, NodeStage.VERIFIED, GateType.SEMANTIC),
+    (NodeStage.VERIFIED, NodeStage.EVIDENCED, GateType.EVIDENCE),
+    (NodeStage.EVIDENCED, NodeStage.ACCEPTED, GateType.ACCEPTANCE),
+}
+_REJECTIONS = {
+    (NodeStage.PROPOSAL, GateType.SEMANTIC),
+    (NodeStage.EVIDENCED, GateType.ACCEPTANCE),
+    *((stage, GateType.DISPUTE) for stage in ACTIVE_STAGES),
+}
+
+
+def _finite(value: float) -> bool:
+    try:
+        return not isinstance(value, bool) and isfinite(value)
+    except (OverflowError, TypeError):
+        return False
 
 
 def validate_policy(policy: DirectionPolicy) -> None:
@@ -23,7 +54,150 @@ def validate_policy(policy: DirectionPolicy) -> None:
     - `max_voids_per_node >= 0` (and integer, not bool).
     - `max_structural_parents >= 2` (and integer, not bool).
     """
-    raise NotImplementedError("M1-I: implement validate_policy")
+    if not policy.direction_id.strip():
+        raise CoreError(CoreErrorCode.INVALID_POLICY, "Direction ID is empty")
+    for stage in ACTIVE_STAGES:
+        ttl = policy.stage_ttls.for_stage(stage)
+        if not _finite(ttl) or ttl <= 0:
+            raise CoreError(CoreErrorCode.INVALID_POLICY, "Invalid stage TTL")
+    cooldown = policy.appeal_cooldown_sec
+    if not _finite(cooldown) or cooldown < 0:
+        raise CoreError(CoreErrorCode.INVALID_POLICY, "Invalid appeal cooldown")
+    for name, value, minimum in (
+        ("max_void_depth", policy.max_void_depth, 1),
+        ("max_voids_per_node", policy.max_voids_per_node, 0),
+        ("max_structural_parents", policy.max_structural_parents, 2),
+    ):
+        if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+            raise CoreError(CoreErrorCode.INVALID_POLICY, f"Invalid {name}")
+
+
+def _validate_log(
+    events: Sequence[NodeEvent], policy: DirectionPolicy, now: float
+) -> NodeCreatedEvent:
+    invalid = CoreErrorCode.INVALID_EVENT_LOG
+    if not events or not isinstance(events[0], NodeCreatedEvent):
+        raise CoreError(invalid, "Expected a node creation at sequence 1")
+    created = events[0]
+    if created.direction_id != policy.direction_id:
+        raise CoreError(invalid, "Node direction differs from policy")
+
+    seen: set[str] = set()
+    previous = created.timestamp
+    for seq, event in enumerate(events, start=1):
+        if isinstance(event, NodeCreatedEvent) and seq != 1:
+            raise CoreError(invalid, "Duplicate node creation")
+        if type(event.seq) is not int or event.seq != seq:
+            raise CoreError(invalid, f"Expected sequence {seq}")
+        if not event.tx_id.strip() or event.tx_id in seen:
+            raise CoreError(invalid, "Empty or duplicate transaction ID")
+        seen.add(event.tx_id)
+        if not _finite(event.timestamp) or event.timestamp < previous:
+            raise CoreError(invalid, f"Invalid timestamp at sequence {seq}")
+        previous = event.timestamp
+
+        if isinstance(event, TxVoidedEvent):
+            cd = event.cooldown_sec
+            if cd is not None and (not _finite(cd) or cd < 0):
+                raise CoreError(invalid, "Invalid cooldown snapshot")
+            ttl = event.restored_stage_ttl_sec
+        elif isinstance(event, NodeRejectedEvent):
+            continue
+        else:
+            ttl = event.stage_ttl_sec
+        if ttl is not None and (not _finite(ttl) or ttl <= 0):
+            raise CoreError(invalid, "Invalid TTL snapshot")
+    if not _finite(now) or now < previous:
+        raise CoreError(invalid, "Invalid observation time")
+    return created
+
+
+type _Transition = StageAdvancedEvent | NodeRejectedEvent
+
+
+class _History:
+    """Local replay state. Only the most recently suspended suffix can return."""
+
+    def __init__(self, created: NodeCreatedEvent, policy: DirectionPolicy) -> None:
+        self.policy = policy
+        self.active: tuple[NodeCreatedEvent | _Transition, ...] = (created,)
+        self.redo: tuple[NodeCreatedEvent | _Transition, ...] = ()
+        self.last_void: str | None = None
+        self.last_redo: tuple[str, str] | None = None  # redo ID and restored root
+        self.depths: dict[str, int] = {}
+        self.depth = 0
+        self.total = 0
+        self.cooldown: float | None = None
+
+    @property
+    def stage(self) -> NodeStage:
+        head = self.active[-1]
+        if isinstance(head, NodeCreatedEvent):
+            return NodeStage.PROPOSAL
+        if isinstance(head, NodeRejectedEvent):
+            return NodeStage.REJECTED
+        return head.to_stage
+
+    def forward(self, event: _Transition) -> None:
+        if isinstance(event, StageAdvancedEvent):
+            valid = (event.from_stage, event.to_stage, event.gate) in _ADVANCES
+        else:
+            valid = (event.from_stage, event.gate) in _REJECTIONS
+        if not valid or event.from_stage != self.stage:
+            raise CoreError(CoreErrorCode.INVALID_TRANSITION, "Invalid gate or stage")
+        if (
+            self.cooldown is not None
+            and event.timestamp < self.cooldown
+            and event.gate != GateType.DISPUTE
+        ):
+            raise CoreError(CoreErrorCode.APPEAL_COOLDOWN_ACTIVE, "Appeal pending")
+
+        self.active += (event,)
+        self.redo = ()
+        self.last_void = self.last_redo = None
+        self.depth = 0
+        self.cooldown = None
+
+    def overturn(self, event: TxVoidedEvent) -> None:
+        target = event.target_tx_id
+        if target == self.active[0].tx_id:
+            raise CoreError(CoreErrorCode.INVALID_TRANSITION, "Creation is permanent")
+        if self.total >= self.policy.max_voids_per_node:
+            raise CoreError(CoreErrorCode.VOID_LIMIT_REACHED, "Node void cap reached")
+
+        if self.redo and target == self.last_void:
+            root = self.redo[0].tx_id
+            self._increment_depth(root)
+            self.depths[event.tx_id] = self.depth
+            self.active += self.redo
+            self.redo = ()
+            self.last_void = None
+            self.last_redo = (event.tx_id, root)
+            self.cooldown = None
+        else:
+            if self.last_redo and target == self.last_redo[0]:
+                target = self.last_redo[1]
+            index = next(
+                (i for i, tx in enumerate(self.active) if tx.tx_id == target), None
+            )
+            if index is None:
+                raise CoreError(CoreErrorCode.INVALID_TRANSITION, "Inactive target")
+            self._increment_depth(target)
+            self.active, self.redo = self.active[:index], self.active[index:]
+            self.last_void = event.tx_id
+            self.last_redo = None
+            cd = event.cooldown_sec
+            if cd is None:
+                cd = self.policy.appeal_cooldown_sec
+            self.cooldown = event.timestamp + cd if cd > 0 else None
+        self.total += 1
+
+    def _increment_depth(self, root: str) -> None:
+        prior = self.depths.get(root, 0)
+        if prior >= self.policy.max_void_depth:
+            raise CoreError(CoreErrorCode.VOID_LIMIT_REACHED, "Appeal depth reached")
+        self.depth = prior + 1
+        self.depths[root] = self.depth
 
 
 def project(
@@ -135,7 +309,51 @@ def project(
        - **Case C — Anything else** (unknown `tx_id`, sealed/historical voided `tx_id`,
          non-top redo `tx_id`): raise `CoreError(INVALID_TRANSITION)`.
     """
-    raise NotImplementedError("M1-I: implement project")
+    validate_policy(policy)
+    created = _validate_log(events, policy, now)
+    history = _History(created, policy)
+    deadline: float | None = None
+    for event in events:
+        if deadline is not None and event.timestamp >= deadline:
+            raise CoreError(CoreErrorCode.STAGE_EXPIRED, "Stage already expired")
+        if isinstance(event, TxVoidedEvent):
+            history.overturn(event)
+            ttl = event.restored_stage_ttl_sec
+        elif isinstance(event, NodeCreatedEvent):
+            ttl = event.stage_ttl_sec
+        else:
+            history.forward(event)
+            ttl = event.stage_ttl_sec if isinstance(event, StageAdvancedEvent) else None
+
+        # A rollback grants a full fresh TTL once the appeal window closes.
+        if history.stage in ACTIVE_STAGES:
+            if ttl is None:
+                ttl = policy.stage_ttls.for_stage(history.stage)
+            start = history.cooldown
+            deadline = (start if start is not None else event.timestamp) + ttl
+            if not _finite(deadline):
+                raise CoreError(CoreErrorCode.INVALID_EVENT_LOG, "Deadline overflow")
+        else:
+            deadline = None
+
+    expired = deadline is not None and now >= deadline
+    return ProjectedNode(
+        node_id=created.node_id,
+        direction_id=created.direction_id,
+        lineage_kind=created.lineage_kind,
+        parents=created.parents,
+        base_stage=history.stage,
+        effective_stage=NodeStage.EXPIRED if expired else history.stage,
+        active_chain=history.active,
+        active_tx_ids=frozenset(e.tx_id for e in history.active),
+        head_tx_id=history.active[-1].tx_id,
+        redo_stack=history.redo,
+        last_void_tx_id=history.last_void,
+        void_depth=history.depth,
+        total_voids=history.total,
+        cooldown_until=history.cooldown,
+        stage_deadline=deadline,
+    )
 
 
 def apply_event(
@@ -144,7 +362,7 @@ def apply_event(
     policy: DirectionPolicy,
 ) -> ProjectedNode:
     """Validate and project `[*events, candidate]` at `now=candidate.timestamp`."""
-    raise NotImplementedError("M1-I: implement apply_event")
+    return project([*events, candidate], policy, now=candidate.timestamp)
 
 
 def apply_events(
@@ -157,4 +375,6 @@ def apply_events(
     Used e.g. for atomic Fraud Kill-Switch (`[TxVoidedEvent, NodeRejectedEvent]`).
     Raises `CoreError(INVALID_EVENT_LOG)` if `candidates` is empty.
     """
-    raise NotImplementedError("M1-I: implement apply_events")
+    if not candidates:
+        raise CoreError(CoreErrorCode.INVALID_EVENT_LOG, "Expected candidate events")
+    return project([*events, *candidates], policy, now=candidates[-1].timestamp)
