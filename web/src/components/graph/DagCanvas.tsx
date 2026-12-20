@@ -313,7 +313,7 @@ export function DagCanvas({
                 height="20"
                 patternUnits="userSpaceOnUse"
               >
-                <circle cx="1.5" cy="1.5" r="0.9" fill="rgba(19, 24, 32, 0.12)" />
+                <circle cx="1.5" cy="1.5" r="0.9" fill="var(--dot-grid)" />
               </pattern>
               <marker
                 id="arrow-structural"

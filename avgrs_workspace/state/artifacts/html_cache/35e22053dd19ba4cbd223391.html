@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Generalized Additive Bayesian Network Classifiers | IJCAI</title>
+<meta name='robots' content='max-image-preview:large' />
+<meta name="citation_title" content="Generalized Additive Bayesian Network Classifiers">
+<meta name="citation_author" content="Li, Jianguo">
+<meta name="citation_author" content="Zhang, Changshui">
+<meta name="citation_author_institution" content="‡ Department of Automation , Tsinghua University , China">
+<meta name="citation_author" content="Wang, Tao">
+<meta name="citation_author_institution" content="† Intel China Research Center , Beijing , China">
+<meta name="citation_author" content="Zhang, Yimin">
+<meta name="citation_author_institution" content="† Intel China Research Center , Beijing , China">
+<meta name="citation_publication_date" content="2007">
+<meta name="citation_conference_title" content="Proceedings of the Twentieth International Joint Conference on Artificial Intelligence">
+<meta name="citation_publisher" content="International Joint Conferences on Artificial Intelligence">
+<meta name="citation_firstpage" content="913">
+<meta name="citation_lastpage" content="917">
+<meta name="citation_pdf_url" content="https://ijcai.org/proceedings/2007/0147.pdf">
+<meta name="citation_abstract_html_url" content="https://ijcai.org/proceedings/2007/147">
+<link rel="canonical" href="https://ijcai.org/proceedings/2007/147">
+<link rel="alternate" type="text/markdown" href="https://ijcai.org/proceedings/2007/147.md">
+<link rel="alternate" type="application/json" href="https://ijcai.org/proceedings/2007/147.json">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ScholarlyArticle","headline":"Generalized Additive Bayesian Network Classifiers","name":"Generalized Additive Bayesian Network Classifiers","abstract":"Bayesian network classifiers (BNC) have received considerable attention in machine learning field. Some special structure BNCs have been proposed and demonstrate promise performance. However, recent works show that structure learning in BNs may lead to a non-negligible posterior problem, i.e, there might be many structures have similar posterior scores. In this paper, we propose a generalized additive Bayesian network classifiers, which transfers the structure learning problem to a generalized additive models (GAM) learning problem. We first generate a series of very simple BNs, and put them in the framework of GAM, then adopt a gradient-based algorithm to learn the combining parameters, and thus construct a more powerful classifier. On a large suite of benchmark data sets, the proposed approach outperforms many traditional BNCs, such as naive Bayes, TAN, etc, and achieves comparable or better performance in comparison to boosted Bayesian network classifiers.","author":[{"@type":"Person","name":"Jianguo Li","url":"https://ijcai.org/authors/jianguo-li/"},{"@type":"Person","name":"Changshui Zhang","url":"https://ijcai.org/authors/changshui-zhang/","affiliation":{"@type":"Organization","name":"‡ Department of Automation , Tsinghua University , China"}},{"@type":"Person","name":"Tao Wang","url":"https://ijcai.org/authors/tao-wang/","affiliation":{"@type":"Organization","name":"† Intel China Research Center , Beijing , China"}},{"@type":"Person","name":"Yimin Zhang","url":"https://ijcai.org/authors/yimin-zhang/","affiliation":{"@type":"Organization","name":"† Intel China Research Center , Beijing , China"}}],"datePublished":"2007","isPartOf":{"@type":"Book","name":"Proceedings of the Twentieth International Joint Conference on Artificial Intelligence","isbn":"","url":"https://ijcai.org/proceedings/2007/"},"publisher":{"@type":"Organization","name":"International Joint Conferences on Artificial Intelligence"},"url":"https://ijcai.org/proceedings/2007/147","keywords":"","pageStart":913,"pageEnd":917,"encoding":{"@type":"MediaObject","encodingFormat":"application/pdf","contentUrl":"https://ijcai.org/proceedings/2007/0147.pdf"}}</script>
+<style id="wp-img-auto-sizes-contain-inline-css">
+img:is([sizes=auto i],[sizes^="auto," i]){contain-intrinsic-size:3000px 1500px}
+/*# sourceURL=wp-img-auto-sizes-contain-inline-css */
+</style>
+<style id="wp-emoji-styles-inline-css">
+
+	img.wp-smiley, img.emoji {
+		display: inline !important;
+		border: none !important;
+		box-shadow: none !important;
+		height: 1em !important;
+		width: 1em !important;
+		margin: 0 0.07em !important;
+		vertical-align: -0.1em !important;
+		background: none !important;
+		padding: 0 !important;
+	}
+/*# sourceURL=wp-emoji-styles-inline-css */
+</style>
+<style id="wp-block-library-inline-css">
+:root{--wp-block-synced-color:#7a00df;--wp-block-synced-color--rgb:122,0,223;--wp-bound-block-color:var(--wp-block-synced-color);--wp-editor-canvas-background:#ddd;--wp-admin-theme-color:#3858e9;--wp-admin-theme-color--rgb:56,88,233;--wp-admin-theme-color-darker-10:#2145e6;--wp-admin-theme-color-darker-10--rgb:33.0384615385,68.7307692308,230.4615384615;--wp-admin-theme-color-darker-20:#183ad6;--wp-admin-theme-color-darker-20--rgb:23.6923076923,58.1538461538,214.3076923077;--wp-admin-border-width-focus:2px}@media (min-resolution:192dpi){:root{--wp-admin-border-width-focus:1.5px}}body.admin-color-fresh{--wp-admin-theme-color:#007cba;--wp-admin-theme-color--rgb:0,124,186;--wp-admin-theme-color-darker-10:#006ba1;--wp-admin-theme-color-darker-10--rgb:0,107,160.5;--wp-admin-theme-color-darker-20:#005a87;--wp-admin-theme-color-darker-20--rgb:0,90,135;--wp-admin-border-width-focus:2px}@media (min-resolution:192dpi){body.admin-color-fresh{--wp-admin-border-width-focus:1.5px}}.wp-element-button{cursor:pointer}:root .has-very-light-gray-background-color{background-color:#eee}:root .has-very-dark-gray-background-color{background-color:#313131}:root .has-very-light-gray-color{color:#eee}:root .has-very-dark-gray-color{color:#313131}:root .has-vivid-green-cyan-to-vivid-cyan-blue-gradient-background{background:linear-gradient(135deg,#00d084,#0693e3)}:root .has-purple-crush-gradient-background{background:linear-gradient(135deg,#34e2e4,#4721fb 50%,#ab1dfe)}:root .has-hazy-dawn-gradient-background{background:linear-gradient(135deg,#faaca8,#dad0ec)}:root .has-subdued-olive-gradient-background{background:linear-gradient(135deg,#fafae1,#67a671)}:root .has-atomic-cream-gradient-background{background:linear-gradient(135deg,#fdd79a,#004a59)}:root .has-nightshade-gradient-background{background:linear-gradient(135deg,#330968,#31cdcf)}:root .has-midnight-gradient-background{background:linear-gradient(135deg,#020381,#2874fc)}:root{--wp--preset--font-size--normal:16px;--wp--preset--font-size--huge:42px}.has-regular-font-size{font-size:1em}.has-larger-font-size{font-size:2.625em}.has-normal-font-size{font-size:var(--wp--preset--font-size--normal)}.has-huge-font-size{font-size:var(--wp--preset--font-size--huge)}:root .has-text-align-center{text-align:center}:root .has-text-align-left{text-align:left}:root .has-text-align-right{text-align:right}:root .has-inline-color,:root .has-link-color a,:root .has-text-color{-webkit-text-fill-color:currentColor}.has-fit-text{white-space:nowrap!important}#end-resizable-editor-section{display:none}.aligncenter{clear:both}.items-justified-left{justify-content:flex-start}.items-justified-center{justify-content:center}.items-justified-right{justify-content:flex-end}.items-justified-space-between{justify-content:space-between}.screen-reader-text{border:0;clip-path:inset(50%);height:1px;margin:-1px;overflow:hidden;overflow-wrap:normal!important;padding:0;position:absolute;width:1px;word-break:normal!important}.screen-reader-text:focus{background-color:#ddd;clip-path:none;color:#444;display:block;font-size:1em;height:auto;left:5px;line-height:normal;padding:15px 23px 14px;text-decoration:none;top:5px;width:auto;z-index:100000}html :where(.has-border-color){border-style:solid}html :where([style^=border-color],[style*=";border-color"],[style*="; border-color"]){border-style:solid}html :where([style^=border-top-color],[style*=";border-top-color"],[style*="; border-top-color"]){border-top-style:solid}html :where([style^=border-right-color],[style*=";border-right-color"],[style*="; border-right-color"]){border-right-style:solid}html :where([style^=border-bottom-color],[style*=";border-bottom-color"],[style*="; border-bottom-color"]){border-bottom-style:solid}html :where([style^=border-left-color],[style*=";border-left-color"],[style*="; border-left-color"]){border-left-style:solid}html :where([style^=border-width],[style*=";border-width"],[style*="; border-width"]){border-style:solid}html :where([style^=border-top-width],[style*=";border-top-width"],[style*="; border-top-width"]){border-top-style:solid}html :where([style^=border-right-width],[style*=";border-right-width"],[style*="; border-right-width"]){border-right-style:solid}html :where([style^=border-bottom-width],[style*=";border-bottom-width"],[style*="; border-bottom-width"]){border-bottom-style:solid}html :where([style^=border-left-width],[style*=";border-left-width"],[style*="; border-left-width"]){border-left-style:solid}html :where(img[class*=wp-image-]){height:auto;max-width:100%}:where(figure){margin:0 0 1em}html :where(.is-position-sticky){--wp-admin--admin-bar--position-offset:var(--wp-admin--admin-bar--height,0px)}@media screen and (max-width:600px){html :where(.is-position-sticky){--wp-admin--admin-bar--position-offset:0px}}@supports (not (-webkit-backdrop-filter:blur(1px))) and (not (-moz-appearance:none)){mtd[columnalign=right]{text-align:-webkit-right}mtd[columnalign=left]{text-align:-webkit-left}menclose[notation~=top]{border-top:.065em solid;padding-top:.1em}menclose[notation~=bottom]{border-bottom:.065em solid;padding-bottom:.1em}}
+/*# sourceURL=/wp-includes/css/dist/block-library/common.min.css */
+</style>
+<style id="classic-theme-styles-inline-css">
+/*! This file is auto-generated */
+.wp-block-button__link{color:#fff;background-color:#32373c;border-radius:9999px;box-shadow:none;text-decoration:none;padding:calc(.667em + 2px) calc(1.333em + 2px);font-size:1.125em}.wp-block-file__button{background:#32373c;color:#fff;text-decoration:none}
+/*# sourceURL=/wp-includes/css/classic-themes.min.css */
+</style>
+<style id="wp-block-styles-placeholder-inline-css">
+:root { --wp-internal-comment: "Placeholder for wp_hoist_late_printed_styles() to replace with the block styles printed at wp_footer." }
+/*# sourceURL=wp-block-styles-placeholder-inline-css */
+</style>
+<style id="wp-global-styles-placeholder-inline-css">
+:root { --wp-internal-comment: "Placeholder for wp_hoist_late_printed_styles() to replace with the global-styles printed at wp_footer." }
+/*# sourceURL=wp-global-styles-placeholder-inline-css */
+</style>
+<link rel='stylesheet' id='ijcai-main-css' href='https://ijcai.org/wp-content/themes/ijcai/assets/css/main.css?ver=1.0.15' media='all' />
+<link rel='stylesheet' id='ijcai-archive-css' href='https://ijcai.org/wp-content/themes/ijcai/assets/css/archive.css?ver=1.1.1' media='all' />
+<link rel="https://api.w.org/" href="https://ijcai.org/wp-json/" /><link rel="EditURI" type="application/rsd+xml" title="RSD" href="https://ijcai.org/xmlrpc.php?rsd" />
+<meta name="generator" content="WordPress 7.2" />
+<link rel="icon" href="https://ijcai.org/wp-content/themes/ijcai/assets/img/favicon.ico?v=2" sizes="any">
+<link rel="icon" href="https://ijcai.org/wp-content/themes/ijcai/assets/img/favicon.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="https://ijcai.org/wp-content/themes/ijcai/assets/img/apple-touch-icon.png?v=2">
+</head>
+<body class="wp-theme-ijcai ijcai-archive ijcai-archive--article">
+
+<header class="site-header">
+    <div class="site-header__bar">
+        <span class="site-header__spacer"></span>
+        <a href="https://ijcai.org/" class="site-logo">
+            <img src="https://ijcai.org/wp-content/themes/ijcai/assets/img/logo.svg"
+                 width="247" height="105" alt="IJCAI">
+        </a>
+        <button class="nav-toggle" aria-label="Toggle navigation"
+                aria-expanded="false" aria-controls="nav-panel">
+            <span></span><span></span><span></span>
+        </button>
+    </div>
+    <nav id="nav-panel" class="nav-panel" aria-label="Primary Navigation">
+        <ul id="menu-primary" class="nav-panel__menu"><li id="menu-item-230" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-230"><a href="https://ijcai.org/future_conferences/">Conferences</a>
+<ul class="sub-menu">
+	<li id="menu-item-231" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-231"><a href="https://ijcai.org/future_conferences/">Future Conferences</a></li>
+	<li id="menu-item-232" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-232"><a href="https://ijcai.org/past_conferences/">Past Conferences</a></li>
+</ul>
+</li>
+<li id="menu-item-233" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-233"><a href="https://ijcai.org/all_proceedings/">Proceedings</a>
+<ul class="sub-menu">
+	<li id="menu-item-234" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-234"><a href="/proceedings/2026/">IJCAI 2026 Proceedings</a></li>
+	<li id="menu-item-235" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-235"><a href="https://ijcai.org/all_proceedings/">All Proceedings</a></li>
+</ul>
+</li>
+<li id="menu-item-236" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-236"><a href="https://ijcai.org/awards/">Awards</a></li>
+<li id="menu-item-237" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-237"><a href="https://ijcai.org/trustees/current_trustees/">Trustees/officers</a>
+<ul class="sub-menu">
+	<li id="menu-item-238" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-238"><a href="https://ijcai.org/trustees/current_trustees/">Current trustees</a></li>
+	<li id="menu-item-239" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-239"><a href="https://ijcai.org/trustees/trustees_elect/">Trustees Elect</a></li>
+	<li id="menu-item-240" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-240"><a href="https://ijcai.org/officers/ijcai_secretariat/">IJCAI Secretariat</a></li>
+	<li id="menu-item-241" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-241"><a href="https://ijcai.org/officers/sponsorship_publicity/">IJCAI Sponsorship and Publicity Officers</a></li>
+	<li id="menu-item-242" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-242"><a href="https://ijcai.org/officers/ijcai_team/">IJCAI Team</a></li>
+	<li id="menu-item-243" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-243"><a href="https://ijcai.org/officers/local_arrangements_chairs/">Local Arrangements Chairs</a></li>
+	<li id="menu-item-244" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-244"><a href="https://ijcai.org/trustees/former_trustees_serving_on_the_executive_committee/">Former Trustees serving on the Executive Committee</a></li>
+	<li id="menu-item-245" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-245"><a href="https://ijcai.org/officers/other_former_officers/">Other Former Officers</a></li>
+</ul>
+</li>
+<li id="menu-item-246" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-246"><a href="https://ijcai.org/aijd/">AI Journal</a></li>
+<li id="menu-item-247" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-247"><a href="https://ijcai.org/aboutijcai/">About</a>
+<ul class="sub-menu">
+	<li id="menu-item-248" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-248"><a href="https://ijcai.org/aboutijcai/">About IJCAI</a></li>
+	<li id="menu-item-314" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-314"><a href="https://ijcai.org/documents/">Documents</a></li>
+	<li id="menu-item-249" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-249"><a href="https://ijcai.org/contact/">Contact Information</a></li>
+</ul>
+</li>
+</ul>    </nav>
+</header>
+
+<main id="main" class="site-main">
+    <div class="page-banner" style="background-image: url('https://ijcai.org/wp-content/themes/ijcai/assets/img/banners/proceedings.jpg?v=1');">
+    <details class="section-nav section-nav--overlay">
+    <summary>Proceedings</summary>
+    <ul>
+                    <li>
+                <a href="/proceedings/2026/">
+                    IJCAI 2026 Proceedings                </a>
+            </li>
+                    <li>
+                <a href="https://ijcai.org/all_proceedings/">
+                    All Proceedings                </a>
+            </li>
+            </ul>
+</details>
+</div>
+    <article class="panel archive-record">
+        <nav class="archive-crumbs" aria-label="Breadcrumb">
+            <a href="https://ijcai.org/all_proceedings/">Proceedings</a>
+                            <span aria-hidden="true">›</span>
+                <a href="https://ijcai.org/proceedings/2007/">IJCAI 2007</a>
+                    </nav>
+
+        
+        <div class="entry-content">
+            <div class="article">
+    <div class="article__grid">
+        <div class="article__main">
+            <h1 class="article__title">Generalized Additive Bayesian Network Classifiers</h1>
+
+            <p class="article__authors">
+                <a href="https://ijcai.org/authors/jianguo-li/">Jianguo Li</a>, <span title="‡ Department of Automation , Tsinghua University , China"><a href="https://ijcai.org/authors/changshui-zhang/">Changshui Zhang</a></span>, <span title="† Intel China Research Center , Beijing , China"><a href="https://ijcai.org/authors/tao-wang/">Tao Wang</a></span>, <span title="† Intel China Research Center , Beijing , China"><a href="https://ijcai.org/authors/yimin-zhang/">Yimin Zhang</a></span>            </p>
+
+            <div class="article__actions">
+                                                    <a class="action action--pdf" href="/proceedings/2007/0147.pdf"><span class="action__icon" aria-hidden="true">PDF</span>Download</a>
+                                <a class="action action--bib" href="/proceedings/2007/bibtex/147"><span class="action__icon" aria-hidden="true">Bib</span>BibTeX</a>
+                <a class="action action--cite" href="#cite" data-tab-open="cite"><span class="action__icon" aria-hidden="true">“”</span>Cite</a>
+            </div>
+
+            <p class="article__venue">
+                <a href="/proceedings/2007/">Proceedings of the Twentieth International Joint Conference on Artificial Intelligence</a>.
+                Pages 913-917.
+            </p>
+                                    <p class="article__copyright">&copy; 2007 International Joint Conferences on Artificial Intelligence</p>
+
+                    </div>
+
+        <div class="article__abstract">
+            <p class="eyebrow">Abstract</p>
+                            <p>Bayesian network classifiers (BNC) have received considerable attention in machine learning field. Some special structure BNCs have been proposed and demonstrate promise performance. However, recent works show that structure learning in BNs may lead to a non-negligible posterior problem, i.e, there might be many structures have similar posterior scores. In this paper, we propose a generalized additive Bayesian network classifiers, which transfers the structure learning problem to a generalized additive models (GAM) learning problem. We first generate a series of very simple BNs, and put them in the framework of GAM, then adopt a gradient-based algorithm to learn the combining parameters, and thus construct a more powerful classifier. On a large suite of benchmark data sets, the proposed approach outperforms many traditional BNCs, such as naive Bayes, TAN, etc, and achieves comparable or better performance in comparison to boosted Bayesian network classifiers.</p>                    </div>
+    </div>
+
+    <div class="article-tabs" data-tabs>
+        <div class="article-tabs__list" role="tablist">
+                            <button role="tab" id="tab-references" aria-controls="references" aria-selected="true">References (24)</button>
+                                        <button role="tab" id="tab-fulltext" aria-controls="fulltext" aria-selected="false">Full text</button>
+                                    <button role="tab" id="tab-cite" aria-controls="cite" aria-selected="false">Cite</button>
+            <button role="tab" id="tab-data" aria-controls="data" aria-selected="false">Data</button>
+        </div>
+
+                    <section role="tabpanel" id="references" aria-labelledby="tab-references">
+                <ol class="references">
+                                            <li value="1">
+                            [Bishop, 1995] C. M. Bishop. Neural Networks for Pattern Recog- nition. Oxford University Press, London, 1995.                                                                                </li>
+                                            <li value="2">
+                            [Boyd and Vandenberghe, 2004] S. Boyd and L. Vandenberghe. Convex Optimization. Cambridge University Press, 2004.                                                                                </li>
+                                            <li value="3">
+                            [Breiman et al., 1984] L. Breiman, J. Friedman, R. Olshen, and C. Stone. Classification And Regression Trees. Wadsworth In- ternational Group, 1984.                                                                                </li>
+                                            <li value="4">
+                            [Cestnik, 1990] B. Cestnik. Estimating probabilities: a crucial task in machine learning. In the 9th European Conf. Artificial Intelli- gence (ECAI), pages 147-149, 1990.                                                                                </li>
+                                            <li value="5">
+                            [Cheng et al., 2002] J. Cheng, D. Bell, and W. Liu. Learning be- lief networks from data: An information theory based approach. Artificial Intelligence, 137:43-90, 2002.                                                                                </li>
+                                            <li value="6">
+                            [Cooper and Herskovits, 1992] G. Cooper and E. Herskovits. A Bayesian method for the induction of probabilistic networks from data. Machine Learning, 9:309-347, 1992.                                                                                </li>
+                                            <li value="7">
+                            [Dougherty et al., 1995] J. Dougherty, R. Kohavi, and M. Sahami. Supervised and unsupervised discretization of continuous fea- tures. In the 12th Intl. Conf. Machine Learing (ICML), San Fran- cisco, 1995.                                                                                </li>
+                                            <li value="8">
+                            Morgan Kaufmann.                                                                                </li>
+                                            <li value="9">
+                            [Friedman and Koller, 2003] N. Friedman and D. Koller. Being Bayesian about network structure: a Bayesian approach to struc- ture discovery in Bayesian networks. Machine Learning, 50:95- 126, 2003.                                                                                </li>
+                                            <li value="10">
+                            [Friedman et al., 1997] N. Friedman, D. Geiger, and M. Gold- szmidt. Bayesian network classifiers. Machine Learning, 29(2):131-163, 1997.                                                                                </li>
+                                            <li value="11">
+                            [Friedman et al., 2000] J. Friedman, T. Hastie, and R. Tibshirani. Additive logistic regression: a statistical view of boosting. Annals of Statistics, 28(337-407), 2000.                                                                                </li>
+                                            <li value="12">
+                            [Friedman, 2001] J. Friedman. Greedy function approximation: a gradient boosting machine. Annals of Statistics, 29(5), 2001.                                                                                </li>
+                                            <li value="13">
+                            [Hastie and Tibshirani, 1990] T. Hastie and R. Tibshirani. General- ized Additive Models. Chapman &amp; Hall, 1990.                                                                                </li>
+                                            <li value="14">
+                            [Jing et al., 2005] Y. Jing, V. Pavlović, and J. Rehg. Efficient dis- criminative learning of Bayesian network classifiers via boosted augmented naive Bayes. In the 22nd Intl. Conf. Machine Learn- ing (ICML), pages 369-376, 2005.                                                                                </li>
+                                            <li value="15">
+                            [Keogh and Pazzani, 1999] E. Keogh and M. Pazzani. Learning augmented Bayesian classifiers: A comparison of distribution- based and classification-based approaches. In 7th Intl. Workshop Artificial Intelligence and Statistics, pages 225-230, 1999.                                                                                </li>
+                                            <li value="16">
+                            [Langley et al., 1992] P. Langley, W. Iba, and K. Thompson. An analysis of Bayesian classifiers. In the 10th National Conf. Arti- ficial Intelligenc (AAAI), pages 223-228, 1992.                                                                                </li>
+                                            <li value="17">
+                            [Liu and Nocedal, 1989] D. Liu and J. Nocedal. On the limited memory BFGS method for large-scale optimization. Mathemati- cal Programming, 45:503-528, 1989.                                                                                </li>
+                                            <li value="18">
+                            [Newman et al., 1998] D. Newman, S. Hettich, C. Blake, and C. Merz. UCI repository of machine learning databases, 1998.                                                                                </li>
+                                            <li value="19">
+                            [Pearl, 1988] J. Pearl. Probabilistic Reasoning in Intelligent Sys- tems: Networks of Plausible Inference. Morgan Kaufmann, 1988.                                                                                </li>
+                                            <li value="20">
+                            [Rosset and Segal, 2002] S. Rosset and E. Segal. Boosting density estimation. In Advances in Neural Information Processing Sys- tem (NIPS), 2002.                                                                                </li>
+                                            <li value="21">
+                            [Sahami, 1996] M. Sahami. Learning limited dependence Bayesian classifiers. In the 2nd Intl. Conf. Knowledge Discovery and Data Mining (KDD), pages 335-338. AAAI Press, 1996.                                                                                </li>
+                                            <li value="22">
+                            [Thiesson et al., 1998] B. Thiesson, C. Meek, D. Heckerman, and et al. Learning mixtures of DAG models. In Conf. Uncertainty in Artificial Intelligence (UAI), pages 504-513, 1998.                                                                                </li>
+                                            <li value="23">
+                            [Webb et al., 2005] G. Webb, J. R. Boughton, and Zhihai Wang. Not so naive Bayes: aggregating one-dependence estimators. Machine Learning, 58(1):5-24, 2005.                                                                                </li>
+                                            <li value="24">
+                            [Witten and Frank, 2000] I. Witten and E. Frank. Data Mining: Practical Machine Learning Tools and Techniques with Java Im- plementations. Morgan Kaufmann Publishers, 2000.                                                                                </li>
+                                    </ol>
+                <p class="tab-note">References were extracted automatically from the PDF and may contain errors.</p>
+            </section>
+        
+                    <section role="tabpanel" id="fulltext" aria-labelledby="tab-fulltext" hidden>
+                <p class="tab-note">Full text extracted automatically from the PDF; figures, tables and equations may differ. The PDF is the version of record.</p>
+                <div class="fulltext"><h2>1 Introduction</h2>
+<p>Bayesian networks (BN), also known as probabilistic graphical models, graphically represent the joint probability distribution of a set of random variables, which exploit the conditional independence among variables to describe them in a compact manner. Generally, a BN is associated with a directed acyclic graph (DAG), in which the nodes correspond to the variables in the domain and the edges correspond to direct probabilistic dependencies between them [Pearl, 1988].</p>
+<p>Bayesian network classifiers (BNC) characterize the conditional distribution of the class variables given the attributes, and predict the class label with the highest conditional probability. BNCs have been successfully applied in many areas. Naive Bayesian (NB) [Langley et al., 1992] is the simplest BN, which only consider the dependence between each feature xi and the class variable y. Since it ignores the dependence between different features, NB may perform not well on data sets which violate the independence assumption. Many BNCs have been proposed to overcome NB's limitation. [Sahami, 1996] proposed a general framework to describe the limited dependence among feature variables, called k-dependence Bayesian network (kdB). [Friedman et al., 1997] proposed tree augmented Naive Bayes (TAN), a structure learning algorithm which learns a maximum spanning tree (MST) from the attributes. Both TAN and kdB have tree-structure graph. K2 is an algorithm which learns general BN for classification purpose [Cooper and Herskovits, 1992].</p>
+<p>The key differences between these BNCs are their structure learning algorithms. Structure learning is the task of finding out one graph structure that best characterizes the true density of given data. Many criteria, such as Bayesian scoring function, minimal description length (MDL) and conditional independence test [Cheng et al., 2002], have been proposed for this purpose. However, it is inevitable to encounter such a situation: several candidate graph structures have very close score value, and are non-negligible in the posterior sense. This problem has been pointed out and presented theoretic analysis by [Friedman and Koller, 2003]. Since candidate BNs are all approximations of the true joint distribution, it is natural to consider aggregating them together to yield a much more accurate distribution estimation. Several works have been done in this manner. For example, [Thiesson et al., 1998] proposed mixture of DAG, and [Jing et al., 2005] proposed boosted Bayesian network classifiers.</p>
+<p>In this paper, a new solution is proposed to aggregate candidate BNs. We put a series of simple BNs into the framework of generalized additive models [Hastie and Tibshirani, 1990], and adopt a gradient-based algorithm to learn the combining parameters, and thus construct a more powerful learning machine. Experiments on a large suite of benchmark data sets demonstrate the effectiveness of the proposed approach.</p>
+<p>The rest of this paper is organized as follows. In Section 2, we briefly introduce some typical BNCs, and point out the non-negligible problem in structure learning. In Section 3, we propose the generalized additive Bayesian network classifiers. To evaluate the effectiveness of the proposed approach, extensive experiments are conducted in Section 4. Finally, concluding remarks are given in Section 5.</p>
+<h2>2 Bayesian Network Classifiers</h2>
+<p>A Bayesian network B is a directed acyclic graph that encodes the joint probability distribution over a set of random variables x = [x1, · · · , xd] T . Denote the parent nodes of xi by Pa(xi), the joint distribution PB(x) can be represented by factors over the network structures as follows:</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>Given data set D = {(x, y)} in which y is the class variable, BNCs characterize D by the joint distribution P(x, y), and convert it to conditional distribution P(y|x) for predicting the class label.</p>
+<h2>2.1 Several typical Bayesian network classifiers</h2>
+<p>The Naive Bayesian (NB) network assumes that each attribute variable only depends on the class variable, i.e,</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>Figure 1(a) illustrates the graph structure of NB.</p>
+<p>Since NB ignores the dependencies among different features, it may perform not well on data sets which violate the attribute independence assumption. Many BNCs have been proposed to consider the dependence among features. [Sahami, 1996] presented a more general framework for limited dependence Bayesian networks, called k-dependence Bayesian classifiers (kdB).</p>
+<p>Definition 1: A k-dependence Bayesian classifier is a Bayesian network which allows each feature xi to have a maximum of k feature variables as parents, i.e., the number of variables in Pa(xi) equals to k+1 ('+1' means that k does not count the class variable y).</p>
+<p>According to the definition, NB is a 0-dependence BN. The kdB [Sahami, 1996] algorithm adopts mutual information I(xi; y) to measure the dependence between the ith feature variable xi and the class variable y, and conditional mutual information I(xi, x j|y) to measure the dependence between two feature variables xi and x j. Then kdB employs a heuristic rule to construct the network structure via these two measures.</p>
+<p>kdB does not maximize any optimal criterion in structure learning. Hence, it yields limited performance improvement over NB. [Keogh and Pazzani, 1999] proposed super-parent Bayesian networks (SPBN), which assumes that there is an attribute acting as public parent (called super-parent) for all the other attributes. Suppose xi is the super parent, denote the corresponding BN as Pi(x, y), we have</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>It is obvious that SPBN structure is a special case of kdB (k=1). Figure 1(b) illustrates the graph structure of SPBN. The SPBN algorithm adopts classification accuracies as the criterion to select out the best network structure.</p>
+<p>[Friedman et al., 1997] proposed tree augmented Naive Bayes (TAN), which is also a special case of kdB (k=1). TAN attempts to add edges to the Naive Bayesian network in order to improve the posterior estimation. In detail, TAN first computes the conditional mutual information I(xi, xj|y) between any two feature variables xi and xj, and thus obtain a full adjacency matrix. Then TAN employs the minimum spanning tree algorithm (MST) on the adjacency matrix to obtain a tree-structure BN. Therefore, TAN is optimal in the sense of MST. Many experiments show that TAN significantly outperforms NB. Figure 1(c) illustrates one possible graph structure of TAN.</p>
+<p>Both kdB and TAN generate tree-structure graph. [Cooper and Herskovits, 1992] proposed the K2 algorithm, which adopts the K2 score measure and exhaustive search to learn general BN structures.</p>
+<h2>2.2 The structure learning problem</h2>
+<p>Given training data D, structure learning is the task of finding a set of directed edges G that best characterizes the true density of the data. Generally, structure learning can be categorized into two levels: macro-level and micro-level. In the macro-level, several candidate graph structures are known, and we need choosing the best one out. In order to avoid overfitting, people often use model selection methods, such as Bayesian scoring function, minimum descriptive length (MDL), etc [Friedman et al., 1997]. In the micro-level, structure learning cares about whether one edge in the graph should be existed or not. In this case, people usually employ the conditional independence test to determine the importance of edges [Cheng et al., 2002].</p>
+<p>However, in both cases, people may face such a situation that several candidates (graphs or edges) have very close scores. For instance, suppose MDL is used as the criterion, people may encounter a situation that two candidate BN structure G1 and G2 have MDL score 0.899 and 0.900, respectively. Which one should be chosen? Someone may say that it is natural to select G1 out since it has a bit smaller MDL score, but practice may show that G1 and G2 have similar performance, and G2 may perform even better in some cases. In fact, both of them are non-negligible in the posterior sense.</p>
+<p>This problem has been pointed out and presented theoretic analysis by [Friedman and Koller, 2003]. It shows that when there are many models that can explain the data reasonably well, model selection makes a somewhat arbitrary choice between these models. Besides, the number of possible structures grows super-exponentially with the number of random variables. For these two reasons, we don't want to do structure learning directly. We hope aggregating a series of simpler and weaker BNs together to obtain a much more accurate distribution estimation of the underlying process.</p>
+<p>We note that several researchers have proposed some schemes for this purpose, for examples, learning mixtures of DAG [Thiesson et al., 1998], or ensembles of Bayesian networks by model averaging [Rosset and Segal, 2002; Webb et al., 2005]. We briefly introduce them in the following.</p>
+<h2>2.3 Model averaging for Bayesian networks</h2>
+<p>Since candidate BNs are all approximations of the true distribution, model averaging is a natural way to combine candidates together for a more accurate distribution estimation.</p>
+<h2>Mixture of DAG (MDAG)</h2>
+<p>Definition 2: If P(x| θc,Gc) is a DAG model, the following equation defines a mixture of DAG model</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>where πc is the prior for the c-th DAGmodel Gc, and πc ≥ 0, ∑c πc = 1, θc is the parameter for graphGc.</p>
+<figure><figcaption><div class="caption">Figure 1: Typical Bayesian network structures</div></figcaption><img src="/proceedings/2007/fulltext/147/image_000000_1737203ff6dd4483047fc781b49c44aac8d4203bda1824172acaf03f3100c7b2.png"></figure>
+<p>MDAG learns the mixture models via maximizing the posterior likelihood of given data set. In detail, MDAG combining uses the Chesseman-Stutz approximation and the Expectation-Maximization algorithm for both the mixture components structure learning and the parameter learning.</p>
+<p>[Webb et al., 2005] presented a special and simple case of MDAG for classification purpose, called the average one dependence estimation (AODE). AODE adopts a series of fixstructure simple BNs as the mixture components, and directly assumes that all mixture components in MDAG have equal mixture coefficient. Practices show that AODE outperforms Naive Bayes and TAN.</p>
+<h2>Boosted Bayesian networks</h2>
+<p>Boosting is another commonly used technique for combining simple BNs. [Rosset and Segal, 2002] employed the gradient Boosting algorithm [Friedman, 2001] to combine BNs for density estimation. [Jing et al., 2005] proposed boosted Bayesian network classifiers (BBN), and adopted general AdaBoost algorithm to learn the weight coefficients.</p>
+<p>Given a series of simple BNs: Pi(x, y), i = 1, · · · , n, BBN aims to construct the final approximation by linear additive models: P(x, y) = ∑n i=1 αiPi(x, y), where αi ≥ 0 are weight coefficients, and ∑i αi = 1. More generally, the constraint on αi can be relaxed, but only αi ≥ 0 is kept: F(x, y) = ∑n i=1 αiPi(x, y). In this case, the posterior can be defined as follows</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>For general binary classification problem y ∈ {-1,1}, this problem can be solved by the exponent loss function</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>via the AdaBoost algorithm [Friedman et al., 2000].</p>
+<h2>3 Generalized additive Bayesian networks</h2>
+<p>In this section, we present a novel scheme that can aggregate a series of simple BNs to a more accurate density estimation of the true process. Suppose Pi(x, y), i = 1, · · · , n are the given simple BNs, we consider putting them in the framework of generalized additive models (GAM) [Hastie and Tibshirani, 1990]. The new algorithm is called generalized additive Bayesian network classifiers (GABN).</p>
+<p>In the GAM framework, Pi(x, y) are considered to be linear additive variables in the link function space:</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>GABN is an extensible framework since many different link functions can be considered. In this paper, we study a special link function: fi(·) = log(·). Defining z = (x, y) and taking exponent on both sides of the above equation, we have</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>This is in fact a potential function. It can also be written as a probabilistic distribution when given a normalization factor,</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>where S λ(z) is the normalization factor:</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>The likelihood of P(z) is called quasi-likelihood:</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<div class="formula-not-decoded">Formula not decoded</div>
+<h2>3.1 The Quasi-likelihood optimization problem</h2>
+<p>Maximizing the quasi-likelihood, we can obtain the solution of the additive parameters. To make the GAM model meaningful and tractable, we add some constraints to the parameters. The final optimization problem turns to be:</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>For equation constraint, the Lagrange multiplier can be adopted to transfer the problem into an unconstraint one; while for inequation constraints, classical interior point method (IPM) can be employed. In detail, the IPM utilizes barrier functions to transfer inequation constraints into a series of unconstraint optimization problems [Boyd and Vandenberghe, 2004].</p>
+<p>Here, we adopt the most used logarithmic barrier function, and obtain the following unconstraint optimization problem:</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>where 1n indicates a n-dimensional vector with all elements equal to 1, rk is the barrier factor in the kth step of the IPM iteration, and α is the Lagrange multiplier.</p>
+<p>Therefore, in the kth IPM iteration step, we need to maximize an unconstraint problem L(λ, rk, α). Quasi-Newton method is adopted for this purpose.</p>
+<h2>3.2 Quasi-Newton method for the unconstraint optimization problem</h2>
+<p>To solve the unconstraint problem: maxL(λ, rk, α), we must have the gradient of L w.r.t λ.</p>
+<p>Theorem 1: The gradient of L(λ, rk, α) w.r.t λ is</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>Proof: In Equation (10), it is easy to obtain the gradient of the first summation term and non-summation terms. Here, we only present the gradient solution of the second summation term, i.e., logSλ(zk) in L(λ).</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<div class="formula-not-decoded">Formula not decoded</div>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>For computational cost consideration, we did not further compute the second order derivative of L(λ, rk, α), while adopted the quasi-Newton method [Bishop, 1995] to solve the problem. In this paper, the L-BFGS procedure provided by [Liu and Nocedal, 1989] is employed for this task.</p>
+<h2>3.3 The IPMbased training algorithm</h2>
+<p>The interior point method starts from a point in the feasible region, sequentially adjusts the barrier factor rk in each iteration, and solves a series unconstraint problemL(λ, rk, α), k = 1, 2, · · · . The detailed training algorithm is shown in Table 1.</p>
+<p>Table 1: The training algorithm for GABN</p>
+<p>Input: Given training set D = {(xi, yi)} N i=1</p>
+<h2>Training Algorithm</h2>
+<p>S0: set convergence precision ϵ &gt; 0, and the maximal step M;</p>
+<p>S1: initialize the interior point as λ = [λ1, · · · , λn] T , λi = 1/n;</p>
+<p>S2: generate a series of simple BNs: Pi(x, y), i = 1, · · · , n;</p>
+<p>S3: for k = 1 : M</p>
+<p>S4: select rk &gt; 0 and rk &lt; rk-1, obtain the kth step optimization problem L(λ, rk, α);</p>
+<p>S5: calculate gλ and the quasi-likelihood L(λ);</p>
+<p>S6: employ L-BFGS procedure to solve: max L(λ, rk , α);</p>
+<p>S7: test of the barrier term</p>
+<div class="formula-not-decoded">Formula not decoded</div>
+<p>S8: if ak &lt; ϵ jump to S9, else continue the loop;</p>
+<p>S9: Output the optimal parameter λ ∗ ,</p>
+<p>and obtain the final generalized models P(z; λ ∗ ).</p>
+<h2>3.4 A series of fix-structure Bayesian networks</h2>
+<p>There are one unresolved problem in the algorithm listed in Table 1, which is in the S2 step, i.e, how to generate a series of simple BNs as the weak learner. There are many methods for this purpose. In our experiments, we take super parent BN as the weak learner. Readers may consider other possible strategies to generate simple BNs.</p>
+<p>For a d-dimensional data set, when setting different attribute as the public parent node according to Equation (1), it can generate d different fix-structure super-parent BNs: Pi(x, y), i = 1, · · · , d. Figure 1(b) depicts one example of this kind of simple BNs. To improve performance, mutual information I(xi, y) is computed for removing several BNs with lowest mutual information score. In this way, we obtain n very simple BNs, and adopt them as weak learners in GABN.</p>
+<p>Parameters (conditional probabilistic table) learning in BNs is common, and thus details are omitted here. Note that for robust parameter estimation, Laplacian correction and mestimate [Cestnik, 1990] are adopted.</p>
+<h2>3.5 Discussions</h2>
+<p>GABN has several advantages over the typical linear additive BN models: Boosted BN (BBN). First, GABN is much more computational efficient than BBN. Given d-dimensional and N samples training set, it is not hard to prove that the computational complexity of GABN is O(Nd 2 + MNd), where M is the IPM iteration steps. On the contrary, BBN requires sequentially learning BN structures in each boosting step. This leads to a complexity of O(KNd 2 ), where K is the boosting step, which is usually very large (in 10 2 magnitude). Therefore, GABN dominates BBN on scalable learning task. Practice also demonstrates this point.</p>
+<p>Furthermore, GABN presents a new direction for combining weaker learners since it is a highly extensible framework. We present a solution for logarithmic link function. It is not hard to adopt other link functions under the GAM framework, and thus propose new algorithms. Many existing GAM properties, optimization methods can be seamlessly adopted to aggregate simple BNs for more powerful learning machines.</p>
+<h2>4 Experiments</h2>
+<p>This section evaluates the performance of the proposed algorithm, compared it with other BNCs such as NB, TAN, K2, kdB, SPBN; model averaging methods such as AODE, BBN; and decision tree algorithm CART [Breiman et al., 1984].</p>
+<p>The benchmark platform was 30 data sets from the UCI machine learning repository [Newman et al., 1998]. One point should be indicated here: for BNCs, when data sets have continuous features, we first adopted discretization method to transfer them into discrete features [Dougherty et al., 1995]. We employed 5-fold cross-validation for the error estimation, and kept all compared algorithms having the same fold split. The final results are shown in Table 2, in which the results by TAN and K2 are obtained by the Java machine learning toolbox Weka [Witten and Frank, 2000].</p>
+<p>To present statistical meaningful evaluation, we conducted the paired t-test to compare GABN with others. The last row of Table 2 shows the win/tie/lose summary in 10% significance level of the test. In addition, Figure 2 illustrates the scatter plot of the comparison results between GABN and other classifiers. We can see that GABN outperforms most other BNCs, and achieves comparable performance to BBN. Specially note, the SPBN column shows results by the best individual super-parent BN, which are significant worse than GABN. This demonstrates that it is effective and meaningful to use GAM for aggregating simple BNs.</p>
+<h2>5 Conclusions</h2>
+<p>In this paper, we propose a generalized additive Bayesian network classifiers (GABN). GABN aims to avoid the nonnegligible posterior problem in Bayesian network structure learning. In detail, we transfer the structure learning problem to a generalized additive models (GAM) learning problem. We first generate a series of very simple Bayesian networks (BN), and put them in the framework of GAM, then adopt a gradient-based learning algorithm to combine those simple BNs together, and thus construct a more powerful classifiers. Experiments on a large suite of benchmark data sets demonstrate that the proposed approach outperforms many traditional BNCs such as naive Bayes, TAN, etc, and achieves comparable or better performance in comparison to boosted Bayesian network classifiers. Future work will focus on other possible extensions within the GABN framework.</p></div>
+            </section>
+        
+        
+        <section role="tabpanel" id="cite" aria-labelledby="tab-cite" hidden>
+            <div class="cite" data-cite>
+                <div class="cite__formats" role="radiogroup" aria-label="Citation format">
+                                            <button type="button" data-format="acm" aria-pressed="true">ACM</button>
+                                            <button type="button" data-format="apa" aria-pressed="false">APA</button>
+                                            <button type="button" data-format="bibtex" aria-pressed="false">BibTeX</button>
+                                            <button type="button" data-format="ris" aria-pressed="false">RIS</button>
+                                    </div>
+                                    <div class="cite__text" data-format-text="acm" >Jianguo Li, Changshui Zhang, Tao Wang, and Yimin Zhang. 2007. Generalized Additive Bayesian Network Classifiers. In <i>Proceedings of the Twentieth International Joint Conference on Artificial Intelligence, IJCAI-07</i>. IJCAI, 913–917. https://ijcai.org/proceedings/2007/147</div>
+                                    <div class="cite__text" data-format-text="apa" hidden>Li, J., Zhang, C., Wang, T., &amp; Zhang, Y. (2007). Generalized Additive Bayesian Network Classifiers. In <i>Proceedings of the Twentieth International Joint Conference on Artificial Intelligence, IJCAI-07</i> (pp. 913–917). IJCAI. https://ijcai.org/proceedings/2007/147</div>
+                                                    <pre class="cite__text" data-format-text="bibtex" hidden>@inproceedings{ijcai2007p147,
+  title     = {Generalized Additive Bayesian Network Classifiers},
+  author    = {Li, Jianguo and Zhang, Changshui and Wang, Tao and Zhang, Yimin},
+  booktitle = {Proceedings of the Twentieth International Joint Conference on
+               Artificial Intelligence, {IJCAI-07}},
+  publisher = {International Joint Conferences on Artificial Intelligence},
+  editor    = {Manuela M. Veloso},
+  pages     = {913--917},
+  year      = {2007},
+  url       = {https://ijcai.org/proceedings/2007/147},
+}
+</pre>
+                                    <pre class="cite__text" data-format-text="ris" hidden>TY  - CPAPER
+TI  - Generalized Additive Bayesian Network Classifiers
+AU  - Li, Jianguo
+AU  - Zhang, Changshui
+AU  - Wang, Tao
+AU  - Zhang, Yimin
+T2  - Proceedings of the Twentieth International Joint Conference on Artificial Intelligence, IJCAI-07
+PB  - International Joint Conferences on Artificial Intelligence
+PY  - 2007
+SP  - 913
+EP  - 917
+UR  - https://ijcai.org/proceedings/2007/147
+ER  - 
+</pre>
+                                <button type="button" class="button" data-copy>Copy</button>
+                <span class="cite__copied" role="status" hidden>Copied</span>
+            </div>
+        </section>
+
+        <section role="tabpanel" id="data" aria-labelledby="tab-data" hidden>
+            <p>Machine-readable versions of this paper, for tools and AI agents:</p>
+            <ul>
+                <li><a href="/proceedings/2007/147.md">Markdown</a> — metadata, abstract, full text and references</li>
+                <li><a href="/proceedings/2007/147.json">JSON</a> — metadata and structured references</li>
+                <li><a href="/proceedings/2007/bibtex/147">BibTeX</a></li>
+            </ul>
+        </section>
+    </div>
+
+    <nav class="article-nav" aria-label="Previous and next paper">
+                    <a class="article-nav__prev" href="/proceedings/2007/146" title="r-grams: Relational Grams">◀ <span class="screen-reader-text">Previous paper</span></a>
+                            <a class="article-nav__next" href="/proceedings/2007/148" title="Generalizing the Bias Term of Support Vector Machines"><span class="screen-reader-text">Next paper</span> ▶</a>
+            </nav>
+</div>
+        </div>
+    </article>
+</main>
+
+<section class="image-grid">
+            <a class="image-grid__tile" href="https://ijcai.org/">
+            <span class="image-grid__img">
+                <img src="https://ijcai.org/wp-content/themes/ijcai/assets/img/grid/welcome.jpg" alt="" loading="lazy">
+            </span>
+            <span class="image-grid__caption">Welcome</span>
+        </a>
+            <a class="image-grid__tile" href="https://ijcai.org/future_conferences/">
+            <span class="image-grid__img">
+                <img src="https://ijcai.org/wp-content/themes/ijcai/assets/img/grid/future-conferences.jpg" alt="" loading="lazy">
+            </span>
+            <span class="image-grid__caption">Future Conferences</span>
+        </a>
+            <a class="image-grid__tile" href="https://ijcai.org/aijd/">
+            <span class="image-grid__img">
+                <img src="https://ijcai.org/wp-content/themes/ijcai/assets/img/grid/ai-journal.png" alt="" loading="lazy">
+            </span>
+            <span class="image-grid__caption">AI Journal Division</span>
+        </a>
+            <a class="image-grid__tile" href="https://ijcai.org/all_proceedings/">
+            <span class="image-grid__img">
+                <img src="https://ijcai.org/wp-content/themes/ijcai/assets/img/grid/proceedings.jpg" alt="" loading="lazy">
+            </span>
+            <span class="image-grid__caption">IJCAI Proceedings</span>
+        </a>
+            <a class="image-grid__tile" href="https://ijcai.org/aboutijcai/">
+            <span class="image-grid__img">
+                <img src="https://ijcai.org/wp-content/themes/ijcai/assets/img/grid/about.jpg" alt="" loading="lazy">
+            </span>
+            <span class="image-grid__caption">About IJCAI</span>
+        </a>
+            <a class="image-grid__tile" href="https://ijcai.org/awards/">
+            <span class="image-grid__img">
+                <img src="https://ijcai.org/wp-content/themes/ijcai/assets/img/grid/awards.jpg" alt="" loading="lazy">
+            </span>
+            <span class="image-grid__caption">IJCAI Awards</span>
+        </a>
+    </section>
+
+<footer class="site-footer">
+    <div class="site-footer__bottom">
+        <div class="container">
+            <div class="footer-columns">
+                                    <div class="footer-column">
+                        <ul id="menu-footer-1" class="footer-menu"><li id="menu-item-250" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-250"><a href="https://ijcai.org/future_conferences/">Conferences</a>
+<ul class="sub-menu">
+	<li id="menu-item-251" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-251"><a href="https://ijcai.org/future_conferences/">Future Conferences</a></li>
+	<li id="menu-item-252" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-252"><a href="https://ijcai.org/past_conferences/">Past Conferences</a></li>
+</ul>
+</li>
+<li id="menu-item-253" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-253"><a href="https://ijcai.org/all_proceedings/">Proceedings</a>
+<ul class="sub-menu">
+	<li id="menu-item-254" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-254"><a href="/proceedings/2026/">IJCAI 2026 Proceedings</a></li>
+	<li id="menu-item-255" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-255"><a href="https://ijcai.org/all_proceedings/">All Proceedings</a></li>
+</ul>
+</li>
+<li id="menu-item-256" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-256"><a href="https://ijcai.org/awards/">Awards</a></li>
+</ul>                    </div>
+                                    <div class="footer-column">
+                        <ul id="menu-footer-2" class="footer-menu"><li id="menu-item-257" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-257"><a href="https://ijcai.org/trustees/current_trustees/">Trustees/officers</a>
+<ul class="sub-menu">
+	<li id="menu-item-258" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-258"><a href="https://ijcai.org/trustees/current_trustees/">Current trustees</a></li>
+	<li id="menu-item-259" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-259"><a href="https://ijcai.org/trustees/trustees_elect/">Trustees Elect</a></li>
+	<li id="menu-item-260" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-260"><a href="https://ijcai.org/officers/ijcai_secretariat/">IJCAI Secretariat</a></li>
+	<li id="menu-item-261" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-261"><a href="https://ijcai.org/officers/sponsorship_publicity/">IJCAI Sponsorship and Publicity Officers</a></li>
+	<li id="menu-item-262" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-262"><a href="https://ijcai.org/officers/ijcai_team/">IJCAI Team</a></li>
+	<li id="menu-item-263" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-263"><a href="https://ijcai.org/officers/local_arrangements_chairs/">Local Arrangements Chairs</a></li>
+	<li id="menu-item-264" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-264"><a href="https://ijcai.org/trustees/former_trustees_serving_on_the_executive_committee/">Former Trustees serving on the Executive Committee</a></li>
+	<li id="menu-item-265" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-265"><a href="https://ijcai.org/officers/other_former_officers/">Other Former Officers</a></li>
+</ul>
+</li>
+</ul>                    </div>
+                                    <div class="footer-column">
+                        <ul id="menu-footer-3" class="footer-menu"><li id="menu-item-266" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-266"><a href="https://ijcai.org/aijd/">AI Journal</a></li>
+<li id="menu-item-267" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-267"><a href="https://ijcai.org/aboutijcai/">About</a>
+<ul class="sub-menu">
+	<li id="menu-item-268" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-268"><a href="https://ijcai.org/aboutijcai/">About IJCAI</a></li>
+	<li id="menu-item-313" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-313"><a href="https://ijcai.org/documents/">Documents</a></li>
+	<li id="menu-item-269" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-269"><a href="https://ijcai.org/contact/">Contact Information</a></li>
+</ul>
+</li>
+</ul>                    </div>
+                            </div>
+
+            <a href="#top" class="back-to-top">
+                <span class="back-to-top__triangle"></span>
+                <span>Back to top</span>
+            </a>
+
+            <div class="legal-row">
+                                <a href="https://ijcai.org/publication_ethics/">Publication Ethics</a>
+                                                    <a href="https://ijcai.org/privacy_policy/">Privacy</a>
+                                <span>&copy; 2026 International Joint Conferences on Artificial Intelligence</span>
+            </div>
+        </div>
+    </div>
+</footer>
+
+<script type="speculationrules">
+{"prefetch":[{"source":"document","where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":["/wp-*.php","/wp-admin/*","/wp-content/uploads/*","/wp-content/*","/wp-content/plugins/*","/wp-content/themes/ijcai/*","/*\\?(.+)"]}},{"not":{"selector_matches":"a[rel~=\"nofollow\"]"}},{"not":{"selector_matches":".no-prefetch, .no-prefetch a"}}]},"eagerness":"conservative"}]}
+</script>
+<style id="global-styles-inline-css">
+:root{--wp--preset--aspect-ratio--square: 1;--wp--preset--aspect-ratio--4-3: 4/3;--wp--preset--aspect-ratio--3-4: 3/4;--wp--preset--aspect-ratio--3-2: 3/2;--wp--preset--aspect-ratio--2-3: 2/3;--wp--preset--aspect-ratio--16-9: 16/9;--wp--preset--aspect-ratio--9-16: 9/16;--wp--preset--color--black: #000000;--wp--preset--color--cyan-bluish-gray: #abb8c3;--wp--preset--color--white: #ffffff;--wp--preset--color--pale-pink: #f78da7;--wp--preset--color--vivid-red: #cf2e2e;--wp--preset--color--luminous-vivid-orange: #ff6900;--wp--preset--color--luminous-vivid-amber: #fcb900;--wp--preset--color--light-green-cyan: #7bdcb5;--wp--preset--color--vivid-green-cyan: #00d084;--wp--preset--color--pale-cyan-blue: #8ed1fc;--wp--preset--color--vivid-cyan-blue: #0693e3;--wp--preset--color--vivid-purple: #9b51e0;--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple: linear-gradient(135deg,rgb(6,147,227) 0%,rgb(155,81,224) 100%);--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan: linear-gradient(135deg,rgb(122,220,180) 0%,rgb(0,208,130) 100%);--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange: linear-gradient(135deg,rgb(252,185,0) 0%,rgb(255,105,0) 100%);--wp--preset--gradient--luminous-vivid-orange-to-vivid-red: linear-gradient(135deg,rgb(255,105,0) 0%,rgb(207,46,46) 100%);--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray: linear-gradient(135deg,rgb(238,238,238) 0%,rgb(169,184,195) 100%);--wp--preset--gradient--cool-to-warm-spectrum: linear-gradient(135deg,rgb(74,234,220) 0%,rgb(151,120,209) 20%,rgb(207,42,186) 40%,rgb(238,44,130) 60%,rgb(251,105,98) 80%,rgb(254,248,76) 100%);--wp--preset--gradient--blush-light-purple: linear-gradient(135deg,rgb(255,206,236) 0%,rgb(152,150,240) 100%);--wp--preset--gradient--blush-bordeaux: linear-gradient(135deg,rgb(254,205,165) 0%,rgb(254,45,45) 50%,rgb(107,0,62) 100%);--wp--preset--gradient--luminous-dusk: linear-gradient(135deg,rgb(255,203,112) 0%,rgb(199,81,192) 50%,rgb(65,88,208) 100%);--wp--preset--gradient--pale-ocean: linear-gradient(135deg,rgb(255,245,203) 0%,rgb(182,227,212) 50%,rgb(51,167,181) 100%);--wp--preset--gradient--electric-grass: linear-gradient(135deg,rgb(202,248,128) 0%,rgb(113,206,126) 100%);--wp--preset--gradient--midnight: linear-gradient(135deg,rgb(2,3,129) 0%,rgb(40,116,252) 100%);--wp--preset--font-size--small: 13px;--wp--preset--font-size--medium: 20px;--wp--preset--font-size--large: 36px;--wp--preset--font-size--x-large: 42px;--wp--preset--text-shadow--light: 0.05em 0.05em 0.1em rgba(0, 0, 0, 0.3);--wp--preset--text-shadow--strong: 0.1em 0.1em 0.25em rgba(0, 0, 0, 0.5);--wp--preset--spacing--20: 0.44rem;--wp--preset--spacing--30: 0.67rem;--wp--preset--spacing--40: 1rem;--wp--preset--spacing--50: 1.5rem;--wp--preset--spacing--60: 2.25rem;--wp--preset--spacing--70: 3.38rem;--wp--preset--spacing--80: 5.06rem;--wp--preset--shadow--natural: 6px 6px 9px rgba(0, 0, 0, 0.2);--wp--preset--shadow--deep: 12px 12px 50px rgba(0, 0, 0, 0.4);--wp--preset--shadow--sharp: 6px 6px 0px rgba(0, 0, 0, 0.2);--wp--preset--shadow--outlined: 6px 6px 0px -3px rgb(255, 255, 255), 6px 6px rgb(0, 0, 0);--wp--preset--shadow--crisp: 6px 6px 0px rgb(0, 0, 0);}.wp-block-button{--wp--preset--dimension--25: 25%;--wp--preset--dimension--50: 50%;--wp--preset--dimension--75: 75%;--wp--preset--dimension--100: 100%;}:where(body) { margin: 0; }:where(.is-layout-flex){gap: 0.5em;}:where(.is-layout-grid){gap: 0.5em;}body .is-layout-flex{display: flex;}.is-layout-flex{flex-wrap: wrap;align-items: center;}.is-layout-flex > :is(*, div){margin: 0;}body .is-layout-grid{display: grid;}.is-layout-grid > :is(*, div){margin: 0;}body{padding-top: 0px;padding-right: 0px;padding-bottom: 0px;padding-left: 0px;}:root :where(.wp-element-button, .wp-block-button__link){background-color: #32373c;border-width: 0;color: #fff;font-family: inherit;font-size: inherit;font-style: inherit;font-weight: inherit;letter-spacing: inherit;line-height: inherit;padding-top: calc(0.667em + 2px);padding-right: calc(1.333em + 2px);padding-bottom: calc(0.667em + 2px);padding-left: calc(1.333em + 2px);text-decoration: none;text-transform: inherit;}.has-black-color{color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-color{color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-color{color: var(--wp--preset--color--white) !important;}.has-pale-pink-color{color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-color{color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-color{color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-color{color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-color{color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-color{color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-color{color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-color{color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-color{color: var(--wp--preset--color--vivid-purple) !important;}.has-black-background-color{background-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-background-color{background-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-background-color{background-color: var(--wp--preset--color--white) !important;}.has-pale-pink-background-color{background-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-background-color{background-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-background-color{background-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-background-color{background-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-background-color{background-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-background-color{background-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-background-color{background-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-background-color{background-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-background-color{background-color: var(--wp--preset--color--vivid-purple) !important;}.has-black-border-color{border-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-border-color{border-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-border-color{border-color: var(--wp--preset--color--white) !important;}.has-pale-pink-border-color{border-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-border-color{border-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-border-color{border-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-border-color{border-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-border-color{border-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-border-color{border-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-border-color{border-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-border-color{border-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-border-color{border-color: var(--wp--preset--color--vivid-purple) !important;}.has-vivid-cyan-blue-to-vivid-purple-gradient-background{background: var(--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple) !important;}.has-light-green-cyan-to-vivid-green-cyan-gradient-background{background: var(--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan) !important;}.has-luminous-vivid-amber-to-luminous-vivid-orange-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange) !important;}.has-luminous-vivid-orange-to-vivid-red-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-orange-to-vivid-red) !important;}.has-very-light-gray-to-cyan-bluish-gray-gradient-background{background: var(--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray) !important;}.has-cool-to-warm-spectrum-gradient-background{background: var(--wp--preset--gradient--cool-to-warm-spectrum) !important;}.has-blush-light-purple-gradient-background{background: var(--wp--preset--gradient--blush-light-purple) !important;}.has-blush-bordeaux-gradient-background{background: var(--wp--preset--gradient--blush-bordeaux) !important;}.has-luminous-dusk-gradient-background{background: var(--wp--preset--gradient--luminous-dusk) !important;}.has-pale-ocean-gradient-background{background: var(--wp--preset--gradient--pale-ocean) !important;}.has-electric-grass-gradient-background{background: var(--wp--preset--gradient--electric-grass) !important;}.has-midnight-gradient-background{background: var(--wp--preset--gradient--midnight) !important;}.has-small-font-size{font-size: var(--wp--preset--font-size--small) !important;}.has-medium-font-size{font-size: var(--wp--preset--font-size--medium) !important;}.has-large-font-size{font-size: var(--wp--preset--font-size--large) !important;}.has-x-large-font-size{font-size: var(--wp--preset--font-size--x-large) !important;}.has-light-text-shadow{text-shadow: var(--wp--preset--text-shadow--light) !important;}.has-strong-text-shadow{text-shadow: var(--wp--preset--text-shadow--strong) !important;}
+/*# sourceURL=global-styles-inline-css */
+</style>
+<script id="ijcai-archive-js" src="https://ijcai.org/wp-content/themes/ijcai/assets/js/archive.js?ver=1.1.0"></script>
+<script id="ijcai-main-js" src="https://ijcai.org/wp-content/themes/ijcai/assets/js/main.js?ver=1.0.2"></script>
+<script id="wp-emoji-settings" type="application/json">
+{"baseUrl":"https://s.w.org/images/core/emoji/17.0.2/72x72/","ext":".png","svgUrl":"https://s.w.org/images/core/emoji/17.0.2/svg/","svgExt":".svg","source":{"concatemoji":"https://ijcai.org/wp-includes/js/wp-emoji-release.min.js?ver=7.2"}}
+</script>
+<script type="module">
+/*! This file is auto-generated */
+var e="script#wp-emoji-settings",t=document.querySelector(e);if(!(t instanceof HTMLScriptElement))throw new Error("Element missing: "+e);const o=JSON.parse(t.text),s=(window._wpemojiSettings=o,"wpEmojiSettingsSupports"),i=["flag","emoji"];function c(e){try{var t={supportTests:e,timestamp:(new Date).valueOf()};sessionStorage.setItem(s,JSON.stringify(t))}catch(e){}}function p(e,t,n){e.clearRect(0,0,e.canvas.width,e.canvas.height),e.fillText(t,0,0);t=new Uint32Array(e.getImageData(0,0,e.canvas.width,e.canvas.height).data);e.clearRect(0,0,e.canvas.width,e.canvas.height),e.fillText(n,0,0);const r=new Uint32Array(e.getImageData(0,0,e.canvas.width,e.canvas.height).data);return t.every((e,t)=>e===r[t])}function f(e,t){e.clearRect(0,0,e.canvas.width,e.canvas.height),e.fillText(t,0,0);var n=e.getImageData(16,16,1,1);for(let e=0;e<n.data.length;e++)if(0!==n.data[e])return!1;return!0}function u(e,t,n,r){switch(t){case"flag":return n(e,"\ud83c\udff3\ufe0f\u200d\u26a7\ufe0f","\ud83c\udff3\ufe0f\u200b\u26a7\ufe0f")?!1:!n(e,"\ud83c\udde8\ud83c\uddf6","\ud83c\udde8\u200b\ud83c\uddf6")&&!n(e,"\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f","\ud83c\udff4\u200b\udb40\udc67\u200b\udb40\udc62\u200b\udb40\udc65\u200b\udb40\udc6e\u200b\udb40\udc67\u200b\udb40\udc7f");case"emoji":return!r(e,"\ud83e\udec8")}}function l(e,t,n,r){let a;if(!(a=("undefined"!=typeof WorkerGlobalScope&&self instanceof WorkerGlobalScope?new OffscreenCanvas(300,150):document.createElement("canvas")).getContext("2d",{willReadFrequently:!0})))throw new Error("Unable to obtain a 2D context for the emoji support tests.");a.textBaseline="top",a.font="600 32px Arial";const o={};return e.forEach(e=>{o[e]=t(a,e,n,r)}),o}function g(e){var t=document.createElement("script");t.src=e,t.defer=!0,document.head.appendChild(t)}o.supports={everything:!0,everythingExceptFlag:!0},new Promise(t=>{var e=function(){try{var e=sessionStorage.getItem(s);if(null===e)return null;var t=JSON.parse(e);if("object"==typeof t&&"number"==typeof t.timestamp&&(new Date).valueOf()<t.timestamp+604800&&"object"==typeof t.supportTests)return t.supportTests}catch(e){}return null}();if(e)t(e);else{if("undefined"!=typeof Worker&&"undefined"!=typeof OffscreenCanvas&&"undefined"!=typeof URL&&"function"==typeof URL.createObjectURL&&"undefined"!=typeof Blob)try{var n="postMessage("+l.toString()+"("+[JSON.stringify(i),u.toString(),p.toString(),f.toString()].join(",")+"));",r=new Blob([n],{type:"text/javascript"});const a=new Worker(URL.createObjectURL(r),{name:"wpTestEmojiSupports"});return void(a.onmessage=e=>{c(e.data),a.terminate(),t(e.data)})}catch(e){}e=l(i,u,p,f);c(e),t(e)}}).then(e=>{for(const a in e){var t=a,n=e[t];o.supports[t]=n,o.supports.everything=o.supports.everything&&n,"flag"!==t&&(o.supports.everythingExceptFlag=o.supports.everythingExceptFlag&&n)}var r;o.supports.everythingExceptFlag=o.supports.everythingExceptFlag&&!o.supports.flag,o.supports.everything||((r=o.source||{}).concatemoji?g(r.concatemoji):r.wpemoji&&r.twemoji&&(g(r.twemoji),g(r.wpemoji)))});
+//# sourceURL=https://ijcai.org/wp-includes/js/wp-emoji-loader.min.js
+</script>
+</body>
+</html>

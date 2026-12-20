@@ -1,86 +1,113 @@
 /* AVGRS Observatory Design Tokens
- * World: Laboratory instrument & archival paper on mineral slate.
+ * World: Laboratory instrument & archival paper / night observatory on mineral slate.
  * Strictly 4px spacing scale, 3 neutral text roles, 1 cobalt chrome accent,
  * restrained semantic stage palette, zero gradients/glows/blobs.
  */
 
 :root {
+  color-scheme: light dark;
+  accent-color: var(--accent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+
   /* Mineral-slate neutral surface ramp */
-  --bg-canvas: #f5f6f8;
-  --bg-surface: #ffffff;
-  --bg-elevated: #fafbfc;
-  --bg-subtle: #eef1f5;
-  --bg-active: #e8f0fa;
+  --bg-canvas: light-dark(#f5f6f8, #111419);
+  --bg-surface: light-dark(#ffffff, #191e26);
+  --bg-elevated: light-dark(#fafbfc, #151920);
+  --bg-subtle: light-dark(#eef1f5, #212732);
+  --bg-active: light-dark(#e8f0fa, #1b2d42);
 
   /* Text hierarchy (3 roles) */
-  --text-primary: #131820;
-  --text-secondary: #485262;
-  --text-muted: #6c7687;
+  --text-primary: light-dark(#131820, #e1e6ee);
+  --text-secondary: light-dark(#485262, #a5b0c0);
+  --text-muted: light-dark(#6c7687, #8c97a8);
 
   /* Quiet hairline borders */
-  --border-subtle: rgba(19, 24, 32, 0.08);
-  --border-default: rgba(19, 24, 32, 0.13);
-  --border-strong: rgba(19, 24, 32, 0.24);
+  --border-subtle: light-dark(rgba(19, 24, 32, 0.08), rgba(225, 230, 238, 0.07));
+  --border-default: light-dark(rgba(19, 24, 32, 0.13), rgba(225, 230, 238, 0.12));
+  --border-strong: light-dark(rgba(19, 24, 32, 0.24), rgba(225, 230, 238, 0.22));
 
-  /* Single chrome accent (Cobalt Instrument, >= 6.8:1 contrast with white) */
-  --accent: #1d5b9e;
-  --accent-hover: #164982;
-  --accent-soft: rgba(29, 91, 158, 0.1);
-  --accent-border: rgba(29, 91, 158, 0.28);
-  --accent-ink: #ffffff;
+  /* Backdrops & canvas dot grid */
+  --backdrop-modal: light-dark(rgba(19, 24, 32, 0.42), rgba(7, 9, 13, 0.66));
+  --backdrop-drawer: light-dark(rgba(19, 24, 32, 0.28), rgba(7, 9, 13, 0.56));
+  --backdrop-mobile: light-dark(rgba(19, 24, 32, 0.24), rgba(7, 9, 13, 0.54));
+  --dot-grid: light-dark(rgba(19, 24, 32, 0.12), rgba(225, 230, 238, 0.11));
 
-  /* Semantic NodeStage palette (high-contrast archival tints) */
-  --stage-proposal-bg: #eef2f7;
-  --stage-proposal-fg: #334e6e;
-  --stage-proposal-border: #c5d3e3;
+  /* Scrollbars (>= 3:1 thumb-vs-track contrast in both schemes) */
+  --scrollbar-track: light-dark(#eef1f5, #151920);
+  --scrollbar-thumb: light-dark(#7c8696, #636f81);
 
-  --stage-verified-bg: #e8f4f4;
-  --stage-verified-fg: #185c5e;
-  --stage-verified-border: #aed6d7;
+  /* Single chrome accent (Cobalt Instrument, >= 5.5:1 on surfaces/active) */
+  --accent: light-dark(#1d5b9e, #6ea8e5);
+  --accent-hover: light-dark(#164982, #88b8ea);
+  --accent-soft: light-dark(rgba(29, 91, 158, 0.1), rgba(110, 168, 229, 0.14));
+  --accent-border: light-dark(rgba(29, 91, 158, 0.28), rgba(110, 168, 229, 0.34));
+  --accent-ink: light-dark(#ffffff, #0e141c);
 
-  --stage-evidenced-bg: #eceffa;
-  --stage-evidenced-fg: #2e458a;
-  --stage-evidenced-border: #c2cce8;
+  /* Semantic NodeStage palette (high-contrast archival & night-slate tints) */
+  --stage-proposal-bg: light-dark(#eef2f7, #1d242e);
+  --stage-proposal-fg: light-dark(#334e6e, #b4c6dc);
+  --stage-proposal-border: light-dark(#c5d3e3, #354356);
 
-  --stage-accepted-bg: #e9f5ee;
-  --stage-accepted-fg: #1c5d3a;
-  --stage-accepted-border: #b2dbbe;
+  --stage-verified-bg: light-dark(#e8f4f4, #16292a);
+  --stage-verified-fg: light-dark(#185c5e, #86cbcd);
+  --stage-verified-border: light-dark(#aed6d7, #2a4f52);
 
-  --stage-rejected-bg: #fceeee;
-  --stage-rejected-fg: #8e2b2b;
-  --stage-rejected-border: #e8bebe;
+  --stage-evidenced-bg: light-dark(#eceffa, #1e2438);
+  --stage-evidenced-fg: light-dark(#2e458a, #a6b7ea);
+  --stage-evidenced-border: light-dark(#c2cce8, #38446c);
 
-  --stage-expired-bg: #f2f2f0;
-  --stage-expired-fg: #5b5d5a;
-  --stage-expired-border: #d5d6d2;
+  --stage-accepted-bg: light-dark(#e9f5ee, #172a20);
+  --stage-accepted-fg: light-dark(#1c5d3a, #84c9a1);
+  --stage-accepted-border: light-dark(#b2dbbe, #2b523d);
+
+  --stage-rejected-bg: light-dark(#fceeee, #2f1d1f);
+  --stage-rejected-fg: light-dark(#8e2b2b, #ea9b9b);
+  --stage-rejected-border: light-dark(#e8bebe, #5c3335);
+
+  --stage-expired-bg: light-dark(#f2f2f0, #222423);
+  --stage-expired-fg: light-dark(#5b5d5a, #a7aaa6);
+  --stage-expired-border: light-dark(#d5d6d2, #3d403e);
 
   /* Operational states */
-  --taint-bg: #fdf4e3;
-  --taint-fg: #8a530b;
-  --taint-border: #e3bd78;
-  --taint-stroke: #c67d15;
+  --taint-bg: light-dark(#fdf4e3, #2a2215);
+  --taint-fg: light-dark(#8a530b, #e5b96c);
+  --taint-border: light-dark(#e3bd78, #594421);
+  --taint-stroke: light-dark(#c67d15, #d49838);
 
-  --warn-bg: #fdf2e9;
-  --warn-fg: #934712;
-  --warn-border: #e6bf9d;
+  --warn-bg: light-dark(#fdf2e9, #2b2017);
+  --warn-fg: light-dark(#934712, #e8ab7c);
+  --warn-border: light-dark(#e6bf9d, #5c3f26);
 
-  --danger-bg: #fceeee;
-  --danger-fg: #992626;
-  --danger-border: #e8b8b8;
-  --danger-solid: #a82828;
+  --danger-bg: light-dark(#fceeee, #2f1d1f);
+  --danger-bg-hover: light-dark(#f8dfdf, #3c2326);
+  --danger-fg: light-dark(#992626, #ea9b9b);
+  --danger-border: light-dark(#e8b8b8, #5c3335);
+  --danger-solid: light-dark(#a82828, #d66565);
 
-  --ok-bg: #e9f5ee;
-  --ok-fg: #1c5d3a;
-  --ok-border: #b2dbbe;
-  --ok-solid: #1e7546;
+  --ok-bg: light-dark(#e9f5ee, #172a20);
+  --ok-fg: light-dark(#1c5d3a, #84c9a1);
+  --ok-border: light-dark(#b2dbbe, #2b523d);
+  --ok-solid: light-dark(#1e7546, #4ba673);
+
+  /* Table row highlights, one-shot flashes & config diffs */
+  --row-danger-bg: light-dark(rgba(252, 238, 238, 0.42), rgba(214, 101, 101, 0.11));
+  --row-danger-bg-hover: light-dark(rgba(252, 238, 238, 0.72), rgba(214, 101, 101, 0.18));
+  --row-danger-flash: light-dark(rgba(168, 40, 40, 0.22), rgba(214, 101, 101, 0.28));
+
+  --row-warn-bg: light-dark(rgba(253, 242, 233, 0.36), rgba(212, 152, 56, 0.11));
+  --row-warn-bg-hover: light-dark(rgba(253, 242, 233, 0.65), rgba(212, 152, 56, 0.18));
+  --row-warn-flash: light-dark(rgba(198, 125, 21, 0.22), rgba(212, 152, 56, 0.28));
+
+  --diff-before-bg: light-dark(rgba(252, 238, 238, 0.5), rgba(214, 101, 101, 0.14));
+  --diff-after-bg: light-dark(rgba(233, 245, 238, 0.5), rgba(75, 166, 115, 0.14));
 
   /* DAG edge semantic strokes */
-  --edge-structural: #526071;
-  --edge-revises: #2563a6;
-  --edge-ported: #6f4e96;
-  --edge-supports: #1f7347;
-  --edge-contradicts: #a83232;
-  --edge-inactive: #b5bdc9;
+  --edge-structural: light-dark(#526071, #8a97a8);
+  --edge-revises: light-dark(#2563a6, #6ea8e5);
+  --edge-ported: light-dark(#6f4e96, #b192d9);
+  --edge-supports: light-dark(#1f7347, #69bf8d);
+  --edge-contradicts: light-dark(#a83232, #e07d7d);
+  --edge-inactive: light-dark(#b5bdc9, #4c5563);
 
   /* Typography */
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -101,8 +128,12 @@
   --radius-md: 8px;
   --radius-lg: 10px;
 
-  /* Subtle floating shadow (modals/drawers only) */
-  --shadow-overlay: 0 8px 28px rgba(19, 24, 32, 0.12), 0 1px 3px rgba(19, 24, 32, 0.08);
+  /* Subtle floating shadows (modals/drawers/overlays only) */
+  --shadow-overlay:
+    0 8px 28px light-dark(rgba(19, 24, 32, 0.12), rgba(0, 0, 0, 0.52)),
+    0 1px 3px light-dark(rgba(19, 24, 32, 0.08), rgba(0, 0, 0, 0.36));
+  --shadow-float: 0 2px 8px light-dark(rgba(19, 24, 32, 0.08), rgba(0, 0, 0, 0.42));
+  --shadow-tooltip: 0 4px 12px light-dark(rgba(19, 24, 32, 0.12), rgba(0, 0, 0, 0.48));
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0, 0, 1);
@@ -112,4 +143,13 @@
   /* Layout metrics */
   --sidebar-width: 240px;
   --topbar-height: 48px;
+}
+
+/* Reflect explicit <meta name="color-scheme"> override back into CSS */
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
 }

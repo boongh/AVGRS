@@ -1,0 +1,73 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="content-type">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECCV 2018 Open Access Repository</title>
+<link rel="stylesheet" type="text/css" href="../../static/conf.css">
+<script type="text/javascript" src="../../static/jquery.js"></script>
+<meta name="citation_title" content="Group Normalization">
+<meta name="citation_author" content="Wu, Yuxin">
+<meta name="citation_author" content="He, Kaiming">
+<meta name="citation_publication_date" content="2018">
+<meta name="citation_conference_title" content="Proceedings of the European Conference on Computer Vision (ECCV)">
+<meta name="citation_firstpage" content="3">
+<meta name="citation_lastpage" content="19">
+<meta name="citation_pdf_url" content="http://openaccess.thecvf.com/content_ECCV_2018/papers/Yuxin_Wu_Group_Normalization_ECCV_2018_paper.pdf">
+</head>
+<body>
+<div id="header">
+<div id="header_left">
+<a href="https://eccv2018.org"><img src="../../img/eccv2018_logo.jpg" width="175" border="0" alt="ECCV 2018"></a>
+<a href="http://www.cv-foundation.org/"><img src="../../img/cropped-cvf-s.jpg" width="175" height="112" border="0" alt="CVF"></a>
+</div>
+<div id="header_right">
+<div id="header_title">
+<a href="https://eccv2018.org">ECCV 2018</a> papers
+</div>
+<div id="help" >
+The ECCV 2018 papers, provided here by the <a href="http://www.cv-foundation.org/">Computer Vision Foundation</a>, are the author-created versions. The content of the papers is identical to the content of the officially published ECCV 2018 LNCS version of the papers as available on SpringerLink: <a href="https://link.springer.com/conference/eccv">https://link.springer.com/conference/eccv</a>.</div>
+<div id="disclaimer" >
+Intellectual property rights, copyright and all rights therein are retained by authors, by Springer as the publisher of the official ECCV 2018 proceedings or by other copyright holders. All persons copying this information are expected to adhere to the terms and constraints invoked by each author's copyright.<br><br><form action="../../ECCV2018_search.py" method="post">
+<input type="text" name="query">
+<input type="submit" value="Search">
+</form>
+</div>
+</div>
+</div>
+<div class="clear">
+</div>
+<div id="content">
+<dl>
+<dd>
+<div id="papertitle">
+Group Normalization</div>
+<div id="authors">
+<br><b><i>Yuxin Wu, Kaiming He</i></b>; Proceedings of the European Conference on Computer Vision (ECCV), 2018, pp. 3-19
+</div><font size="5">
+<br><b>Abstract</b>
+</font>
+<br><br><div id="abstract" >
+Batch Normalization (BN) is a milestone technique in the development of deep learning, enabling various networks to train. However, normalizing along the batch dimension introduces problems --- BN&#x27;s error increases rapidly when the batch size becomes smaller, caused by inaccurate batch statistics estimation. This limits BN&#x27;s usage for training larger models and transferring features to computer vision tasks including detection, segmentation, and video, which require small batches constrained by memory consumption. In this paper, we present Group Normalization (GN) as a simple alternative to BN. GN divides the channels into groups and computes within each group the mean and variance for normalization. GN&#x27;s computation is independent of batch sizes, and its accuracy is stable in a wide range of batch sizes. On ResNet-50 trained in ImageNet, GN has 10.6% lower error than its BN counterpart when using a batch size of 2; when using typical batch sizes, GN is comparably good with BN and outperforms other normalization variants. Moreover, GN can be naturally transferred from pre-training to fine-tuning. GN can outperform its BN-based counterparts for object detection and segmentation in COCO, and for video classification in Kinetics, showing that GN can effectively replace the powerful BN in a variety of tasks. GN can be easily implemented by a few lines of code.</div>
+<font size="5">
+<br><b>Related Material</b>
+</font>
+<br><br>
+[<a href="../../content_ECCV_2018/papers/Yuxin_Wu_Group_Normalization_ECCV_2018_paper.pdf">pdf</a>]
+[<a href="http://arxiv.org/abs/1803.08494v3">arXiv</a>]
+<div class="link2">[<a class="fakelink" onclick="$(this).siblings('.bibref').slideToggle()">bibtex</a>]
+<div class="bibref">
+@InProceedings{Wu_2018_ECCV,<br>
+author = {Wu, Yuxin and He, Kaiming},<br>
+title = {Group Normalization},<br>
+booktitle = {Proceedings of the European Conference on Computer Vision (ECCV)},<br>
+month = {September},<br>
+year = {2018}<br>
+}
+</div>
+</div>
+</dd>
+</dl>
+</div>
+</body>
+</html>

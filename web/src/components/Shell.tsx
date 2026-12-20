@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useConnection, type AppViewId } from '../state/connection';
 import { TestClockBar } from './TestClockBar';
+import { ThemeToggle } from './ThemeToggle';
 
 interface NavEntry {
   id: AppViewId;
@@ -55,7 +56,7 @@ function BrandGlyph() {
       />
       <circle cx="5" cy="6.5" r="2.25" fill="currentColor" />
       <circle cx="5" cy="17.5" r="2.25" fill="currentColor" />
-      <circle cx="12" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.6" fill="#ffffff" />
+      <circle cx="12" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.6" fill="var(--bg-elevated)" />
       <circle cx="19" cy="12" r="2.25" fill="currentColor" />
     </svg>
   );
@@ -131,7 +132,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {mobileNavOpen ? (
         <div
           className="modal-backdrop"
-          style={{ zIndex: 19, background: 'rgba(19, 24, 32, 0.24)' }}
+          style={{ zIndex: 19, background: 'var(--backdrop-mobile)' }}
           onClick={() => setMobileNavOpen(false)}
         />
       ) : null}
@@ -221,6 +222,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="topbar-right">
+            <ThemeToggle />
             <div className="sse-pill" title={sseError ?? sseLabel}>
               <span className={sseDotClass} />
               <span>{sseLabel}</span>
