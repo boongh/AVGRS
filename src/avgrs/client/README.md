@@ -22,9 +22,9 @@ client SDK and `tests/client/` run cleanly offline in `.venv`.
 | `starter_runner.py` | Fast pure-Python starter Direction contract (`avgrs.official/mini-chess-arena-v1`), `StarterEvidenceRunner` (`EVIDENCE_RUN`), and independent `StarterAcceptanceVerifier` (`ACCEPTANCE_REVIEW`, demonstrating Stage 4.2 `REVIEWER_LEASE` anti-forgery re-execution and `actor_id` separation). |
 | `hidden_benchmark_adapter.py` | `HiddenBenchmarkEvidenceClient` adapting `hidden_benchmark/daemon.py` (`runner_type="avgrs.official/cl-gpu-docker-v2"`, `exclude_disputed=True`) strictly over HTTP with SHA-256 verification before container launch and **zero** SQLite or filesystem queue access. |
 
-## Failure Boundary (Stage 4.2)
+## Failure Boundary & Acceptance Contract (Stage 4.2 / Section 7)
 
-- **`RunnerInfraError`** (host/Docker/network failure) -> `LeaseWorker` calls
+- **`RunnerInfraError`** (host/Docker/network failure, **including missing or unreadable host benchmark datasets** such as `Unable to load tier ... data` / `BENCHMARK_DATA_ERROR`) -> `LeaseWorker` calls
   `POST /api/v1/leases/{lease_id}/release` with `retry_after_sec`; the node
   remains in its active stage (`VERIFIED`) for retry.
 - **`CandidateExecutionFailure`** (candidate code crash, illegal move, guardrail
@@ -35,6 +35,8 @@ client SDK and `tests/client/` run cleanly offline in `.venv`.
   `RENEW` (from a local rollback or Item 15 transitive ancestor rollback) ->
   sets `cancel_event` immediately so in-flight compute aborts early and skips
   `SUBMIT` without attempting to resurrect the invalidated lease.
+- **Heartbeat Clamping (M2):** `LeaseWorker` clamps its effective background `RENEW` interval strictly below the granted lease duration (e.g., `min(config.renew_interval_sec, granted_ttl / 2)`).
+- **Acceptance Validity vs. Direction Rules (H3/H4/M4):** In core AVGRS, `Acceptance Gate` verifies **reproducibility, non-tampering, and Direction protocol compliance** — valid low-scoring runs should normally be `ACCEPTED` (ranked via `indexed_metrics`), not rejected by arbitrary local client thresholds. If a Direction opts into specific rules in its immutable `acceptance_criteria` or pins sample sizes (`games_played`, seeds, replicates) in `evidence_schema`, Acceptance reviewers MUST fetch and enforce the Direction's registered contract and only claim Directions matching their supported `runner_type`.
 
 ## M3-T -> M3-I TDD Handoff
 

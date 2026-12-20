@@ -74,7 +74,7 @@ Each node owns an append-only event log (`seq = 1..N`, globally unique `tx_id`, 
 
 1. `NODE_CREATED` — initializes node in `PROPOSAL` with immutable payload hash, `direction_id`, lineage type (`NOVEL | EXPLOIT | COMBINED`), and pinned parents `[(parent_node_id, parent_tx_id)]`. Never voidable.
 2. `STAGE_ADVANCED` — `PROPOSAL → VERIFIED` (`Semantic`), `VERIFIED → EVIDENCED` (`Evidence`), or `EVIDENCED → ACCEPTED` (`Acceptance`). Carries `gate_receipt_hash` and `artifact_refs`.
-3. `NODE_REJECTED` — `PROPOSAL → REJECTED` (`Semantic`), `EVIDENCED → REJECTED` (`Acceptance`), or `ANY_NON_EXPIRED → REJECTED` (`Dispute` fraud kill-switch).
+3. `NODE_REJECTED` — `PROPOSAL → REJECTED` (`Semantic`), `EVIDENCED → REJECTED` (`Acceptance`), or `ACTIVE_STAGE → REJECTED` (`Dispute` fraud kill-switch; when killing a terminal `ACCEPTED` node, `TX_VOIDED(target)` atomically pops `ACCEPTED` off `active_chain` first so descendants become `TAINTED`, then `NODE_REJECTED(DISPUTE)` tombstones the reverted active stage).
 4. `TX_VOIDED(target_tx_id)` — appended exclusively by `Dispute Gate` when a dispute is upheld (undo or redo).
 
 ### 2.2 Pure Stack-Based Projection: `project(events, now)`
@@ -98,13 +98,14 @@ Designed as a small, total, deterministic fold suitable for formal verification 
 - **Redo (`TX_VOIDED(tx_void)` where `tx_void` is the current top void on `redo_stack`):**
   - Requires `redo_stack` is non-empty (not sealed by a newer forward commit) and `void_depth < MAX_VOID_DEPTH`.
   - Restores the popped suffix back onto `active_chain`, increments `void_depth`, clears `cooldown_until`, and recomputes `stage_deadline` (fresh TTL from `redo_ts` if restoring an active stage).
-- **Fraud Kill-Switch:** Atomic DB transaction appending `TX_VOIDED(target_tx_id)` followed by `NODE_REJECTED(gate=DISPUTE, reason=...)`, immediately tombstoning the node as `REJECTED`.
+- **Fraud Kill-Switch:** Atomic DB transaction appending `TX_VOIDED(target_tx_id)` (where `target_tx_id` is an active transition — **never** a Redo appealing an Undo that restores a terminal stage) followed by `NODE_REJECTED(gate=DISPUTE, reason=...)` on the reverted active stage, immediately tombstoning the node as `REJECTED` while ensuring any popped `ACCEPTED` transition is removed from `active_chain` so structural descendants become `TAINTED`. Attempting `UPHOLD_KILL` on a Redo target that restores a terminal stage MUST fail with `409 INVALID_TRANSITION`.
 
 ### 2.3 Linear History, Cooldown & Finality Guarantees
 - **Unified Linear History Policy (`appeal_cooldown_sec` + Truncate on Forward Progress):**
   - During `[void_ts, void_ts + appeal_cooldown_sec)`, **appeals/redos ARE allowed** while **new forward progress is BLOCKED**. This prevents an adversary from rushing through a new forward transition immediately after an undo to seal it before the affected party can appeal.
   - Once `now >= cooldown_until`, forward progress unlocks. As soon as a new forward transition commits, `redo_stack` is cleared and the void is permanently sealed so history can never fork.
   - Directions wanting zero rollback latency (e.g., fast trusted v1 tests) set `appeal_cooldown_sec = 0`.
+  - **Nested Rollback Appeal Protection (H1):** A deeper `TX_VOIDED` performed while an earlier rollback's `appeal_cooldown_sec` has not elapsed MUST NOT prematurely shorten or clear the earlier rollback's appeal protection on subsequent Redo. Either preserve a stack of undo/cooldown frames or retain monotonic `cooldown_until` so `undo(tx4) → undo(tx3) → redo(tx3)` cannot bypass `tx4`'s appeal window.
 - **Non-Rejecting Limits (`MAX_VOID_DEPTH` & `max_voids_per_node`):**
   - Reaching `MAX_VOID_DEPTH` does **not** reject the node; it makes the current decision on that transition chain **final / un-appealable**.
   - Reaching `max_voids_per_node` does **not** reject the node; it disables further TTL-resetting rollbacks on that node (guaranteeing **Bounded Liveness** so the active TTL clock cannot be reset indefinitely).
@@ -181,7 +182,7 @@ See [AVGRS-Graph-Topology.mmd](./AVGRS-Graph-Topology.mmd).
 #### Layer B — Global Informational / Citation Edges (Non-Tainting, Combinable with Structural Lineage)
 Informational edges are kept strictly separate from `NOVEL`/`EXPLOIT`/`COMBINED` because they carry different direction/stage/taint rules and compose alongside structural lineage (e.g., an `EXPLOIT` of Parent `P` that also `REVISES` failed child `C1`, or a `NOVEL` node in Direction B that is `PORTED_FROM` Direction A):
 - **Proposal-time edges (pinned to `NODE_CREATED`, non-tainting):**
-  - `REVISES`: same-direction link to a prior `REJECTED`, `EXPIRED`, `TAINTED`, or superseded node.
+  - `REVISES`: same-direction informational link to **any** prior node in the same Direction (`REJECTED`, `EXPIRED`, `TAINTED`, active, or healthy `ACCEPTED`). Because `REVISES` is strictly informational and non-tainting, revising a healthy `ACCEPTED` node is intentional and does **not** invalidate, void, or taint the target node or its descendants.
   - `PORTED_FROM`: cross-direction link to an `ACCEPTED` node in another Direction. Because Direction B independently re-verifies and re-evidences the ported node, a later rollback in Direction A does **not** taint Direction B.
 - **Acceptance-time edges (pinned to `STAGE_ADVANCED → ACCEPTED`, `ACCEPTED`-only):**
   - `SUPPORTS` / `CONTRADICTS`: global claims linking this node to any node across any Direction.
@@ -394,3 +395,30 @@ Authoritative protocol decisions supplementing items 1–14, locked into the M2-
 - Keep portable M2-T conformance assertions strictly **HTTP-only** (external test harness may orchestrate server restarts without importing implementation internals or inspecting DB contents).
 - Isolate parallel test workers with dedicated server instances, databases, artifact roots, and logical clocks.
 - Preserve the locked M1-T contract and compatibility with existing public interfaces.
+
+---
+
+## 7. Adversarial Review Resolutions & Spec Clarifications (Pre-M4 Lock)
+
+Clarifications and regression contracts captured after the independent M1-I–M3-I adversarial review so ambiguities are resolved unambiguously before Rust v1.0 (M4):
+
+1. **H1 — Nested Rollback Cooldown Protection (`M1 + M2`):** `undo(tx4) → undo(tx3) → redo(tx3)` MUST NOT clear `tx4`'s active `appeal_cooldown_sec` window; forward commits remain blocked with `APPEAL_COOLDOWN_ACTIVE` until the outer appeal cooldown elapses.
+2. **H2 — Strict Integer Policy Validation at Registration (`M1 + M2`):** Integer Direction policy/config fields (`max_void_depth`, `max_voids_per_node`, `max_structural_parents`, `max_concurrent_leases`, `required_evidence_count`) MUST reject JSON float values (e.g., `3.0`) at `POST /api/v1/directions` and `PATCH /api/v1/directions/{id}/config` (`400 SCHEMA_VALIDATION_FAILED` / `INVALID_POLICY`) and invoke `validate_policy()` before persisting so an unusable immutable Direction can never be created.
+3. **H3 & H4 — Acceptance Validity vs. Direction-Declared Protocol Rules (`M3` Client Clarification):**
+   - **No mandatory server/client score cutoff:** In the core AVGRS protocol, `Acceptance Gate` judges **reproducibility, non-tampering, and protocol fidelity**, NOT whether a score beats an arbitrary numeric cutoff. Valid low-scoring experiments should normally be **`ACCEPTED`** (ranked lower on the frontier via `indexed_metrics`), whereas `REJECTED` is for crashed, tampered, non-reproducible, or protocol-violating evidence.
+   - **Direction contract authority:** If a specific Direction opts into domain rules in its immutable `acceptance_criteria` (e.g., a starter demo's `min_win_rate`), Acceptance Reviewer clients MUST read and enforce the **Direction's** registered `acceptance_criteria`, never a local hardcoded default.
+   - **Experimental comparability via `evidence_schema`:** Protocol parameters affecting comparability (sample size / `games_played`, benchmark tiers, seeds, minimum replicates $n$) belong in the Direction's immutable `evidence_schema` / `execution_profile` so under-sampled submissions are rejected deterministically without trusting the Evidencer.
+4. **H5 — Host/Dataset Errors Are `RunnerInfraError` (`M3` GPU Adapter):** Missing/unreadable host dataset files or environment failures emitted by benchmark runners (e.g., `Unable to load tier ... data` / `BENCHMARK_DATA_ERROR`) MUST be classified as `RunnerInfraError` (`RELEASE` lease), never submitted as `CandidateExecutionFailure` empirical evidence.
+5. **H6 — Immutable Keyset Cursor Pagination (`M2`):** All paginated endpoints (`/directions`, `/nodes`, `/frontier`, `/edges`, `/disputes`, `/external-refs`) MUST paginate by immutable keyset sort keys (e.g., `(created_at, id)`) rather than looking up the last seen ID in a mutable result set — mutating/resolving an item from page 1 must never skip remaining items or invalidate the cursor.
+6. **A1 — `REVISES` Targets Any Same-Direction Node (Intentional):** `REVISES` permits targeting any prior node in the same Direction (including healthy `ACCEPTED` or active nodes) without invalidating or tainting the target.
+7. **A2 — `UPHOLD_KILL` Restricted to Active Targets (Never Redo-Restoring-Terminal):** Disputing and killing an `ACCEPTED` node targets an active/accepted transition (e.g., `tx_accepted`), popping it off `active_chain` (tainting descendants) before appending `NODE_REJECTED(DISPUTE)` on the reverted active stage. `NODE_REJECTED(DISPUTE)` intentionally requires an active `from_stage` so killed nodes never leave an `ACCEPTED` transition in `active_chain`. Appealing an Undo (`TX_VOIDED`) admits only `DISMISS` or `UPHOLD_ROLLBACK` (Redo); `UPHOLD_KILL` on a Redo restoring a terminal stage MUST fail with `409 INVALID_TRANSITION`.
+8. **Medium Regression Contracts (M1–M9):**
+   - **M1:** Stage rollback (`TX_VOIDED`) clears any prior `RELEASE` backoff (`available_at`) for that node so the reverted stage attempt is immediately claimable after cooldown.
+   - **M2:** `LeaseWorker` clamps its effective heartbeat interval strictly below the granted lease duration (`min(renew_interval_sec, granted_ttl / 2)`).
+   - **M3:** `HiddenBenchmarkEvidenceClient` validates `experiment_id` matches the leased `work_item.node_id` in telemetry provenance.
+   - **M4:** `StarterAcceptanceVerifier` scopes claims/verification to Directions matching `STARTER_RUNNER_TYPE` rather than claiming unrelated Directions and triggering backoff.
+   - **M5:** Persisting `--test-clock` advances and `Idempotency-Key` records must happen atomically in the same transaction.
+   - **M6:** `POST /api/v1/artifacts` records `created_at` from the injected `Clock.now()`, never wall-clock time.
+   - **M7:** Positive TTLs that collapse under floating-point addition (`timestamp + ttl <= timestamp`) MUST raise `CoreError(INVALID_POLICY)` / `INVALID_EVENT_LOG` rather than producing an already-expired stage.
+   - **M8:** `project()` MUST validate that each event's `.kind` discriminator matches its concrete event class (`CoreError(INVALID_EVENT_LOG)` on mismatch).
+   - **M9:** `canonicalize_external_ref()` MUST preserve balanced closing parentheses in DOIs (e.g., SICI DOIs like `10.1002/(sici)...(1)`) and normalize trailing slashes consistently between `doi:...` and `https://doi.org/.../` URLs.
