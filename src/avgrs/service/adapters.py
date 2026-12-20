@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
 from functools import cache, wraps
@@ -990,8 +990,9 @@ class TestClock:
     """Persistent deterministic manual clock for `--test-clock` runs.
 
     Item 20 (Persistence Across Restarts):
-    - Persists its logical timestamp alongside the test DB (`persistence_path` or
-      in-DB metadata table tied to `ServerConfig.db_path`).
+    - With `state_store`, shares the service's SQL transaction so advancing
+      time and recording the idempotent response commit or roll back together.
+      Standalone clocks can still use `persistence_path` or run in memory.
     - Restarting the server against the same persistent state neither rewinds nor
       advances simulated time; all stage deadlines, appeal cooldowns, dispute
       deadlines, and lease expirations retain their absolute logical timestamps.
@@ -1004,21 +1005,53 @@ class TestClock:
         initial_timestamp: float = 1_700_000_000.0,
         *,
         persistence_path: str | None = None,
+        state_store: SqliteStateStore | None = None,
     ) -> None:
         self._now = initial_timestamp
-        self._persistence_path = persistence_path
+        self._store = state_store
         self._lock = threading.Lock()
-        if persistence_path is not None:
+        if state_store is not None:
+            if persistence_path is not None:
+                raise ValueError("The state store already provides clock persistence")
+            self._db = state_store._db
+            persistence_path = state_store._db_path
+        elif persistence_path is not None:
             Path(persistence_path).parent.mkdir(parents=True, exist_ok=True)
             self._db = sqlite3.connect(persistence_path, check_same_thread=False)
-            with self._db:
-                self._db.execute(
-                    "CREATE TABLE IF NOT EXISTS clock (id INTEGER PRIMARY "
-                    "KEY, ts REAL NOT NULL)"
-                )
-                self._db.execute(
-                    "INSERT OR IGNORE INTO clock VALUES (1, ?)", (initial_timestamp,)
-                )
+        self._persistence_path = persistence_path
+        if persistence_path is None:
+            return
+        with self._transaction(write=True):
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS clock "
+                "(id INTEGER PRIMARY KEY, ts REAL NOT NULL)"
+            )
+            if self._db.execute("SELECT 1 FROM clock WHERE id=1").fetchone():
+                return
+            # Import the previous sidecar only once. Leave it untouched on disk.
+            legacy = Path(f"{persistence_path}.clock")
+            if (
+                state_store is not None
+                and persistence_path != ":memory:"
+                and legacy.is_file()
+            ):
+                uri = legacy.resolve().as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True)) as source:
+                    initial_timestamp = source.execute(
+                        "SELECT ts FROM clock WHERE id=1"
+                    ).fetchone()[0]
+            self._db.execute(
+                "INSERT OR IGNORE INTO clock VALUES (1, ?)", (initial_timestamp,)
+            )
+
+    @contextmanager
+    def _transaction(self, *, write: bool) -> Iterator[None]:
+        if self._store is not None:
+            with self._store.transaction(write=write):
+                yield
+        else:
+            with self._lock, self._db:
+                yield
 
     @property
     def persistence_path(self) -> str | None:
@@ -1033,19 +1066,17 @@ class TestClock:
         """Advance and persist the test timestamp by `seconds >= 0` (`0` = no-op)."""
         if not math.isfinite(seconds) or seconds < 0:
             _fail(Code.SCHEMA_VALIDATION_FAILED, "Expected nonnegative finite duration")
+        if self._persistence_path is not None:
+            with self._transaction(write=bool(seconds)):
+                if seconds:
+                    self._db.execute("UPDATE clock SET ts=ts+? WHERE id=1", (seconds,))
+                (result,) = self._db.execute(
+                    "SELECT ts FROM clock WHERE id=1"
+                ).fetchone()
+                if not math.isfinite(result):
+                    _fail(Code.SCHEMA_VALIDATION_FAILED, "Clock overflow")
+                return result
         with self._lock:
-            if self._persistence_path is not None:
-                with self._db:
-                    if seconds:
-                        self._db.execute(
-                            "UPDATE clock SET ts=ts+? WHERE id=1", (seconds,)
-                        )
-                    result = self._db.execute(
-                        "SELECT ts FROM clock WHERE id=1"
-                    ).fetchone()[0]
-                    if not math.isfinite(result):
-                        _fail(Code.SCHEMA_VALIDATION_FAILED, "Clock overflow")
-                    return result
             if not math.isfinite(self._now + seconds):
                 _fail(Code.SCHEMA_VALIDATION_FAILED, "Clock overflow")
             self._now += seconds
@@ -1121,7 +1152,8 @@ class InMemoryRateLimiter:
 class LocalFsBlobStore:
     """v0.1 local filesystem `BlobStore` (`<blob_root>/<sha256[:2]>/<sha256>`)."""
 
-    def __init__(self, blob_root: str) -> None:
+    def __init__(self, blob_root: str, *, clock: Clock | None = None) -> None:
+        self._clock = clock if clock is not None else SystemClock()
         self._blob_root = Path(blob_root)
         self._blob_root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
@@ -1164,7 +1196,7 @@ class LocalFsBlobStore:
                 )
             dest = self._path(sha)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            meta = BlobMetadata(sha, media_type, size, time.time())
+            meta = BlobMetadata(sha, media_type, size, self._clock.now())
             metadata = Path(folder) / "metadata"
             metadata.write_text(json.dumps(asdict(meta)), encoding="utf-8")
             with self._lock:

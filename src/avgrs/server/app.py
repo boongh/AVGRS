@@ -119,10 +119,10 @@ def _tokens(conformance: bool) -> dict[str, Actor]:
 
 def _service(cfg: ServerConfig, test_clock: bool) -> AvgrsService:
     store = SqliteStateStore(cfg.db_path)
-    clock_path = None if cfg.db_path == ":memory:" else f"{cfg.db_path}.clock"
+    clock = TestClock(state_store=store) if test_clock else SystemClock()
     return AvgrsService(
         state_store=store,
-        blob_store=LocalFsBlobStore(cfg.blob_root),
+        blob_store=LocalFsBlobStore(cfg.blob_root, clock=clock),
         auth_policy=BearerTokenAuthPolicy(
             tokens=_tokens(cfg.conformance_tokens),
             rate_limiter=InMemoryRateLimiter(),
@@ -134,7 +134,7 @@ def _service(cfg: ServerConfig, test_clock: bool) -> AvgrsService:
             ReviewerLeaseAcceptanceGate(),
             SingleArbiterDisputeGate(),
         ),
-        clock=TestClock(persistence_path=clock_path) if test_clock else SystemClock(),
+        clock=clock,
         lease_scheduler=EarliestDeadlineLeaseScheduler(),
         event_sink=NoopEventSink(),
         auto_approve_directions=cfg.auto_approve_directions,
