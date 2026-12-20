@@ -23,6 +23,7 @@ from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
 from functools import cache, wraps
+from heapq import nsmallest
 from pathlib import Path
 from typing import Never, Protocol, runtime_checkable
 
@@ -1356,26 +1357,58 @@ def _load(data: str) -> object:
     return decode(json.loads(data))
 
 
+# Every list has a total order: missing metric last, sort value, immutable ID.
+type _PageKey = tuple[bool, float, str]
+type _Query = tuple[object, ...]
+
+
+def _cursor(query: _Query, key: _PageKey) -> str:
+    payload = json.dumps(key, separators=(",", ":"), allow_nan=False).encode()
+    # Bind the continuation to the endpoint and filters across process restarts.
+    # Page size and observation time may change between requests.
+    checksum = hashlib.sha256(json.dumps(query).encode() + payload).hexdigest()
+    return f"v1.{checksum}." + base64.urlsafe_b64encode(payload).decode()
+
+
+def _after(query: _Query, cursor: str) -> _PageKey:
+    try:
+        if len(cursor) > 1024:
+            raise ValueError
+        _, _, payload = cursor.split(".")
+        raw = base64.b64decode(payload, altchars=b"-_", validate=True)
+        missing, rank, identifier = json.loads(raw)
+        if (
+            type(missing) is not bool
+            or type(rank) not in (int, float)
+            or not math.isfinite(rank)
+            or not isinstance(identifier, str)
+            or not identifier
+        ):
+            raise ValueError
+        key = (missing, rank, identifier)
+        if cursor != _cursor(query, key):
+            raise ValueError
+        return key
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        _fail(Code.SCHEMA_VALIDATION_FAILED, "Invalid cursor for this query")
+
+
 def _page[T](
-    items: Iterable[T], cursor: str | None, limit: int, key: Callable[[T], str]
+    items: Iterable[T],
+    cursor: str | None,
+    limit: int,
+    query: _Query,
+    key: Callable[[T], _PageKey],
 ) -> CursorPage[T]:
+    """Seek strictly past the saved key even if its row has left the result set."""
     if not 1 <= limit <= MAX_PAGE_LIMIT:
         _fail(Code.SCHEMA_VALIDATION_FAILED, "Invalid page limit")
-    it = iter(items)
     if cursor is not None:
-        marker = next((x for x in it if _cursor(key(x)) == cursor), None)
-        if marker is None:
-            _fail(Code.SCHEMA_VALIDATION_FAILED, "Unknown cursor")
-    from itertools import islice
-
-    rows = tuple(islice(it, limit + 1))
-    return CursorPage(
-        rows[:limit], _cursor(key(rows[limit - 1])) if len(rows) > limit else None
-    )
-
-
-def _cursor(key: str) -> str:
-    return base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
+        after = _after(query, cursor)
+        items = (item for item in items if key(item) > after)
+    rows = nsmallest(limit + 1, items, key=key)
+    next_cursor = _cursor(query, key(rows[limit - 1])) if len(rows) > limit else None
+    return CursorPage(tuple(rows[:limit]), next_cursor)
 
 
 def _atomic[**P, T](f: Callable[P, T]) -> Callable[P, T]:
@@ -1690,12 +1723,8 @@ class SqliteStateStore(GraphQueries):
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[DirectionRecord]:
-        records = (
-            _load(data)
-            for (data,) in self._db.execute(
-                "SELECT data FROM directions ORDER BY rowid"
-            )
-        )
+        rows = self._db.execute("SELECT data FROM directions")
+        records = (_load(data) for (data,) in rows)
         return _page(
             (
                 d
@@ -1705,7 +1734,8 @@ class SqliteStateStore(GraphQueries):
             ),
             cursor,
             limit,
-            lambda d: d.direction_id,
+            ("directions", status, runner_type),
+            lambda d: (False, d.created_at, d.direction_id),
         )
 
     @_atomic
@@ -1877,7 +1907,13 @@ class SqliteStateStore(GraphQueries):
             and not (exclude_tainted and v.taint.tainted)
             and not (exclude_disputed and v.disputes.open_count)
         )
-        return _page(items, cursor, limit, lambda v: v.projected.node_id)
+        return _page(
+            items,
+            cursor,
+            limit,
+            ("nodes", direction_id, stage, exclude_tainted, exclude_disputed),
+            lambda v: (False, v.created_at, v.projected.node_id),
+        )
 
     @_read
     def query_frontier(
@@ -1893,26 +1929,37 @@ class SqliteStateStore(GraphQueries):
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[NodeView]:
         d = self._direction(direction_id)
-        items = [
+        items = (
             v
             for v in self._nodes(now, direction_id).values()
             if v.projected.effective_stage == NodeStage.ACCEPTED
             and not (exclude_tainted and v.taint.tainted)
             and not (exclude_disputed and v.disputes.open_count)
-        ]
+        )
         if sort_by:
             spec = next((s for s in d.indexed_metrics if s.name == sort_by), None)
             if spec is None:
                 _fail(Code.SCHEMA_VALIDATION_FAILED, "Unknown indexed metric")
-            scale = -1 if (order or spec.order) == MetricOrder.DESC else 1
-            items.sort(
-                key=lambda v: (
-                    sort_by not in v.metrics,
-                    scale * v.metrics.get(sort_by, 0),
-                    v.projected.node_id,
-                )
-            )
-        return _page(items, cursor, limit, lambda v: v.projected.node_id)
+            order = order or spec.order
+
+        def rank(v: NodeView) -> _PageKey:
+            if not sort_by:
+                return False, v.created_at, v.projected.node_id
+            value = v.metrics.get(sort_by)
+            if value is None:
+                return True, 0, v.projected.node_id
+            score = -value if order == MetricOrder.DESC else value
+            return False, score, v.projected.node_id
+
+        query = (
+            "frontier",
+            direction_id,
+            sort_by,
+            order,
+            exclude_tainted,
+            exclude_disputed,
+        )
+        return _page(items, cursor, limit, query, rank)
 
     @_read
     def list_edges(
@@ -1929,7 +1976,7 @@ class SqliteStateStore(GraphQueries):
     ) -> CursorPage[InformationalEdgeRecord]:
         nodes = self._projections(now)
         items = []
-        for (data,) in self._db.execute("SELECT data FROM edges ORDER BY rowid"):
+        for (data,) in self._db.execute("SELECT data FROM edges"):
             edge = _load(data)
             if (
                 relation
@@ -1946,7 +1993,24 @@ class SqliteStateStore(GraphQueries):
             active = edge.source_tx_id in nodes[edge.source_node_id].active_tx_ids
             if active or include_inactive:
                 items.append(replace(edge, active=active))
-        return _page(items, cursor, limit, lambda edge: edge.edge_id)
+        return _page(
+            items,
+            cursor,
+            limit,
+            (
+                "edges",
+                relation,
+                direction_id,
+                source_node_id,
+                target_node_id,
+                include_inactive,
+            ),
+            lambda e: (
+                False,
+                nodes[e.source_node_id].active_chain[0].timestamp,
+                e.edge_id,
+            ),
+        )
 
     @_read
     def find_nodes_by_external_ref(
@@ -1960,7 +2024,7 @@ class SqliteStateStore(GraphQueries):
         nodes = self._projections(now)
         hits = []
         for (nid,) in self._db.execute(
-            "SELECT node FROM external_refs WHERE uri=? ORDER BY rowid",
+            "SELECT node FROM external_refs WHERE uri=?",
             (canonical_uri,),
         ):
             p = nodes[nid]
@@ -1973,7 +2037,13 @@ class SqliteStateStore(GraphQueries):
                     p.active_chain[0].timestamp,
                 )
             )
-        page = _page(hits, cursor, limit, lambda h: h.node_id)
+        page = _page(
+            hits,
+            cursor,
+            limit,
+            ("external-refs", canonical_uri),
+            lambda h: (False, h.created_at, h.node_id),
+        )
         return ExternalRefLookupResult(canonical_uri, page.items, page.next_cursor)
 
     @_read
@@ -2490,7 +2560,7 @@ class SqliteStateStore(GraphQueries):
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[DisputeRecord]:
-        rows = self._db.execute("SELECT id FROM disputes ORDER BY rowid")
+        rows = self._db.execute("SELECT id FROM disputes")
         records = (self.get_dispute(did, now=now) for (did,) in rows)
         return _page(
             (
@@ -2502,5 +2572,6 @@ class SqliteStateStore(GraphQueries):
             ),
             cursor,
             limit,
-            lambda d: d.dispute_id,
+            ("disputes", direction_id, status, node_id),
+            lambda d: (False, d.opened_at, d.dispute_id),
         )
