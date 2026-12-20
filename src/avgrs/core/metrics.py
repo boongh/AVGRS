@@ -1,13 +1,16 @@
-"""RFC 6901 JSON Pointer parsing and domain-blind indexed metric extraction.
-
-M1-I implementation target. Pure functions only.
-"""
+"""RFC 6901 JSON Pointer parsing and domain-blind indexed metric extraction."""
 
 from __future__ import annotations
 
+import math
+import re
+import sys
 from collections.abc import Sequence
 
+from .errors import CoreError, CoreErrorCode
 from .types import IndexedMetricSpec, JsonValue
+
+_MAX_INDEX_DIGITS = len(str(sys.maxsize))
 
 
 def parse_json_pointer(pointer: str) -> tuple[str, ...]:
@@ -22,7 +25,13 @@ def parse_json_pointer(pointer: str) -> tuple[str, ...]:
     - Any invalid tilde escape (trailing `~` or `~` followed by anything other
       than `0` or `1`) raises `CoreError(INVALID_POINTER)`.
     """
-    raise NotImplementedError("M1-I: implement parse_json_pointer")
+    if pointer == "":
+        return ()
+    if not pointer.startswith("/") or re.search(r"~(?![01])", pointer):
+        raise CoreError(CoreErrorCode.INVALID_POINTER, "Malformed JSON Pointer")
+    return tuple(
+        token.replace("~1", "/").replace("~0", "~") for token in pointer[1:].split("/")
+    )
 
 
 def resolve_json_pointer(doc: JsonValue, pointer: str) -> tuple[bool, JsonValue]:
@@ -37,7 +46,28 @@ def resolve_json_pointer(doc: JsonValue, pointer: str) -> tuple[bool, JsonValue]
       leading zeros like `"01"`, negative numbers, and `"-"` do not match any element
       and return `(False, None)`).
     """
-    raise NotImplementedError("M1-I: implement resolve_json_pointer")
+    return _resolve(doc, parse_json_pointer(pointer))
+
+
+def _resolve(value: JsonValue, tokens: tuple[str, ...]) -> tuple[bool, JsonValue]:
+    for token in tokens:
+        if isinstance(value, dict):
+            if token not in value:
+                return False, None
+            value = value[token]
+        elif isinstance(value, list):
+            # Bound the digit count before int() even for arbitrarily long tokens.
+            if len(token) > _MAX_INDEX_DIGITS or not re.fullmatch(
+                r"0|[1-9][0-9]*", token
+            ):
+                return False, None
+            index = int(token)
+            if index >= len(value):
+                return False, None
+            value = value[index]
+        else:
+            return False, None
+    return True, value
 
 
 def extract_indexed_metrics(
@@ -63,4 +93,33 @@ def extract_indexed_metrics(
       - Any other non-null type (`str`, `list`, `dict`) raises
         `CoreError(INVALID_POINTER)`.
     """
-    raise NotImplementedError("M1-I: implement extract_indexed_metrics")
+    paths: dict[str, tuple[str, ...]] = {}
+    for spec in specs:
+        if not spec.name.strip() or spec.name in paths:
+            raise CoreError(
+                CoreErrorCode.INVALID_POINTER,
+                "Metric names must be nonblank and unique",
+            )
+        paths[spec.name] = parse_json_pointer(spec.pointer)
+
+    metrics: dict[str, float] = {}
+    for name, tokens in paths.items():
+        _, value = _resolve(evidence_payload, tokens)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise CoreError(
+                CoreErrorCode.INVALID_POINTER, f"Non-numeric metric {name!r}"
+            )
+        try:
+            number = float(value)
+        except OverflowError as exc:
+            raise CoreError(
+                CoreErrorCode.INVALID_POINTER, f"Metric {name!r} exceeds float range"
+            ) from exc
+        if not math.isfinite(number):
+            raise CoreError(
+                CoreErrorCode.INVALID_POINTER, f"Non-finite metric {name!r}"
+            )
+        metrics[name] = number
+    return metrics
