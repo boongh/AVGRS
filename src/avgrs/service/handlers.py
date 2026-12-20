@@ -1,18 +1,31 @@
 """Transport-agnostic `AvgrsService` covering every Stage 5.2 REST/MCP operation.
 
 Both the FastAPI REST API (`src/avgrs/server/app.py`) and the MCP server endpoint
-mount directly over `AvgrsService`. All methods below are documented M2-I contracts
-raising `NotImplementedError` during the M2-T specification freeze.
+mount directly over `AvgrsService`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+import hashlib
+import inspect
+import logging
+import math
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, nullcontext
+from dataclasses import dataclass, fields, replace
+from functools import wraps
+from tempfile import TemporaryFile
+from uuid import uuid4
+
+from jsonschema import Draft202012Validator, SchemaError
 
 from avgrs.core.errors import CoreError
+from avgrs.core.external_refs import canonicalize_external_ref
+from avgrs.core.metrics import extract_indexed_metrics
 from avgrs.core.types import (
     ArtifactRef,
+    GateType,
+    IndexedMetricSpec,
     InformationalEdge,
     InformationalRelation,
     JsonObject,
@@ -22,6 +35,7 @@ from avgrs.core.types import (
     NodeEvent,
     NodeStage,
     PinnedParent,
+    StageTTLs,
 )
 from avgrs.protocol.errors import (
     ApiErrorCode,
@@ -38,27 +52,42 @@ from avgrs.protocol.schemas import (
     DisputeStatus,
     GateSubmitOutcome,
     LineageDirection,
+    MetricAggregation,
     WorkKind,
 )
+from avgrs.service import adapters
 from avgrs.service.adapters import (
+    ArtifactSlotSpec,
     BlobMetadata,
     BlobStore,
     Clock,
     CursorPage,
     DirectionRecord,
     DisputeRecord,
+    DomainNotification,
     EventSink,
+    ExecutionProfile,
     ExternalRefLookupResult,
+    IdempotencyRecord,
     InformationalEdgeRecord,
     LeaseRecord,
     LeaseReleaseResult,
     LeaseScheduler,
     NodeView,
+    OperationalConfig,
     OperationalConfigPatch,
     StateStore,
 )
-from avgrs.service.auth import Actor, AuthPolicy
-from avgrs.service.gates import GateRegistry
+from avgrs.service.auth import Actor, AuthAction, AuthPolicy
+from avgrs.service.gates import (
+    GateInput,
+    GateOutcome,
+    GateRegistry,
+    GateSubmission,
+    digest,
+    slot_error,
+    valid_payload,
+)
 
 
 class ServiceError(Exception):
@@ -160,6 +189,186 @@ class TestClockAdvanceResult:
     advanced_by: float
 
 
+def _required[T](value: T | None) -> T:
+    if value is None:
+        raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Resource not found")
+    return value
+
+
+def _invalid(message: str) -> ServiceError:
+    return ServiceError(code=ApiErrorCode.SCHEMA_VALIDATION_FAILED, message=message)
+
+
+def _write(method: Callable) -> Callable:
+    """Serialize admission and commit, including exact retries of completed work.
+
+    Fingerprint the bound request before allocating IDs or reading current state.
+    Streamed requests with a key need a replayable copy before blob publication.
+    """
+    sig = inspect.signature(method)
+    name = method.__name__
+    resource = next(
+        (k for k in ("direction_id", "node_id", "lease_id") if k in sig.parameters),
+        None,
+    )
+
+    @wraps(method)
+    def run(self: AvgrsService, *args: object, **kwargs: object) -> object:
+        bound = sig.bind(self, *args, **kwargs)
+        bound.apply_defaults()
+        request = bound.arguments
+        key = request.get("idempotency_key")
+        actor = request.get("actor")
+        actor_id = actor.actor_id if actor else "anonymous"
+        endpoint = f"{name}/{request[resource]}" if resource else name
+        if name == "submit_lease" and not (key and key.strip()):
+            raise _invalid("Idempotency-Key is required")
+        store = self._state_store
+        with ExitStack() as stack:
+            if key:
+                data = {
+                    k: v
+                    for k, v in request.items()
+                    if k not in ("self", "actor", "idempotency_key")
+                }
+                if "stream" in data:
+                    spool = stack.enter_context(TemporaryFile())
+                    sha = hashlib.sha256()
+                    for chunk in data["stream"]:
+                        if spool.tell() + len(chunk) > self._max_artifact_bytes:
+                            raise ServiceError(
+                                code=ApiErrorCode.ARTIFACT_SIZE_EXCEEDED,
+                                message="Upload exceeds size limit",
+                            )
+                        sha.update(chunk)
+                        spool.write(chunk)
+                    spool.seek(0)
+                    request["stream"] = iter(lambda: spool.read(65536), b"")
+                    data["stream"] = sha.hexdigest()
+                fingerprint = digest(adapters.encode(data))
+            try:
+                # Unkeyed uploads stream straight to the blob store. Their only
+                # SQL mutation (metadata registration) has its own transaction.
+                # Never hold the writer lock while waiting for a network stream.
+                streaming = "stream" in request and not key
+                with nullcontext() if streaming else store.transaction():
+                    if key:
+                        old = store.idempotency.lookup(
+                            actor_id=actor_id, endpoint=endpoint, key=key
+                        )
+                        if old is not None:
+                            if old.request_hash != fingerprint:
+                                raise ServiceError(
+                                    code=ApiErrorCode.IDEMPOTENCY_CONFLICT,
+                                    message="Key already used for a different request",
+                                )
+                            return adapters.decode(old.response_body)
+                    if resource == "lease_id":
+                        store.require_lease_actor(request[resource], actor_id)
+                    result = method(*bound.args, **bound.kwargs)
+                    now = self._clock.now()
+                    if key:
+                        status = (
+                            201
+                            if name
+                            in {
+                                "create_direction",
+                                "create_node",
+                                "open_dispute",
+                                "upload_artifact",
+                            }
+                            else 200
+                        )
+                        store.idempotency.record(
+                            IdempotencyRecord(
+                                actor_id,
+                                endpoint,
+                                key,
+                                fingerprint,
+                                204 if result is None else status,
+                                adapters.encode(result),
+                                now,
+                            )
+                        )
+            except CoreError as exc:
+                raise ServiceError.from_core_error(exc) from exc
+        if result is not None and name != "extract_subgraph":
+            try:
+                self._event_sink.publish(
+                    DomainNotification(
+                        name,
+                        now,
+                        direction_id=request.get("direction_id"),
+                        node_id=request.get("node_id"),
+                        tx_ids=getattr(result, "tx_ids", ()),
+                    )
+                )
+            except Exception:
+                logging.getLogger(__name__).exception("Post-commit notification failed")
+        return result
+
+    return run
+
+
+def _direction(
+    payload: JsonObject, actor_id: str, now: float, auto_approve: bool
+) -> DirectionRecord:
+    profile = payload["execution_profile"]
+    try:
+        for schema in (payload["hypothesis_schema"], profile["evidence_schema"]):
+            Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        raise _invalid("Invalid Direction JSON schema") from exc
+
+    def slots(key: str) -> tuple[ArtifactSlotSpec, ...]:
+        result = tuple(ArtifactSlotSpec(**v) for v in profile[key])
+        if len({r.name for r in result}) != len(result):
+            raise _invalid("Duplicate slot name")
+        return result
+
+    metrics = payload.get("indexed_metrics", {})
+    specs = tuple(
+        IndexedMetricSpec(k, v["pointer"], MetricOrder(v["order"]))
+        for k, v in metrics.items()
+    )
+    extract_indexed_metrics(None, specs)
+    config = OperationalConfig(
+        stage_ttls=StageTTLs(**payload["stage_ttls"]),
+        **{
+            f.name: payload[f.name]
+            for f in fields(OperationalConfig)
+            if f.name != "stage_ttls" and f.name in payload
+        },
+    )
+    return DirectionRecord(
+        direction_id=payload.get("direction_id") or uuid4().hex,
+        title=payload["title"],
+        description=payload.get("description", ""),
+        status=DirectionStatus.ACTIVE
+        if auto_approve
+        else DirectionStatus.PENDING_APPROVAL,
+        created_by=actor_id,
+        created_at=now,
+        updated_at=now,
+        hypothesis_schema=payload["hypothesis_schema"],
+        verification_rubric=payload["verification_rubric"],
+        execution_profile=ExecutionProfile(
+            profile["runner_type"],
+            slots("input_slots"),
+            profile["evidence_schema"],
+            slots("output_slots"),
+        ),
+        acceptance_criteria=payload["acceptance_criteria"],
+        indexed_metrics=specs,
+        config=config,
+        supersedes_direction_id=payload.get("supersedes_direction_id"),
+        indexed_metric_aggregations={
+            k: MetricAggregation(v.get("aggregation", "median"))
+            for k, v in metrics.items()
+        },
+    )
+
+
 class AvgrsService:
     """Transport-agnostic service facade coordinating Auth, Stores, Gates, and Clock.
 
@@ -235,8 +444,30 @@ class AvgrsService:
         """Return whether deterministic `--test-clock` advancement is enabled."""
         return self._enable_test_clock
 
+    def _admin(self, actor: Actor, direction_id: str) -> float:
+        now = self._clock.now()
+        self._auth_policy.authorize(
+            actor,
+            AuthAction.ADMIN_DIRECTION,
+            direction=self.get_direction(actor, direction_id),
+            now=now,
+        )
+        return now
+
+    def _check_refs(self, refs: Sequence[ArtifactRef]) -> None:
+        for ref in refs:
+            meta = _required(self._state_store.get_blob_metadata(ref.sha256))
+            if ref.media_type != meta.media_type:
+                raise ServiceError(
+                    code=ApiErrorCode.ARTIFACT_MEDIA_TYPE_MISMATCH,
+                    message="Media type differs from stored artifact",
+                )
+            if ref.size_bytes != meta.size_bytes:
+                raise _invalid("Artifact size differs from stored artifact")
+
     # -- Directions (Stage 5.2) ----------------------------------------------------
 
+    @_write
     def create_direction(
         self,
         actor: Actor,
@@ -245,7 +476,11 @@ class AvgrsService:
         idempotency_key: str | None = None,
     ) -> DirectionRecord:
         """`POST /api/v1/directions` — Register a new Research Direction."""
-        raise NotImplementedError("M2-I: implement AvgrsService.create_direction")
+        now = self._clock.now()
+        self._auth_policy.authorize(actor, AuthAction.CREATE_DIRECTION, now=now)
+        return self._state_store.create_direction_atomic(
+            _direction(payload, actor.actor_id, now, self._auto_approve_directions)
+        )
 
     def list_directions(
         self,
@@ -257,7 +492,9 @@ class AvgrsService:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[DirectionRecord]:
         """`GET /api/v1/directions` — List Directions with cursor pagination."""
-        raise NotImplementedError("M2-I: implement AvgrsService.list_directions")
+        return self._state_store.list_directions(
+            status=status, runner_type=runner_type, cursor=cursor, limit=limit
+        )
 
     def get_direction(
         self,
@@ -265,8 +502,9 @@ class AvgrsService:
         direction_id: str,
     ) -> DirectionRecord:
         """`GET /api/v1/directions/{direction_id}` — Fetch full Direction contract."""
-        raise NotImplementedError("M2-I: implement AvgrsService.get_direction")
+        return _required(self._state_store.get_direction(direction_id))
 
+    @_write
     def approve_direction(
         self,
         actor: Actor,
@@ -276,8 +514,15 @@ class AvgrsService:
         idempotency_key: str | None = None,
     ) -> DirectionRecord:
         """`POST /api/v1/directions/{direction_id}/approve` — Transition to `ACTIVE`."""
-        raise NotImplementedError("M2-I: implement AvgrsService.approve_direction")
+        return self._state_store.transition_direction_status_atomic(
+            direction_id=direction_id,
+            target_status=DirectionStatus.ACTIVE,
+            actor_id=actor.actor_id,
+            now=self._admin(actor, direction_id),
+            reason=reason,
+        )
 
+    @_write
     def deny_direction(
         self,
         actor: Actor,
@@ -287,8 +532,15 @@ class AvgrsService:
         idempotency_key: str | None = None,
     ) -> DirectionRecord:
         """`POST /api/v1/directions/{direction_id}/deny` — Transition to `DENIED`."""
-        raise NotImplementedError("M2-I: implement AvgrsService.deny_direction")
+        return self._state_store.transition_direction_status_atomic(
+            direction_id=direction_id,
+            target_status=DirectionStatus.DENIED,
+            actor_id=actor.actor_id,
+            now=self._admin(actor, direction_id),
+            reason=reason,
+        )
 
+    @_write
     def archive_direction(
         self,
         actor: Actor,
@@ -298,8 +550,15 @@ class AvgrsService:
         idempotency_key: str | None = None,
     ) -> DirectionRecord:
         """`POST /api/v1/directions/{direction_id}/archive` — Archive Direction."""
-        raise NotImplementedError("M2-I: implement AvgrsService.archive_direction")
+        return self._state_store.transition_direction_status_atomic(
+            direction_id=direction_id,
+            target_status=DirectionStatus.ARCHIVED,
+            actor_id=actor.actor_id,
+            now=self._admin(actor, direction_id),
+            reason=reason,
+        )
 
+    @_write
     def patch_direction_config(
         self,
         actor: Actor,
@@ -318,10 +577,16 @@ class AvgrsService:
         historical_void_count)`; raising the cap later never reopens `SUPERSEDED`
         disputes; ordinary forward progress remains permitted.
         """
-        raise NotImplementedError("M2-I: implement AvgrsService.patch_direction_config")
+        return self._state_store.patch_direction_config_atomic(
+            direction_id=direction_id,
+            patch=patch,
+            actor_id=actor.actor_id,
+            now=self._admin(actor, direction_id),
+        )
 
     # -- Content-Addressed Artifact Store (Stage 5.2) ------------------------------
 
+    @_write
     def upload_artifact(
         self,
         actor: Actor,
@@ -332,7 +597,16 @@ class AvgrsService:
         idempotency_key: str | None = None,
     ) -> BlobMetadata:
         """`POST /api/v1/artifacts` — Stream raw bytes, hash server-side, dedup."""
-        raise NotImplementedError("M2-I: implement AvgrsService.upload_artifact")
+        self._auth_policy.authorize(
+            actor, AuthAction.UPLOAD_ARTIFACT, now=self._clock.now()
+        )
+        meta = self._blob_store.put_stream(
+            stream,
+            media_type=media_type,
+            expected_sha256=expected_sha256,
+            max_bytes=self._max_artifact_bytes,
+        )
+        return self._state_store.register_blob_metadata(meta)
 
     def head_artifact(
         self,
@@ -340,7 +614,7 @@ class AvgrsService:
         sha256: str,
     ) -> BlobMetadata:
         """`HEAD /api/v1/artifacts/{sha256}` — Existence & metadata lookup."""
-        raise NotImplementedError("M2-I: implement AvgrsService.head_artifact")
+        return _required(self._state_store.get_blob_metadata(sha256))
 
     def download_artifact(
         self,
@@ -350,10 +624,13 @@ class AvgrsService:
         chunk_size: int = 65_536,
     ) -> tuple[BlobMetadata, Iterator[bytes]]:
         """`GET /api/v1/artifacts/{sha256}` — Stream raw immutable bytes."""
-        raise NotImplementedError("M2-I: implement AvgrsService.download_artifact")
+        meta = self.head_artifact(actor, sha256)
+        _, stream = self._blob_store.get_stream(sha256, chunk_size=chunk_size)
+        return meta, stream
 
     # -- Nodes, Events & Graph Traversal Queries (Stage 5.2) -----------------------
 
+    @_write
     def create_node(
         self,
         actor: Actor,
@@ -368,7 +645,43 @@ class AvgrsService:
         idempotency_key: str | None = None,
     ) -> NodeView:
         """`POST /api/v1/directions/{direction_id}/nodes` — Submit `PROPOSAL`."""
-        raise NotImplementedError("M2-I: implement AvgrsService.create_node")
+        direction = self.get_direction(actor, direction_id)
+        now = self._clock.now()
+        self._auth_policy.authorize(
+            actor, AuthAction.SUBMIT_PROPOSAL, direction=direction, now=now
+        )
+        if direction.status != DirectionStatus.ACTIVE:
+            raise ServiceError(
+                code=ApiErrorCode.DIRECTION_NOT_ACTIVE,
+                message="Direction is not accepting proposals",
+            )
+        if not valid_payload(direction.hypothesis_schema, payload):
+            raise _invalid("Hypothesis does not match Direction schema")
+        self._check_refs(input_artifacts)
+        if error := slot_error(
+            direction.execution_profile.input_slots, input_artifacts
+        ):
+            raise ServiceError(code=error, message="Invalid proposal artifacts")
+        node_id, tx_id = uuid4().hex, uuid4().hex
+        edges = tuple(
+            replace(e, source_node_id=node_id, source_tx_id=tx_id)
+            for e in informational_edges
+        )
+        refs = tuple(dict.fromkeys(canonicalize_external_ref(r) for r in external_refs))
+        return self._state_store.create_node_atomic(
+            node_id=node_id,
+            tx_id=tx_id,
+            direction_id=direction_id,
+            actor_id=actor.actor_id,
+            now=now,
+            lineage_kind=lineage_kind,
+            parents=tuple(parents),
+            payload=payload,
+            payload_hash=digest(payload),
+            input_artifacts=tuple(input_artifacts),
+            informational_edges=edges,
+            external_refs=refs,
+        )
 
     def list_nodes(
         self,
@@ -382,7 +695,16 @@ class AvgrsService:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[NodeView]:
         """`GET /api/v1/directions/{direction_id}/nodes` — List projected nodes."""
-        raise NotImplementedError("M2-I: implement AvgrsService.list_nodes")
+        self.get_direction(actor, direction_id)
+        return self._state_store.list_nodes(
+            direction_id,
+            now=self._clock.now(),
+            stage=stage,
+            exclude_tainted=exclude_tainted,
+            exclude_disputed=exclude_disputed,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def get_frontier(
         self,
@@ -397,7 +719,19 @@ class AvgrsService:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[NodeView]:
         """`GET /api/v1/directions/{direction_id}/frontier` — Eligible parents."""
-        raise NotImplementedError("M2-I: implement AvgrsService.get_frontier")
+        direction = self.get_direction(actor, direction_id)
+        if sort_by and sort_by not in {m.name for m in direction.indexed_metrics}:
+            raise _invalid("Unknown indexed metric")
+        return self._state_store.query_frontier(
+            direction_id,
+            now=self._clock.now(),
+            sort_by=sort_by,
+            order=order,
+            exclude_tainted=exclude_tainted,
+            exclude_disputed=exclude_disputed,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def get_direction_graph(
         self,
@@ -407,7 +741,12 @@ class AvgrsService:
         include_informational: bool = True,
     ) -> JsonObject:
         """`GET /api/v1/directions/{direction_id}/graph` — Compact topology export."""
-        raise NotImplementedError("M2-I: implement AvgrsService.get_direction_graph")
+        self.get_direction(actor, direction_id)
+        return self._state_store.get_direction_graph(
+            direction_id,
+            now=self._clock.now(),
+            include_informational=include_informational,
+        )
 
     def get_node(
         self,
@@ -415,7 +754,7 @@ class AvgrsService:
         node_id: str,
     ) -> NodeView:
         """`GET /api/v1/nodes/{node_id}` — Full projected node state."""
-        raise NotImplementedError("M2-I: implement AvgrsService.get_node")
+        return _required(self._state_store.get_node(node_id, now=self._clock.now()))
 
     def get_node_events(
         self,
@@ -423,7 +762,7 @@ class AvgrsService:
         node_id: str,
     ) -> tuple[NodeEvent, ...]:
         """`GET /api/v1/nodes/{node_id}/events` — Raw append-only event log."""
-        raise NotImplementedError("M2-I: implement AvgrsService.get_node_events")
+        return _required(self._state_store.get_node_events(node_id) or None)
 
     def get_node_lineage(
         self,
@@ -435,8 +774,15 @@ class AvgrsService:
         include_informational: bool = False,
     ) -> JsonObject:
         """`GET /api/v1/nodes/{node_id}/lineage` — Directed neighborhood query."""
-        raise NotImplementedError("M2-I: implement AvgrsService.get_node_lineage")
+        return self._state_store.get_node_lineage(
+            node_id,
+            now=self._clock.now(),
+            direction=direction,
+            depth=depth,
+            include_informational=include_informational,
+        )
 
+    @_write
     def extract_subgraph(
         self,
         actor: Actor,
@@ -445,9 +791,16 @@ class AvgrsService:
         depth: int = 2,
         include_informational: bool = True,
         include_cross_direction: bool = False,
+        idempotency_key: str | None = None,
     ) -> JsonObject:
         """`POST /api/v1/graph/subgraph` — Multi-seed subgraph extraction."""
-        raise NotImplementedError("M2-I: implement AvgrsService.extract_subgraph")
+        return self._state_store.extract_subgraph(
+            now=self._clock.now(),
+            seed_node_ids=seed_node_ids,
+            depth=depth,
+            include_informational=include_informational,
+            include_cross_direction=include_cross_direction,
+        )
 
     def list_edges(
         self,
@@ -462,7 +815,16 @@ class AvgrsService:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[InformationalEdgeRecord]:
         """`GET /api/v1/edges` — Filterable informational edge query."""
-        raise NotImplementedError("M2-I: implement AvgrsService.list_edges")
+        return self._state_store.list_edges(
+            now=self._clock.now(),
+            relation=relation,
+            direction_id=direction_id,
+            source_node_id=source_node_id,
+            target_node_id=target_node_id,
+            include_inactive=include_inactive,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def find_external_refs(
         self,
@@ -473,10 +835,16 @@ class AvgrsService:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> ExternalRefLookupResult:
         """`GET /api/v1/external-refs?uri=...` — Cross-Direction citation lookup."""
-        raise NotImplementedError("M2-I: implement AvgrsService.find_external_refs")
+        return self._state_store.find_nodes_by_external_ref(
+            canonicalize_external_ref(uri),
+            now=self._clock.now(),
+            cursor=cursor,
+            limit=limit,
+        )
 
     # -- Unified Pull-Based Leases (Stage 5.2) -------------------------------------
 
+    @_write
     def claim_lease(
         self,
         actor: Actor,
@@ -497,8 +865,24 @@ class AvgrsService:
         excluded from reclaiming the same attempt.
         Item 18: Actor-scoped `2xx`-only idempotency lookup precedes claim checks.
         """
-        raise NotImplementedError("M2-I: implement AvgrsService.claim_lease")
+        now = self._clock.now()
+        self._auth_policy.authorize(
+            actor, AuthAction.CLAIM_LEASE, work_kind=work_kind, now=now
+        )
+        result = self._state_store.claim_lease_atomic(
+            actor_id=actor.actor_id,
+            worker_id=worker_id,
+            work_kind=work_kind,
+            direction_ids=direction_ids,
+            runner_types=runner_types,
+            exclude_disputed=exclude_disputed,
+            requested_ttl_sec=requested_ttl_sec,
+            now=now,
+            scheduler=self._lease_scheduler,
+        )
+        return ClaimLeaseResult(*result) if result else None
 
+    @_write
     def renew_lease(
         self,
         actor: Actor,
@@ -506,6 +890,7 @@ class AvgrsService:
         *,
         claim_token: str,
         extend_sec: float | None = None,
+        idempotency_key: str | None = None,
     ) -> LeaseRecord:
         """`POST /api/v1/leases/{lease_id}/renew` — Heartbeat & invalidation check.
 
@@ -514,8 +899,14 @@ class AvgrsService:
         after ancestor `Redo`; `DISPUTE_REVIEW` leases on descendants stay intact),
         or dispute supersession from a lowered `max_voids_per_node`.
         """
-        raise NotImplementedError("M2-I: implement AvgrsService.renew_lease")
+        return self._state_store.renew_lease_atomic(
+            lease_id=lease_id,
+            claim_token=claim_token,
+            extend_sec=extend_sec,
+            now=self._clock.now(),
+        )
 
+    @_write
     def submit_lease(
         self,
         actor: Actor,
@@ -543,8 +934,85 @@ class AvgrsService:
            (Item 17) and enforce strict `current_policy.max_voids_per_node` on new
            `TX_VOIDED` commits while permitting ordinary forward progress (Item 19).
         """
-        raise NotImplementedError("M2-I: implement AvgrsService.submit_lease")
+        now = self._clock.now()
+        store = self._state_store
+        ctx = store.load_lease_submission_context(
+            lease_id=lease_id, claim_token=claim_token, now=now
+        )
+        lease = ctx.lease
+        gate_type = {
+            WorkKind.SEMANTIC_AUDIT: GateType.SEMANTIC,
+            WorkKind.EVIDENCE_RUN: GateType.EVIDENCE,
+            WorkKind.ACCEPTANCE_REVIEW: GateType.ACCEPTANCE,
+            WorkKind.DISPUTE_REVIEW: GateType.DISPUTE,
+        }[lease.work_kind]
+        self._check_refs(artifact_refs)
+        submission = GateSubmission(
+            lease_id,
+            actor.actor_id,
+            lease.pinned_tx_id,
+            payload,
+            tuple(artifact_refs),
+            tuple(informational_edges),
+            ctx.dispute,
+        )
+        prior = ctx.prior_stage_attestations
+        history = ()
+        if gate_type == GateType.ACCEPTANCE:
+            prior = ctx.node_view.evidence_attestations
+        if gate_type == GateType.DISPUTE:
+            history = store.get_node_events(lease.node_id)
+        decision = self._gates.for_type(gate_type).evaluate(
+            GateInput(
+                direction=ctx.direction,
+                projected_node=ctx.node_view.projected,
+                prior_stage_attestations=prior,
+                incoming_submission=submission,
+                now=now,
+                next_seq=ctx.next_seq,
+                next_tx_id=uuid4().hex,
+                secondary_tx_id=uuid4().hex,
+                attempt_epoch=ctx.attempt_epoch,
+                history=history,
+            )
+        )
+        if decision.outcome == GateOutcome.DENY:
+            raise ServiceError(
+                code=decision.deny_code or ApiErrorCode.INVALID_TRANSITION,
+                message=decision.deny_reason or "Gate denied submission",
+                details=decision.deny_details,
+            )
+        if decision.outcome == GateOutcome.PENDING:
+            result = store.record_pending_attestation_atomic(
+                lease_id=lease_id,
+                claim_token=claim_token,
+                pinned_tx_id=lease.pinned_tx_id,
+                attestation=decision.attestation,
+                now=now,
+            )
+        else:
+            result = store.commit_gate_events_atomic(
+                lease_id=lease_id,
+                claim_token=claim_token,
+                pinned_tx_id=lease.pinned_tx_id,
+                attestation=decision.attestation,
+                events=decision.events,
+                accepted_informational_edges=decision.accepted_informational_edges,
+                extracted_metrics=decision.extracted_metrics,
+                dispute_id=lease.dispute_id,
+                dispute_resolution=decision.dispute_resolution,
+                resolution_reason_code=decision.resolution_reason_code,
+                now=now,
+            )
+        return SubmitLeaseResult(
+            GateSubmitOutcome(decision.outcome),
+            result.tx_ids,
+            result.effective_stage,
+            result.dispute_status,
+            result.attestation_id,
+        )
 
+    @_write
     def release_lease(
         self,
         actor: Actor,
@@ -553,12 +1021,20 @@ class AvgrsService:
         claim_token: str,
         reason: str,
         retry_after_sec: float | None = None,
+        idempotency_key: str | None = None,
     ) -> LeaseReleaseResult:
         """`POST /api/v1/leases/{lease_id}/release` — Infra-error surrender."""
-        raise NotImplementedError("M2-I: implement AvgrsService.release_lease")
+        return self._state_store.release_lease_atomic(
+            lease_id=lease_id,
+            claim_token=claim_token,
+            reason=reason,
+            retry_after_sec=retry_after_sec,
+            now=self._clock.now(),
+        )
 
     # -- Dispute Pool & System (Stage 5.2) -----------------------------------------
 
+    @_write
     def open_dispute(
         self,
         actor: Actor,
@@ -576,7 +1052,19 @@ class AvgrsService:
         Item 19: Enforces strict `total_voids < current_policy.max_voids_per_node`
         (`409 VOID_LIMIT_REACHED`).
         """
-        raise NotImplementedError("M2-I: implement AvgrsService.open_dispute")
+        now = self._clock.now()
+        self._auth_policy.authorize(actor, AuthAction.OPEN_DISPUTE, now=now)
+        self._check_refs(evidence_artifacts)
+        return self._state_store.open_dispute_atomic(
+            dispute_id=uuid4().hex,
+            node_id=node_id,
+            target_tx_id=target_tx_id,
+            actor_id=actor.actor_id,
+            reason_code=reason_code,
+            rationale=rationale,
+            evidence_artifacts=tuple(evidence_artifacts),
+            now=now,
+        )
 
     def list_disputes(
         self,
@@ -589,7 +1077,14 @@ class AvgrsService:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[DisputeRecord]:
         """`GET /api/v1/disputes` — Filterable Direction-scoped Dispute Pool."""
-        raise NotImplementedError("M2-I: implement AvgrsService.list_disputes")
+        return self._state_store.list_disputes(
+            now=self._clock.now(),
+            direction_id=direction_id,
+            status=status,
+            node_id=node_id,
+            cursor=cursor,
+            limit=limit,
+        )
 
     def get_dispute(
         self,
@@ -597,11 +1092,17 @@ class AvgrsService:
         dispute_id: str,
     ) -> DisputeRecord:
         """`GET /api/v1/disputes/{dispute_id}` — Dispute detail & resolution."""
-        raise NotImplementedError("M2-I: implement AvgrsService.get_dispute")
+        return _required(
+            self._state_store.get_dispute(dispute_id, now=self._clock.now())
+        )
 
     def health(self) -> HealthStatus:
         """`GET /api/v1/health` — Readiness and protocol/schema version metadata."""
-        raise NotImplementedError("M2-I: implement AvgrsService.health")
+        return HealthStatus(
+            protocol_version=self._protocol_version,
+            schema_version=self._schema_version,
+            test_clock_enabled=self._enable_test_clock,
+        )
 
     def get_test_clock(self) -> TestClockStatus:
         """`GET /api/v1/_test/clock` — Dev/test-only read of persisted logical clock.
@@ -610,9 +1111,18 @@ class AvgrsService:
         returns `404` in production. Reads the persistent logical timestamp stored
         alongside the test DB without rewinding or advancing simulated time.
         """
-        raise NotImplementedError("M2-I: implement AvgrsService.get_test_clock")
+        if not self._enable_test_clock:
+            raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Clock disabled")
+        return TestClockStatus(self._clock.now())
 
-    def advance_test_clock(self, seconds: float) -> TestClockAdvanceResult:
+    @_write
+    def advance_test_clock(
+        self,
+        seconds: float,
+        *,
+        actor: Actor | None = None,
+        idempotency_key: str | None = None,
+    ) -> TestClockAdvanceResult:
         """`POST /api/v1/_test/clock/advance` — Dev/test-only deterministic advance.
 
         Item 20: Accepts `seconds >= 0` (`0` is a valid no-op read returning
@@ -620,4 +1130,8 @@ class AvgrsService:
         logical timestamp alongside the test DB across server restarts. Must only be
         exposed when `enable_test_clock=True` (`--test-clock`); `404` in production.
         """
-        raise NotImplementedError("M2-I: implement AvgrsService.advance_test_clock")
+        if not self._enable_test_clock:
+            raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Clock disabled")
+        if seconds < 0 or not math.isfinite(seconds):
+            raise _invalid("Clock advance must be finite and non-negative")
+        return TestClockAdvanceResult(self._clock.advance(seconds), float(seconds))

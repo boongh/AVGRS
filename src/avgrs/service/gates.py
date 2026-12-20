@@ -12,20 +12,38 @@ There is NO server-side `AUTO_RULE` mode.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import statistics
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError
+from referencing import Registry
+from referencing.exceptions import Unresolvable
+
+from avgrs.core.metrics import extract_indexed_metrics
+from avgrs.core.projection import project
 from avgrs.core.types import (
+    ACTIVE_STAGES,
     ArtifactRef,
+    DirectionPolicy,
     GateType,
     IndexedMetricSpec,
     InformationalEdge,
+    InformationalRelation,
     JsonObject,
     JsonValue,
     NodeEvent,
+    NodeRejectedEvent,
+    NodeStage,
     ProjectedNode,
+    StageAdvancedEvent,
+    TxVoidedEvent,
 )
 from avgrs.protocol.errors import ApiErrorCode
 from avgrs.protocol.schemas import (
@@ -35,6 +53,7 @@ from avgrs.protocol.schemas import (
     MetricAggregation,
 )
 from avgrs.service.adapters import (
+    ArtifactSlotSpec,
     DirectionRecord,
     DisputeRecord,
     StageAttestation,
@@ -93,6 +112,7 @@ class GateInput:
     next_tx_id: str
     secondary_tx_id: str | None = None
     attempt_epoch: int = 1
+    history: tuple[NodeEvent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,15 +264,147 @@ def aggregate_indexed_metrics(
     - For an even number of present observations, `MEDIAN` is the arithmetic mean of
       the two middle values.
     """
-    _ = (evidence_payloads, specs, aggregations)
-    raise NotImplementedError("M2-I: implement aggregate_indexed_metrics")
+    values: dict[str, list[float]] = defaultdict(list)
+    for payload in evidence_payloads:
+        for key, value in extract_indexed_metrics(payload, specs).items():
+            values[key].append(value)
+
+    def median(xs: list[float]) -> float:
+        # A direct sum of the two middle floats can overflow for finite inputs.
+        ordered = sorted(xs)
+        mid = len(xs) // 2
+        if len(xs) % 2:
+            return ordered[mid]
+        return statistics.mean(ordered[mid - 1 : mid + 1])
+
+    functions = {
+        MetricAggregation.MEDIAN: median,
+        MetricAggregation.MEAN: statistics.mean,
+        MetricAggregation.MIN: min,
+        MetricAggregation.MAX: max,
+    }
+    return {
+        name: functions[(aggregations or {}).get(name, MetricAggregation.MEDIAN)](xs)
+        for name, xs in values.items()
+    }
 
 
-# -- Documented M2-I v0.1 Placeholder Gate Stubs -----------------------------------
+def digest(value: object) -> str:
+    data = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def valid_payload(schema: JsonObject, value: JsonValue) -> bool:
+    # An empty registry permits local definitions without fetching remote schemas.
+    try:
+        Draft202012Validator(schema, registry=Registry()).validate(value)
+    except (ValidationError, Unresolvable, RecursionError):
+        return False
+    return True
+
+
+def slot_error(
+    slots: Sequence[ArtifactSlotSpec], refs: Sequence[ArtifactRef]
+) -> ApiErrorCode | None:
+    remaining = {slot.name: slot for slot in slots}
+    for ref in refs:
+        slot = remaining.pop(ref.slot, None)
+        if slot is None:
+            return ApiErrorCode.SCHEMA_VALIDATION_FAILED
+        if ref.media_type != slot.media_type:
+            return ApiErrorCode.ARTIFACT_MEDIA_TYPE_MISMATCH
+        if ref.size_bytes > slot.max_bytes:
+            return ApiErrorCode.ARTIFACT_SIZE_EXCEEDED
+    if any(slot.required for slot in remaining.values()):
+        return ApiErrorCode.SCHEMA_VALIDATION_FAILED
+    return None
+
+
+def _deny(
+    reason: str, code: ApiErrorCode = ApiErrorCode.SCHEMA_VALIDATION_FAILED
+) -> GateDecision:
+    return GateDecision(GateOutcome.DENY, deny_code=code, deny_reason=reason)
+
+
+def _attest(g: GateInput, gate: GateType, receipt_key: str) -> StageAttestation:
+    s = g.incoming_submission
+    receipt = s.payload.get(receipt_key)
+    return StageAttestation(
+        attestation_id="att_" + s.lease_id,
+        node_id=g.projected_node.node_id,
+        direction_id=g.direction.direction_id,
+        pinned_tx_id=s.pinned_tx_id,
+        gate=gate,
+        actor_id=s.actor_id,
+        lease_id=s.lease_id,
+        submitted_at=g.now,
+        payload=s.payload,
+        artifact_refs=s.artifact_refs,
+        receipt=receipt,
+        receipt_hash=digest(receipt if receipt is not None else s.payload),
+        attempt_epoch=g.attempt_epoch,
+    )
+
+
+def _review(
+    g: GateInput, gate: GateType, receipt: str, target: NodeStage
+) -> GateDecision:
+    s = g.incoming_submission
+    verdict = s.payload.get("verdict")
+    if verdict not in tuple(AuditVerdict) or not isinstance(
+        s.payload.get(receipt), dict
+    ):
+        return _deny("Invalid review verdict or receipt")
+    passed = verdict == AuditVerdict.PASS
+    if s.informational_edges and (
+        not passed
+        or target != NodeStage.ACCEPTED
+        or any(
+            e.relation
+            not in (InformationalRelation.SUPPORTS, InformationalRelation.CONTRADICTS)
+            for e in s.informational_edges
+        )
+    ):
+        return _deny("Only accepted nodes may emit claims")
+    att = _attest(g, gate, receipt)
+    common = dict(
+        seq=g.next_seq,
+        tx_id=g.next_tx_id,
+        timestamp=g.now,
+        actor_id=s.actor_id,
+        from_stage=g.projected_node.base_stage,
+        gate=gate,
+        gate_receipt_hash=att.receipt_hash,
+    )
+    if not passed:
+        event = NodeRejectedEvent(
+            **common, reason_code=s.payload.get("reason_code") or "REVIEW_FAILED"
+        )
+    else:
+        event = StageAdvancedEvent(
+            **common,
+            to_stage=target,
+            stage_ttl_sec=g.direction.config.stage_ttls.for_stage(target)
+            if target in ACTIVE_STAGES
+            else None,
+        )
+    edges = tuple(
+        replace(e, source_node_id=g.projected_node.node_id, source_tx_id=g.next_tx_id)
+        for e in s.informational_edges
+    )
+    return GateDecision(GateOutcome.COMMIT, (event,), att, edges)
+
+
+def _metrics(g: GateInput, evidence: Sequence[StageAttestation]) -> dict[str, float]:
+    return aggregate_indexed_metrics(
+        [a.payload["evidence_payload"] for a in evidence],
+        g.direction.indexed_metrics,
+        aggregations=g.direction.indexed_metric_aggregations,
+    )
 
 
 class SingleAuditorSemanticGate:
-    """v0.1 single-auditor `SemanticGate` stub for M2-I."""
+    """v0.1 single-auditor `SemanticGate`."""
 
     @property
     def gate_type(self) -> GateType:
@@ -260,11 +412,11 @@ class SingleAuditorSemanticGate:
 
     def evaluate(self, gate_input: GateInput) -> GateDecision:
         """Evaluate `AuditVerdict` (`PASS` | `FAIL`) and `rubric_receipt`."""
-        raise NotImplementedError("M2-I: implement SingleAuditorSemanticGate.evaluate")
+        return _review(gate_input, self.gate_type, "rubric_receipt", NodeStage.VERIFIED)
 
 
 class QuorumEvidenceGate:
-    """v0.1 `k`-of-`k` distinct-actor `EvidenceGate` stub for M2-I."""
+    """v0.1 `k`-of-`k` distinct-actor `EvidenceGate`."""
 
     @property
     def gate_type(self) -> GateType:
@@ -276,11 +428,53 @@ class QuorumEvidenceGate:
         Tags emitted attestations with `gate_input.attempt_epoch` (Item 16) and
         counts only preserved attestations from that same `attempt_epoch`.
         """
-        raise NotImplementedError("M2-I: implement QuorumEvidenceGate.evaluate")
+        g = gate_input
+        s = g.incoming_submission
+        profile = g.direction.execution_profile
+        if error := slot_error(profile.output_slots, s.artifact_refs):
+            return _deny("Invalid evidence artifacts", error)
+        payload = s.payload.get("evidence_payload")
+        if not isinstance(payload, dict) or not valid_payload(
+            profile.evidence_schema, payload
+        ):
+            return _deny("Evidence does not match the Direction schema")
+        prior = tuple(
+            a
+            for a in g.prior_stage_attestations
+            if a.attempt_epoch == g.attempt_epoch
+            and a.pinned_tx_id == s.pinned_tx_id
+            and a.gate == self.gate_type
+        )
+        actors = {a.actor_id for a in prior}
+        if s.actor_id in actors or len(actors) != len(prior):
+            return _deny(
+                "Duplicate evidence contributor",
+                ApiErrorCode.SELF_ATTESTATION_FORBIDDEN,
+            )
+        att = _attest(g, self.gate_type, "receipt")
+        evidence = (*prior, att)
+        if len(evidence) < g.direction.config.required_evidence_count:
+            extract_indexed_metrics(payload, g.direction.indexed_metrics)
+            return GateDecision(GateOutcome.PENDING, attestation=att)
+        event = StageAdvancedEvent(
+            g.next_seq,
+            g.next_tx_id,
+            g.now,
+            s.actor_id,
+            NodeStage.VERIFIED,
+            NodeStage.EVIDENCED,
+            self.gate_type,
+            digest([a.receipt_hash for a in evidence]),
+            tuple(ref for a in evidence for ref in a.artifact_refs),
+            g.direction.config.stage_ttls.evidenced_sec,
+        )
+        return GateDecision(
+            GateOutcome.COMMIT, (event,), att, extracted_metrics=_metrics(g, evidence)
+        )
 
 
 class ReviewerLeaseAcceptanceGate:
-    """v0.1 `REVIEWER_LEASE`-only `AcceptanceGate` stub for M2-I (no `AUTO_RULE`)."""
+    """v0.1 `REVIEWER_LEASE`-only `AcceptanceGate` (no `AUTO_RULE`)."""
 
     @property
     def gate_type(self) -> GateType:
@@ -292,13 +486,25 @@ class ReviewerLeaseAcceptanceGate:
 
     def evaluate(self, gate_input: GateInput) -> GateDecision:
         """Enforce anti-self-attestation, validate verdict/edges, aggregate metrics."""
-        raise NotImplementedError(
-            "M2-I: implement ReviewerLeaseAcceptanceGate.evaluate"
-        )
+        g = gate_input
+        contributors = [
+            a for a in g.prior_stage_attestations if a.gate == GateType.EVIDENCE
+        ]
+        if not g.direction.config.allow_self_attestation and any(
+            a.actor_id == g.incoming_submission.actor_id for a in contributors
+        ):
+            return _deny(
+                "Evidence contributors cannot review their own evidence",
+                ApiErrorCode.SELF_ATTESTATION_FORBIDDEN,
+            )
+        decision = _review(g, self.gate_type, "review_receipt", NodeStage.ACCEPTED)
+        if decision.events and isinstance(decision.events[0], StageAdvancedEvent):
+            return replace(decision, extracted_metrics=_metrics(g, contributors))
+        return decision
 
 
 class SingleArbiterDisputeGate:
-    """v0.1 single-arbiter `DisputeGate` stub for M2-I."""
+    """v0.1 single-arbiter `DisputeGate`."""
 
     @property
     def gate_type(self) -> GateType:
@@ -306,7 +512,82 @@ class SingleArbiterDisputeGate:
 
     def evaluate(self, gate_input: GateInput) -> GateDecision:
         """Evaluate `DisputeVerdict` (`UPHOLD_ROLLBACK`, `UPHOLD_KILL`, `DISMISS`)."""
-        raise NotImplementedError("M2-I: implement SingleArbiterDisputeGate.evaluate")
+        g = gate_input
+        s = g.incoming_submission
+        cfg = g.direction.config
+        dispute = s.dispute
+        verdict = s.payload.get("verdict")
+        reason = s.payload.get("reason_code")
+        if (
+            dispute is None
+            or verdict not in tuple(DisputeVerdict)
+            or not reason
+            or not isinstance(s.payload.get("adjudication_receipt"), dict)
+        ):
+            return _deny("Invalid dispute decision")
+        att = _attest(g, self.gate_type, "adjudication_receipt")
+        if verdict == DisputeVerdict.DISMISS:
+            return GateDecision(
+                GateOutcome.COMMIT,
+                attestation=att,
+                dispute_resolution=DisputeStatus.DISMISSED,
+                resolution_reason_code=reason,
+            )
+        node = g.projected_node
+        if node.total_voids >= cfg.max_voids_per_node:
+            return _deny("Void cap reached", ApiErrorCode.VOID_LIMIT_REACHED)
+        void = TxVoidedEvent(
+            g.next_seq,
+            g.next_tx_id,
+            g.now,
+            s.actor_id,
+            dispute.target_tx_id,
+            reason,
+            att.receipt_hash,
+            cooldown_sec=cfg.appeal_cooldown_sec,
+        )
+        # Replay the proposed void to find the actual restored stage, including
+        # appeals that target an earlier undo or redo, before freezing its TTL.
+        policy = DirectionPolicy(
+            g.direction.direction_id,
+            cfg.stage_ttls,
+            cfg.appeal_cooldown_sec,
+            cfg.max_void_depth,
+            cfg.max_voids_per_node,
+            cfg.max_structural_parents,
+        )
+        restored = project([*(g.history or node.active_chain), void], policy, g.now)
+        if restored.base_stage in ACTIVE_STAGES:
+            void = replace(
+                void,
+                restored_stage_ttl_sec=cfg.stage_ttls.for_stage(restored.base_stage),
+            )
+        events: tuple[NodeEvent, ...] = (void,)
+        resolution = DisputeStatus.UPHELD_ROLLBACK
+        if verdict == DisputeVerdict.UPHOLD_KILL:
+            if not g.secondary_tx_id or restored.base_stage not in ACTIVE_STAGES:
+                return _deny(
+                    "Cannot reject restored terminal", ApiErrorCode.INVALID_TRANSITION
+                )
+            reject = NodeRejectedEvent(
+                g.next_seq + 1,
+                g.secondary_tx_id,
+                g.now,
+                s.actor_id,
+                restored.base_stage,
+                GateType.DISPUTE,
+                reason,
+                att.receipt_hash,
+            )
+            events = (void, reject)
+            resolution = DisputeStatus.UPHELD_KILL
+        return GateDecision(
+            GateOutcome.COMMIT,
+            events,
+            att,
+            dispute_resolution=resolution,
+            resolution_reason_code=reason,
+        )
 
 
 __all__ = [

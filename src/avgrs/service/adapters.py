@@ -7,10 +7,35 @@ live SSE/WebSocket fan-out without touching core domain or service logic.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Protocol, runtime_checkable
+import base64
+import hashlib
+import json
+import math
+import os
+import re
+import secrets
+import sqlite3
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
+from enum import StrEnum
+from functools import cache, wraps
+from pathlib import Path
+from typing import Never, Protocol, runtime_checkable
 
+from avgrs.core import (
+    DirectionPolicy,
+    NodeCreatedEvent,
+    StageAdvancedEvent,
+    TxVoidedEvent,
+    compute_taint,
+    project,
+    validate_informational_edge,
+    validate_structural_parents,
+)
 from avgrs.core.types import (
     ArtifactRef,
     GateType,
@@ -28,15 +53,19 @@ from avgrs.core.types import (
     StageTTLs,
     TaintReport,
 )
+from avgrs.protocol.errors import ApiErrorCode as Code
 from avgrs.protocol.schemas import (
     DEFAULT_PAGE_LIMIT,
     MAX_ARTIFACT_BYTES,
+    MAX_PAGE_LIMIT,
     DirectionStatus,
     DisputeStatus,
     LineageDirection,
     MetricAggregation,
     WorkKind,
 )
+
+from .graph import GraphQueries
 
 STAGE_ADVANCING_WORK_KINDS: frozenset[WorkKind] = frozenset(
     {
@@ -559,6 +588,14 @@ class StateStore(Protocol):
       permitted.
     """
 
+    def transaction(self, *, write: bool = True) -> AbstractContextManager[None]:
+        """Bind nested store operations and idempotency records to one SQL tx."""
+        ...
+
+    def require_lease_actor(self, lease_id: str, actor_id: str) -> None:
+        """Require ownership before lease mutations, after idempotency lookup."""
+        ...
+
     @property
     def idempotency(self) -> IdempotencyStore:
         """Expose the transactional `IdempotencyStore` bound to this `StateStore`."""
@@ -928,15 +965,21 @@ class StateStore(Protocol):
         ...
 
 
-# -- Documented M2-I Reference Adapter Stubs ---------------------------------------
+# -- Reference adapters
+
+
+def _fail(code: Code, message: str, status_code: int | None = None) -> Never:
+    from .handlers import ServiceError
+
+    raise ServiceError(code=code, message=message, status_code=status_code)
 
 
 class SystemClock:
-    """Production wall-clock implementation of `Clock` (stubbed for M2-I)."""
+    """Production wall-clock implementation of `Clock`."""
 
     def now(self) -> float:
         """Return current wall-clock Unix epoch timestamp."""
-        raise NotImplementedError("M2-I: implement SystemClock.now")
+        return time.time()
 
     def advance(self, seconds: float) -> float:
         """Disallowed on production `SystemClock`."""
@@ -944,7 +987,7 @@ class SystemClock:
 
 
 class TestClock:
-    """Persistent deterministic manual clock for `--test-clock` runs (M2-I stub).
+    """Persistent deterministic manual clock for `--test-clock` runs.
 
     Item 20 (Persistence Across Restarts):
     - Persists its logical timestamp alongside the test DB (`persistence_path` or
@@ -964,6 +1007,18 @@ class TestClock:
     ) -> None:
         self._now = initial_timestamp
         self._persistence_path = persistence_path
+        self._lock = threading.Lock()
+        if persistence_path is not None:
+            Path(persistence_path).parent.mkdir(parents=True, exist_ok=True)
+            self._db = sqlite3.connect(persistence_path, check_same_thread=False)
+            with self._db:
+                self._db.execute(
+                    "CREATE TABLE IF NOT EXISTS clock (id INTEGER PRIMARY "
+                    "KEY, ts REAL NOT NULL)"
+                )
+                self._db.execute(
+                    "INSERT OR IGNORE INTO clock VALUES (1, ?)", (initial_timestamp,)
+                )
 
     @property
     def persistence_path(self) -> str | None:
@@ -972,23 +1027,41 @@ class TestClock:
 
     def now(self) -> float:
         """Return the persisted deterministic test timestamp."""
-        raise NotImplementedError("M2-I: implement TestClock.now")
+        return self.advance(0.0)
 
     def advance(self, seconds: float) -> float:
         """Advance and persist the test timestamp by `seconds >= 0` (`0` = no-op)."""
-        raise NotImplementedError("M2-I: implement TestClock.advance")
+        if not math.isfinite(seconds) or seconds < 0:
+            _fail(Code.SCHEMA_VALIDATION_FAILED, "Expected nonnegative finite duration")
+        with self._lock:
+            if self._persistence_path is not None:
+                with self._db:
+                    if seconds:
+                        self._db.execute(
+                            "UPDATE clock SET ts=ts+? WHERE id=1", (seconds,)
+                        )
+                    result = self._db.execute(
+                        "SELECT ts FROM clock WHERE id=1"
+                    ).fetchone()[0]
+                    if not math.isfinite(result):
+                        _fail(Code.SCHEMA_VALIDATION_FAILED, "Clock overflow")
+                    return result
+            if not math.isfinite(self._now + seconds):
+                _fail(Code.SCHEMA_VALIDATION_FAILED, "Clock overflow")
+            self._now += seconds
+            return self._now
 
 
 class NoopEventSink:
-    """No-op `EventSink` stub for tests and offline M2-I setups."""
+    """No-op `EventSink` for tests and offline M2-I setups."""
 
     def publish(self, notification: DomainNotification) -> None:
         """Discard post-commit notifications in tests."""
-        raise NotImplementedError("M2-I: implement NoopEventSink.publish")
+        return None
 
 
 class EarliestDeadlineLeaseScheduler:
-    """v0.1 earliest-deadline-first / FIFO `LeaseScheduler` stub for M2-I."""
+    """v0.1 earliest-deadline-first / FIFO `LeaseScheduler`."""
 
     def order_candidates(
         self,
@@ -997,13 +1070,17 @@ class EarliestDeadlineLeaseScheduler:
         now: float,
     ) -> list[LeaseCandidate]:
         """Order by earliest `stage_deadline` ascending, then `created_at`."""
-        raise NotImplementedError(
-            "M2-I: implement EarliestDeadlineLeaseScheduler.order_candidates"
+        return sorted(
+            candidates,
+            key=lambda item: (
+                item.stage_deadline if item.stage_deadline is not None else math.inf,
+                item.created_at,
+            ),
         )
 
 
 class InMemoryRateLimiter:
-    """v0.1 in-memory token-bucket `RateLimiter` stub for M2-I."""
+    """v0.1 in-memory token-bucket `RateLimiter`."""
 
     def __init__(
         self,
@@ -1013,6 +1090,8 @@ class InMemoryRateLimiter:
     ) -> None:
         self._capacity = capacity
         self._refill_per_sec = refill_per_sec
+        self._lock = threading.Lock()
+        self._buckets: dict[str, tuple[float, float]] = {}
 
     def check_and_consume(
         self,
@@ -1022,16 +1101,35 @@ class InMemoryRateLimiter:
         now: float,
     ) -> RateLimitDecision:
         """Evaluate and consume tokens from the in-memory bucket."""
-        raise NotImplementedError(
-            "M2-I: implement InMemoryRateLimiter.check_and_consume"
-        )
+        with self._lock:
+            tokens, last = self._buckets.get(key, (self._capacity, now))
+            tokens = min(
+                self._capacity, tokens + max(0.0, now - last) * self._refill_per_sec
+            )
+            allowed = tokens >= cost
+            if allowed:
+                tokens -= cost
+            self._buckets[key] = (tokens, now)
+            delay = (
+                max(0.0, cost - tokens) / self._refill_per_sec
+                if self._refill_per_sec
+                else math.inf
+            )
+            return RateLimitDecision(allowed, int(tokens), delay)
 
 
 class LocalFsBlobStore:
     """v0.1 local filesystem `BlobStore` (`<blob_root>/<sha256[:2]>/<sha256>`)."""
 
     def __init__(self, blob_root: str) -> None:
-        self._blob_root = blob_root
+        self._blob_root = Path(blob_root)
+        self._blob_root.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+
+    def _path(self, digest: str) -> Path:
+        if not re.fullmatch("[a-f0-9]{64}", digest):
+            _fail(Code.NOT_FOUND, "Invalid artifact digest")
+        return self._blob_root / digest[:2] / digest
 
     def put_stream(
         self,
@@ -1042,11 +1140,61 @@ class LocalFsBlobStore:
         max_bytes: int = MAX_ARTIFACT_BYTES,
     ) -> BlobMetadata:
         """Stream bytes to temp file, verify SHA-256 & size cap, atomic rename."""
-        raise NotImplementedError("M2-I: implement LocalFsBlobStore.put_stream")
+        digest = hashlib.sha256()
+        size = 0
+        with tempfile.TemporaryDirectory(dir=self._blob_root) as folder:
+            tmp = Path(folder) / "data"
+            with tmp.open("wb") as out:
+                for chunk in stream:
+                    size += len(chunk)
+                    if size > max_bytes:
+                        _fail(
+                            Code.ARTIFACT_SIZE_EXCEEDED,
+                            "Upload exceeds artifact size limit",
+                        )
+                    digest.update(chunk)
+                    out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            sha = digest.hexdigest()
+            if expected_sha256 is not None and sha != expected_sha256.lower():
+                _fail(
+                    Code.ARTIFACT_HASH_MISMATCH,
+                    "Uploaded data differs from expected digest",
+                )
+            dest = self._path(sha)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            meta = BlobMetadata(sha, media_type, size, time.time())
+            metadata = Path(folder) / "metadata"
+            metadata.write_text(json.dumps(asdict(meta)), encoding="utf-8")
+            with self._lock:
+                # Atomic, no-clobber publication. The metadata link is the commit point.
+                if not dest.exists():
+                    os.link(tmp, dest)
+                try:
+                    os.link(metadata, dest.with_suffix(".json"))
+                except FileExistsError:
+                    prior = self.head(sha)
+                    if prior is None or prior.media_type != media_type:
+                        _fail(
+                            Code.ARTIFACT_MEDIA_TYPE_MISMATCH,
+                            "Conflicting content type",
+                            409,
+                        )
+                    return prior
+            return meta
 
     def head(self, sha256: str) -> BlobMetadata | None:
         """Check local blob existence and return metadata."""
-        raise NotImplementedError("M2-I: implement LocalFsBlobStore.head")
+        path = self._path(sha256)
+        if not path.is_file():
+            return None
+        try:
+            return BlobMetadata(
+                **json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+            )
+        except FileNotFoundError:
+            return None
 
     def get_stream(
         self,
@@ -1055,37 +1203,429 @@ class LocalFsBlobStore:
         chunk_size: int = 65_536,
     ) -> tuple[BlobMetadata, Iterator[bytes]]:
         """Open a raw streaming reader for `sha256`."""
-        raise NotImplementedError("M2-I: implement LocalFsBlobStore.get_stream")
+        meta = self.head(sha256)
+        if meta is None:
+            _fail(Code.NOT_FOUND, "Unknown artifact")
+        if chunk_size <= 0:
+            raise ValueError("chunk_size must be positive")
+
+        def chunks() -> Iterator[bytes]:
+            with self._path(sha256).open("rb") as source:
+                while chunk := source.read(chunk_size):
+                    yield chunk
+
+        return meta, chunks()
 
     def delete(self, sha256: str) -> bool:
         """Remove a blob file from `<blob_root>`."""
-        raise NotImplementedError("M2-I: implement LocalFsBlobStore.delete")
+        path = self._path(sha256)
+        with self._lock:
+            if not path.exists():
+                return False
+            path.with_suffix(".json").unlink(missing_ok=True)
+            path.unlink()
+            return True
 
 
-class SqliteStateStore:
+@cache
+def _types() -> dict[str, type]:
+    """Only instantiate known record/enum classes from trusted server modules."""
+    from avgrs.core import types
+    from avgrs.protocol import schemas
+
+    from . import handlers
+
+    registry = {}
+    for namespace in (globals(), vars(types), vars(schemas), vars(handlers)):
+        for cls in namespace.values():
+            if isinstance(cls, type) and (
+                is_dataclass(cls) or issubclass(cls, StrEnum)
+            ):
+                registry[cls.__name__] = cls
+    return registry
+
+
+def encode(value: object) -> JsonValue:
+    """Store typed records in JSON. User maps and arrays always have their own tag."""
+    if isinstance(value, StrEnum):
+        return [type(value).__name__, value.value]
+    if is_dataclass(value):
+        return [
+            type(value).__name__,
+            {f.name: encode(getattr(value, f.name)) for f in fields(value)},
+        ]
+    if isinstance(value, Mapping):
+        return ["map", {k: encode(v) for k, v in value.items()}]
+    if isinstance(value, (list, tuple, frozenset)):
+        return [type(value).__name__, [encode(v) for v in value]]
+    if value is None or isinstance(value, (str, float, int)):
+        return value
+    raise TypeError(f"Unsupported state value {type(value)}")
+
+
+def decode(value: JsonValue) -> object:
+    if not isinstance(value, list):
+        return value
+    tag, body = value
+    if tag == "map":
+        return {k: decode(v) for k, v in body.items()}
+    if tag in {"tuple", "frozenset", "list"}:
+        return {"tuple": tuple, "frozenset": frozenset, "list": list}[tag](
+            decode(v) for v in body
+        )
+    cls = _types()[tag]
+    if issubclass(cls, StrEnum):
+        return cls(body)
+    return cls(**{k: decode(v) for k, v in body.items()})
+
+
+def _dump(value: object) -> str:
+    return json.dumps(
+        encode(value), ensure_ascii=True, allow_nan=False, separators=(",", ":")
+    )
+
+
+def _load(data: str) -> object:
+    return decode(json.loads(data))
+
+
+def _page[T](
+    items: Iterable[T], cursor: str | None, limit: int, key: Callable[[T], str]
+) -> CursorPage[T]:
+    if not 1 <= limit <= MAX_PAGE_LIMIT:
+        _fail(Code.SCHEMA_VALIDATION_FAILED, "Invalid page limit")
+    it = iter(items)
+    if cursor is not None:
+        marker = next((x for x in it if _cursor(key(x)) == cursor), None)
+        if marker is None:
+            _fail(Code.SCHEMA_VALIDATION_FAILED, "Unknown cursor")
+    from itertools import islice
+
+    rows = tuple(islice(it, limit + 1))
+    return CursorPage(
+        rows[:limit], _cursor(key(rows[limit - 1])) if len(rows) > limit else None
+    )
+
+
+def _cursor(key: str) -> str:
+    return base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
+
+
+def _policy(d: DirectionRecord, historical_void_count: int = 0) -> DirectionPolicy:
+    c = d.config
+    return DirectionPolicy(
+        d.direction_id,
+        c.stage_ttls,
+        c.appeal_cooldown_sec,
+        c.max_void_depth,
+        max(historical_void_count, c.max_voids_per_node),
+        c.max_structural_parents,
+    )
+
+
+def _atomic[**P, T](f: Callable[P, T]) -> Callable[P, T]:
+    @wraps(f)
+    def call(*args: P.args, **kwargs: P.kwargs) -> T:
+        with args[0].transaction():
+            return f(*args, **kwargs)
+
+    return call
+
+
+def _read[**P, T](f: Callable[P, T]) -> Callable[P, T]:
+    @wraps(f)
+    def call(*args: P.args, **kwargs: P.kwargs) -> T:
+        with args[0].transaction(write=False):
+            return f(*args, **kwargs)
+
+    return call
+
+
+class SqliteStateStore(GraphQueries):
     """v0.1 SQLite WAL `StateStore` with transactional `IdempotencyStore`."""
 
     def __init__(self, db_path: str) -> None:
         self._db_path = db_path
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(
+            db_path, timeout=30, check_same_thread=False, isolation_level=None
+        )
+        self._db.executescript("""
+        PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS directions(id TEXT PRIMARY KEY,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS blobs(sha TEXT PRIMARY KEY,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS nodes(
+          id TEXT PRIMARY KEY,direction TEXT NOT NULL REFERENCES directions(id),
+          payload TEXT NOT NULL,projection TEXT NOT NULL,stage TEXT,deadline REAL);
+        CREATE INDEX IF NOT EXISTS by_stage ON nodes(direction,stage,deadline);
+        CREATE TABLE IF NOT EXISTS events(
+          node TEXT REFERENCES nodes(id),seq INTEGER,tx TEXT UNIQUE,
+          data TEXT NOT NULL,PRIMARY KEY(node,seq));
+        CREATE TABLE IF NOT EXISTS pins(
+          child TEXT REFERENCES nodes(id),parent TEXT REFERENCES nodes(id),
+          PRIMARY KEY(child,parent));
+        CREATE INDEX IF NOT EXISTS by_parent ON pins(parent);
+        CREATE TABLE IF NOT EXISTS external_refs(
+          node TEXT REFERENCES nodes(id),uri TEXT,PRIMARY KEY(node,uri));
+        CREATE INDEX IF NOT EXISTS by_uri ON external_refs(uri);
+        CREATE TABLE IF NOT EXISTS edges(
+          source TEXT REFERENCES nodes(id),target TEXT REFERENCES nodes(id),
+          data TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS by_source ON edges(source);
+        CREATE TABLE IF NOT EXISTS disputes(
+          id TEXT PRIMARY KEY,node TEXT REFERENCES nodes(id),expires REAL,
+          status TEXT,data TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS by_node ON disputes(node,status,expires);
+        CREATE TABLE IF NOT EXISTS leases(
+          id TEXT PRIMARY KEY,node TEXT REFERENCES nodes(id),item TEXT,
+          kind TEXT,actor TEXT,
+          until REAL,completed INTEGER DEFAULT 0,invalidated REAL,data TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS by_item ON leases(item,completed,until);
+        CREATE TABLE IF NOT EXISTS availability(item TEXT,kind TEXT,ts REAL,
+          PRIMARY KEY(item,kind));
+        CREATE TABLE IF NOT EXISTS stage_attestations(
+          id TEXT PRIMARY KEY,node TEXT REFERENCES nodes(id),epoch INTEGER,
+          tx TEXT,data TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS by_attempt ON stage_attestations(node,epoch);
+        CREATE TABLE IF NOT EXISTS node_metrics(
+          tx TEXT REFERENCES events(tx),name TEXT,value REAL,PRIMARY KEY(tx,name));
+        CREATE TABLE IF NOT EXISTS idempotency(
+          actor TEXT,endpoint TEXT,key TEXT,data TEXT NOT NULL,
+          PRIMARY KEY(actor,endpoint,key));
+        """)
+
+    @contextmanager
+    def transaction(self, *, write: bool = True) -> Iterator[None]:
+        """Serialize use of this connection. Nested methods share the outer SQL tx."""
+        with self._lock:
+            if self._db.in_transaction:
+                yield
+                return
+            self._db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            try:
+                yield
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()
+                raise
+
+    def _one(self, sql: str, *args: object) -> object | None:
+        row = self._db.execute(sql, args).fetchone()
+        return _load(row[0]) if row else None
+
+    @_read
+    def lookup(
+        self, *, actor_id: str, endpoint: str, key: str
+    ) -> IdempotencyRecord | None:
+        return self._one(
+            "SELECT data FROM idempotency WHERE actor=? AND endpoint=? AND key=?",
+            actor_id,
+            endpoint,
+            key,
+        )
+
+    @_atomic
+    def record(self, entry: IdempotencyRecord) -> None:
+        if 200 <= entry.status_code < 300:
+            self._db.execute(
+                "INSERT INTO idempotency VALUES(?,?,?,?)",
+                (entry.actor_id, entry.endpoint, entry.key, _dump(entry)),
+            )
+
+    def _direction(self, id_: str) -> DirectionRecord:
+        direction = self.get_direction(id_)
+        if direction is None:
+            _fail(Code.NOT_FOUND, "Unknown direction")
+        return direction
+
+    def _update_direction(self, direction: DirectionRecord) -> DirectionRecord:
+        self._db.execute(
+            "UPDATE directions SET data=? WHERE id=?",
+            (_dump(direction), direction.direction_id),
+        )
+        return direction
 
     @property
     def idempotency(self) -> IdempotencyStore:
         """Return the SQLite transactional `IdempotencyStore`."""
-        raise NotImplementedError("M2-I: implement SqliteStateStore.idempotency")
+        return self
 
+    def _projections(
+        self, now: float, direction_id: str | None = None
+    ) -> dict[str, ProjectedNode]:
+        # Materialized on every append by replaying the immutable log. Expiry
+        # alone depends on the read timestamp and must never write an event.
+        sql = "SELECT id,projection FROM nodes"
+        args = ()
+        if direction_id is not None:
+            sql += " WHERE direction=?"
+            args = (direction_id,)
+        result = {}
+        for nid, data in self._db.execute(sql + " ORDER BY rowid", args):
+            node = _load(data)
+            if node.stage_deadline is not None and now >= node.stage_deadline:
+                node = replace(node, effective_stage=NodeStage.EXPIRED)
+            result[nid] = node
+        return result
+
+    def _events(self, node_id: str, events: tuple[NodeEvent, ...]) -> None:
+        self._db.executemany(
+            "INSERT INTO events VALUES(?,?,?,?)",
+            ((node_id, e.seq, e.tx_id, _dump(e)) for e in events),
+        )
+
+    def _edges(
+        self, edges: tuple[InformationalEdge, ...], nodes: Mapping[str, ProjectedNode]
+    ) -> None:
+        for edge in edges:
+            validate_informational_edge(edge, nodes)
+            src, dst = edge.source_node_id, edge.target_node_id
+            record = InformationalEdgeRecord(
+                src,
+                nodes[src].direction_id,
+                dst,
+                nodes[dst].direction_id,
+                edge.relation,
+                edge.source_tx_id,
+                True,
+                edge.target_tx_id,
+                secrets.token_hex(16),
+            )
+            self._db.execute(
+                "INSERT INTO edges VALUES(?,?,?)", (src, dst, _dump(record))
+            )
+
+    def _view(
+        self,
+        node: ProjectedNode,
+        nodes: Mapping[str, ProjectedNode],
+        d: DirectionRecord,
+        now: float,
+    ) -> NodeView:
+        nid = node.node_id
+        created = node.active_chain[0]
+        epoch = node.total_voids + 1
+        evidence = next(
+            (
+                e
+                for e in node.active_chain
+                if isinstance(e, StageAdvancedEvent)
+                and e.to_stage == NodeStage.EVIDENCED
+            ),
+            None,
+        )
+        metrics = {}
+        if evidence:
+            metrics = dict(
+                self._db.execute(
+                    "SELECT name,value FROM node_metrics WHERE tx=?", (evidence.tx_id,)
+                )
+            )
+            att_rows = self._db.execute(
+                "SELECT data FROM stage_attestations WHERE node=? AND tx=? "
+                "ORDER BY rowid",
+                (nid, evidence.tx_id),
+            )
+        else:
+            att_rows = self._db.execute(
+                "SELECT data FROM stage_attestations WHERE node=? AND epoch=? "
+                "AND tx IS NULL ORDER BY rowid",
+                (nid, epoch),
+            )
+        attestations = tuple(_load(row[0]) for row in att_rows)
+        open_targets = []
+        if node.effective_stage != NodeStage.EXPIRED:
+            open_targets = [
+                _load(data).target_tx_id
+                for (data,) in self._db.execute(
+                    "SELECT data FROM disputes WHERE node=? AND status='OPEN' "
+                    "AND expires>? ORDER BY rowid",
+                    (nid, now),
+                )
+            ]
+        active_count = self._db.execute(
+            "SELECT count(*) FROM leases WHERE item=? AND completed=0 AND "
+            "invalidated IS NULL AND until>?",
+            (nid, now),
+        ).fetchone()[0]
+        edges = tuple(
+            edge
+            for (data,) in self._db.execute(
+                "SELECT data FROM edges WHERE source=? ORDER BY rowid", (nid,)
+            )
+            if (edge := _load(data)).source_tx_id in node.active_tx_ids
+        )
+        refs = tuple(
+            uri
+            for (uri,) in self._db.execute(
+                "SELECT uri FROM external_refs WHERE node=? ORDER BY rowid", (nid,)
+            )
+        )
+        return NodeView(
+            projected=node,
+            taint=compute_taint(nid, nodes),
+            disputes=DisputeSummary(
+                len(open_targets), tuple(dict.fromkeys(open_targets))
+            ),
+            active_lease_count=active_count,
+            max_concurrent_leases=d.config.max_concurrent_leases,
+            payload=self._one("SELECT payload FROM nodes WHERE id=?", nid),
+            payload_hash=created.payload_hash,
+            created_by=created.actor_id,
+            created_at=created.timestamp,
+            input_artifacts=created.input_artifacts,
+            output_artifacts=tuple(
+                ref for a in attestations for ref in a.artifact_refs
+            ),
+            metrics=metrics,
+            informational_edges=edges,
+            external_refs=refs,
+            evidence_attestations=attestations,
+            attempt_epoch=epoch,
+        )
+
+    @_read
+    def _nodes(
+        self, now: float, direction_id: str | None = None
+    ) -> dict[str, NodeView]:
+        projections = self._projections(now, direction_id)
+        directions = {
+            d: self._direction(d)
+            for d in {p.direction_id for p in projections.values()}
+        }
+        return {
+            nid: self._view(node, projections, directions[node.direction_id], now)
+            for nid, node in projections.items()
+        }
+
+    def _node(self, node_id: str, now: float) -> NodeView:
+        node = self.get_node(node_id, now=now)
+        if node is None:
+            _fail(Code.NOT_FOUND, "Unknown node")
+        return node
+
+    @_atomic
     def create_direction_atomic(
         self,
         direction: DirectionRecord,
         *,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> DirectionRecord:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.create_direction_atomic"
+        if self.get_direction(direction.direction_id) is not None:
+            _fail(Code.INVALID_TRANSITION, "Direction already registered")
+        self._db.execute(
+            "INSERT INTO directions VALUES (?,?)",
+            (direction.direction_id, _dump(direction)),
         )
+        return direction
 
+    @_read
     def get_direction(self, direction_id: str) -> DirectionRecord | None:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.get_direction")
+        return self._one("SELECT data FROM directions WHERE id=?", direction_id)
 
+    @_read
     def list_directions(
         self,
         *,
@@ -1094,8 +1634,25 @@ class SqliteStateStore:
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[DirectionRecord]:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.list_directions")
+        records = (
+            _load(data)
+            for (data,) in self._db.execute(
+                "SELECT data FROM directions ORDER BY rowid"
+            )
+        )
+        return _page(
+            (
+                d
+                for d in records
+                if (not status or status == d.status)
+                and (not runner_type or runner_type == d.execution_profile.runner_type)
+            ),
+            cursor,
+            limit,
+            lambda d: d.direction_id,
+        )
 
+    @_atomic
     def transition_direction_status_atomic(
         self,
         *,
@@ -1106,10 +1663,16 @@ class SqliteStateStore:
         reason: str | None = None,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> DirectionRecord:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.transition_direction_status_atomic"
-        )
+        d = self._direction(direction_id)
+        if (d.status, target_status) not in {
+            (DirectionStatus.PENDING_APPROVAL, DirectionStatus.ACTIVE),
+            (DirectionStatus.PENDING_APPROVAL, DirectionStatus.DENIED),
+            (DirectionStatus.ACTIVE, DirectionStatus.ARCHIVED),
+        }:
+            _fail(Code.INVALID_TRANSITION, "Invalid direction status change")
+        return self._update_direction(replace(d, status=target_status, updated_at=now))
 
+    @_atomic
     def patch_direction_config_atomic(
         self,
         *,
@@ -1118,18 +1681,41 @@ class SqliteStateStore:
         actor_id: str,
         now: float,
     ) -> DirectionRecord:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.patch_direction_config_atomic"
+        d = self._direction(direction_id)
+        updates = {
+            f.name: getattr(patch, f.name)
+            for f in fields(patch)
+            if getattr(patch, f.name) is not None
+        }
+        description = updates.pop("description", d.description)
+        config = replace(d.config, **updates)
+        if config.max_voids_per_node < d.config.max_voids_per_node:
+            for node in self._projections(now, direction_id).values():
+                if node.total_voids >= config.max_voids_per_node:
+                    self._supersede(node, now, exhausted=True)
+        return self._update_direction(
+            replace(d, config=config, description=description, updated_at=now)
         )
 
+    @_atomic
     def register_blob_metadata(self, metadata: BlobMetadata) -> BlobMetadata:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.register_blob_metadata"
+        prior = self.get_blob_metadata(metadata.sha256)
+        if prior:
+            if metadata.media_type != prior.media_type:
+                _fail(
+                    Code.ARTIFACT_MEDIA_TYPE_MISMATCH, "Conflicting content type", 409
+                )
+            return prior
+        self._db.execute(
+            "INSERT INTO blobs VALUES(?,?)", (metadata.sha256, _dump(metadata))
         )
+        return metadata
 
+    @_read
     def get_blob_metadata(self, sha256: str) -> BlobMetadata | None:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.get_blob_metadata")
+        return self._one("SELECT data FROM blobs WHERE sha=?", sha256)
 
+    @_atomic
     def create_node_atomic(
         self,
         *,
@@ -1147,14 +1733,75 @@ class SqliteStateStore:
         external_refs: tuple[str, ...],
         idempotency: IdempotencyKeyContext | None = None,
     ) -> NodeView:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.create_node_atomic")
+        d = self._direction(direction_id)
+        if d.status != DirectionStatus.ACTIVE:
+            _fail(Code.DIRECTION_NOT_ACTIVE, "Proposals require an active direction")
+        nodes = self._projections(now)
+        policy = _policy(d)
+        validate_structural_parents(
+            node_id, direction_id, lineage_kind, parents, nodes, policy
+        )
+        created = NodeCreatedEvent(
+            1,
+            tx_id,
+            now,
+            actor_id,
+            node_id,
+            direction_id,
+            lineage_kind,
+            parents,
+            payload_hash,
+            input_artifacts,
+            d.config.stage_ttls.proposal_sec,
+        )
+        node = project((created,), policy, now)
+        nodes[node_id] = node
+        self._db.execute(
+            "INSERT INTO nodes VALUES (?,?,?,?,?,?)",
+            (
+                node_id,
+                direction_id,
+                _dump(payload),
+                _dump(node),
+                node.base_stage,
+                node.stage_deadline,
+            ),
+        )
+        self._events(node_id, (created,))
+        self._db.executemany(
+            "INSERT INTO pins VALUES(?,?)",
+            ((node_id, p.parent_node_id) for p in parents),
+        )
+        self._db.executemany(
+            "INSERT OR IGNORE INTO external_refs VALUES(?,?)",
+            ((node_id, u) for u in external_refs),
+        )
+        self._edges(informational_edges, nodes)
+        return self._view(node, nodes, d, now)
 
+    @_read
     def get_node(self, node_id: str, *, now: float) -> NodeView | None:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.get_node")
+        row = self._db.execute(
+            "SELECT direction FROM nodes WHERE id=?", (node_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        nodes = self._projections(now, row[0])
+        return self._view(nodes[node_id], nodes, self._direction(row[0]), now)
 
+    @_read
     def get_node_events(self, node_id: str) -> tuple[NodeEvent, ...]:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.get_node_events")
+        events = tuple(
+            _load(data)
+            for (data,) in self._db.execute(
+                "SELECT data FROM events WHERE node=? ORDER BY seq", (node_id,)
+            )
+        )
+        if not events:
+            _fail(Code.NOT_FOUND, "Unknown node")
+        return events
 
+    @_read
     def list_nodes(
         self,
         direction_id: str,
@@ -1166,8 +1813,17 @@ class SqliteStateStore:
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[NodeView]:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.list_nodes")
+        self._direction(direction_id)
+        items = (
+            v
+            for v in self._nodes(now, direction_id).values()
+            if (not stage or v.projected.effective_stage == stage)
+            and not (exclude_tainted and v.taint.tainted)
+            and not (exclude_disputed and v.disputes.open_count)
+        )
+        return _page(items, cursor, limit, lambda v: v.projected.node_id)
 
+    @_read
     def query_frontier(
         self,
         direction_id: str,
@@ -1180,41 +1836,29 @@ class SqliteStateStore:
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[NodeView]:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.query_frontier")
+        d = self._direction(direction_id)
+        items = [
+            v
+            for v in self._nodes(now, direction_id).values()
+            if v.projected.effective_stage == NodeStage.ACCEPTED
+            and not (exclude_tainted and v.taint.tainted)
+            and not (exclude_disputed and v.disputes.open_count)
+        ]
+        if sort_by:
+            spec = next((s for s in d.indexed_metrics if s.name == sort_by), None)
+            if spec is None:
+                _fail(Code.SCHEMA_VALIDATION_FAILED, "Unknown indexed metric")
+            scale = -1 if (order or spec.order) == MetricOrder.DESC else 1
+            items.sort(
+                key=lambda v: (
+                    sort_by not in v.metrics,
+                    scale * v.metrics.get(sort_by, 0),
+                    v.projected.node_id,
+                )
+            )
+        return _page(items, cursor, limit, lambda v: v.projected.node_id)
 
-    def get_direction_graph(
-        self,
-        direction_id: str,
-        *,
-        now: float,
-        include_informational: bool = True,
-    ) -> JsonObject:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.get_direction_graph"
-        )
-
-    def get_node_lineage(
-        self,
-        node_id: str,
-        *,
-        now: float,
-        direction: LineageDirection = LineageDirection.BOTH,
-        depth: int = 3,
-        include_informational: bool = False,
-    ) -> JsonObject:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.get_node_lineage")
-
-    def extract_subgraph(
-        self,
-        *,
-        now: float,
-        seed_node_ids: Sequence[str],
-        depth: int = 2,
-        include_informational: bool = True,
-        include_cross_direction: bool = False,
-    ) -> JsonObject:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.extract_subgraph")
-
+    @_read
     def list_edges(
         self,
         *,
@@ -1227,8 +1871,28 @@ class SqliteStateStore:
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[InformationalEdgeRecord]:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.list_edges")
+        nodes = self._projections(now)
+        items = []
+        for (data,) in self._db.execute("SELECT data FROM edges ORDER BY rowid"):
+            edge = _load(data)
+            if (
+                relation
+                and relation != edge.relation
+                or direction_id
+                and direction_id
+                not in (edge.source_direction_id, edge.target_direction_id)
+                or source_node_id
+                and source_node_id != edge.source_node_id
+                or target_node_id
+                and target_node_id != edge.target_node_id
+            ):
+                continue
+            active = edge.source_tx_id in nodes[edge.source_node_id].active_tx_ids
+            if active or include_inactive:
+                items.append(replace(edge, active=active))
+        return _page(items, cursor, limit, lambda edge: edge.edge_id)
 
+    @_read
     def find_nodes_by_external_ref(
         self,
         canonical_uri: str,
@@ -1237,10 +1901,68 @@ class SqliteStateStore:
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> ExternalRefLookupResult:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.find_nodes_by_external_ref"
-        )
+        nodes = self._projections(now)
+        hits = []
+        for (nid,) in self._db.execute(
+            "SELECT node FROM external_refs WHERE uri=? ORDER BY rowid",
+            (canonical_uri,),
+        ):
+            p = nodes[nid]
+            hits.append(
+                ExternalRefNodeHit(
+                    nid,
+                    p.direction_id,
+                    p.effective_stage,
+                    compute_taint(nid, nodes).tainted,
+                    p.active_chain[0].timestamp,
+                )
+            )
+        page = _page(hits, cursor, limit, lambda h: h.node_id)
+        return ExternalRefLookupResult(canonical_uri, page.items, page.next_cursor)
 
+    @_read
+    def require_lease_actor(self, lease_id: str, actor_id: str) -> None:
+        row = self._db.execute(
+            "SELECT actor FROM leases WHERE id=?", (lease_id,)
+        ).fetchone()
+        if row is None:
+            _fail(Code.NOT_FOUND, "Unknown lease")
+        if row[0] != actor_id:
+            _fail(Code.INVALID_CLAIM_TOKEN, "Lease belongs to a different actor")
+
+    def _lease(
+        self, lease_id: str, token: str, now: float, *, submit: bool = False
+    ) -> LeaseRecord:
+        row = self._db.execute(
+            "SELECT data,completed,invalidated FROM leases WHERE id=?", (lease_id,)
+        ).fetchone()
+        if not row:
+            _fail(Code.NOT_FOUND, "Unknown lease")
+        lease = _load(row[0])
+        if not secrets.compare_digest(lease.claim_token.encode(), token.encode()):
+            _fail(Code.INVALID_CLAIM_TOKEN, "Wrong claim token")
+        if lease.dispute_id is not None:
+            dispute = self.get_dispute(lease.dispute_id, now=now)
+            if dispute.status == DisputeStatus.SUPERSEDED:
+                _fail(Code.STAGE_INVALIDATED, "Dispute superseded")
+        elif submit:
+            p = self._node(lease.node_id, now).projected
+            if (
+                p.head_tx_id == lease.pinned_tx_id
+                and p.cooldown_until is not None
+                and now < p.cooldown_until
+            ):
+                _fail(Code.APPEAL_COOLDOWN_ACTIVE, "Appeal cooldown active")
+        if row[1] or row[2] is not None:
+            _fail(Code.STAGE_INVALIDATED, "Lease is no longer valid")
+        if now >= lease.lease_until:
+            _fail(Code.LEASE_EXPIRED, "Lease expired")
+        return lease
+
+    def _complete(self, lease_id: str) -> None:
+        self._db.execute("UPDATE leases SET completed=1 WHERE id=?", (lease_id,))
+
+    @_atomic
     def claim_lease_atomic(
         self,
         *,
@@ -1255,8 +1977,122 @@ class SqliteStateStore:
         scheduler: LeaseScheduler,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> tuple[LeaseRecord, NodeView, DisputeRecord | None] | None:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.claim_lease_atomic")
+        stage = {
+            WorkKind.SEMANTIC_AUDIT: NodeStage.PROPOSAL,
+            WorkKind.EVIDENCE_RUN: NodeStage.VERIFIED,
+            WorkKind.ACCEPTANCE_REVIEW: NodeStage.EVIDENCED,
+        }.get(work_kind)
+        records = {}
+        candidates = []
+        directions = direction_ids or [
+            row[0] for row in self._db.execute("SELECT id FROM directions")
+        ]
+        for direction_id in directions:
+            d = self.get_direction(direction_id)
+            if (
+                d is None
+                or runner_types
+                and d.execution_profile.runner_type not in runner_types
+            ):
+                continue
+            views = self._nodes(now, direction_id)
+            if stage is None:
+                work = [
+                    (views[disp.node_id], disp)
+                    for disp in self._open_disputes(now, direction_id)
+                ]
+            else:
+                # Stable EDF/FIFO sort preserves this order on exact timestamp
+                # ties. Prefer the latest insertion for simultaneous stage work.
+                work = [
+                    (v, None)
+                    for v in reversed(views.values())
+                    if v.projected.effective_stage == stage
+                ]
+            for v, dispute in work:
+                p = v.projected
+                if p.effective_stage == NodeStage.EXPIRED:
+                    continue
+                if not dispute and (
+                    v.taint.tainted
+                    or (exclude_disputed and v.disputes.open_count)
+                    or p.cooldown_until is not None
+                    and p.cooldown_until > now
+                    or work_kind == WorkKind.EVIDENCE_RUN
+                    and any(a.actor_id == actor_id for a in v.evidence_attestations)
+                ):
+                    continue
+                item = dispute.dispute_id if dispute else p.node_id
+                deadline = dispute.expires_at if dispute else p.stage_deadline
+                created = dispute.opened_at if dispute else v.created_at
+                if self._db.execute(
+                    "SELECT 1 FROM availability WHERE item=? AND kind=? AND ts>?",
+                    (item, work_kind, now),
+                ).fetchone():
+                    continue
+                actors = {
+                    a
+                    for (a,) in self._db.execute(
+                        "SELECT actor FROM leases WHERE item=? AND "
+                        "completed=0 AND invalidated IS NULL AND until>?",
+                        (item, now),
+                    )
+                }
+                if actor_id in actors or len(actors) >= (
+                    1 if dispute else v.max_concurrent_leases
+                ):
+                    continue
+                candidates.append(
+                    LeaseCandidate(
+                        item,
+                        p.node_id,
+                        direction_id,
+                        work_kind,
+                        deadline,
+                        created,
+                        len(actors),
+                        v.disputes.open_count,
+                    )
+                )
+                records[item] = (v, dispute, d)
+        if not candidates:
+            return None
+        chosen = scheduler.order_candidates(candidates, now=now)[0]
+        view, dispute, d = records[chosen.item_id]
+        ttl = min(requested_ttl_sec or d.config.max_lease_ttl, d.config.max_lease_ttl)
+        lease = LeaseRecord(
+            secrets.token_hex(16),
+            work_kind,
+            d.direction_id,
+            chosen.item_id,
+            chosen.node_id,
+            dispute.target_tx_id if dispute else view.projected.head_tx_id,
+            actor_id,
+            worker_id,
+            secrets.token_urlsafe(32),
+            now,
+            min(now + ttl, chosen.stage_deadline),
+            chosen.stage_deadline,
+            dispute.dispute_id if dispute else None,
+        )
+        self._db.execute(
+            "INSERT INTO leases(id,node,item,kind,actor,until,data) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (
+                lease.lease_id,
+                lease.node_id,
+                lease.item_id,
+                work_kind,
+                actor_id,
+                lease.lease_until,
+                _dump(lease),
+            ),
+        )
+        if not dispute:
+            view = replace(view, active_lease_count=view.active_lease_count + 1)
+        return lease, view, dispute
 
+    @_atomic
     def renew_lease_atomic(
         self,
         *,
@@ -1265,8 +2101,20 @@ class SqliteStateStore:
         extend_sec: float | None,
         now: float,
     ) -> LeaseRecord:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.renew_lease_atomic")
+        lease = self._lease(lease_id, claim_token, now)
+        cap = self._direction(lease.direction_id).config.max_lease_ttl
+        until = max(
+            lease.lease_until,
+            min(lease.stage_deadline, now + min(extend_sec or cap, cap)),
+        )
+        lease = replace(lease, lease_until=until)
+        self._db.execute(
+            "UPDATE leases SET until=?,data=? WHERE id=?",
+            (until, _dump(lease), lease_id),
+        )
+        return lease
 
+    @_atomic
     def release_lease_atomic(
         self,
         *,
@@ -1276,10 +2124,16 @@ class SqliteStateStore:
         retry_after_sec: float | None,
         now: float,
     ) -> LeaseReleaseResult:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.release_lease_atomic"
+        lease = self._lease(lease_id, claim_token, now)
+        available = now + (retry_after_sec or 0.0)
+        self._complete(lease_id)
+        self._db.execute(
+            "INSERT OR REPLACE INTO availability VALUES(?,?,?)",
+            (lease.item_id, lease.work_kind, available),
         )
+        return LeaseReleaseResult(lease_id, True, available)
 
+    @_read
     def load_lease_submission_context(
         self,
         *,
@@ -1287,10 +2141,53 @@ class SqliteStateStore:
         claim_token: str,
         now: float,
     ) -> LeaseSubmissionContext:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.load_lease_submission_context"
+        lease = self._lease(lease_id, claim_token, now, submit=True)
+        d = self._direction(lease.direction_id)
+        view = self._node(lease.node_id, now)
+        dispute = None
+        if lease.dispute_id is not None:
+            dispute = self.get_dispute(lease.dispute_id, now=now)
+            if dispute.status != DisputeStatus.OPEN:
+                _fail(Code.STAGE_INVALIDATED, "Dispute closed")
+        elif view.taint.tainted or view.projected.head_tx_id != lease.pinned_tx_id:
+            _fail(Code.STAGE_INVALIDATED, "Stage changed")
+        seq = self._db.execute(
+            "SELECT max(seq)+1 FROM events WHERE node=?", (lease.node_id,)
+        ).fetchone()[0]
+        return LeaseSubmissionContext(
+            lease, d, view, view.evidence_attestations, dispute, seq, view.attempt_epoch
         )
 
+    def _attest(
+        self,
+        ctx: LeaseSubmissionContext,
+        attestation: StageAttestation,
+        tx_id: str | None,
+    ) -> None:
+        lease = ctx.lease
+        if (
+            attestation.node_id != lease.node_id
+            or attestation.actor_id != lease.actor_id
+            or attestation.pinned_tx_id != lease.pinned_tx_id
+            or attestation.attempt_epoch != ctx.attempt_epoch
+        ):
+            _fail(Code.STAGE_INVALIDATED, "Invalid attestation context")
+        if attestation.gate == GateType.EVIDENCE and any(
+            a.actor_id == attestation.actor_id for a in ctx.prior_stage_attestations
+        ):
+            _fail(Code.SELF_ATTESTATION_FORBIDDEN, "Duplicate evidence")
+        self._db.execute(
+            "INSERT INTO stage_attestations VALUES(?,?,?,?,?)",
+            (
+                attestation.attestation_id,
+                lease.node_id,
+                ctx.attempt_epoch,
+                tx_id,
+                _dump(attestation),
+            ),
+        )
+
+    @_atomic
     def record_pending_attestation_atomic(
         self,
         *,
@@ -1301,10 +2198,20 @@ class SqliteStateStore:
         now: float,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> GateCommitResult:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.record_pending_attestation_atomic"
+        ctx = self.load_lease_submission_context(
+            lease_id=lease_id, claim_token=claim_token, now=now
+        )
+        if ctx.lease.pinned_tx_id != pinned_tx_id:
+            _fail(Code.STAGE_INVALIDATED, "Invalid stage pin")
+        self._attest(ctx, attestation, None)
+        self._complete(lease_id)
+        return GateCommitResult(
+            (),
+            ctx.node_view.projected.effective_stage,
+            attestation_id=attestation.attestation_id,
         )
 
+    @_atomic
     def commit_gate_events_atomic(
         self,
         *,
@@ -1321,10 +2228,124 @@ class SqliteStateStore:
         now: float,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> GateCommitResult:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.commit_gate_events_atomic"
+        ctx = self.load_lease_submission_context(
+            lease_id=lease_id, claim_token=claim_token, now=now
+        )
+        if pinned_tx_id != ctx.lease.pinned_tx_id or ctx.lease.dispute_id != dispute_id:
+            _fail(Code.STAGE_INVALIDATED, "Invalid stage pin")
+        node = ctx.node_view.projected
+        nid = node.node_id
+        direction = ctx.direction
+        tx_ids = tuple(e.tx_id for e in events)
+        self._complete(lease_id)
+        if attestation is not None:
+            self._attest(ctx, attestation, tx_ids[0] if tx_ids else dispute_id)
+        if dispute_id is not None:
+            self._save_dispute(
+                replace(
+                    ctx.dispute,
+                    status=dispute_resolution,
+                    resolved_by=ctx.lease.actor_id,
+                    resolved_at=now,
+                    resolution_tx_ids=tx_ids,
+                    resolution_reason_code=resolution_reason_code,
+                )
+            )
+        if events:
+            cap = direction.config.max_voids_per_node
+            rollover = any(isinstance(e, TxVoidedEvent) for e in events)
+            if rollover and node.total_voids >= cap:
+                _fail(Code.VOID_LIMIT_REACHED, "Void limit reached")
+            log = (*self.get_node_events(nid), *events)
+            node = project(log, _policy(direction, node.total_voids), now)
+            self._events(nid, events)
+            self._db.execute(
+                "UPDATE nodes SET projection=?,stage=?,deadline=? WHERE id=?",
+                (_dump(node), node.base_stage, node.stage_deadline, nid),
+            )
+            if accepted_informational_edges:
+                self._edges(accepted_informational_edges, self._projections(now))
+            if (
+                isinstance(events[0], StageAdvancedEvent)
+                and events[0].to_stage == NodeStage.EVIDENCED
+            ):
+                self._db.execute(
+                    "UPDATE stage_attestations SET tx=? WHERE node=? AND "
+                    "epoch=? AND tx IS NULL",
+                    (tx_ids[0], nid, ctx.attempt_epoch),
+                )
+                self._db.executemany(
+                    "INSERT INTO node_metrics VALUES(?,?,?)",
+                    ((tx_ids[0], name, val) for name, val in extracted_metrics.items()),
+                )
+            self._invalidate(
+                nid,
+                now,
+                descendants=rollover
+                and ctx.node_view.projected.base_stage == NodeStage.ACCEPTED,
+            )
+            self._supersede(node, now, exhausted=node.total_voids >= cap)
+        return GateCommitResult(
+            tx_ids,
+            node.effective_stage,
+            dispute_resolution,
+            attestation.attestation_id if attestation else None,
         )
 
+    def _invalidate(self, node_id: str, now: float, *, descendants: bool) -> None:
+        # Descendant logs and partial evidence remain immutable. Only in-flight
+        # stage leases are revoked, and the invalidation survives a later redo.
+        self._db.execute(
+            """
+            WITH RECURSIVE affected(id) AS (
+                SELECT ? UNION SELECT child FROM pins
+                JOIN affected ON parent=affected.id WHERE ?
+            )
+            UPDATE leases SET invalidated=?
+            WHERE node IN (SELECT id FROM affected) AND completed=0
+              AND kind!='DISPUTE_REVIEW' AND invalidated IS NULL AND until>?""",
+            (node_id, descendants, now, now),
+        )
+
+    def _save_dispute(self, d: DisputeRecord) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO disputes VALUES(?,?,?,?,?)",
+            (d.dispute_id, d.node_id, d.expires_at, d.status, _dump(d)),
+        )
+
+    def _open_disputes(self, now: float, direction_id: str) -> Iterator[DisputeRecord]:
+        rows = self._db.execute(
+            """
+            SELECT data FROM disputes WHERE status='OPEN' AND expires>?
+            AND node IN (SELECT id FROM nodes WHERE direction=?) ORDER BY rowid""",
+            (now, direction_id),
+        )
+        for (data,) in rows:
+            yield _load(data)
+
+    def _supersede(self, node: ProjectedNode, now: float, *, exhausted: bool) -> None:
+        rows = self._db.execute(
+            "SELECT data FROM disputes WHERE node=? AND status='OPEN' AND expires>?",
+            (node.node_id, now),
+        ).fetchall()
+        valid = set(node.active_tx_ids)
+        if node.last_void_tx_id:
+            valid.add(node.last_void_tx_id)
+        elif node.void_depth:
+            valid.add(self.get_node_events(node.node_id)[-1].tx_id)
+        for (data,) in rows:
+            dispute = _load(data)
+            if exhausted or dispute.target_tx_id not in valid:
+                self._save_dispute(
+                    replace(dispute, status=DisputeStatus.SUPERSEDED, resolved_at=now)
+                )
+                self._db.execute(
+                    "UPDATE leases SET invalidated=? WHERE item=? "
+                    "AND completed=0 AND invalidated IS NULL",
+                    (now, dispute.dispute_id),
+                )
+
+    @_atomic
     def open_dispute_atomic(
         self,
         *,
@@ -1338,18 +2359,60 @@ class SqliteStateStore:
         now: float,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> DisputeRecord:
-        raise NotImplementedError(
-            "M2-I: implement SqliteStateStore.open_dispute_atomic"
+        node = self._node(node_id, now).projected
+        d = self._direction(node.direction_id)
+        if node.effective_stage == NodeStage.EXPIRED:
+            _fail(Code.STAGE_EXPIRED, "Expired nodes cannot be disputed")
+        if node.total_voids >= d.config.max_voids_per_node:
+            _fail(Code.VOID_LIMIT_REACHED, "Void limit reached")
+        # Use the same target resolution, sealing and appeal-depth rules as a commit.
+        log = self.get_node_events(node_id)
+        probe = TxVoidedEvent(
+            len(log) + 1,
+            secrets.token_hex(16),
+            now,
+            actor_id,
+            target_tx_id,
+            reason_code,
+            "",
         )
+        project((*log, probe), _policy(d), now)
+        dispute = DisputeRecord(
+            dispute_id,
+            d.direction_id,
+            node_id,
+            target_tx_id,
+            actor_id,
+            now,
+            now + d.config.dispute_ttl,
+            DisputeStatus.OPEN,
+            reason_code,
+            rationale,
+            evidence_artifacts,
+        )
+        self._save_dispute(dispute)
+        return dispute
 
+    @_read
     def get_dispute(
         self,
         dispute_id: str,
         *,
         now: float,
     ) -> DisputeRecord | None:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.get_dispute")
+        d = self._one("SELECT data FROM disputes WHERE id=?", dispute_id)
+        if d is None or d.status != DisputeStatus.OPEN:
+            return d
+        deadline = self._db.execute(
+            "SELECT deadline FROM nodes WHERE id=?", (d.node_id,)
+        ).fetchone()[0]
+        if deadline is not None and now >= deadline and deadline < d.expires_at:
+            return replace(d, status=DisputeStatus.SUPERSEDED)
+        if now >= d.expires_at:
+            return replace(d, status=DisputeStatus.EXPIRED)
+        return d
 
+    @_read
     def list_disputes(
         self,
         *,
@@ -1360,4 +2423,17 @@ class SqliteStateStore:
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> CursorPage[DisputeRecord]:
-        raise NotImplementedError("M2-I: implement SqliteStateStore.list_disputes")
+        rows = self._db.execute("SELECT id FROM disputes ORDER BY rowid")
+        records = (self.get_dispute(did, now=now) for (did,) in rows)
+        return _page(
+            (
+                d
+                for d in records
+                if (not direction_id or d.direction_id == direction_id)
+                and (not node_id or d.node_id == node_id)
+                and (not status or d.status == status)
+            ),
+            cursor,
+            limit,
+            lambda d: d.dispute_id,
+        )

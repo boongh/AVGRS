@@ -10,9 +10,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from time import time
 from typing import Protocol, runtime_checkable
 
 from avgrs.core.types import JsonObject
+from avgrs.protocol.errors import ApiErrorCode
 from avgrs.service.adapters import DirectionRecord, RateLimiter, WorkKind
 
 
@@ -100,7 +102,7 @@ class AuthPolicy(Protocol):
 
 
 class BearerTokenAuthPolicy:
-    """v0.1 Bearer API token + role + `RateLimiter` `AuthPolicy` stub for M2-I.
+    """v0.1 Bearer API token + role + `RateLimiter` `AuthPolicy` implementation.
 
     Configurable as open for local dev (`allow_open_dev=True`) or token-gated.
     """
@@ -118,7 +120,18 @@ class BearerTokenAuthPolicy:
 
     def authenticate(self, authorization_header: str | None) -> Actor:
         """Parse `Bearer <token>` into an `Actor` (or dev actor if `allow_open_dev`)."""
-        raise NotImplementedError("M2-I: implement BearerTokenAuthPolicy.authenticate")
+        from .handlers import ServiceError
+
+        if authorization_header is None and self._allow_open_dev:
+            return Actor("local-dev", frozenset({ActorRole.SYSTEM_ADMIN}))
+        scheme, _, token = (authorization_header or "").partition(" ")
+        if scheme.lower() == "bearer" and token:
+            actor = self._tokens.get(token)
+            if actor is not None and actor.is_authenticated:
+                return actor
+        raise ServiceError(
+            code=ApiErrorCode.UNAUTHORIZED, message="Invalid bearer token"
+        )
 
     def authorize(
         self,
@@ -130,4 +143,37 @@ class BearerTokenAuthPolicy:
         now: float | None = None,
     ) -> None:
         """Check actor roles, Direction admin ownership, and `RateLimiter`."""
-        raise NotImplementedError("M2-I: implement BearerTokenAuthPolicy.authorize")
+        from .handlers import ServiceError
+
+        if not actor.is_authenticated and not self._allow_open_dev:
+            raise ServiceError(code=ApiErrorCode.UNAUTHORIZED, message="Login required")
+
+        admin = actor.has_role(ActorRole.SYSTEM_ADMIN) or (
+            direction is not None and actor.is_admin_for(direction.direction_id)
+        )
+        allowed = admin
+        if action == AuthAction.CLAIM_LEASE:
+            role = {
+                WorkKind.SEMANTIC_AUDIT: ActorRole.AUDITOR,
+                WorkKind.EVIDENCE_RUN: ActorRole.EVIDENCER,
+                WorkKind.ACCEPTANCE_REVIEW: ActorRole.REVIEWER,
+                WorkKind.DISPUTE_REVIEW: "DISPUTE_ARBITER",
+            }.get(work_kind)
+            allowed |= role is not None and actor.has_role(role)
+        elif action == AuthAction.UPLOAD_ARTIFACT:
+            allowed |= actor.is_authenticated
+        elif action != AuthAction.ADMIN_DIRECTION:
+            allowed |= actor.has_role(ActorRole.CONTRIBUTOR)
+        if not allowed:
+            raise ServiceError(code=ApiErrorCode.FORBIDDEN, message=f"Denied {action}")
+        if self._rate_limiter is not None:
+            decision = self._rate_limiter.check_and_consume(
+                key=f"{actor.actor_id}:{action}",
+                now=time() if now is None else now,
+            )
+            if not decision.allowed:
+                raise ServiceError(
+                    code=ApiErrorCode.RATE_LIMITED,
+                    message="Rate limit exceeded",
+                    details={"retry_after_sec": decision.reset_after_sec},
+                )
