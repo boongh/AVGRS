@@ -30,3 +30,6 @@ web/node_modules/
 web/dist/
 web/.vite/
 
+# Local named MCP experiments (SQLite, blobs)
+/experiments/
+
