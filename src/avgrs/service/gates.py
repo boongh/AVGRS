@@ -31,7 +31,6 @@ from avgrs.core.projection import project
 from avgrs.core.types import (
     ACTIVE_STAGES,
     ArtifactRef,
-    DirectionPolicy,
     GateType,
     IndexedMetricSpec,
     InformationalEdge,
@@ -536,6 +535,14 @@ class SingleArbiterDisputeGate:
         node = g.projected_node
         if node.total_voids >= cfg.max_voids_per_node:
             return _deny("Void cap reached", ApiErrorCode.VOID_LIMIT_REACHED)
+        if (
+            verdict == DisputeVerdict.UPHOLD_KILL
+            and dispute.target_tx_id not in node.active_tx_ids
+        ):
+            return _deny(
+                "A fraud kill must target an active transition",
+                ApiErrorCode.INVALID_TRANSITION,
+            )
         void = TxVoidedEvent(
             g.next_seq,
             g.next_tx_id,
@@ -548,14 +555,7 @@ class SingleArbiterDisputeGate:
         )
         # Replay the proposed void to find the actual restored stage, including
         # appeals that target an earlier undo or redo, before freezing its TTL.
-        policy = DirectionPolicy(
-            g.direction.direction_id,
-            cfg.stage_ttls,
-            cfg.appeal_cooldown_sec,
-            cfg.max_void_depth,
-            cfg.max_voids_per_node,
-            cfg.max_structural_parents,
-        )
+        policy = g.direction.policy()
         restored = project([*(g.history or node.active_chain), void], policy, g.now)
         if restored.base_stage in ACTIVE_STAGES:
             void = replace(

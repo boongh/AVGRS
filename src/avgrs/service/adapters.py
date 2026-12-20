@@ -34,6 +34,7 @@ from avgrs.core import (
     compute_taint,
     project,
     validate_informational_edge,
+    validate_policy,
     validate_structural_parents,
 )
 from avgrs.core.types import (
@@ -153,6 +154,40 @@ class DirectionRecord:
     indexed_metric_aggregations: Mapping[str, MetricAggregation] = field(
         default_factory=dict
     )
+
+    def policy(self) -> DirectionPolicy:
+        cfg = self.config
+        return DirectionPolicy(
+            self.direction_id,
+            cfg.stage_ttls,
+            cfg.appeal_cooldown_sec,
+            cfg.max_void_depth,
+            cfg.max_voids_per_node,
+            cfg.max_structural_parents,
+        )
+
+    def validate_config(self) -> None:
+        """Check the actual stored types before any prospective change takes effect."""
+        # JSON Schema accepts integral floats. Replay requires strict integers.
+        validate_policy(self.policy())
+        cfg = self.config
+        for name in ("max_concurrent_leases", "required_evidence_count"):
+            value = getattr(cfg, name)
+            if type(value) is not int or value < 1:
+                _fail(Code.INVALID_POLICY, f"{name} must be a positive integer")
+        for duration in (
+            cfg.stage_ttls.proposal_sec,
+            cfg.stage_ttls.verified_sec,
+            cfg.stage_ttls.evidenced_sec,
+            cfg.max_lease_ttl,
+            cfg.dispute_ttl,
+        ):
+            try:
+                deadline = self.updated_at + duration
+            except OverflowError:
+                _fail(Code.INVALID_POLICY, "TTL overflows the clock")
+            if not math.isfinite(deadline) or deadline <= self.updated_at:
+                _fail(Code.INVALID_POLICY, "TTL must advance the clock")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1343,18 +1378,6 @@ def _cursor(key: str) -> str:
     return base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
 
 
-def _policy(d: DirectionRecord, historical_void_count: int = 0) -> DirectionPolicy:
-    c = d.config
-    return DirectionPolicy(
-        d.direction_id,
-        c.stage_ttls,
-        c.appeal_cooldown_sec,
-        c.max_void_depth,
-        max(historical_void_count, c.max_voids_per_node),
-        c.max_structural_parents,
-    )
-
-
 def _atomic[**P, T](f: Callable[P, T]) -> Callable[P, T]:
     @wraps(f)
     def call(*args: P.args, **kwargs: P.kwargs) -> T:
@@ -1647,6 +1670,7 @@ class SqliteStateStore(GraphQueries):
     ) -> DirectionRecord:
         if self.get_direction(direction.direction_id) is not None:
             _fail(Code.INVALID_TRANSITION, "Direction already registered")
+        direction.validate_config()
         self._db.execute(
             "INSERT INTO directions VALUES (?,?)",
             (direction.direction_id, _dump(direction)),
@@ -1721,13 +1745,13 @@ class SqliteStateStore(GraphQueries):
         }
         description = updates.pop("description", d.description)
         config = replace(d.config, **updates)
+        updated = replace(d, config=config, description=description, updated_at=now)
+        updated.validate_config()
         if config.max_voids_per_node < d.config.max_voids_per_node:
             for node in self._projections(now, direction_id).values():
                 if node.total_voids >= config.max_voids_per_node:
                     self._supersede(node, now, exhausted=True)
-        return self._update_direction(
-            replace(d, config=config, description=description, updated_at=now)
-        )
+        return self._update_direction(updated)
 
     @_atomic
     def register_blob_metadata(self, metadata: BlobMetadata) -> BlobMetadata:
@@ -1769,7 +1793,7 @@ class SqliteStateStore(GraphQueries):
         if d.status != DirectionStatus.ACTIVE:
             _fail(Code.DIRECTION_NOT_ACTIVE, "Proposals require an active direction")
         nodes = self._projections(now)
-        policy = _policy(d)
+        policy = d.policy()
         validate_structural_parents(
             node_id, direction_id, lineage_kind, parents, nodes, policy
         )
@@ -2289,7 +2313,18 @@ class SqliteStateStore(GraphQueries):
             if rollover and node.total_voids >= cap:
                 _fail(Code.VOID_LIMIT_REACHED, "Void limit reached")
             log = (*self.get_node_events(nid), *events)
-            node = project(log, _policy(direction, node.total_voids), now)
+            # A prospective cap reduction must still permit historical replay.
+            policy = replace(
+                direction.policy(), max_voids_per_node=max(cap, node.total_voids)
+            )
+            node = project(log, policy, now)
+            if rollover:
+                # Release backoff belongs to the prior attempt. Preserve independent
+                # dispute retries and descendant backoff during ancestor quarantine.
+                self._db.execute(
+                    "DELETE FROM availability WHERE item=? AND kind!='DISPUTE_REVIEW'",
+                    (nid,),
+                )
             self._events(nid, events)
             self._db.execute(
                 "UPDATE nodes SET projection=?,stage=?,deadline=? WHERE id=?",
@@ -2363,7 +2398,7 @@ class SqliteStateStore(GraphQueries):
         valid = set(node.active_tx_ids)
         if node.last_void_tx_id:
             valid.add(node.last_void_tx_id)
-        elif node.void_depth:
+        if node.void_depth:
             valid.add(self.get_node_events(node.node_id)[-1].tx_id)
         for (data,) in rows:
             dispute = _load(data)
@@ -2408,7 +2443,7 @@ class SqliteStateStore(GraphQueries):
             reason_code,
             "",
         )
-        project((*log, probe), _policy(d), now)
+        project((*log, probe), d.policy(), now)
         dispute = DisputeRecord(
             dispute_id,
             d.direction_id,
