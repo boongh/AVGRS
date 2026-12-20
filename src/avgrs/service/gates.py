@@ -12,7 +12,7 @@ There is NO server-side `AUTO_RULE` mode.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
@@ -20,8 +20,10 @@ from typing import Protocol, runtime_checkable
 from avgrs.core.types import (
     ArtifactRef,
     GateType,
+    IndexedMetricSpec,
     InformationalEdge,
     JsonObject,
+    JsonValue,
     NodeEvent,
     ProjectedNode,
 )
@@ -30,6 +32,7 @@ from avgrs.protocol.schemas import (
     AuditVerdict,
     DisputeStatus,
     DisputeVerdict,
+    MetricAggregation,
 )
 from avgrs.service.adapters import (
     DirectionRecord,
@@ -74,7 +77,12 @@ class GateSubmission:
 
 @dataclass(frozen=True, slots=True)
 class GateInput:
-    """Pure input tuple passed to every Gate's `evaluate(...)` method."""
+    """Pure input tuple passed to every Gate's `evaluate(...)` method.
+
+    `attempt_epoch` (>= 1) identifies the node's current stage attempt (Item 16):
+    `prior_stage_attestations` must only include committed attestations matching
+    this `attempt_epoch`.
+    """
 
     direction: DirectionRecord
     projected_node: ProjectedNode
@@ -84,6 +92,7 @@ class GateInput:
     next_seq: int
     next_tx_id: str
     secondary_tx_id: str | None = None
+    attempt_epoch: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +148,18 @@ class EvidenceGate(LifecycleGate, Protocol):
     replication (`required_evidence_count = k >= 1`) natively via `PENDING -> COMMIT`
     across distinct `actor_id`s. Candidate failures submit empirical evidence rather
     than skipping straight to `REJECTED` (preserving Stage Isolation).
+
+    Item 16 (`attempt_epoch` & Temporary Ancestor Quarantine):
+    - Each emitted `StageAttestation` records `gate_input.attempt_epoch`.
+    - Committed `PENDING` attestations are preserved during temporary ancestor
+      quarantine (while active stage-advancing leases are invalidated per Item 15,
+      new claims/submissions are blocked during quarantine, and `stage_deadline`
+      continues ticking).
+    - Upon ancestor `Redo` before expiry, evaluation resumes toward quorum using the
+      preserved attestations matching `attempt_epoch`; original contributors remain
+      excluded from submitting again for the same `attempt_epoch`.
+    - Own-stage rollback increments `attempt_epoch`, invalidating prior partial
+      attestations.
     """
 
 
@@ -151,6 +172,8 @@ class AcceptanceGate(LifecycleGate, Protocol):
     independent re-verification bot holding an `ACCEPTANCE_REVIEW` lease.
     Enforces `acceptance_actor_id != evidence_actor_id` (`SELF_ATTESTATION_FORBIDDEN`)
     unless the Direction explicitly enables `allow_self_attestation` for local dev.
+    Extracts and aggregates `indexed_metrics` across contributing evidence payloads
+    via `aggregate_indexed_metrics` (Item 17).
     """
 
     @property
@@ -169,6 +192,12 @@ class DisputeGate(LifecycleGate, Protocol):
     - `UPHOLD_KILL`: `COMMIT` emitting `[TxVoidedEvent, NodeRejectedEvent]` atomically
       (Fraud Kill-Switch bypassing `appeal_cooldown_sec`).
     - `DISMISS`: `COMMIT` closing the dispute as `DISMISSED` with `events=()`.
+
+    Item 19: Any new `TX_VOIDED` enforces strict `total_voids <
+    current_policy.max_voids_per_node` (`VOID_LIMIT_REACHED`). Lowering
+    `max_voids_per_node` below `total_voids` transitions all `OPEN` disputes on the
+    node (blocking both `UPHOLD_ROLLBACK` and `UPHOLD_KILL` uniformly) to
+    `SUPERSEDED` and invalidates their `DISPUTE_REVIEW` leases.
     """
 
 
@@ -190,6 +219,33 @@ class GateRegistry:
         if gate_type is GateType.ACCEPTANCE:
             return self.acceptance
         return self.dispute
+
+
+def aggregate_indexed_metrics(
+    evidence_payloads: Sequence[JsonValue],
+    specs: Sequence[IndexedMetricSpec],
+    *,
+    aggregations: Mapping[str, MetricAggregation] | None = None,
+) -> dict[str, float]:
+    """Aggregate Direction-declared indexed metrics across evidence payloads (M2-I).
+
+    Item 17 contract:
+    - Supports `MetricAggregation` (`MEDIAN`, `MEAN`, `MIN`, `MAX`), defaulting to
+      `MetricAggregation.MEDIAN` when a metric name is absent from `aggregations`.
+    - Extracts values per payload using locked M1 rules
+      (`avgrs.core.metrics.extract_indexed_metrics`: valid RFC 6901 pointers,
+      rejecting booleans, non-numeric values, and non-finite floats with
+      `CoreError(INVALID_POINTER)`).
+    - Aggregates ONLY present, non-null numeric values per declared metric (omits
+      missing keys and `null` values; NEVER substitutes `0`).
+    - Leaves a metric unindexed (omitted from the returned dict) if all contributing
+      payloads omit it or supply `null`. Required metric presence is enforced via
+      `evidence_schema`.
+    - For an even number of present observations, `MEDIAN` is the arithmetic mean of
+      the two middle values.
+    """
+    _ = (evidence_payloads, specs, aggregations)
+    raise NotImplementedError("M2-I: implement aggregate_indexed_metrics")
 
 
 # -- Documented M2-I v0.1 Placeholder Gate Stubs -----------------------------------
@@ -215,7 +271,11 @@ class QuorumEvidenceGate:
         return GateType.EVIDENCE
 
     def evaluate(self, gate_input: GateInput) -> GateDecision:
-        """Validate evidence schema/slots; `PENDING` until `k` distinct actors."""
+        """Validate evidence schema/slots; `PENDING` until `k` distinct actors.
+
+        Tags emitted attestations with `gate_input.attempt_epoch` (Item 16) and
+        counts only preserved attestations from that same `attempt_epoch`.
+        """
         raise NotImplementedError("M2-I: implement QuorumEvidenceGate.evaluate")
 
 
@@ -231,7 +291,7 @@ class ReviewerLeaseAcceptanceGate:
         return AcceptancePolicyMode.REVIEWER_LEASE
 
     def evaluate(self, gate_input: GateInput) -> GateDecision:
-        """Enforce anti-self-attestation, validate verdict/edges, extract metrics."""
+        """Enforce anti-self-attestation, validate verdict/edges, aggregate metrics."""
         raise NotImplementedError(
             "M2-I: implement ReviewerLeaseAcceptanceGate.evaluate"
         )
@@ -262,9 +322,11 @@ __all__ = [
     "GateRegistry",
     "GateSubmission",
     "LifecycleGate",
+    "MetricAggregation",
     "QuorumEvidenceGate",
     "ReviewerLeaseAcceptanceGate",
     "SemanticGate",
     "SingleArbiterDisputeGate",
     "SingleAuditorSemanticGate",
+    "aggregate_indexed_metrics",
 ]

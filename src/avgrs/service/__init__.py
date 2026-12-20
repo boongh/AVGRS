@@ -1,6 +1,7 @@
 """Transport-agnostic AVGRS service layer, storage adapters, auth, and 4 Gates."""
 
 from .adapters import (
+    STAGE_ADVANCING_WORK_KINDS,
     ArtifactSlotSpec,
     BlobMetadata,
     BlobStore,
@@ -63,11 +64,13 @@ from .gates import (
     GateRegistry,
     GateSubmission,
     LifecycleGate,
+    MetricAggregation,
     QuorumEvidenceGate,
     ReviewerLeaseAcceptanceGate,
     SemanticGate,
     SingleArbiterDisputeGate,
     SingleAuditorSemanticGate,
+    aggregate_indexed_metrics,
 )
 from .handlers import (
     AvgrsService,
@@ -76,6 +79,7 @@ from .handlers import (
     ServiceError,
     SubmitLeaseResult,
     TestClockAdvanceResult,
+    TestClockStatus,
 )
 
 __all__ = [
@@ -128,6 +132,7 @@ __all__ = [
     "LifecycleGate",
     "LineageDirection",
     "LocalFsBlobStore",
+    "MetricAggregation",
     "NodeView",
     "NoopEventSink",
     "OperationalConfig",
@@ -136,6 +141,7 @@ __all__ = [
     "RateLimitDecision",
     "RateLimiter",
     "ReviewerLeaseAcceptanceGate",
+    "STAGE_ADVANCING_WORK_KINDS",
     "SemanticGate",
     "ServiceError",
     "SingleArbiterDisputeGate",
@@ -147,5 +153,7 @@ __all__ = [
     "SystemClock",
     "TestClock",
     "TestClockAdvanceResult",
+    "TestClockStatus",
     "WorkKind",
+    "aggregate_indexed_metrics",
 ]

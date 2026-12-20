@@ -34,7 +34,16 @@ from avgrs.protocol.schemas import (
     DirectionStatus,
     DisputeStatus,
     LineageDirection,
+    MetricAggregation,
     WorkKind,
+)
+
+STAGE_ADVANCING_WORK_KINDS: frozenset[WorkKind] = frozenset(
+    {
+        WorkKind.SEMANTIC_AUDIT,
+        WorkKind.EVIDENCE_RUN,
+        WorkKind.ACCEPTANCE_REVIEW,
+    }
 )
 
 
@@ -112,6 +121,9 @@ class DirectionRecord:
     indexed_metrics: tuple[IndexedMetricSpec, ...]
     config: OperationalConfig
     supersedes_direction_id: str | None = None
+    indexed_metric_aggregations: Mapping[str, MetricAggregation] = field(
+        default_factory=dict
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +167,18 @@ class DisputeRecord:
 
 @dataclass(frozen=True, slots=True)
 class LeaseRecord:
-    """Active or historical pull-based lease pinned to a node's `pinned_tx_id`."""
+    """Active or historical pull-based lease pinned to a node's `pinned_tx_id`.
+
+    Item 15 (Transitive Lease Invalidation):
+    - Ancestor rollback permanently invalidates (`invalidated_at != None`) all active
+      stage-advancing leases (`STAGE_ADVANCING_WORK_KINDS`: `SEMANTIC_AUDIT`,
+      `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`) across transitively `TAINTED` descendants
+      while leaving `DISPUTE_REVIEW` leases on descendants intact.
+    - Subsequent `RENEW` or `SUBMIT` on an invalidated lease returns
+      `409 STAGE_INVALIDATED`, even if an ancestor `Redo` later heals the descendant;
+      ancestor `Redo` restores fresh-claim eligibility without resurrecting
+      invalidated leases.
+    """
 
     lease_id: str
     work_kind: WorkKind
@@ -170,6 +193,7 @@ class LeaseRecord:
     lease_until: float
     stage_deadline: float | None
     dispute_id: str | None = None
+    invalidated_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +211,19 @@ class StageAttestation:
 
     Supports multi-evidencer (`required_evidence_count = k > 1`) and future quorum
     audits without changing the 6-stage core state machine.
+
+    Item 16 (`attempt_epoch` & Temporary Ancestor Quarantine):
+    - `attempt_epoch` (>= 1) is a monotonic node-local stage-attempt counter.
+    - Committed `PENDING` evidence attestations are preserved when a node becomes
+      temporarily `TAINTED` solely due to an ancestor rollback (active stage-advancing
+      leases are invalidated per Item 15, new claims/submissions are blocked during
+      quarantine, and `stage_deadline` continues ticking).
+    - If ancestor `Redo` restores the pinned dependency before `stage_deadline`,
+      evidence collection resumes toward quorum using the preserved attestations for
+      the active `attempt_epoch` (original contributors remain excluded from
+      reclaiming the same attempt).
+    - Rolling back the node's own stage attempt increments `attempt_epoch`,
+      invalidating prior partial attestations for that stage.
     """
 
     attestation_id: str
@@ -201,6 +238,7 @@ class StageAttestation:
     artifact_refs: tuple[ArtifactRef, ...] = ()
     receipt: JsonObject | None = None
     receipt_hash: str = ""
+    attempt_epoch: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,7 +253,11 @@ class IdempotencyKeyContext:
 
 @dataclass(frozen=True, slots=True)
 class IdempotencyRecord:
-    """Stored response for crash-safe exactly-once replay inside `StateStore`."""
+    """Stored committed `2xx` response for crash-safe replay inside `StateStore`.
+
+    Item 18 (Clarification 2): ONLY committed `2xx` responses (`200 <= status_code
+    <= 299`) are stored (never `4xx`/`5xx`), atomically inside the mutating SQL tx.
+    """
 
     actor_id: str
     endpoint: str
@@ -288,6 +330,7 @@ class NodeView:
     informational_edges: tuple[InformationalEdgeRecord, ...] = ()
     external_refs: tuple[str, ...] = ()
     evidence_attestations: tuple[StageAttestation, ...] = ()
+    attempt_epoch: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +349,12 @@ class LeaseCandidate:
 
 @dataclass(frozen=True, slots=True)
 class LeaseSubmissionContext:
-    """Snapshot loaded before invoking a pure Gate during `POST /leases/{id}/submit`."""
+    """Snapshot loaded before invoking a pure Gate during `POST /leases/{id}/submit`.
+
+    `prior_stage_attestations` contains committed `PENDING` attestations matching
+    the node's current `attempt_epoch` (preserved across temporary ancestor
+    quarantine and invalidated on own-stage rollback per Item 16).
+    """
 
     lease: LeaseRecord
     direction: DirectionRecord
@@ -314,6 +362,7 @@ class LeaseSubmissionContext:
     prior_stage_attestations: tuple[StageAttestation, ...]
     dispute: DisputeRecord | None = None
     next_seq: int = 2
+    attempt_epoch: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,8 +405,9 @@ class Clock(Protocol):
         ...
 
     def advance(self, seconds: float) -> float:
-        """Advance deterministic test clock by `seconds` and return the new timestamp.
+        """Advance deterministic test clock by `seconds >= 0` and return new timestamp.
 
+        `seconds == 0` is a valid no-op read returning the current logical timestamp.
         Production implementations must NOT expose this over HTTP and should raise
         `NotImplementedError` or `RuntimeError` if invoked directly.
         """
@@ -368,8 +418,18 @@ class Clock(Protocol):
 class IdempotencyStore(Protocol):
     """Transactional idempotency store embedded inside `StateStore`'s SQL transaction.
 
-    Scoped per `(actor_id, endpoint, key)` so retries replay the exact stored response
-    and mismatched `request_hash` raises `IDEMPOTENCY_CONFLICT` (`409`).
+    Item 18 (Idempotency Replay Precedence & `2xx`-Only Caching):
+    - Scoped per `(actor_id, endpoint, key)`.
+    - Caller authentication + actor-scoped `lookup(...)` MUST run **before**
+      lifecycle, lease, stage, cooldown, or taint checks.
+    - ONLY committed `2xx` responses are recorded inside the same `StateStore` SQL
+      write transaction — `4xx` and `5xx` responses are NEVER cached.
+    - Identical retries (matching `request_hash`) replay the exact original HTTP
+      status and response body with zero re-applied side effects (never appending
+      duplicate events, recreating attestations, or resurrecting invalidated leases),
+      even after lease expiry, stage advancement, rollback, or taint.
+    - Differing `request_hash` for an existing `(actor_id, endpoint, key)` raises
+      `409 IDEMPOTENCY_CONFLICT`.
     """
 
     def lookup(
@@ -379,11 +439,11 @@ class IdempotencyStore(Protocol):
         endpoint: str,
         key: str,
     ) -> IdempotencyRecord | None:
-        """Fetch an existing idempotency record for `(actor_id, endpoint, key)`."""
+        """Fetch an existing committed `2xx` record for `(actor_id, endpoint, key)`."""
         ...
 
     def record(self, entry: IdempotencyRecord) -> None:
-        """Persist an idempotency record inside the active `StateStore` transaction."""
+        """Persist a committed `2xx` record inside the active `StateStore` SQL tx."""
         ...
 
 
@@ -470,8 +530,33 @@ class EventSink(Protocol):
 class StateStore(Protocol):
     """Coarse domain-atomic persistence contract (`SqliteStateStore` v0.1 / Postgres).
 
-    All mutating methods execute inside a single ACID SQL transaction that also
-    enforces `IdempotencyStore` semantics when `idempotency` is supplied.
+    All mutating methods execute inside a single ACID SQL transaction enforcing:
+    - **Item 15 (Transitive Lease Invalidation):** Any ancestor rollback permanently
+      invalidates all active stage-advancing leases (`STAGE_ADVANCING_WORK_KINDS`:
+      `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`) on transitively `TAINTED`
+      descendants while keeping `DISPUTE_REVIEW` leases on descendants intact.
+      Ancestor `Redo` restores fresh-claim eligibility without resurrecting
+      invalidated leases (`409 STAGE_INVALIDATED`).
+    - **Item 16 (`attempt_epoch` Partial Attestation Preservation):** Committed
+      `PENDING` evidence attestations are preserved during temporary ancestor
+      quarantine (active work leases invalidated, new claims/submissions blocked
+      during quarantine, `stage_deadline` keeps ticking, resumed upon ancestor `Redo`
+      before expiry), whereas own-stage rollback increments `attempt_epoch`,
+      invalidating prior partial attestations.
+    - **Item 18 (Idempotency Replay Precedence):** Actor-scoped `IdempotencyStore`
+      lookup runs BEFORE lifecycle, lease, stage, cooldown, or taint checks, caches
+      ONLY committed `2xx` responses inside the same SQL tx (never `4xx`/`5xx`),
+      replays exact original status & body without reapplying side effects, and
+      raises `409 IDEMPOTENCY_CONFLICT` on mismatched `request_hash`.
+    - **Item 19 (Historical Replay vs. Lowered `max_voids_per_node`):** Historical
+      replay passes `max(current_policy.max_voids_per_node, historical_void_count)`
+      to `avgrs.core.projection.project` (preserving locked M1-T/M1-I core untouched),
+      while new `TX_VOIDED` and dispute opening enforce strict
+      `current_policy.max_voids_per_node`. Lowering the cap below `total_voids`
+      transitions ALL `OPEN` disputes (including potential `UPHOLD_KILL`) on affected
+      nodes to `SUPERSEDED` and invalidates their `DISPUTE_REVIEW` leases; raising
+      the cap later never reopens `SUPERSEDED` disputes; forward progress remains
+      permitted.
     """
 
     @property
@@ -526,7 +611,17 @@ class StateStore(Protocol):
         actor_id: str,
         now: float,
     ) -> DirectionRecord:
-        """Apply prospective updates to admin-tunable operational knobs only."""
+        """Apply prospective updates to admin-tunable operational knobs only.
+
+        Item 19: When `patch.max_voids_per_node` lowers the cap below any node's
+        existing `total_voids`, atomically transition ALL `OPEN` disputes on affected
+        nodes (blocking both `UPHOLD_ROLLBACK` and `UPHOLD_KILL` uniformly) to
+        `DisputeStatus.SUPERSEDED` and permanently invalidate their active
+        `DISPUTE_REVIEW` leases (`409 STAGE_INVALIDATED`). Raising the cap later
+        never reopens `SUPERSEDED` disputes, historical replay uses
+        `max(current_policy.max_voids_per_node, historical_void_count)`, and ordinary
+        forward progress remains permitted.
+        """
         ...
 
     # -- Artifact metadata index ---------------------------------------------------
@@ -562,7 +657,12 @@ class StateStore(Protocol):
         ...
 
     def get_node(self, node_id: str, *, now: float) -> NodeView | None:
-        """Return full projected node state at timestamp `now`, or `None`."""
+        """Return full projected node state at `now`, or `None`.
+
+        Item 19: Historical replay invokes `avgrs.core.projection.project` with
+        `max_voids_per_node = max(current_policy.max_voids_per_node,
+        historical_void_count)` so reads remain valid after lowering the void cap.
+        """
         ...
 
     def get_node_events(self, node_id: str) -> tuple[NodeEvent, ...]:
@@ -674,7 +774,17 @@ class StateStore(Protocol):
         scheduler: LeaseScheduler,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> tuple[LeaseRecord, NodeView, DisputeRecord | None] | None:
-        """Atomically claim one eligible work item pinned to `head_tx_id`."""
+        """Atomically claim one eligible work item pinned to `head_tx_id`.
+
+        Enforces:
+        - Item 15/16: Stage-advancing claims (`STAGE_ADVANCING_WORK_KINDS`) are
+          blocked while a node is `TAINTED` (temporary ancestor quarantine); after
+          ancestor `Redo` before `stage_deadline`, fresh claims succeed while actors
+          who already committed a preserved `PENDING` attestation for the current
+          `attempt_epoch` remain excluded from reclaiming the same attempt.
+        - Item 18: Actor-scoped `2xx`-only idempotency lookup precedes eligibility
+          checks.
+        """
         ...
 
     def renew_lease_atomic(
@@ -685,7 +795,14 @@ class StateStore(Protocol):
         extend_sec: float | None,
         now: float,
     ) -> LeaseRecord:
-        """Extend an active lease, raising `STAGE_INVALIDATED` if head rolled back."""
+        """Extend an active lease; raise `409 STAGE_INVALIDATED` if invalidated.
+
+        Item 15 & 19: Returns `409 STAGE_INVALIDATED` if the lease was permanently
+        invalidated by a local rollback, transitive ancestor rollback (for
+        `STAGE_ADVANCING_WORK_KINDS`, even if ancestor `Redo` later healed the
+        descendant), or `DISPUTE_REVIEW` supersession from a lowered void cap.
+        `DISPUTE_REVIEW` leases on descendants stay intact across ancestor rollback.
+        """
         ...
 
     def release_lease_atomic(
@@ -720,7 +837,13 @@ class StateStore(Protocol):
         now: float,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> GateCommitResult:
-        """Record a `PENDING` gate attestation and complete the submitting lease."""
+        """Record a `PENDING` gate attestation (`attempt_epoch`) and complete lease.
+
+        Item 16: Rejects submissions while the node is `TAINTED` (`409
+        STAGE_INVALIDATED`); committed `PENDING` attestations are preserved across
+        temporary ancestor quarantine and invalidated on own-stage rollback.
+        Item 18: Actor-scoped `2xx`-only idempotency check precedes lease/taint checks.
+        """
         ...
 
     def commit_gate_events_atomic(
@@ -739,7 +862,24 @@ class StateStore(Protocol):
         now: float,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> GateCommitResult:
-        """Atomically append gate `NodeEvent`(s), update indices/disputes, end lease."""
+        """Atomically append gate `NodeEvent`(s), update indices/disputes, end lease.
+
+        Enforces Items 15, 16, 18, and 19 atomically inside the write transaction:
+        - Item 18: Actor-scoped `2xx`-only idempotency lookup precedes lease/stage/
+          cooldown/taint checks; caches ONLY committed `2xx` responses inside this tx.
+        - Item 15: When committing an Undo `TX_VOIDED`, permanently invalidates all
+          active stage-advancing leases (`STAGE_ADVANCING_WORK_KINDS`) on the node
+          and all transitively `TAINTED` descendants while leaving `DISPUTE_REVIEW`
+          leases on descendants intact. Ancestor `Redo` never resurrects them.
+        - Item 16: Rolling back a node's own stage attempt increments its
+          `attempt_epoch` (invalidating old partial attestations) without altering
+          descendants' `attempt_epoch` (preserving their committed `PENDING`
+          attestations across temporary ancestor quarantine).
+        - Item 19: Historical replay uses
+          `max(current_policy.max_voids_per_node, historical_void_count)` so ordinary
+          forward progress remains permitted, while any new `TX_VOIDED` enforces
+          strict `total_voids < current_policy.max_voids_per_node`.
+        """
         ...
 
     # -- Dispute Pool --------------------------------------------------------------
@@ -757,7 +897,12 @@ class StateStore(Protocol):
         now: float,
         idempotency: IdempotencyKeyContext | None = None,
     ) -> DisputeRecord:
-        """Create an `OPEN` dispute targeting a non-`NODE_CREATED` tx on live node."""
+        """Create an `OPEN` dispute targeting a non-`NODE_CREATED` tx on live node.
+
+        Item 18: Actor-scoped `2xx`-only idempotency lookup runs before validation.
+        Item 19: Enforces strict `total_voids < current_policy.max_voids_per_node`
+        (`409 VOID_LIMIT_REACHED` when reached or exceeded).
+        """
         ...
 
     def get_dispute(
@@ -799,17 +944,38 @@ class SystemClock:
 
 
 class TestClock:
-    """Deterministic manual clock for `--test-clock` conformance runs (M2-I stub)."""
+    """Persistent deterministic manual clock for `--test-clock` runs (M2-I stub).
 
-    def __init__(self, initial_timestamp: float = 1_700_000_000.0) -> None:
+    Item 20 (Persistence Across Restarts):
+    - Persists its logical timestamp alongside the test DB (`persistence_path` or
+      in-DB metadata table tied to `ServerConfig.db_path`).
+    - Restarting the server against the same persistent state neither rewinds nor
+      advances simulated time; all stage deadlines, appeal cooldowns, dispute
+      deadlines, and lease expirations retain their absolute logical timestamps.
+    - Simulated time advances exclusively via `advance(seconds)` where `seconds >= 0`
+      (`0` is a valid no-op read).
+    """
+
+    def __init__(
+        self,
+        initial_timestamp: float = 1_700_000_000.0,
+        *,
+        persistence_path: str | None = None,
+    ) -> None:
         self._now = initial_timestamp
+        self._persistence_path = persistence_path
+
+    @property
+    def persistence_path(self) -> str | None:
+        """Return the configured persistence location alongside the test DB."""
+        return self._persistence_path
 
     def now(self) -> float:
-        """Return the current deterministic test timestamp."""
+        """Return the persisted deterministic test timestamp."""
         raise NotImplementedError("M2-I: implement TestClock.now")
 
     def advance(self, seconds: float) -> float:
-        """Advance the deterministic test timestamp by a non-negative delta."""
+        """Advance and persist the test timestamp by `seconds >= 0` (`0` = no-op)."""
         raise NotImplementedError("M2-I: implement TestClock.advance")
 
 

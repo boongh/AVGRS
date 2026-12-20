@@ -143,15 +143,58 @@ class HealthStatus:
 
 
 @dataclass(frozen=True, slots=True)
+class TestClockStatus:
+    """Payload returned by dev-only `GET /api/v1/_test/clock` (Item 20)."""
+
+    now: float
+
+
+@dataclass(frozen=True, slots=True)
 class TestClockAdvanceResult:
-    """Payload returned by dev-only `POST /api/v1/_test/clock/advance`."""
+    """Payload returned by dev-only `POST /api/v1/_test/clock/advance` (`seconds >= 0`).
+
+    `seconds == 0` is a valid no-op read returning `advanced_by=0.0`.
+    """
 
     now: float
     advanced_by: float
 
 
 class AvgrsService:
-    """Transport-agnostic service facade coordinating Auth, Stores, Gates, and Clock."""
+    """Transport-agnostic service facade coordinating Auth, Stores, Gates, and Clock.
+
+    Cross-cutting M2-I invariants (Items 15–20 & Clarifications 1–4):
+    - **Item 15 (Transitive Lease Invalidation):** Ancestor rollback permanently
+      invalidates all active stage-advancing leases (`SEMANTIC_AUDIT`,
+      `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`) on transitively `TAINTED` descendants
+      while keeping `DISPUTE_REVIEW` leases on descendants intact. Ancestor `Redo`
+      restores fresh-claim eligibility without resurrecting invalidated leases
+      (`409 STAGE_INVALIDATED`).
+    - **Item 16 (`attempt_epoch` Partial Attestations):** Committed `PENDING`
+      evidence attestations are preserved during temporary ancestor quarantine
+      (active stage-advancing leases invalidated, new claims/submissions blocked
+      during quarantine, `stage_deadline` keeps ticking, resumed upon ancestor `Redo`
+      before expiry), while own-stage rollback increments `attempt_epoch` to
+      invalidate old partial attestations.
+    - **Item 18 (Idempotency Replay Precedence):** Caller authentication +
+      actor-scoped `IdempotencyStore` lookup runs BEFORE lifecycle, lease, stage,
+      cooldown, or taint checks, caches ONLY committed `2xx` responses inside the
+      same SQL tx (never `4xx`/`5xx`), replays exact original status & body without
+      reapplying side effects, and raises `409 IDEMPOTENCY_CONFLICT` on mismatched
+      request fingerprint.
+    - **Item 19 (Lowered `max_voids_per_node`):** Historical replay passes
+      `max(current_policy.max_voids_per_node, historical_void_count)` to
+      `avgrs.core.projection.project` (leaving locked M1-T/M1-I core untouched),
+      while new `TX_VOIDED` and dispute opening enforce strict
+      `current_policy.max_voids_per_node`. Lowering the cap below `total_voids`
+      transitions ALL `OPEN` disputes (including potential `UPHOLD_KILL`) on
+      affected nodes to `SUPERSEDED` and invalidates their `DISPUTE_REVIEW` leases;
+      raising the cap later never reopens `SUPERSEDED` disputes; forward progress
+      remains permitted.
+    - **Item 20 (Persistent `--test-clock`):** `get_test_clock()` and
+      `advance_test_clock(seconds >= 0)` operate on a logical clock persisted
+      alongside the test DB and are mounted ONLY when `enable_test_clock=True`.
+    """
 
     def __init__(
         self,
@@ -267,6 +310,13 @@ class AvgrsService:
 
         Rejects any attempt to mutate `IMMUTABLE_DIRECTION_FIELDS` with
         `400 IMMUTABLE_FIELD`.
+        Item 19: Lowering `max_voids_per_node` below a node's `total_voids`
+        atomically transitions ALL `OPEN` disputes on affected nodes (blocking both
+        `UPHOLD_ROLLBACK` and `UPHOLD_KILL` uniformly) to `SUPERSEDED` and
+        invalidates their active `DISPUTE_REVIEW` leases (`409 STAGE_INVALIDATED`).
+        Historical reads use `max(current_policy.max_voids_per_node,
+        historical_void_count)`; raising the cap later never reopens `SUPERSEDED`
+        disputes; ordinary forward progress remains permitted.
         """
         raise NotImplementedError("M2-I: implement AvgrsService.patch_direction_config")
 
@@ -439,7 +489,14 @@ class AvgrsService:
         requested_ttl_sec: float | None = None,
         idempotency_key: str | None = None,
     ) -> ClaimLeaseResult | None:
-        """`POST /api/v1/leases/claim` — Claim lease, or `None` (`204 No Content`)."""
+        """`POST /api/v1/leases/claim` — Claim lease, or `None` (`204 No Content`).
+
+        Item 15/16: Blocks stage-advancing claims while a node is `TAINTED`; after
+        ancestor `Redo` before `stage_deadline`, fresh claims succeed while actors
+        with preserved `PENDING` attestations in the current `attempt_epoch` remain
+        excluded from reclaiming the same attempt.
+        Item 18: Actor-scoped `2xx`-only idempotency lookup precedes claim checks.
+        """
         raise NotImplementedError("M2-I: implement AvgrsService.claim_lease")
 
     def renew_lease(
@@ -450,7 +507,13 @@ class AvgrsService:
         claim_token: str,
         extend_sec: float | None = None,
     ) -> LeaseRecord:
-        """`POST /api/v1/leases/{lease_id}/renew` — Heartbeat & invalidation check."""
+        """`POST /api/v1/leases/{lease_id}/renew` — Heartbeat & invalidation check.
+
+        Item 15 & 19: Returns `409 STAGE_INVALIDATED` if permanently invalidated by
+        local rollback, transitive ancestor rollback (for stage-advancing leases even
+        after ancestor `Redo`; `DISPUTE_REVIEW` leases on descendants stay intact),
+        or dispute supersession from a lowered `max_voids_per_node`.
+        """
         raise NotImplementedError("M2-I: implement AvgrsService.renew_lease")
 
     def submit_lease(
@@ -464,7 +527,22 @@ class AvgrsService:
         artifact_refs: Sequence[ArtifactRef] = (),
         informational_edges: Sequence[InformationalEdge] = (),
     ) -> SubmitLeaseResult:
-        """`POST /api/v1/leases/{lease_id}/submit` — Route payload into target Gate."""
+        """`POST /api/v1/leases/{lease_id}/submit` — Route payload into target Gate.
+
+        Precedence & invariants (Items 15–19):
+        1. Authenticate `actor` and resolve actor-scoped `IdempotencyStore` record
+           BEFORE lifecycle, lease, stage, cooldown, or taint checks (Item 18):
+           identical retry of a committed `2xx` submission replays the exact original
+           status & body with zero re-applied side effects; differing fingerprint
+           raises `409 IDEMPOTENCY_CONFLICT`; `4xx`/`5xx` failures are NEVER cached.
+        2. Reject invalidated leases (`409 STAGE_INVALIDATED`, Item 15/19) and
+           quarantined nodes during ancestor taint (Item 16).
+        3. Preserve `attempt_epoch` across temporary ancestor quarantine and
+           increment `attempt_epoch` on own-stage rollback (Item 16).
+        4. Aggregate multi-evidencer indexed metrics via `aggregate_indexed_metrics`
+           (Item 17) and enforce strict `current_policy.max_voids_per_node` on new
+           `TX_VOIDED` commits while permitting ordinary forward progress (Item 19).
+        """
         raise NotImplementedError("M2-I: implement AvgrsService.submit_lease")
 
     def release_lease(
@@ -492,7 +570,12 @@ class AvgrsService:
         evidence_artifacts: Sequence[ArtifactRef] = (),
         idempotency_key: str | None = None,
     ) -> DisputeRecord:
-        """`POST /api/v1/nodes/{node_id}/disputes` — Open Dispute Pool entry."""
+        """`POST /api/v1/nodes/{node_id}/disputes` — Open Dispute Pool entry.
+
+        Item 18: Auth + actor-scoped `2xx`-only idempotency lookup runs before checks.
+        Item 19: Enforces strict `total_voids < current_policy.max_voids_per_node`
+        (`409 VOID_LIMIT_REACHED`).
+        """
         raise NotImplementedError("M2-I: implement AvgrsService.open_dispute")
 
     def list_disputes(
@@ -520,9 +603,21 @@ class AvgrsService:
         """`GET /api/v1/health` — Readiness and protocol/schema version metadata."""
         raise NotImplementedError("M2-I: implement AvgrsService.health")
 
+    def get_test_clock(self) -> TestClockStatus:
+        """`GET /api/v1/_test/clock` — Dev/test-only read of persisted logical clock.
+
+        Item 20: Must only be exposed when `enable_test_clock=True` (`--test-clock`);
+        returns `404` in production. Reads the persistent logical timestamp stored
+        alongside the test DB without rewinding or advancing simulated time.
+        """
+        raise NotImplementedError("M2-I: implement AvgrsService.get_test_clock")
+
     def advance_test_clock(self, seconds: float) -> TestClockAdvanceResult:
         """`POST /api/v1/_test/clock/advance` — Dev/test-only deterministic advance.
 
-        Must only be exposed when `enable_test_clock=True` (`--test-clock`).
+        Item 20: Accepts `seconds >= 0` (`0` is a valid no-op read returning
+        `TestClockAdvanceResult(now=..., advanced_by=0.0)`) and persists the updated
+        logical timestamp alongside the test DB across server restarts. Must only be
+        exposed when `enable_test_clock=True` (`--test-clock`); `404` in production.
         """
         raise NotImplementedError("M2-I: implement AvgrsService.advance_test_clock")

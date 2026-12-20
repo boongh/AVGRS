@@ -36,30 +36,65 @@ remain 100% HTTP-only black-box (zero imports from `src/avgrs`).
    - Enforce anti-self-attestation (`acceptance_actor_id != evidence_actor_id` ->
      `403 SELF_ATTESTATION_FORBIDDEN`) unless the Direction explicitly sets
      `allow_self_attestation=True`.
-3. **Pure 3-Way Black-Box Gates (`PENDING | COMMIT | DENY`):**
+3. **Pure 3-Way Black-Box Gates (`PENDING | COMMIT | DENY`), `attempt_epoch`, & Metric Aggregation (Items 16–17):**
    - Gates never write to SQL directly. `EvidenceGate` supports `required_evidence_count = k >= 1`
      distinct actors via `stage_attestations` (`PENDING` until `k` arrive, then `COMMIT`).
+   - **Item 16 (`attempt_epoch`):** Committed `PENDING` evidence attestations are preserved
+     during temporary ancestor taint quarantine (active work leases invalidated, new
+     claims/submissions blocked during quarantine, `stage_deadline` keeps ticking) and
+     resumed upon ancestor `Redo` before expiry (original contributors remain excluded from
+     reclaiming the same attempt). Own-stage rollback increments `attempt_epoch`,
+     invalidating old partial attestations.
+   - **Item 17 (`aggregate_indexed_metrics`):** Supports `MetricAggregation` (`median`
+     [default], `mean`, `min`, `max`) over present non-null numeric observations only
+     (omit missing/null, never substitute `0`, leave unindexed if all missing/null,
+     even-count `median` = arithmetic mean of two middle values, enforcing M1 numeric/
+     finite/non-bool pointer rules).
    - Candidate execution failures submit empirical evidence to `EVIDENCED` (evaluated by
      `AcceptanceGate`), whereas host/runner infrastructure failures use `POST /leases/{id}/release`.
-4. **Transactional Idempotency Inside `StateStore`:**
+4. **Transactional `2xx`-Only Idempotency Precedence Inside `StateStore` (Item 18, Clarification 2):**
    - All mutating `POST` endpoints honor `Idempotency-Key` scoped per
      `(actor_id, endpoint, key)` inside the **same SQL write transaction** as the mutation.
-   - Identical body replays the stored status/body; differing body returns
-     `409 IDEMPOTENCY_CONFLICT`.
-5. **Derived `EXPIRED` & Derived Transitive `TAINTED` (Zero Background Reapers):**
+   - Caller authentication and actor-scoped `IdempotencyStore` lookup run **before**
+     lifecycle, lease, stage, cooldown, or taint checks.
+   - Cache **only committed `2xx` responses** (never `4xx`/`5xx`). Identical retries
+     replay the exact original status and response body with zero re-applied side effects
+     (even after lease expiry, advancement, rollback, or taint); differing request
+     fingerprints return `409 IDEMPOTENCY_CONFLICT`.
+5. **Derived `EXPIRED`, Derived Transitive `TAINTED`, & Transitive Lease Invalidation (Item 15, Clarification 1):**
    - Never append a `NODE_EXPIRED` event. Evaluate `effective_stage`, `tainted`,
      `disputes` summary, and lease expiry (`lease_until > now`) deterministically
      using `Clock.now()` and `avgrs.core.projection.project(...)`.
-6. **Raw Streaming `BlobStore`:**
+   - **Item 15:** Ancestor rollback permanently invalidates all active **stage-advancing**
+     work leases (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`) on transitively
+     `TAINTED` descendants while leaving `DISPUTE_REVIEW` leases on descendants intact.
+     Ancestor `Redo` restores fresh-claim eligibility without resurrecting invalidated
+     leases (`409 STAGE_INVALIDATED` on `RENEW` / `SUBMIT`).
+6. **Historical Replay vs. Lowered `max_voids_per_node` (Item 19, Clarification 3):**
+   - Historical replay passes `max(current_policy.max_voids_per_node, historical_void_count)`
+     to `avgrs.core.projection.project(...)` (keeping locked M1-T/M1-I `src/avgrs/core/`
+     untouched), while new `TX_VOIDED` commits and `POST /nodes/{id}/disputes` enforce
+     strict `current_policy.max_voids_per_node` (`409 VOID_LIMIT_REACHED`).
+   - Lowering `max_voids_per_node` below a node's `total_voids` transitions **all** `OPEN`
+     disputes on affected nodes (blocking both `UPHOLD_ROLLBACK` and `UPHOLD_KILL`
+     uniformly) to `SUPERSEDED` and permanently invalidates their active `DISPUTE_REVIEW`
+     leases (`409 STAGE_INVALIDATED`). Raising the cap later never reopens `SUPERSEDED`
+     disputes; ordinary forward progress remains permitted.
+7. **Raw Streaming `BlobStore`:**
    - `POST /api/v1/artifacts` streams raw bytes, computes authoritative SHA-256 while
      streaming (enforcing `X-Expected-Sha256` -> `400 ARTIFACT_HASH_MISMATCH` and size
      cap -> `413 ARTIFACT_SIZE_EXCEEDED`), and deduplicates atomically.
    - `GET /api/v1/artifacts/{sha256}` streams raw bytes with `Content-Type`,
      `Content-Length`, `ETag: "<sha256>"`, and `Cache-Control: immutable`.
-7. **Deterministic `--test-clock` Hard Production Guard:**
-   - `POST /api/v1/_test/clock/advance` is **not mounted** (`404`) unless
+8. **Persistent Deterministic `--test-clock` Hard Production Guard (Item 20, Clarification 4):**
+   - Both `GET /api/v1/_test/clock` (`{"now": <float>}`) and
+     `POST /api/v1/_test/clock/advance` (`seconds >= 0`, where `0` is a valid no-op read
+     returning `{"now": <float>, "advanced_by": 0.0}`) are **not mounted** (`404`) unless
      `enable_test_clock=True` (`--test-clock`) is explicitly passed to `create_app`.
-8. **Shared Service Layer for REST & MCP:**
+   - `TestClock` persists its logical timestamp alongside the test DB so server restarts
+     against the same persistent state neither rewind nor advance simulated time; all
+     deadlines retain their absolute logical timestamps.
+9. **Shared Service Layer for REST & MCP:**
    - FastAPI routes and `mount_mcp(...)` tools must both delegate to `AvgrsService`
      with zero duplicated domain validation or SQL logic.
 

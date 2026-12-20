@@ -39,8 +39,10 @@ class ServerConfig:
     """Server wiring configuration for the v0.1 Python prototype (M2-I).
 
     `enable_test_clock` defaults to `False` and is a HARD production guard:
-    `POST /api/v1/_test/clock/advance` must NOT be registered on the router unless
-    `enable_test_clock=True` (via CLI `--test-clock` or explicit test config).
+    neither `GET /api/v1/_test/clock` nor `POST /api/v1/_test/clock/advance`
+    may be registered on the router unless `enable_test_clock=True` (via CLI
+    `--test-clock` or explicit test config). When enabled, `TestClock` persists
+    its logical timestamp alongside `db_path` across restarts (Item 20).
     """
 
     db_path: str = "avgrs.sqlite3"
@@ -67,18 +69,24 @@ def create_app(
     1. If `service` is `None`, wire default v0.1 adapters from `config`
        (`SqliteStateStore`, `LocalFsBlobStore`, `BearerTokenAuthPolicy`,
        `InMemoryRateLimiter`, `EarliestDeadlineLeaseScheduler`, `NoopEventSink`,
-       `TestClock` if `enable_test_clock` else `SystemClock`, and the 4 v0.1
-       Gates including `REVIEWER_LEASE`-only `ReviewerLeaseAcceptanceGate`).
+       persistent `TestClock` alongside `config.db_path` if `enable_test_clock`
+       else `SystemClock`, and the 4 v0.1 Gates including `REVIEWER_LEASE`-only
+       `ReviewerLeaseAcceptanceGate`).
     2. Mount every Stage 5.2 route under `/api/v1/...` matching
        `src/avgrs/protocol/openapi.json` and `src/avgrs/protocol/schemas.py`.
     3. Map `ServiceError` and `CoreError` to the canonical JSON error envelope:
-       `{"error": {"code": "...", "message": "...", "details": {...}}}`.
+       `{"error": {"code": "...", "message": "...", "details": {...}}}` (and
+       never cache `4xx`/`5xx` error responses in `IdempotencyStore`, Item 18).
     4. Stream raw artifact bytes on `POST`/`HEAD`/`GET /api/v1/artifacts` with
        `Content-Type`, `Content-Length`, `ETag: "<sha256>"`, and
        `Cache-Control: immutable` (never JSON/base64 wrapped).
-    5. HARD GUARD: Mount `POST /api/v1/_test/clock/advance` **only** when
+    5. HARD GUARD (Item 20): Mount `GET /api/v1/_test/clock` (`{"now": <float>}`)
+       and `POST /api/v1/_test/clock/advance` (`seconds >= 0`, where `0` is a
+       no-op read returning `{"now": <float>, "advanced_by": 0.0}`) **only** when
        `enable_test_clock` (or `config.enable_test_clock`) is `True`; otherwise
-       the route must not be mounted (`404`).
+       neither route may be mounted (`404`). Restarting against the same DB and
+       blob root must preserve the persisted logical timestamp and all absolute
+       deadlines verbatim.
     6. When `config.enable_mcp` is `True`, call `mount_mcp(app, service, path=...)`.
     """
     _ = (service, config, enable_test_clock)
