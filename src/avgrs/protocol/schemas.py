@@ -110,6 +110,15 @@ class LineageDirection(StrEnum):
     BOTH = "both"
 
 
+class MetricAggregation(StrEnum):
+    """Multi-evidencer aggregation rule for Direction-declared indexed metrics."""
+
+    MEDIAN = "median"
+    MEAN = "mean"
+    MIN = "min"
+    MAX = "max"
+
+
 IMMUTABLE_DIRECTION_FIELDS: frozenset[str] = frozenset(
     {
         "direction_id",
@@ -216,6 +225,17 @@ INDEXED_METRIC_SPEC_SCHEMA: JsonSchema = {
         "order": {
             "type": "string",
             "enum": [o.value for o in MetricOrder],
+        },
+        "aggregation": {
+            "type": "string",
+            "enum": [a.value for a in MetricAggregation],
+            "default": MetricAggregation.MEDIAN.value,
+            "description": (
+                "Multi-evidencer aggregation rule over present non-null numeric "
+                "values (omit missing/null, never substitute 0, leave unindexed "
+                "if all missing/null; even-count median is the arithmetic mean "
+                "of the two middle values)."
+            ),
         },
     },
 }
@@ -426,6 +446,11 @@ REDO_STACK_METADATA_SCHEMA: JsonSchema = {
 EVIDENCE_ATTESTATION_SCHEMA: JsonSchema = {
     "type": "object",
     "additionalProperties": False,
+    "description": (
+        "Committed evidence attestation for a node's active stage attempt. "
+        "Committed PENDING attestations are preserved across temporary ancestor "
+        "taint quarantine and invalidated on own-stage rollback via attempt_epoch."
+    ),
     "required": [
         "attestation_id",
         "actor_id",
@@ -443,6 +468,15 @@ EVIDENCE_ATTESTATION_SCHEMA: JsonSchema = {
         },
         "receipt": {"type": ["object", "null"], "additionalProperties": True},
         "submitted_at": {"type": "number"},
+        "attempt_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": (
+                "Monotonic node-local stage-attempt epoch; preserved during "
+                "temporary ancestor quarantine and incremented when this node's "
+                "own stage attempt is rolled back."
+            ),
+        },
     },
 }
 
@@ -696,7 +730,19 @@ UPDATE_DIRECTION_CONFIG_REQUEST_SCHEMA: JsonSchema = {
         "stage_ttls": _ref("StageTTLs"),
         "appeal_cooldown_sec": {"type": "number", "minimum": 0},
         "dispute_ttl": {"type": "number", "exclusiveMinimum": 0},
-        "max_voids_per_node": {"type": "integer", "minimum": 0},
+        "max_voids_per_node": {
+            "type": "integer",
+            "minimum": 0,
+            "description": (
+                "Lowering max_voids_per_node transitions all OPEN disputes on "
+                "nodes where total_voids >= current_policy.max_voids_per_node "
+                "to SUPERSEDED (blocking both UPHOLD_ROLLBACK and UPHOLD_KILL "
+                "uniformly) and invalidates their DISPUTE_REVIEW leases. "
+                "Historical replay uses max(current_policy.max_voids_per_node, "
+                "historical_void_count); raising the cap later never reopens "
+                "SUPERSEDED disputes; forward progress remains allowed."
+            ),
+        },
         "max_concurrent_leases": {"type": "integer", "minimum": 1},
         "max_lease_ttl": {"type": "number", "exclusiveMinimum": 0},
         "description": {"type": "string"},
@@ -1434,12 +1480,31 @@ HEALTH_RESPONSE_SCHEMA: JsonSchema = {
     },
 }
 
+TEST_CLOCK_RESPONSE_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["now"],
+    "properties": {
+        "now": {
+            "type": "number",
+            "description": "Current persisted logical test-clock timestamp.",
+        },
+    },
+}
+
 TEST_CLOCK_ADVANCE_REQUEST_SCHEMA: JsonSchema = {
     "type": "object",
     "additionalProperties": False,
     "required": ["seconds"],
     "properties": {
-        "seconds": {"type": "number", "minimum": 0},
+        "seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": (
+                "Non-negative seconds to advance the persisted logical clock "
+                "(0 is a valid no-op read returning advanced_by=0.0)."
+            ),
+        },
     },
 }
 
@@ -1517,6 +1582,7 @@ COMPONENT_SCHEMAS: Mapping[str, JsonSchema] = MappingProxyType(
         "DisputeResponse": DISPUTE_RESPONSE_SCHEMA,
         "DisputeListResponse": DISPUTE_LIST_RESPONSE_SCHEMA,
         "HealthResponse": HEALTH_RESPONSE_SCHEMA,
+        "TestClockResponse": TEST_CLOCK_RESPONSE_SCHEMA,
         "TestClockAdvanceRequest": TEST_CLOCK_ADVANCE_REQUEST_SCHEMA,
         "TestClockAdvanceResponse": TEST_CLOCK_ADVANCE_RESPONSE_SCHEMA,
     }
@@ -2088,7 +2154,12 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
         path=f"{API_PREFIX}/leases/{{lease_id}}/renew",
         operation_id="renewLease",
         tag="Leases",
-        summary="Heartbeat lease extension; returns 409 STAGE_INVALIDATED on rollback.",
+        summary=(
+            "Heartbeat lease extension; returns 409 STAGE_INVALIDATED on local "
+            "or transitive ancestor rollback (stage-advancing leases on tainted "
+            "descendants are permanently invalidated while DISPUTE_REVIEW leases "
+            "stay intact; ancestor Redo never resurrects invalidated leases)."
+        ),
         request_schema="LeaseRenewRequest",
         success_statuses=(200,),
         response_schema="LeaseRenewResponse",
@@ -2108,7 +2179,11 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
         path=f"{API_PREFIX}/leases/{{lease_id}}/submit",
         operation_id="submitLease",
         tag="Leases",
-        summary="Submit gate decision/evidence for a leased item (idempotent).",
+        summary=(
+            "Submit gate decision/evidence for a leased item (actor-scoped "
+            "2xx-only idempotency replay precedes lifecycle/lease/stage/"
+            "cooldown/taint checks; invalidated leases return 409 STAGE_INVALIDATED)."
+        ),
         request_schema="LeaseSubmitRequest",
         success_statuses=(200,),
         response_schema="LeaseSubmitResponse",
@@ -2228,13 +2303,31 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
     ),
     # ---- Dev/Test-Only Deterministic Test Clock ----
     EndpointSchemaSpec(
+        method="GET",
+        path=f"{API_PREFIX}/_test/clock",
+        operation_id="getTestClock",
+        tag="TestClock",
+        summary=(
+            "Dev/test-only read of the persisted logical clock (mounted ONLY "
+            "when --test-clock / Rust test-clock feature is enabled; returns "
+            "404 in production)."
+        ),
+        success_statuses=(200,),
+        response_schema="TestClockResponse",
+        error_codes=(ApiErrorCode.NOT_FOUND,),
+        auth_required=False,
+        dev_only=True,
+    ),
+    EndpointSchemaSpec(
         method="POST",
         path=f"{API_PREFIX}/_test/clock/advance",
         operation_id="advanceTestClock",
         tag="TestClock",
         summary=(
-            "Dev/test-only deterministic clock advance (mounted ONLY when "
-            "--test-clock is enabled; returns 404 in production)."
+            "Dev/test-only deterministic clock advance for seconds >= 0 "
+            "(0 is a no-op read; persisted across restarts alongside the test DB; "
+            "mounted ONLY when --test-clock / Rust test-clock feature is enabled; "
+            "returns 404 in production)."
         ),
         request_schema="TestClockAdvanceRequest",
         success_statuses=(200,),
@@ -2292,7 +2385,11 @@ def _build_operation(spec: EndpointSchemaSpec) -> dict[str, JsonValue]:
                 "in": "header",
                 "required": spec.idempotency_required,
                 "description": (
-                    "Transactional idempotency key scoped to (actor_id, endpoint, key)."
+                    "Transactional idempotency key scoped to (actor_id, endpoint, "
+                    "key). Caches only committed 2xx responses inside the same "
+                    "StateStore write transaction (never 4xx/5xx); authentication "
+                    "and actor-scoped idempotency lookup precede lifecycle, lease, "
+                    "stage, cooldown, and taint checks."
                 ),
                 "schema": {"type": "string", "minLength": 1},
             }

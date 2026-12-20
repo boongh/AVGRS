@@ -87,7 +87,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -345,7 +345,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -453,7 +453,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -561,7 +561,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -787,7 +787,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -1067,7 +1067,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -1937,7 +1937,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -1964,7 +1964,7 @@
     "/api/v1/leases/{lease_id}/renew": {
       "post": {
         "operationId": "renewLease",
-        "summary": "Heartbeat lease extension; returns 409 STAGE_INVALIDATED on rollback.",
+        "summary": "Heartbeat lease extension; returns 409 STAGE_INVALIDATED on local or transitive ancestor rollback (stage-advancing leases on tainted descendants are permanently invalidated while DISPUTE_REVIEW leases stay intact; ancestor Redo never resurrects invalidated leases).",
         "tags": [
           "Leases"
         ],
@@ -2072,7 +2072,7 @@
     "/api/v1/leases/{lease_id}/submit": {
       "post": {
         "operationId": "submitLease",
-        "summary": "Submit gate decision/evidence for a leased item (idempotent).",
+        "summary": "Submit gate decision/evidence for a leased item (actor-scoped 2xx-only idempotency replay precedes lifecycle/lease/stage/cooldown/taint checks; invalidated leases return 409 STAGE_INVALIDATED).",
         "tags": [
           "Leases"
         ],
@@ -2173,7 +2173,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2399,7 +2399,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key).",
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2598,10 +2598,42 @@
         }
       }
     },
+    "/api/v1/_test/clock": {
+      "get": {
+        "operationId": "getTestClock",
+        "summary": "Dev/test-only read of the persisted logical clock (mounted ONLY when --test-clock / Rust test-clock feature is enabled; returns 404 in production).",
+        "tags": [
+          "TestClock"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestClockResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "x-avgrs-dev-only": true
+      }
+    },
     "/api/v1/_test/clock/advance": {
       "post": {
         "operationId": "advanceTestClock",
-        "summary": "Dev/test-only deterministic clock advance (mounted ONLY when --test-clock is enabled; returns 404 in production).",
+        "summary": "Dev/test-only deterministic clock advance for seconds >= 0 (0 is a no-op read; persisted across restarts alongside the test DB; mounted ONLY when --test-clock / Rust test-clock feature is enabled; returns 404 in production).",
         "tags": [
           "TestClock"
         ],
@@ -2833,6 +2865,17 @@
               "asc",
               "desc"
             ]
+          },
+          "aggregation": {
+            "type": "string",
+            "enum": [
+              "median",
+              "mean",
+              "min",
+              "max"
+            ],
+            "default": "median",
+            "description": "Multi-evidencer aggregation rule over present non-null numeric values (omit missing/null, never substitute 0, leave unindexed if all missing/null; even-count median is the arithmetic mean of the two middle values)."
           }
         }
       },
@@ -3179,6 +3222,7 @@
       "EvidenceAttestation": {
         "type": "object",
         "additionalProperties": false,
+        "description": "Committed evidence attestation for a node's active stage attempt. Committed PENDING attestations are preserved across temporary ancestor taint quarantine and invalidated on own-stage rollback via attempt_epoch.",
         "required": [
           "attestation_id",
           "actor_id",
@@ -3214,6 +3258,11 @@
           },
           "submitted_at": {
             "type": "number"
+          },
+          "attempt_epoch": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Monotonic node-local stage-attempt epoch; preserved during temporary ancestor quarantine and incremented when this node's own stage attempt is rolled back."
           }
         }
       },
@@ -3659,7 +3708,8 @@
           },
           "max_voids_per_node": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Lowering max_voids_per_node transitions all OPEN disputes on nodes where total_voids >= current_policy.max_voids_per_node to SUPERSEDED (blocking both UPHOLD_ROLLBACK and UPHOLD_KILL uniformly) and invalidates their DISPUTE_REVIEW leases. Historical replay uses max(current_policy.max_voids_per_node, historical_void_count); raising the cap later never reopens SUPERSEDED disputes; forward progress remains allowed."
           },
           "max_concurrent_leases": {
             "type": "integer",
@@ -5101,6 +5151,19 @@
           }
         }
       },
+      "TestClockResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "now"
+        ],
+        "properties": {
+          "now": {
+            "type": "number",
+            "description": "Current persisted logical test-clock timestamp."
+          }
+        }
+      },
       "TestClockAdvanceRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -5110,7 +5173,8 @@
         "properties": {
           "seconds": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Non-negative seconds to advance the persisted logical clock (0 is a valid no-op read returning advanced_by=0.0)."
           }
         }
       },
