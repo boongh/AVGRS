@@ -30,3 +30,6 @@ web/node_modules/
 web/dist/
 web/.vite/
 
+# Local AVGRS server database and SQLite sidecar files
+/avgrs.sqlite3
+/avgrs.sqlite3-*
