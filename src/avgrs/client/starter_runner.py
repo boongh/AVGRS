@@ -25,6 +25,7 @@ from dataclasses import asdict, dataclass
 from types import MappingProxyType
 
 from avgrs.client.errors import (
+    ApiClientError,
     ArtifactIntegrityError,
     CandidateExecutionFailure,
     RunnerInfraError,
@@ -74,7 +75,7 @@ STARTER_HYPOTHESIS_SCHEMA: Mapping[str, JsonValue] = MappingProxyType(
             "title": {"type": "string", "minLength": 1},
             "summary": {"type": "string", "minLength": 1},
             "entry_symbol": {"type": "string", "minLength": 1},
-            "seed": {"type": "integer", "minimum": 0},
+            "seed": {"type": "integer", "minimum": 0, "default": 42},
         },
     }
 )
@@ -86,18 +87,21 @@ STARTER_EVIDENCE_SCHEMA: Mapping[str, JsonValue] = MappingProxyType(
         "required": [
             "status",
             "win_rate",
-            "games_played",
             "avg_plies",
             "seed",
             "transcript_sha256",
         ],
+        # A crashed bot has no completed match to report.
+        "if": {"properties": {"status": {"const": "COMPLETED"}}},
+        "then": {"required": ["games_played"]},
+        "else": {"required": ["failure_reason"]},
         "properties": {
             "status": {
                 "type": "string",
                 "enum": ["COMPLETED", "CANDIDATE_FAILED"],
             },
             "win_rate": {"type": "number", "minimum": 0.0, "maximum": 1.0},
-            "games_played": {"type": "integer", "minimum": 0},
+            "games_played": {"type": "integer", "const": 8},
             "avg_plies": {"type": "number", "minimum": 0.0},
             "seed": {"type": "integer", "minimum": 0},
             "transcript_sha256": {
@@ -196,7 +200,11 @@ class StarterEvidenceConfig:
 
 @dataclass(frozen=True, slots=True)
 class StarterVerifierConfig:
-    """Configuration for independent `StarterAcceptanceVerifier`."""
+    """Configuration for independent `StarterAcceptanceVerifier`.
+
+    The local min_win_rate is retained for SDK compatibility. Only a registered
+    Direction can impose a score cutoff.
+    """
 
     worker_id: str
     actor_id: str
@@ -224,16 +232,18 @@ class StarterEvaluationResult:
     failure_reason: str | None = None
 
     def to_evidence_payload(self) -> dict[str, JsonValue]:
-        """Serialize to a `STARTER_EVIDENCE_SCHEMA`-conformant dictionary."""
-        return {
+        """Omit the match length when a candidate failed before completion."""
+        payload: dict[str, JsonValue] = {
             "status": self.status,
             "win_rate": self.win_rate,
-            "games_played": self.games_played,
             "avg_plies": self.avg_plies,
             "seed": self.seed,
             "transcript_sha256": self.transcript_sha256,
             "failure_reason": self.failure_reason,
         }
+        if self.status == "COMPLETED":
+            payload["games_played"] = self.games_played
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -543,6 +553,16 @@ class StarterEvidenceRunner:
         return self.build_worker().run_once()
 
 
+def _matches_integer(value: JsonValue, rule: Mapping[str, JsonValue]) -> bool:
+    """Check starter numeric constraints before spending time on a replay."""
+    return (
+        type(value) is int
+        and value == rule.get("const", value)
+        and rule.get("minimum", value) <= value <= rule.get("maximum", value)
+        and value in rule.get("enum", (value,))
+    )
+
+
 class StarterAcceptanceVerifier:
     """Independent `REVIEWER_LEASE` Acceptance re-verifier (`ACCEPTANCE_REVIEW`).
 
@@ -566,6 +586,7 @@ class StarterAcceptanceVerifier:
             work_kind=WorkKind.ACCEPTANCE_REVIEW,
             worker_id=self.config.worker_id,
             direction_ids=self.config.direction_ids,
+            runner_types=(STARTER_RUNNER_TYPE,),
             exclude_disputed=self.config.exclude_disputed,
             requested_ttl_sec=self.config.requested_ttl_sec,
             renew_interval_sec=self.config.renew_interval_sec,
@@ -586,17 +607,16 @@ class StarterAcceptanceVerifier:
            `reason_code="SELF_ATTESTATION_FORBIDDEN"` or raising
            `ApiClientError` / returning `AuditVerdict.FAIL`).
         2. Download & SHA-256 verify `bot_source` and claimed `match_transcript`.
-        3. Independently re-run deterministic evaluation with the claimed
-           `seed` and `games_played`.
+        3. Verify the registered sample and seed constraints before replay.
         4. Reject with `AuditVerdict.FAIL`, `reason_code="TAMPERED_EVIDENCE"`,
            and `tampered_evidence_detected=True` if recomputed `win_rate`
            differs beyond `win_rate_tolerance` or `transcript_sha256` mismatches.
-        5. Reject candidate failures (`status == "CANDIDATE_FAILED"`) or scores
-           below `min_win_rate`; otherwise return `AuditVerdict.PASS` with a
-           signed/structured independent `review_receipt`.
+        5. Reject candidate failures and enforce the Direction's optional
+           `min_win_rate`. Reproducible low scores otherwise pass.
         """
         attestations = work_item.node["evidence_attestations"]
         claimed = recomputed = None
+        threshold = None
 
         def decision(reason: str | None) -> StarterVerificationDecision:
             return StarterVerificationDecision(
@@ -608,6 +628,8 @@ class StarterAcceptanceVerifier:
                 {
                     "actor_id": self.config.actor_id,
                     "worker_id": self.config.worker_id,
+                    "direction_id": work_item.direction_id,
+                    "min_win_rate": threshold,
                     "claimed_win_rate": claimed,
                     "recomputed_win_rate": recomputed,
                     "attestation_ids": [a["attestation_id"] for a in attestations],
@@ -621,7 +643,31 @@ class StarterAcceptanceVerifier:
         if not attestations:
             return decision("MISSING_EVIDENCE")
 
+        try:
+            direction = self.client.get_direction(work_item.direction_id)
+            profile = direction["execution_profile"]
+            if profile["runner_type"] != STARTER_RUNNER_TYPE:
+                raise RunnerInfraError("Unsupported starter runner type")
+            rules = profile["evidence_schema"]["properties"]
+            games_rule = rules["games_played"]
+            seed_rule = rules["seed"]
+            if not isinstance(games_rule, dict) or not isinstance(seed_rule, dict):
+                raise RunnerInfraError("Unsupported starter evidence schema")
+            seed_spec = direction["hypothesis_schema"]["properties"].get("seed", {})
+            if not isinstance(seed_spec, dict):
+                raise RunnerInfraError("Unsupported starter seed schema")
+            criteria = direction["acceptance_criteria"]
+            if "min_win_rate" in criteria:
+                threshold = criteria["min_win_rate"]
+                if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
+                    raise RunnerInfraError("Invalid Direction min_win_rate")
+        except (ApiClientError, KeyError, TypeError) as exc:
+            raise RunnerInfraError("Cannot load starter Direction contract") from exc
+
         payload = work_item.node["payload"]
+        expected_seed = payload.get(
+            "seed", seed_rule.get("const", seed_spec.get("default"))
+        )
         source = _source(self.client, work_item)
         runner = StarterEvidenceRunner(
             self.client, StarterEvidenceConfig(worker_id=self.config.worker_id)
@@ -632,6 +678,15 @@ class StarterAcceptanceVerifier:
             claimed = evidence["win_rate"]
             if evidence["status"] == "CANDIDATE_FAILED":
                 return decision("CANDIDATE_FAILED")
+            seed = evidence.get("seed")
+            games = evidence.get("games_played")
+            if (
+                evidence["status"] != "COMPLETED"
+                or not _matches_integer(games, games_rule)
+                or not _matches_integer(seed, seed_rule)
+                or (expected_seed is not None and seed != expected_seed)
+            ):
+                return decision("PROTOCOL_VIOLATION")
             digest = evidence["transcript_sha256"]
             if not any(
                 ref["slot"] == STARTER_OUTPUT_SLOT and ref["sha256"] == digest
@@ -643,8 +698,8 @@ class StarterAcceptanceVerifier:
                 result = runner.evaluate_bot(
                     source,
                     entry_symbol=payload["entry_symbol"],
-                    seed=evidence["seed"],
-                    games_per_match=evidence["games_played"],
+                    seed=seed,
+                    games_per_match=games,
                     cancel_event=cancel_event,
                 )
             except (CandidateExecutionFailure, ArtifactIntegrityError, ValueError):
@@ -655,10 +710,9 @@ class StarterAcceptanceVerifier:
                 or transcript != result.transcript_bytes
                 or digest != result.transcript_sha256
                 or evidence["avg_plies"] != result.avg_plies
-                or payload.get("seed", result.seed) != result.seed
             ):
                 return decision("TAMPERED_EVIDENCE")
-            if recomputed < self.config.min_win_rate:
+            if threshold is not None and recomputed < threshold:
                 return decision("BELOW_MIN_WIN_RATE")
         return decision(None)
 
