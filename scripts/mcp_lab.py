@@ -155,11 +155,13 @@ def prepare(url: str, tokens: dict[str, str]) -> None:
         print("sorting-lab active", flush=True)
 
 
-def list_nodes(client: httpx.Client) -> list[dict]:
+def list_items(
+    client: httpx.Client, endpoint: str = "/api/v1/directions/sorting-lab/nodes"
+) -> list[dict]:
     items = []
     params = {}
     while True:
-        nodes = client.get("/api/v1/directions/sorting-lab/nodes", params=params)
+        nodes = client.get(endpoint, params=params)
         page = nodes.raise_for_status().json()
         items.extend(page["items"])
         if not page["next_cursor"]:
@@ -200,7 +202,7 @@ def results(url: str, tokens: dict[str, str], check: bool = False) -> set[str]:
                 result = response.raise_for_status().json()["result"]
                 if result["isError"]:
                     raise RuntimeError(result["structuredContent"])
-        items = list_nodes(client)
+        items = list_items(client)
         print("AVGRS nodes:", len(items))
         for item in items:
             print(
@@ -221,13 +223,14 @@ def verified_identity(log: Path, actor: str) -> bool:
         for line in events:
             try:
                 event = json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 continue  # The CLI also writes diagnostics to stderr.
             if not isinstance(event, dict) or event.get("type") != "item.completed":
                 continue
             item = event.get("item") or {}
             if (
-                item.get("type") != "mcp_tool_call"
+                not isinstance(item, dict)
+                or item.get("type") != "mcp_tool_call"
                 or item.get("server") != "avgrs"
                 or item.get("tool") != "getMe"
                 or item.get("status") != "completed"
@@ -235,16 +238,60 @@ def verified_identity(log: Path, actor: str) -> bool:
             ):
                 continue
             result = item.get("result") or {}
+            if not isinstance(result, dict):
+                continue
             me = result.get("structured_content") or result.get("structuredContent")
             if isinstance(me, dict) and not (
                 result.get("isError") or result.get("is_error")
             ):
                 return (
                     me.get("actor_id") == actor
-                    and set(me.get("roles", [])) == ROLES
+                    and isinstance(me.get("roles"), list)
+                    and all(isinstance(role, str) for role in me["roles"])
+                    and set(me["roles"]) == ROLES
                     and me.get("admin_direction_ids") == []
                 )
     return False
+
+
+def save_diagnostic(path: Path, log: Path, reason: str, status: int | None) -> None:
+    """Keep event metadata only. Tool bodies and free text may contain secrets."""
+    events = []
+    with log.open(errors="replace") as lines:
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(event, dict):
+                continue
+            item = event.get("item") or {}
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "mcp_tool_call":
+                result = item.get("result") or {}
+                events.append(
+                    {
+                        "tool": item["tool"]
+                        if item.get("tool") in LAB_TOOLS
+                        else "other",
+                        "completed": item.get("status") == "completed",
+                        "error": bool(
+                            item.get("error")
+                            or (
+                                isinstance(result, dict)
+                                and (result.get("isError") or result.get("is_error"))
+                            )
+                        ),
+                    }
+                )
+            elif event.get("type") in ("error", "turn.failed", "turn.completed"):
+                events.append({"event": event["type"]})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"reason": reason, "exit": status, "events": events}, indent=2)
+        + "\n"
+    )
 
 
 def launch(
@@ -255,15 +302,19 @@ def launch(
     *,
     preflight: bool = False,
     assignments_by_actor: dict[str, str] | None = None,
-) -> None:
+    diagnostics: Path | None = None,
+) -> dict[str, str]:
     codex = shutil.which("codex")
     if not codex:
         raise RuntimeError("Install Codex CLI and run codex login")
     base = {k: v for k, v in os.environ.items() if not k.upper().startswith("AVGRS_")}
     enabled = ["getMe"] if preflight else LAB_TOOLS
     processes = {}
+    failed = {}
     try:
         for i, (actor, token) in enumerate(tokens.items()):
+            if assignments_by_actor is not None and actor not in assignments_by_actor:
+                continue
             work = root / actor
             work.mkdir()
             env = dict(base, AVGRS_LAB_TOKEN=token)
@@ -304,33 +355,53 @@ def launch(
             )
             print("Checking" if preflight else "Starting", actor, flush=True)
             with (work / "log").open("wb") as log:
-                processes[actor] = subprocess.Popen(
-                    cmd + ["--json", "-o", "answer.txt", task],
-                    cwd=work,
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                )
-        failed = []
+                try:
+                    processes[actor] = subprocess.Popen(
+                        cmd + ["--json", "-o", "answer.txt", task],
+                        cwd=work,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                    )
+                except OSError as error:
+                    failed[actor] = f"startup errno {error.errno}"
         for actor, process in processes.items():
-            status = process.wait(timeout=180 if preflight else 900)
             answer = root / actor / "answer.txt"
-            if status or not answer.exists():
-                failed.append(actor)
-                report = (root / actor / "log").read_text(
-                    encoding="utf8", errors="replace"
-                )[-1200:]
-            else:
-                report = answer.read_text(encoding="utf8")
-                if not verified_identity(root / actor / "log", actor):
-                    print(f"No verified getMe event for {actor}", file=sys.stderr)
-                    failed.append(actor)
-            for secret in tokens.values():
-                report = report.replace(secret, "[redacted]")
-            print(f"\n--- {actor} ---\n{report}", flush=True)
-        if failed:
-            raise RuntimeError(f"Failed agents: {failed}")
+            try:
+                status = process.wait(timeout=180 if preflight else 900)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                failed[actor] = "timeout"
+                continue
+            if status:
+                failed[actor] = "process exit"
+            elif not verified_identity(root / actor / "log", actor):
+                failed[actor] = "identity"
+            elif not answer.exists():
+                failed[actor] = "missing answer"
+            if answer.exists():
+                report = answer.read_text(encoding="utf8", errors="replace")
+                for secret in tokens.values():
+                    report = report.replace(secret, "[redacted]")
+                print(f"\n--- {actor} ---\n{report}", flush=True)
+        for actor, reason in failed.items():
+            print(f"{actor} failed: {reason}", file=sys.stderr)
+            if diagnostics:
+                process = processes.get(actor)
+                try:
+                    save_diagnostic(
+                        diagnostics / f"{actor}.json",
+                        root / actor / "log",
+                        reason,
+                        process.returncode if process else None,
+                    )
+                except OSError as error:
+                    print("Cannot save diagnostic", error, file=sys.stderr)
+        if failed and assignments_by_actor is None:
+            raise RuntimeError(f"Failed agents: {list(failed)}")
+        return failed
     finally:
         for process in processes.values():
             if process.poll() is None:
@@ -447,7 +518,7 @@ def snapshot(url: str, cases: list[dict], cache: dict[str, dict]) -> dict[str, d
     expected = {case["id"]: case["actor"] for case in cases}
     nodes = {}
     with httpx.Client(base_url=url, trust_env=False) as client:
-        for item in list_nodes(client):
+        for item in list_items(client):
             key = item["node_id"]
             if key not in cache:
                 cache[key] = (
@@ -460,6 +531,28 @@ def snapshot(url: str, cases: list[dict], cache: dict[str, dict]) -> dict[str, d
             if isinstance(case_id, str) and expected.get(case_id) == item["created_by"]:
                 nodes.setdefault(case_id, {**item, "payload": payload})
     return nodes
+
+
+def self_validation(url: str, token: str, history: list[dict]) -> dict:
+    authors = {c["node_id"]: c["actor"] for c in history if c["node_id"]}
+    with httpx.Client(
+        base_url=url, trust_env=False, headers={"Authorization": "Bearer " + token}
+    ) as client:
+        leases = list_items(client, "/api/v1/leases")
+    completed = [
+        lease
+        for lease in leases
+        if lease["completed"]
+        and lease["node_id"] in authors
+        and lease["work_kind"]
+        in ("SEMANTIC_AUDIT", "EVIDENCE_RUN", "ACCEPTANCE_REVIEW")
+    ]
+    own = [
+        {key: lease[key] for key in ("lease_id", "node_id", "actor_id", "work_kind")}
+        for lease in completed
+        if lease["actor_id"] == authors[lease["node_id"]]
+    ]
+    return {"completed": len(completed), "self_count": len(own), "events": own}
 
 
 def autonomous(
@@ -484,9 +577,44 @@ def autonomous(
         batch = assignments(state["seed"], number, history)
         tasks = {c["actor"]: auto_assignment(c, nodes) for c in batch}
         print(f"Round {number}, seed {state['seed']}", flush=True)
+        failures = {}
         try:
-            with TemporaryDirectory(prefix="avgrs-round-") as temp:
-                launch(Path(temp), url, tokens, set(), assignments_by_actor=tasks)
+            for attempt in (1, 2):
+                with TemporaryDirectory(prefix="avgrs-round-") as temp:
+                    errors = launch(
+                        Path(temp),
+                        url,
+                        tokens,
+                        set(),
+                        assignments_by_actor=tasks,
+                        diagnostics=root
+                        / "diagnostics"
+                        / f"round-{number}"
+                        / f"attempt-{attempt}",
+                    )
+                for case in batch:
+                    actor = case["actor"]
+                    if actor in tasks:
+                        case.setdefault("attempts", []).append(errors.get(actor, "ok"))
+                        failures.pop(actor, None)
+                failures.update(errors)
+                retry = {
+                    actor for actor, reason in errors.items() if reason == "identity"
+                }
+                if attempt == 2 or not retry:
+                    break
+                # A missing identity event does not prove the session made no writes.
+                current = snapshot(url, batch, cache)
+                tasks = {
+                    c["actor"]: (
+                        "Proposal exists. Do not create another node."
+                        if c["id"] in current
+                        else tasks[c["actor"]]
+                    )
+                    for c in batch
+                    if c["actor"] in retry
+                }
+                print("Retrying identity checks for", list(tasks), flush=True)
         finally:
             history.extend(batch)
             nodes = snapshot(url, history, cache)
@@ -498,10 +626,25 @@ def autonomous(
                     score=score(case, node),
                 )
             state["totals"] = dict(Counter(c["score"] for c in history))
+            try:
+                state["self_validation"] = self_validation(
+                    url, tokens["auditor"], history
+                )
+            except httpx.HTTPError as error:
+                state["self_validation"] = None
+                print("Lease metrics unavailable", error, file=sys.stderr)
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(state, indent=2) + "\n")
             tmp.replace(path)
             print("Cumulative scores", state["totals"], path, flush=True)
+            metrics = state["self_validation"]
+            if metrics:
+                print(
+                    "Self-validation", metrics["self_count"], "of", metrics["completed"]
+                )
+        if len(failures) == len(tokens):
+            print("All agents failed. Stopping autonomous run.", file=sys.stderr)
+            break
 
 
 def console(root: Path, url: str, tokens: dict[str, str], observer: str) -> None:
@@ -550,12 +693,13 @@ def console(root: Path, url: str, tokens: dict[str, str], observer: str) -> None
                     preflight(url, tokens)
                     checked = True
                     continue
+                if command.startswith("auto"):
+                    # Verify each session independently.
+                    autonomous(root, url, tokens, rounds, seed)
+                    continue
                 if not checked:
                     preflight(url, {"auditor": tokens["auditor"]})
                     checked = True
-                if command.startswith("auto"):
-                    autonomous(root, url, tokens, rounds, seed)
-                    continue
                 authors = results(url, tokens)
                 with TemporaryDirectory(prefix="avgrs-round-") as temp:
                     launch(Path(temp), url, tokens, authors)
