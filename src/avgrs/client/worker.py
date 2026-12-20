@@ -1,0 +1,192 @@
+"""Pull-based `LeaseWorker` runtime contract with heartbeat & cancellation.
+
+Coordinates the Stage 4.3 lifecycle for any of the four worker roles
+(`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`):
+
+1. Poll `POST /api/v1/leases/claim` (handling `204 No Content` idle ticks).
+2. Run a background `RENEW` heartbeat thread extending `lease_until`.
+3. Immediately set `cancel_event` when `RENEW` raises `StageInvalidatedError`
+   (`409 STAGE_INVALIDATED`) or `LeaseExpiredError` (`409 LEASE_EXPIRED`).
+4. Enforce the Stage 4.2 failure boundary:
+   - `RunnerInfraError` -> graceful `RELEASE` with backoff (`retry_after_sec`).
+   - `CandidateExecutionFailure` -> `SUBMIT` empirical failure evidence with
+     `Idempotency-Key` (never `RELEASE`).
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Protocol
+
+from avgrs.client.http_client import (
+    AvgrsClient,
+    LeaseReleaseResult,
+    LeaseSubmitResult,
+    WorkItem,
+)
+from avgrs.core.types import JsonValue
+from avgrs.protocol.schemas import WorkKind
+
+__all__ = [
+    "LeaseWorker",
+    "SubmissionPayload",
+    "WorkHandler",
+    "WorkerConfig",
+    "WorkerTickResult",
+    "WorkerTickStatus",
+]
+
+
+class WorkerTickStatus(StrEnum):
+    """Outcome of a single `LeaseWorker.run_once()` iteration."""
+
+    IDLE = "IDLE"
+    SUBMITTED = "SUBMITTED"
+    RELEASED = "RELEASED"
+    CANCELLED = "CANCELLED"
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerConfig:
+    """Configuration for a pull-based `LeaseWorker` instance."""
+
+    work_kind: WorkKind
+    worker_id: str
+    direction_ids: tuple[str, ...] | None = None
+    runner_types: tuple[str, ...] | None = None
+    exclude_disputed: bool = False
+    requested_ttl_sec: float = 300.0
+    renew_interval_sec: float = 60.0
+    poll_interval_sec: float = 2.0
+    infra_retry_after_sec: float = 30.0
+
+    def __post_init__(self) -> None:
+        if not self.worker_id.strip():
+            raise ValueError("worker_id must be non-empty")
+        if self.requested_ttl_sec <= 0:
+            raise ValueError("requested_ttl_sec must be positive")
+        if self.renew_interval_sec <= 0:
+            raise ValueError("renew_interval_sec must be positive")
+        if self.poll_interval_sec < 0:
+            raise ValueError("poll_interval_sec must be non-negative")
+        if self.infra_retry_after_sec < 0:
+            raise ValueError("infra_retry_after_sec must be non-negative")
+
+
+@dataclass(frozen=True, slots=True)
+class SubmissionPayload:
+    """Gate submission payload produced by a `WorkHandler`.
+
+    `body` contains the flat Stage 5.2 submission fields *excluding*
+    `claim_token` (which `LeaseWorker` / `AvgrsClient.submit_lease` attaches
+    from the active `WorkItem.lease`).
+    """
+
+    body: Mapping[str, JsonValue]
+    idempotency_key: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "body", MappingProxyType(dict(self.body)))
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerTickResult:
+    """Structured result from processing one poll/claim cycle."""
+
+    status: WorkerTickStatus
+    lease_id: str | None = None
+    node_id: str | None = None
+    submit_result: LeaseSubmitResult | None = None
+    release_result: LeaseReleaseResult | None = None
+    error: Exception | None = None
+
+
+class WorkHandler(Protocol):
+    """Callback executing claimed work while observing `cancel_event`.
+
+    Implementations should periodically check `cancel_event.is_set()` and abort
+    early if a background `RENEW` heartbeat detects `409 STAGE_INVALIDATED` or
+    worker shutdown.
+
+    Error signaling contract:
+    - Raise `RunnerInfraError` for host/runner infrastructure faults (`RELEASE`).
+    - Raise `CandidateExecutionFailure` for candidate-caused failures (`SUBMIT`).
+    """
+
+    def __call__(
+        self,
+        work_item: WorkItem,
+        cancel_event: threading.Event,
+    ) -> SubmissionPayload: ...
+
+
+class LeaseWorker:
+    """Generic pull-based lease worker with background `RENEW` heartbeats.
+
+    Operational methods (`process_work_item`, `run_once`, `run_forever`) are
+    documented `NotImplementedError` stubs for M3-T and will be implemented in
+    M3-I using pure Python stdlib `threading`.
+    """
+
+    def __init__(
+        self,
+        client: AvgrsClient,
+        config: WorkerConfig,
+        handler: WorkHandler,
+    ) -> None:
+        self.client: AvgrsClient = client
+        self.config: WorkerConfig = config
+        self.handler: WorkHandler = handler
+        self._stop_event: threading.Event = threading.Event()
+
+    @property
+    def is_stopped(self) -> bool:
+        """Whether graceful shutdown has been requested via `stop()`."""
+        return self._stop_event.is_set()
+
+    def stop(self) -> None:
+        """Signal the polling loop and active heartbeat thread to stop cleanly."""
+        self._stop_event.set()
+
+    def process_work_item(self, work_item: WorkItem) -> WorkerTickResult:
+        """Execute a claimed `WorkItem` under a background `RENEW` heartbeat.
+
+        M3-I contract:
+        - Spawns a background daemon heartbeat thread calling
+          `client.renew_lease(...)` every `config.renew_interval_sec`.
+        - If `renew_lease` raises `StageInvalidatedError` or
+          `LeaseExpiredError`, immediately sets `cancel_event`, stops renewing,
+          and skips `SUBMIT`, returning `WorkerTickStatus.CANCELLED`.
+        - If `handler` raises `RunnerInfraError`, calls `client.release_lease`
+          with `retry_after_sec` (falling back to `config.infra_retry_after_sec`)
+          and returns `WorkerTickStatus.RELEASED`.
+        - If `handler` raises `CandidateExecutionFailure`, builds an
+          `EvidenceRunSubmission` body from `exc.evidence_payload`,
+          `exc.output_artifacts`, and `exc.receipt`, submits it via
+          `client.submit_lease` with an `Idempotency-Key`, and returns
+          `WorkerTickStatus.SUBMITTED`.
+        - On normal return, submits `payload.body` via `client.submit_lease`
+          with `Idempotency-Key` and returns `WorkerTickStatus.SUBMITTED`.
+        - Always stops and joins the heartbeat thread in a `finally` block.
+        """
+        raise NotImplementedError("M3-I: implement LeaseWorker.process_work_item")
+
+    def run_once(self) -> WorkerTickResult:
+        """Claim at most one lease and process it (or return `IDLE` on HTTP 204)."""
+        raise NotImplementedError("M3-I: implement LeaseWorker.run_once")
+
+    def run_forever(
+        self,
+        *,
+        max_iterations: int | None = None,
+    ) -> tuple[WorkerTickResult, ...]:
+        """Loop `run_once()` until `stop()` or `max_iterations` is reached.
+
+        Sleeps up to `config.poll_interval_sec` via `self._stop_event.wait(...)`
+        after `IDLE` ticks so `stop()` wakes the loop immediately.
+        """
+        raise NotImplementedError("M3-I: implement LeaseWorker.run_forever")
