@@ -274,15 +274,20 @@ class TestStarterRunnerAndVerifier:
         evidencer_client: AvgrsClient,
         reviewer_client: AvgrsClient,
     ):
+        evidencer_client.create_direction(
+            build_starter_direction_spec(
+                direction_id="mini-chess-arena-v1", min_win_rate=0.0
+            )
+        )
         runner = StarterEvidenceRunner(
             evidencer_client,
-            StarterEvidenceConfig(worker_id="starter-ev", games_per_match=4, seed=7),
+            StarterEvidenceConfig(worker_id="starter-ev", games_per_match=8, seed=7),
         )
         eval_result = runner.evaluate_bot(
             GOOD_BOT_SOURCE,
             entry_symbol="choose_move",
             seed=7,
-            games_per_match=4,
+            games_per_match=8,
             cancel_event=threading.Event(),
         )
         assert isinstance(eval_result, StarterEvaluationResult)
@@ -338,6 +343,7 @@ class TestStarterRunnerAndVerifier:
             SeededLeaseJob(
                 work_kind=WorkKind.ACCEPTANCE_REVIEW,
                 direction_id="mini-chess-arena-v1",
+                runner_type=STARTER_RUNNER_TYPE,
                 node_id="node-honest",
                 pinned_tx_id="tx-ev-1",
                 node=node,
@@ -384,15 +390,20 @@ class TestStarterRunnerAndVerifier:
         evidencer_client: AvgrsClient,
         reviewer_client: AvgrsClient,
     ):
+        evidencer_client.create_direction(
+            build_starter_direction_spec(
+                direction_id="mini-chess-arena-v1", min_win_rate=0.0
+            )
+        )
         runner = StarterEvidenceRunner(
             evidencer_client,
-            StarterEvidenceConfig(worker_id="starter-ev", games_per_match=4, seed=11),
+            StarterEvidenceConfig(worker_id="starter-ev", games_per_match=8, seed=11),
         )
         honest = runner.evaluate_bot(
             GOOD_BOT_SOURCE,
             entry_symbol="choose_move",
             seed=11,
-            games_per_match=4,
+            games_per_match=8,
             cancel_event=threading.Event(),
         )
         forged_win_rate = 0.0 if honest.win_rate >= 0.5 else 1.0
@@ -476,6 +487,11 @@ class TestStarterRunnerAndVerifier:
     def test_starter_acceptance_verifier_enforces_actor_id_separation(
         self, mock_server: MockAvgrsServer, evidencer_client: AvgrsClient
     ):
+        evidencer_client.create_direction(
+            build_starter_direction_spec(
+                direction_id="mini-chess-arena-v1", min_win_rate=0.0
+            )
+        )
         bot_sha = mock_server.seed_blob(GOOD_BOT_SOURCE, media_type="text/x-python")
         tr_bytes = b'{"games": []}'
         tr_sha = mock_server.seed_blob(tr_bytes, media_type="application/json")
@@ -509,7 +525,7 @@ class TestStarterRunnerAndVerifier:
                     "evidence_payload": {
                         "status": "COMPLETED",
                         "win_rate": 0.75,
-                        "games_played": 4,
+                        "games_played": 8,
                         "avg_plies": 12.0,
                         "seed": 42,
                         "transcript_sha256": tr_sha,
@@ -709,6 +725,7 @@ class TestHiddenBenchmarkEvidenceClient:
             source_entry="src/learner.py",
             source_hashes=_bundle_source_hashes(files),
         )
+        telemetry["experiment_id"] = "node-clean-gpu"
         telemetry_bytes = json.dumps(telemetry).encode("utf-8")
         fake_runner = _RecordingContainerRunner(
             ContainerExecutionResult(
@@ -916,6 +933,7 @@ class TestHiddenBenchmarkEvidenceClient:
             source_entry="src/learner.py",
             source_hashes=_bundle_source_hashes(files),
         )
+        failed_tel["experiment_id"] = "node-err-split"
         cand_adapter = HiddenBenchmarkEvidenceClient(
             evidencer_client,
             HiddenBenchmarkConfig(worker_id="gpu-cand", synthetic=True),
