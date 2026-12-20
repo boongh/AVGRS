@@ -11,6 +11,22 @@ _ARXIV_ID = re.compile(r"(?:[0-9]{4}\.[0-9]{4,5}|[a-z][a-z.-]*/[0-9]{7})(?:v[0-9
 _DOI_ID = re.compile(r"10\.[0-9]+(?:\.[0-9]+)*/\S+")
 
 
+def _trim_doi(value: str) -> str:
+    """Ignore trailing prose and slashes while retaining matched parentheses."""
+    depth = end = 0
+    for i, char in enumerate(value, start=1):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if not depth:
+                continue
+            depth -= 1
+        elif char in ".,;/":
+            continue
+        end = i
+    return value[:end]
+
+
 def _identifier(scheme: str, path: str) -> str | None:
     value = path.strip().lower()
     if scheme == "arxiv":
@@ -18,7 +34,7 @@ def _identifier(scheme: str, path: str) -> str | None:
         if _ARXIV_ID.fullmatch(value):
             return f"arxiv:{value}"
     elif scheme == "doi":
-        value = value.rstrip(".,;)")
+        value = _trim_doi(value)
         if _DOI_ID.fullmatch(value):
             return f"doi:{value}"
     return None
@@ -35,7 +51,7 @@ def canonicalize_external_ref(raw: str) -> str:
          `https://arxiv.org/html/1612.00796v1`, `https://arxiv.org/e-print/1612.00796`,
          `https://ar5iv.labs.arxiv.org/html/1612.00796`
     2. **DOI** -> `doi:<registrant/suffix>` (lowercased, query/fragment and trailing
-       sentence punctuation `. , ; )` stripped):
+       slashes, sentence punctuation, and unmatched closing parentheses stripped):
        - `doi:10.1038/s41586-021-03819-2`, `DOI: 10.1038/S41586-021-03819-2`
        - `https://doi.org/10.1038/s41586-021-03819-2`,
          `http://dx.doi.org/10.1038/s41586-021-03819-2`
