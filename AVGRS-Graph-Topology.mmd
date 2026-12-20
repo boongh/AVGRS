@@ -1,0 +1,39 @@
+flowchart LR
+    subgraph DIR_A["Direction A (Strict Structural DAG — Isolated)"]
+        A1["A1 (NOVEL)\nACCEPTED @ tx_a1"]
+        A2["A2 (EXPLOIT)\nACCEPTED @ tx_a2"]
+        A3["A3 (EXPLOIT)\nREJECTED"]
+        A4["A4 (EXPLOIT)\nACCEPTED @ tx_a4"]
+        A5["A5 (COMBINED)\nVERIFIED"]
+
+        A1 ==>|"structural pin (A1, tx_a1)\n[propagates TAINTED]"| A2
+        A1 ==>|"structural pin (A1, tx_a1)"| A3
+        A1 ==>|"structural pin (A1, tx_a1)"| A4
+        A2 ==>|"structural pin (A2, tx_a2)"| A5
+        A4 ==>|"structural pin (A4, tx_a4)"| A5
+        A4 -.->|"REVISES (proposal-time,\nnon-tainting)"| A3
+    end
+
+    subgraph DIR_B["Direction B (Strict Structural DAG — Isolated)"]
+        B1["B1 (NOVEL)\nACCEPTED @ tx_b1"]
+        B2["B2 (EXPLOIT)\nACCEPTED @ tx_b2"]
+
+        B1 ==>|"structural pin (B1, tx_b1)\n[propagates TAINTED]"| B2
+    end
+
+    subgraph GLOBAL["Global Indexes (Domain-Blind)"]
+        EXT1(("ExternalRef\narxiv:1612.00796"))
+        EXT2(("ExternalRef\ndoi:10.1038/..."))
+        MET["node_metrics Index\n(Direction JSON Pointers\n-> Frontier Sort)"]
+    end
+
+    B1 -.->|"PORTED_FROM (proposal-time,\nnon-tainting across Directions)"| A2
+    B2 -.->|"SUPPORTS / CONTRADICTS\n(ACCEPTED-only, pinned to tx_b2;\ndeactivates if tx_b2 voided)"| A4
+
+    A1 -.->|"cites"| EXT1
+    B1 -.->|"cites"| EXT1
+    B2 -.->|"cites"| EXT2
+
+    A2 -.->|"indexed_metrics"| MET
+    A4 -.->|"indexed_metrics"| MET
+    B2 -.->|"indexed_metrics"| MET

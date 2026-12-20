@@ -1,0 +1,43 @@
+flowchart TD
+    subgraph NODE["Node State Machine (6 Actual Stages)"]
+        START(("POST /directions/dir/nodes")) --> PROPOSAL
+
+        subgraph ACTIVE["Active Stages (bounded by stage_deadline TTL)"]
+            PROPOSAL["PROPOSAL"]
+            VERIFIED["VERIFIED"]
+            EVIDENCED["EVIDENCED"]
+
+            PROPOSAL -->|"Semantic Gate Pass (seals redo_stack)"| VERIFIED
+            VERIFIED -->|"Evidence Gate Met (seals redo_stack)"| EVIDENCED
+        end
+
+        subgraph TERMINAL["Terminal Stages"]
+            ACCEPTED["ACCEPTED"]
+            REJECTED["REJECTED"]
+            EXPIRED["EXPIRED (derived: base_stage in ACTIVE & now >= stage_deadline; no event)"]
+        end
+
+        EVIDENCED -->|"Acceptance Gate Pass (seals redo_stack)"| ACCEPTED
+        PROPOSAL -->|"Semantic Gate Fail"| REJECTED
+        EVIDENCED -->|"Acceptance Gate Fail"| REJECTED
+        ACTIVE -.->|"now >= stage_deadline"| EXPIRED
+    end
+
+    subgraph POOL["Dispute Pool (Separate Entity, Scoped by Direction)"]
+        D_OPEN["OPEN (dispute_ttl, node keeps running with open_count flag)"]
+        D_NOOP["DISMISSED / EXPIRED / SUPERSEDED (archived, no effect on node)"]
+        D_ROLLBACK["UPHELD_ROLLBACK (appends TX_VOIDED)"]
+        D_KILL["UPHELD_KILL (appends TX_VOIDED + NODE_REJECTED)"]
+
+        D_OPEN -->|"Rejected, TTL elapsed, or stale"| D_NOOP
+        D_OPEN -->|"Upheld as rollback or redo"| D_ROLLBACK
+        D_OPEN -->|"Upheld as fraud"| D_KILL
+    end
+
+    ACTIVE -.->|"POST /nodes/id/disputes (target tx_id)"| D_OPEN
+    ACCEPTED -.->|"POST /nodes/id/disputes (target tx_id)"| D_OPEN
+    REJECTED -.->|"POST /nodes/id/disputes (target tx_id)"| D_OPEN
+
+    D_ROLLBACK ==>|"Undo (pop to redo_stack + cooldown) or Redo active"| ACTIVE
+    D_ROLLBACK ==>|"Redo terminal (restore redo_stack)"| TERMINAL
+    D_KILL ==>|"Tombstone node"| REJECTED

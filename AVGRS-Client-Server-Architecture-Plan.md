@@ -1,0 +1,363 @@
+# AVGRS Client/Server Split & Field-Agnostic Protocol Plan
+
+> **Planning Status:** All Stages (1–5) finalized. Ready for TDD Milestone M1-T when instructed to implement.
+> **Diagrams:** [AVGRS-State-Transitions.mmd](./AVGRS-State-Transitions.mmd) · [AVGRS-Graph-Topology.mmd](./AVGRS-Graph-Topology.mmd) · [AVGRS-Client-Server-Leases.mmd](./AVGRS-Client-Server-Leases.mmd)
+
+---
+
+## 0. Long-Term Vision & Design Principles
+
+AVGRS is evolving from a single-host, file-queue continual-learning harness (`avgrs_workspace/`) into a **two-split distributed system across a REST API boundary**:
+
+1. **AVGRS Server (Authoritative Core):** Domain-blind coordinator managing Research Directions, the experiment/citation DAG, deterministic schema & topology validation, event-sourced node lifecycles, pull-based work leases, content-addressed artifact blobs, and deterministic graph synthesis.
+2. **Lightweight Client Harnesses:** Thin clients pointed at an AVGRS server so contributors can donate LLM quotas (Proposal authors, Semantic Auditors, on-demand prose synthesizers) and/or execution compute (automated benchmark/proof runners, or human wet-lab interfaces).
+3. **Public Research Hub (Eventual Goal):** Publicly hosted AVGRS server where anyone can propose a Research Direction (schemas, rubric, runner profile) subject to approval, opening it to community/agent participation.
+
+### Abstraction Boundary (Invariants First, Trust Mechanics Parked)
+All human/LLM/committee judgment is isolated behind four black-box **Gate** interfaces:
+- `Semantic Gate` — evaluates Proposal fidelity against the Direction's verification rubric.
+- `Evidence Gate` — evaluates sufficiency of submitted empirical artifacts.
+- `Acceptance Gate` — final commit decision into the canonical Direction graph.
+- `Dispute Gate` — adjudicates challenges targeting prior transition transactions (`tx_id`).
+
+Reputation weighting, quorum floors, committee sampling, slashing, Sybil resistance, appeal bonds, and compute hosting economics remain explicitly deferred until the core protocol, invariants, and REST contract are locked down.
+
+### Global Invariants
+1. **Immutability:** Node payloads (hypotheses, rubric receipts, artifact hashes) never mutate in place. Revisions create a new `PROPOSAL` (optionally linked via `REVISES`).
+2. **Direction Isolation:** Structural parent edges (`NOVEL`: 0, `EXPLOIT`: 1, `COMBINED`: 2 distinct in-direction parents) form a strict DAG confined to one Direction.
+3. **Strict Stage Isolation (Oracle Property):** Each stage treats the previous stage's guarantee as a trusted precondition.
+4. **Bounded Liveness:** Every node terminates in finite time (`ACCEPTED`, `REJECTED`, or `EXPIRED`).
+5. **Strictly Linear Node History:** A node's active state only moves forward or backward along a single linear chain — never branches into competing futures.
+
+---
+
+## Stage 1: Scope, Repo Boundary & Field-Agnostic Execution Contract *(Finalized)*
+
+### 1.1 Repository & Runtime Strategy
+- **Greenfield Python Prototype (`src/avgrs/`):** Build the v0.1 server, protocol schemas, and reference client SDK cleanly under `src/avgrs/`. Leave `avgrs_workspace/` untouched as the legacy reference; adapt `hidden_benchmark/` as the first external Evidence Runner client talking strictly over HTTP (zero direct SQLite or filesystem queue access).
+- **Prototype Stack:** FastAPI + Uvicorn + SQLite WAL (behind a clean storage repository interface) + `jsonschema` for Direction payload validation.
+- **Black-Box HTTP Conformance Suite:** All protocol tests talk exclusively through the HTTP REST API (no internal Python imports or DB inspection).
+- **Future Rust v1.0 Binary:** The Python prototype validates ergonomics and protocol semantics; production v1.0 will be a Rust binary verified against the **exact same HTTP black-box test suite**, with formal verification applied to the critical safety paths (`project(events, now)`, transition invariants, DAG acyclicity, Direction isolation, and derived taint).
+
+### 1.2 Self-Contained `PROPOSAL` (Model A)
+- Implementation/procedure authoring happens **client-side before submission**.
+- A `PROPOSAL` bundles the hypothesis together with its concrete test artifact(s):
+  - CS / ML: hypothesis + code bundle / diff artifact
+  - Formal math (e.g., Lean 4): conjecture + proof/project bundle
+  - Wet-lab / empirical: hypothesis + experimental protocol/procedure document
+- This keeps the server 100% free of git worktrees or domain-specific build stages, preserves the 3 active stages (`PROPOSAL → VERIFIED → EVIDENCED`), and upholds the Oracle Property (*once `VERIFIED`, an Evidencer can execute the pinned artifact bundle directly*).
+
+### 1.3 Unifying Code & Non-Code Evidencers (`runner_type` + `media_type` + Artifact Slots)
+To let automated runners know *whether* and *how* to execute a node without leaking domain logic into the server:
+
+- **Fixed per Direction (`execution_profile`):**
+  - `runner_type`: Open, namespaced string opaque to the server (never a hardcoded server enum).
+    - Official defaults: e.g., `avgrs.official/cl-gpu-docker-v2`, `avgrs.official/lean4-lake-v1`, `avgrs.official/manual-protocol-v1`.
+    - Community/custom runners: e.g., `org.spinnaker/spynnaker-sim-v1`, `community/verilog-verilator-v1`. Anyone proposing a Direction with a custom runner supplies its schemas, slot definitions, and optional runner repo/container metadata — zero server changes required.
+  - `input_slots`: Named artifact slots required/optional on a `PROPOSAL`, each specifying an expected `media_type` (MIME-style string, e.g., `application/gzip`, `text/x-verilog`, `text/markdown`, `application/json`) and size cap (`max_bytes`).
+  - `evidence_schema` & `output_slots`: JSON Schema + required/optional output artifact slots submitted to reach `EVIDENCED`.
+- **Pull-Based Capability Matching:** Evidencer clients claim leases filtered by the `runner_type`(s) and/or `direction_id`(s) they support. The server checks slot presence, `media_type`, and size caps deterministically without inspecting byte contents.
+- **Client UI Display:** UIs may activate specialized renderers for known `runner_type`s (e.g., continual-learning tier plots, Verilog waveforms) and gracefully fall back to generic rendering driven by each slot's `media_type` + Direction JSON Schemas for any unknown `runner_type`.
+
+### 1.4 Open Experiments & Design Considerations
+- **Hybrid Directions (optional executable slots):** Test whether a single Direction can cleanly allow both automated executable bundles and manual/non-executable protocols via optional `input_slots` + `media_type` (or whether splitting them into separate Directions keeps Evidencer routing cleaner).
+- **Custom `runner_type` ergonomics:** Measure how frictionless it is for a third-party contributor (e.g., Verilog or SpiNNaker) to register a custom `runner_type` and rely on generic `media_type` + JSON Schema UI rendering before any specialized UI plugin exists.
+
+---
+
+## Stage 2: Event-Sourced State Machine, Disputes & Rollback Semantics *(Finalized)*
+
+See [AVGRS-State-Transitions.mmd](./AVGRS-State-Transitions.mmd).
+
+### 2.1 Minimal Append-Only Event Log (`NodeEvent`)
+Each node owns an append-only event log (`seq = 1..N`, globally unique `tx_id`, `timestamp`, `actor_id`) containing **only actor/gate decisions** (no clock-tick events):
+
+1. `NODE_CREATED` — initializes node in `PROPOSAL` with immutable payload hash, `direction_id`, lineage type (`NOVEL | EXPLOIT | COMBINED`), and pinned parents `[(parent_node_id, parent_tx_id)]`. Never voidable.
+2. `STAGE_ADVANCED` — `PROPOSAL → VERIFIED` (`Semantic`), `VERIFIED → EVIDENCED` (`Evidence`), or `EVIDENCED → ACCEPTED` (`Acceptance`). Carries `gate_receipt_hash` and `artifact_refs`.
+3. `NODE_REJECTED` — `PROPOSAL → REJECTED` (`Semantic`), `EVIDENCED → REJECTED` (`Acceptance`), or `ANY_NON_EXPIRED → REJECTED` (`Dispute` fraud kill-switch).
+4. `TX_VOIDED(target_tx_id)` — appended exclusively by `Dispute Gate` when a dispute is upheld (undo or redo).
+
+### 2.2 Pure Stack-Based Projection: `project(events, now)`
+Designed as a small, total, deterministic fold suitable for formal verification in Rust:
+
+- State tracked during fold:
+  - `active_chain`: currently living linear sequence of non-voided transitions.
+  - `redo_stack`: the most recently voided suffix (plus `void_depth` counter on the active undo/redo chain).
+  - `total_voids`: lifetime count of `TX_VOIDED` events on this node.
+  - `cooldown_until`: timestamp until which new forward progress is blocked after an undo.
+  - `stage_deadline`: active stage expiration timestamp (null when terminal).
+- **Forward push (`STAGE_ADVANCED`, `NODE_REJECTED`):**
+  - Requires `now < stage_deadline` (not expired) and `now >= cooldown_until` (not in post-undo appeal cooldown).
+  - Appends event to `active_chain` and **clears `redo_stack`**, permanently sealing any previously voided branch (**Truncate on Forward Progress**).
+  - Sets fresh `stage_deadline = event.ts + stage_ttl` if entering an active stage (`VERIFIED`, `EVIDENCED`), else `null`.
+- **Undo (`TX_VOIDED(target)` where `target` is in `active_chain`):**
+  - Requires `total_voids < max_voids_per_node` and `target` is not `NODE_CREATED`.
+  - Pops `target` and all transitions **above** it from `active_chain` into `redo_stack` (**causal prefix suspension**), setting `void_depth = 1`.
+  - Sets `cooldown_until = void_ts + direction.appeal_cooldown_sec`.
+  - Resets `stage_deadline = cooldown_until + stage_ttl` so the reverted active stage starts a full fresh TTL once forward progress unlocks (never insta-expires).
+- **Redo (`TX_VOIDED(tx_void)` where `tx_void` is the current top void on `redo_stack`):**
+  - Requires `redo_stack` is non-empty (not sealed by a newer forward commit) and `void_depth < MAX_VOID_DEPTH`.
+  - Restores the popped suffix back onto `active_chain`, increments `void_depth`, clears `cooldown_until`, and recomputes `stage_deadline` (fresh TTL from `redo_ts` if restoring an active stage).
+- **Fraud Kill-Switch:** Atomic DB transaction appending `TX_VOIDED(target_tx_id)` followed by `NODE_REJECTED(gate=DISPUTE, reason=...)`, immediately tombstoning the node as `REJECTED`.
+
+### 2.3 Linear History, Cooldown & Finality Guarantees
+- **Unified Linear History Policy (`appeal_cooldown_sec` + Truncate on Forward Progress):**
+  - During `[void_ts, void_ts + appeal_cooldown_sec)`, **appeals/redos ARE allowed** while **new forward progress is BLOCKED**. This prevents an adversary from rushing through a new forward transition immediately after an undo to seal it before the affected party can appeal.
+  - Once `now >= cooldown_until`, forward progress unlocks. As soon as a new forward transition commits, `redo_stack` is cleared and the void is permanently sealed so history can never fork.
+  - Directions wanting zero rollback latency (e.g., fast trusted v1 tests) set `appeal_cooldown_sec = 0`.
+- **Non-Rejecting Limits (`MAX_VOID_DEPTH` & `max_voids_per_node`):**
+  - Reaching `MAX_VOID_DEPTH` does **not** reject the node; it makes the current decision on that transition chain **final / un-appealable**.
+  - Reaching `max_voids_per_node` does **not** reject the node; it disables further TTL-resetting rollbacks on that node (guaranteeing **Bounded Liveness** so the active TTL clock cannot be reset indefinitely).
+  - Rate-limiting / anti-spam / bond slashing for dispute filing remain encapsulated inside `Dispute Gate`.
+
+### 2.4 Pure Derived `EXPIRED` (Option A — Zero DB/Client Mismatch)
+- There is **no `NODE_EXPIRED` event** in the event log.
+- The DB projection table stores `(base_stage, stage_deadline)` with an index on `stage_deadline`.
+- Every SQL query (`GET`, filtered lists, counts, lease claims) and `project(events, now)` evaluate `effective_stage` identically:
+  - Active iff `base_stage IN ('PROPOSAL', 'VERIFIED', 'EVIDENCED') AND stage_deadline > now`.
+  - `EXPIRED` iff `base_stage IN ('PROPOSAL', 'VERIFIED', 'EVIDENCED') AND stage_deadline <= now`.
+- Guarantees zero DB/client mismatch, zero background sweeper, strictly read-only `GET` endpoints, and race-free write checks (`now < stage_deadline` inside the write transaction).
+- Expired nodes cannot be disputed or revived; because `EXPIRED` makes no judgment on validity, work may be resubmitted as a fresh `PROPOSAL` linked via `REVISES`.
+
+### 2.5 Derived Transitive `TAINTED` Propagation
+- Child `EXPLOIT`/`COMBINED` nodes pin `(parent_node_id, parent_tx_id)` where `parent_tx_id` was the parent's `ACCEPTED` transition at creation time.
+- A node is derived `TAINTED` iff any ancestor in its pinned structural lineage has a pinned `parent_tx_id` not currently present in that parent's `active_chain`.
+- Undo on a parent immediately quarantines descendants with zero writes to child logs; Redo automatically self-heals them; sealing via a new parent forward transition leaves prior descendants permanently `TAINTED`.
+
+### 2.6 Decoupled Dispute Pool & Optimistic Forward Progress
+- Disputes live as a **separate Direction-scoped entity** (`OPEN → DISMISSED | EXPIRED | SUPERSEDED | UPHELD_ROLLBACK | UPHELD_KILL`) with a bounded `dispute_ttl`.
+- **Optimistic Liveness:** An `OPEN` dispute does **not** freeze forward transitions on the node. If the dispute is dismissed/expired, forward progress is already ahead; if upheld, causal prefix rollback cleanly suspends dependent work.
+- **Client Visibility & Opt-In Protection:**
+  - Node and lease responses include a lightweight derived summary: `disputes: { open_count, contested_tx_ids }`.
+  - Dispute resolvers poll the dedicated open-disputes pool.
+  - Work clients (Auditors / Evidencers) pass an opt-in `exclude_disputed: bool` filter when claiming leases so expensive compute or wet-lab operators can skip contested nodes while cheap compute runs optimistically.
+
+### 2.7 Critical Paths Earmarked for Future Rust v1.0 Formal Verification
+1. `project(events, now)` determinism, stack linear-history seal, causal prefix pop/restore, `MAX_VOID_DEPTH` & `max_voids_per_node` bounds.
+2. Bounded Liveness: no infinite TTL-extension cycles exist.
+3. Structural DAG acyclicity + single-Direction confinement + pinned-parent `ACCEPTED` precondition.
+4. Transitive `TAINTED` derivation soundness (quarantine on undo, self-heal on redo, permanence after seal).
+
+### 2.8 Open Experiments & Design Considerations
+- **`appeal_cooldown_sec` vs. throughput:** Experiment with `appeal_cooldown_sec = 0` vs. non-zero cooldowns in simulated adversarial/contested runs to measure rollback latency vs. race-to-seal protection.
+- **Optimistic forward progress & `exclude_disputed`:** Measure wasted compute rate under optimistic execution when open disputes are later upheld vs. throughput gains when disputes are dismissed, and verify client heuristics for toggling `exclude_disputed`.
+- **Void cap calibration (`MAX_VOID_DEPTH`, `max_voids_per_node`):** Test odd vs. even `MAX_VOID_DEPTH` (e.g., `2` vs. `3`) and `max_voids_per_node` defaults to balance legitimate appeal depth against Bounded Liveness.
+
+---
+
+## Stage 3: Directions, Graph Topology & Deterministic Synthesis *(Finalized)*
+
+See [AVGRS-Graph-Topology.mmd](./AVGRS-Graph-Topology.mmd).
+
+### 3.1 Research Directions: Lifecycle & Immutability
+- **Lifecycle:** `PENDING_APPROVAL → ACTIVE → ARCHIVED` (plus `DENIED` if rejected during approval).
+  - Self-hosted/v0.1 deployments may auto-approve into `ACTIVE`; a future Public Hub gates `PENDING_APPROVAL → ACTIVE` through moderators/governance.
+  - `ARCHIVED` blocks new `PROPOSAL` submissions while keeping all historical nodes, artifacts, and cross-direction citations readable permanently.
+- **Strict Semantic/Execution Immutability (protects the Oracle Property):**
+  - Once `ACTIVE`, a Direction's evaluation contract **never mutates**: `hypothesis_schema`, `verification_rubric`, `execution_profile` (`runner_type`, `input_slots`, `evidence_schema`, `output_slots`), `acceptance_criteria`, and `indexed_metrics`.
+  - Breaking rubric/benchmark upgrades require registering a **new Direction** (optionally carrying `supersedes_direction_id`) and porting winning methods over as `NOVEL` + `PORTED_FROM` so they are cleanly re-verified under the new contract.
+- **Admin-Tunable Operational Knobs (Prospective Only):**
+  - Operational timers & metadata (`stage_ttls`, `appeal_cooldown_sec`, `dispute_ttl`, `max_voids_per_node`, `max_concurrent_leases`, `max_lease_ttl`, `description`/runner repo links) are admin-tunable on an `ACTIVE` Direction.
+  - Changes apply **prospectively** to newly entered stages/leases only — never retroactively shortening an existing `stage_deadline` or `lease_until`.
+  - *Parked for later governance phase:* Multi-owner / multi-admin Directions (`admin_ids` / role-based Direction governance).
+
+### 3.2 Two Strictly Separated Graph Layers
+
+#### Layer A — Structural Lineage Edges (In-Direction Strict DAG, Immutable at `NODE_CREATED`)
+- Every node declares exactly one `lineage_kind` at `NODE_CREATED`:
+  - `NOVEL`: 0 structural parents
+  - `EXPLOIT`: 1 structural parent `[(parent_node_id, parent_tx_id)]`
+  - `COMBINED`: 2 distinct structural parents `[(p1_id, p1_tx), (p2_id, p2_tx)]`
+- **Deterministic Server Preconditions at `NODE_CREATED`:**
+  1. Every parent exists in the **same `direction_id`** (Direction Isolation).
+  2. Every pinned `parent_tx_id` is currently in `parent.active_chain` and represents an **`ACCEPTED`** transition.
+  3. No parent is currently **`TAINTED`** (blocks branching fresh work off a quarantined subtree).
+  4. Strict DAG acyclicity holds **by construction** (parents must already exist and be `ACCEPTED` before child creation).
+- **Propagates `TAINTED`:** Rolling back any ancestor's pinned `parent_tx_id` transitively taints descendants.
+
+#### Layer B — Global Informational / Citation Edges (Non-Tainting, Combinable with Structural Lineage)
+Informational edges are kept strictly separate from `NOVEL`/`EXPLOIT`/`COMBINED` because they carry different direction/stage/taint rules and compose alongside structural lineage (e.g., an `EXPLOIT` of Parent `P` that also `REVISES` failed child `C1`, or a `NOVEL` node in Direction B that is `PORTED_FROM` Direction A):
+- **Proposal-time edges (pinned to `NODE_CREATED`, non-tainting):**
+  - `REVISES`: same-direction link to a prior `REJECTED`, `EXPIRED`, `TAINTED`, or superseded node.
+  - `PORTED_FROM`: cross-direction link to an `ACCEPTED` node in another Direction. Because Direction B independently re-verifies and re-evidences the ported node, a later rollback in Direction A does **not** taint Direction B.
+- **Acceptance-time edges (pinned to `STAGE_ADVANCED → ACCEPTED`, `ACCEPTED`-only):**
+  - `SUPPORTS` / `CONTRADICTS`: global claims linking this node to any node across any Direction.
+  - **`REJECTED` never emits `SUPPORTS` or `CONTRADICTS`:** `REJECTED` means the attempt failed to clear Semantic or Acceptance gates (did not establish what it set out to prove), **not** that it proved the negation. A valid negative result / refutation passes verification, evidence, and acceptance to become **`ACCEPTED`**, and *then* emits `CONTRADICTS`.
+  - **Lifecycle coupling:** Pinning `SUPPORTS`/`CONTRADICTS` to `tx_accepted` means if `tx_accepted` is later `TX_VOIDED`, those edges automatically become inactive via the same `active_chain` check.
+
+### 3.3 Lightweight Canonical `ExternalRef` Index
+- The server maintains a small, domain-blind global index of canonicalized external identifiers (`external_refs(ref_id, canonical_uri)` + `node_external_refs(node_id, ref_id)` — e.g., `arxiv:1612.00796`, `doi:10.1038/...`, or normalized URLs).
+- Stores **zero** prose summaries or domain categories (unlike legacy `db_cli.py`'s `KNOWN_BASELINE`/`KNOWN_DEAD_END`).
+- Enables cross-Direction lookup (`GET /external-refs?uri=...`) to find every node across all Directions citing a given paper, RFC, or repository.
+
+### 3.4 Deterministic Graph-Only Synthesis & Domain-Blind `indexed_metrics`
+- **Zero LLMs on the server.** Human-readable prose synthesis / literature reviews happen client-side on demand using the caller's own LLM quota over queried subgraphs.
+- **Deterministic updates on `ACCEPTED`:** Node joins the Direction's eligible parent frontier, its acceptance-pinned `SUPPORTS`/`CONTRADICTS` edges activate, and its declared `indexed_metrics` are indexed.
+- **Direction-declared `indexed_metrics` (RFC 6901 JSON Pointers):**
+  - Each Direction optionally maps metric names to JSON Pointers inside its `evidence_schema` plus sort order (e.g., `"primary_score": { "pointer": "/metrics/primary_score", "order": "desc" }` for ML; `"fmax_mhz": { "pointer": "/synthesis/fmax_mhz", "order": "desc" }` for Verilog; `{}` for Lean 4 proofs).
+  - The server extracts those declared numeric fields generically into a `node_metrics(node_id, metric_name, value)` SQL index without hardcoding domain columns, powering fast server-side frontier queries (`GET /directions/{id}/frontier?sort_by=...&exclude_tainted=true`) for thin Proposer clients.
+
+### 3.5 Open Experiments & Design Considerations *(Stage 3)*
+- **Structural Parent Arity — `0 / 1 / 2` vs. Free (`0..N`) vs. Direction-Configurable Small Cap:**
+  - *Baseline:* Keep two distinct edge layers — strictly bounded **structural lineage parents** (`0 / 1 / 2`, pinned `parent_tx_id`, taint-propagating) plus completely **free (`0..N`) informational citations** (`SUPPORTS`, `CONTRADICTS`, `CITES`, cross-direction, non-taint-propagating).
+  - *Trade-offs against unbounded `0..all` structural parents:*
+    - **Ablation clarity:** `0 / 1 / 2` enforces controlled incremental steps (`A+B` → `(A+B)+C` leaves intermediate ablation checkpoints); unbounded parents encourage "kitchen-sink" merges that confound attribution.
+    - **Taint blast radius:** High fan-in hubs cause a single parent rollback (`TX_VOIDED`) to quarantine large subtrees, even if that parent was marginally used.
+    - **Semantic Gate audit cost:** Reviewing fidelity against `0–2` baselines fits LLM/human budgets; $N$-parent diffs inflate audit context and weaken the Oracle Property.
+    - **Frontier geometry & credit gaming:** `0 / 1 / 2` keeps the DAG sparse for UCB/diversity selection and resists parent-stuffing/credit dilution; `0..all` tends to collapse into dense leaderboard hubs.
+  - *Experiment to run:* Test a **Direction-level small cap `max_structural_parents`** (default `2`, e.g., `3`–`5` for multi-lemma domains like formal math / Lean 4 where a theorem genuinely depends on multiple prior lemmas) against strict `0 / 1 / 2` and unbounded `0..N`, measuring taint blast radius, Semantic Gate audit cost, and search-tree diversity.
+
+---
+
+## Stage 4: Gate Interfaces, Ingress Auth & Pull-Based Lease Protocol *(Finalized)*
+
+See [AVGRS-Client-Server-Leases.mmd](./AVGRS-Client-Server-Leases.mmd).
+
+### 4.1 Ingress `AuthPolicy` (Gate 0 — Separate From Lifecycle Gates)
+- Authentication, authorization, and admission live at the **HTTP ingress boundary** (`AuthPolicy.authorize(actor, action, direction)`), covering all mutating actions: `CREATE_DIRECTION`, `ADMIN_DIRECTION`, `SUBMIT_PROPOSAL`, `UPLOAD_ARTIFACT`, `CLAIM_LEASE(work_kind)`, and `OPEN_DISPUTE`.
+- Keeps auth/anti-spam completely out of the 6-stage node state machine and `project(events, now)`.
+- **v0.1 placeholder:** Bearer API token → `actor_id` + basic role check (configurable as open for local dev or token-gated). Future Public Hub swaps in OAuth/GitHub/ORCID, per-Direction allowlists, rate limits, and anti-Sybil rules behind the same interface.
+
+### 4.2 Black-Box Gate Contract (`PENDING | COMMIT | DENY`)
+All 4 scientific/adjudication Gates share one pure decision signature between client submissions and the server's event appender (no Gate writes directly to DB tables):
+- **Input:** `(direction_config, projected_node_state, prior_stage_attestations, incoming_submission)`
+- **Output:**
+  - `PENDING` — attestation recorded in `stage_attestations`; threshold not yet reached (supports future `N`-of-`M` quorum audits and multi-lab evidence collection without state-machine changes).
+  - `COMMIT(events)` — threshold met; server atomically appends the resulting `NodeEvent`(s) referencing the contributing attestation receipt(s) and completes the lease.
+  - `DENY(reason)` — invalid or unauthorized submission (`4xx`, no state change).
+
+#### Gate Policies & v0.1 Placeholders
+1. **`Semantic Gate` (`PROPOSAL → VERIFIED | REJECTED`):**
+   - v0.1: Single Auditor holding a `SEMANTIC_AUDIT` lease submits `{ verdict: "PASS" | "FAIL", rubric_receipt }` → immediate `COMMIT`.
+2. **`Evidence Gate` (`VERIFIED → EVIDENCED`):**
+   - Evidencer(s) holding `EVIDENCE_RUN` leases upload required `output_slots` + submit `evidence_payload` matching `evidence_schema`.
+   - **Multi-evidencer support (native via `PENDING | COMMIT`):** Directions specify `required_evidence_count` (`k`, default `1` in v0.1). When `k > 1` (e.g., multi-lab replication), distinct `actor_id`s submit immutable bundles into `stage_attestations` (`PENDING` until `k` arrive), then a single `COMMIT(STAGE_ADVANCED → EVIDENCED)` bundles all `k` submissions for `Acceptance Gate` to inspect together.
+   - **Failure boundary (preserves Stage Isolation):**
+     - *Host/runner infrastructure failure* (Docker crash, host OOM, API outage) → runner calls `RELEASE` (node stays `VERIFIED` for retry).
+     - *Candidate failure* (candidate code crash, guardrail violation, negative assay) → submitted as empirical evidence (`EVIDENCED`), then `Acceptance Gate` evaluates and transitions to `REJECTED`.
+   - *Post-`ACCEPTED` replication/refutation:* Never mutates an `ACCEPTED` node — submit a new node emitting `SUPPORTS` / `CONTRADICTS`, or open a `Dispute` with counter-evidence.
+3. **`Acceptance Gate` (`EVIDENCED → ACCEPTED | REJECTED`) — `REVIEWER_LEASE` Only:**
+   - **No server-side `AUTO_RULE`:** An untrusted Evidencer must never be able to self-accept forged metrics or bogus `"proved": true` output.
+   - All Directions use **`REVIEWER_LEASE`** (`ACCEPTANCE_REVIEW` lease). For computer-verifiable domains (e.g., Lean 4 or ML benchmarks), the Acceptance Reviewer client itself may be an **automated independent re-verification bot** that re-runs the compiler/benchmark on the pinned artifacts and submits its independent verification receipt.
+   - **Anti-self-attestation invariant:** `acceptance_actor_id != evidence_actor_id` (enforced by default in multi-actor mode; toggleable off for single-actor local dev).
+   - Acceptance `PASS` may attach validated `SUPPORTS`/`CONTRADICTS` edges pinned to `tx_accepted`.
+4. **`Dispute Gate` (`Dispute OPEN → UPHELD_ROLLBACK | UPHELD_KILL | DISMISSED`):**
+   - v0.1: Single Direction Admin / Trusted Arbiter claims a `DISPUTE_REVIEW` lease and submits the verdict.
+
+### 4.3 Unified Pull-Based Lease Protocol
+All 4 pull-based worker roles (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`) share one lease mechanism (Proposers do not lease; they read Frontier and `POST` new proposals freely):
+
+- **`CLAIM` (`POST /leases/claim`):**
+  - Filter by `work_kind`, `direction_ids?`, `runner_types?`, `exclude_disputed?`, `requested_ttl_sec?`, `worker_id`.
+  - Atomically selects an eligible item (`stage_deadline > now`, `cooldown_until <= now`, `available_at <= now`, active lease count `< max_concurrent_leases`, unique active lease per `(item, actor_id)`).
+  - Pins the lease to the node's current active head **`pinned_tx_id`**, clamping `lease_until = min(now + requested_ttl_sec, now + max_lease_ttl, stage_deadline)`.
+  - Returns `(lease_id, claim_token, lease_until, pinned_tx_id)` + node snapshot, `ArtifactRef`s, and `disputes` summary.
+- **Visibility & Long-Running Work (No Lease-Free Dark Mode):**
+  - Leases are always required so contributors never collide blindly.
+  - Directions tune `max_concurrent_leases` (typically `== required_evidence_count`: `1` for exclusive GPU runs, `k` for multi-lab wet-lab replication or parallel quorum audits) and `max_lease_ttl` (e.g., 15 min with heartbeats for GPU runners vs. 14 days for wet-lab operators).
+  - Node listings expose `active_lease_count` and `max_concurrent_leases` so contributors immediately see which nodes are already claimed.
+- **`RENEW` (`POST /leases/{lease_id}/renew`):**
+  - Requires `claim_token`; extends `lease_until` (bounded by `stage_deadline`).
+  - Verifies `pinned_tx_id` is still the node's active head — if an optimistic dispute rolled back the stage mid-run, returns **`409 Conflict (STAGE_INVALIDATED)`** immediately so runners can abort early and save compute/lab effort.
+- **`SUBMIT` (`POST /leases/{lease_id}/submit`):**
+  - Requires `claim_token` + **`Idempotency-Key`** header + valid `pinned_tx_id`; routes payload into the target Gate.
+- **`RELEASE` (`POST /leases/{lease_id}/release`):**
+  - Graceful surrender on infra error with optional `retry_after_sec` backoff.
+- **Derived Lease Expiry:** Active iff `lease_until > now` (zero background reaper; stale tokens get `409 Conflict (LEASE_EXPIRED)`).
+- **Reference Evidence Client #1 (`hidden_benchmark`):** Adapts `hidden_benchmark/daemon.py` to drop direct SQLite writes, `.daemon_heartbeat`, and `state/queue/pending/` — looping `CLAIM (runner_type="avgrs.official/cl-gpu-docker-v2", exclude_disputed=true)` → download & SHA-256 verify `candidate_bundle` → run air-gapped Docker while pulsing `RENEW` → upload output artifacts → `SUBMIT` (or `RELEASE` on host/Docker error).
+
+### 4.4 Open Experiments & Design Considerations *(Stage 4)*
+- **Lease & heartbeat TTL tuning across domains:** Benchmark fast automated runners (short `max_lease_ttl` + frequent `RENEW` heartbeats for fast crash recovery) against multi-day wet-lab leases (long `max_lease_ttl`, minimal heartbeats, graceful `RELEASE` on drop-out).
+- **Multi-evidencer replication (`k > 1`) ergonomics:** Test how `Acceptance Gate` reconciles conflicting evidence bundles when `k = 2` or `3` independent Evidencers disagree (e.g., nondeterministic ML runs or failed wet-lab replication) vs. single-evidencer (`k = 1`) + independent re-run inside `Acceptance Gate`.
+- **Anti-self-attestation friction in local dev vs. multi-actor hubs:** Verify clean DX when toggling `allow_self_attestation` in single-developer prototype mode while keeping strict `actor_id` separation enforced in multi-actor tests.
+
+---
+
+## Stage 5: v0.1 REST API Contract, Decoupled Adapters & TDD Implementation Roadmap *(Finalized)*
+
+### 5.1 API Conventions, Error Envelope & Deterministic Test Clock
+- **Versioned prefix:** `/api/v1/...`
+- **Canonical structured error envelope** (machine-readable codes asserted by HTTP black-box conformance tests):
+  ```json
+  { "error": { "code": "STAGE_INVALIDATED", "message": "...", "details": {} } }
+  ```
+  - Core stable error codes: `UNAUTHORIZED`, `FORBIDDEN`, `RATE_LIMITED`, `NOT_FOUND`, `SCHEMA_VALIDATION_FAILED`, `INVALID_LINEAGE`, `PARENT_NOT_ACCEPTED`, `PARENT_TAINTED`, `DIRECTION_NOT_ACTIVE`, `STAGE_EXPIRED`, `APPEAL_COOLDOWN_ACTIVE`, `VOID_LIMIT_REACHED`, `STAGE_INVALIDATED`, `LEASE_EXPIRED`, `SELF_ATTESTATION_FORBIDDEN`, `ARTIFACT_HASH_MISMATCH`, `ARTIFACT_SIZE_EXCEEDED`, `ARTIFACT_MEDIA_TYPE_MISMATCH`, `IDEMPOTENCY_CONFLICT`.
+- **Transactional Idempotency:** All mutating `POST` endpoints accept `Idempotency-Key` (scoped per `(actor_id, endpoint, key)` inside the same `StateStore` SQL write transaction for crash-safe exactly-once replay; `409 IDEMPOTENCY_CONFLICT` if reused with a different request body).
+- **Cursor Pagination:** `?cursor=...&limit=50` across all list and frontier endpoints (avoids offset drift under concurrent writes).
+- **Deterministic Test Clock (`--test-clock`, Strictly Dev/Test Only):**
+  - `POST /api/v1/_test/clock/advance` (`{ "seconds": <number> }`) advances the server's clock deterministically so the HTTP-only conformance suite tests TTL expiry, `appeal_cooldown_sec`, `dispute_ttl`, and lease expiry instantaneously with zero `sleep()` flakiness.
+  - **Hard production guard:** Disabled by default. In the Python prototype, the route is **not mounted** unless `--test-clock` is explicitly passed. In Rust v1.0, it is gated behind a compile-time Cargo feature (`#[cfg(feature = "test-clock")]`) so it is physically compiled out of release binaries.
+
+### 5.2 v0.1 Endpoint Surface
+
+#### Directions
+- `POST /api/v1/directions` — Register a Direction (`PENDING_APPROVAL`, or `ACTIVE` if auto-approve is enabled).
+- `GET /api/v1/directions` — List Directions (`?status=&runner_type=&cursor=&limit=`).
+- `GET /api/v1/directions/{direction_id}` — Fetch full immutable contract + operational config.
+- `POST /api/v1/directions/{direction_id}/approve` | `.../deny` | `.../archive` — Admin lifecycle transitions.
+- `PATCH /api/v1/directions/{direction_id}/config` — Prospective updates to admin-tunable operational knobs only (`stage_ttls`, `appeal_cooldown_sec`, `dispute_ttl`, `max_voids_per_node`, `max_concurrent_leases`, `max_lease_ttl`, `metadata`). Semantic/execution fields are rejected.
+
+#### Content-Addressed Artifact Store (`BlobStore`)
+- `POST /api/v1/artifacts` — Single-request streaming raw byte upload (`Content-Type: <media_type>`, optional `X-Expected-Sha256` integrity assertion, 100 MB per-blob cap in v0.1). Server always computes the authoritative SHA-256 while streaming (returning `400 ARTIFACT_HASH_MISMATCH` if `X-Expected-Sha256` differs), deduplicates atomically, and returns `{ sha256, media_type, size_bytes, created_at }`.
+- `HEAD /api/v1/artifacts/{sha256}` — Existence & metadata check (lets clients skip duplicate uploads).
+- `GET /api/v1/artifacts/{sha256}` — Stream raw immutable bytes (never JSON/base64 wrapped) with `Content-Type`, `Content-Length`, `ETag: "<sha256>"`, and `Cache-Control: immutable`.
+
+#### Nodes, Events & Client-Side Graph Traversal Queries
+- `POST /api/v1/directions/{direction_id}/nodes` — Submit self-contained `PROPOSAL` (`lineage_kind`, `parents`, `payload`, `input_artifacts`, `informational_edges` [`REVISES`/`PORTED_FROM`], `external_refs`).
+- `GET /api/v1/directions/{direction_id}/nodes` — List nodes (`?stage=&exclude_tainted=&exclude_disputed=&cursor=&limit=`) with projected `effective_stage`, `tainted`, `disputes` summary, `active_lease_count`, `max_concurrent_leases`, `stage_deadline`, and `cooldown_until`.
+- `GET /api/v1/directions/{direction_id}/frontier` — Eligible `ACCEPTED` non-`TAINTED` parent frontier with `?sort_by=<indexed_metric>&order=asc|desc&exclude_disputed=true`.
+- `GET /api/v1/directions/{direction_id}/graph` — Compact Direction-wide topology export (lightweight nodes, edges, stages, and `indexed_metrics` without artifact blobs) for local client traversal and prose synthesis.
+- `GET /api/v1/nodes/{node_id}` — Full projected node state (`active_chain`, `redo_stack` metadata, `tainted` + root cause, `disputes`, `metrics`, `parents`, active informational edges, `external_refs`).
+- `GET /api/v1/nodes/{node_id}/events` — Raw append-only `NodeEvent` log (`seq = 1..N`).
+- `GET /api/v1/nodes/{node_id}/lineage` — Directed neighborhood query (`?direction=ancestors|descendants|both&depth=3&include_informational=true`).
+- `POST /api/v1/graph/subgraph` — Multi-seed "connect the dots" subgraph extraction (`{ seed_node_ids, depth, include_informational, include_cross_direction }`).
+- `GET /api/v1/edges` — Filterable edge query (`?relation=&direction_id=&cursor=&limit=`).
+- `GET /api/v1/external-refs?uri=...` — Cross-Direction lookup of all nodes citing a canonicalized DOI / arXiv / URL.
+
+#### Unified Pull-Based Leases
+- `POST /api/v1/leases/claim` — Claim lease (`work_kind`, `direction_ids?`, `runner_types?`, `exclude_disputed?`, `requested_ttl_sec?`, `worker_id`). Returns `200` with lease + pinned node snapshot, or `204 No Content` when empty.
+- `POST /api/v1/leases/{lease_id}/renew` — Heartbeat (`claim_token`, `extend_sec?`). Returns `409 STAGE_INVALIDATED` immediately if rolled back mid-run.
+- `POST /api/v1/leases/{lease_id}/submit` — Gate submission (`claim_token`, `Idempotency-Key`, payload/verdict/artifacts/citations). Returns `{ gate_outcome: "PENDING" | "COMMIT", tx_ids, effective_stage }`.
+- `POST /api/v1/leases/{lease_id}/release` — Infra-error surrender (`claim_token`, `reason`, `retry_after_sec?`).
+
+#### Dispute Pool & System
+- `POST /api/v1/nodes/{node_id}/disputes` — Open dispute targeting a non-`NODE_CREATED` `target_tx_id` (fails fast with `409` on `EXPIRED` nodes or exhausted void limits).
+- `GET /api/v1/disputes` — Filterable Direction-scoped pool (`?direction_id=&status=OPEN&node_id=&cursor=&limit=`).
+- `GET /api/v1/disputes/{dispute_id}` — Dispute detail + resolution (`OPEN | DISMISSED | EXPIRED | SUPERSEDED | UPHELD_ROLLBACK | UPHELD_KILL`). Resolved via `DISPUTE_REVIEW` lease submit.
+- `GET /api/v1/health` — Readiness + protocol/schema version.
+
+### 5.3 Decoupled Service & Storage Adapters (SQL-First, Zero Over-Engineering)
+To keep v0.1 dead simple while ensuring every stateful component swaps cleanly for scale/prod without rewriting core logic:
+- **Transport-Agnostic Service Layer (`src/avgrs/service/`):** All business logic lives behind transport-agnostic service handlers. Both the **FastAPI REST API** and an **MCP server endpoint** mount over the exact same service layer — allowing LLM agent swarms to natively simulate real user behavior, edge cases, failure modes, and adversarial attack surfaces via MCP without custom glue code.
+- **`StateStore` (Coarse Domain-Atomic Operations):** Exposes transactional domain methods (`create_node_atomic`, `claim_lease_atomic`, `commit_gate_events_atomic`, graph/frontier queries).
+  - v0.1: `SqliteStateStore` (WAL mode; SQL also handles all graph/lineage/subgraph queries — no separate graph DB unless SQL actually becomes a bottleneck).
+  - Later: `PostgresStateStore`.
+- **`IdempotencyStore` (Transactional Inside `StateStore`):** Stored in the same SQL write transaction as the mutation for crash-safe exactly-once guarantees with zero extra fsync or distributed two-phase commit.
+- **`BlobStore` (`put_stream`, `head`, `get_stream`, `delete`):**
+  - v0.1: `LocalFsBlobStore` (`<blob_root>/<sha256[:2]>/<sha256>`).
+  - Later: `S3BlobStore` (S3 / R2 / MinIO).
+- **`RateLimiter`:** Decoupled behind `AuthPolicy`; in-memory token bucket in v0.1, Redis-backed later.
+- **`LeaseScheduler`:** Small pluggable ordering/priority hook used during `claim_lease_atomic` (earliest-deadline-first / FIFO in v0.1; fair-share or urgency weighting later).
+- **`EventSink`:** Post-commit notification hook (`NoopEventSink` in tests; SSE/WebSocket broadcaster for a live UI dashboard).
+
+### 5.4 TDD Implementation Roadmap (Locked Test Sub-Stages → Swarm Implementation)
+Every milestone locks its interface contract and test suite **first** (`-T`), before implementation (`-I`) runs against the locked tests without modifying them:
+
+1. **M1-T → M1-I — Pure Core & Event Engine (`src/avgrs/core/`):**
+   - **M1-T:** Lock pure data models, `project(events, now)` contract, transitive `TAINTED` rules, JSON Pointer `indexed_metrics` extraction, `ExternalRef` canonicalization, and exhaustive unit + property-based tests (Hypothesis).
+   - **M1-I:** Implement `src/avgrs/core/` until all M1-T tests pass.
+2. **M2-T → M2-I — HTTP Black-Box Conformance Suite FIRST → Server SECOND (`tests/conformance/` → `src/avgrs/server/`):**
+   - **M2-T:** Freeze exact OpenAPI / JSON schemas and error codes; write the locked **HTTP-only black-box conformance test suite** (zero internal `src/avgrs` imports, driven by `httpx` + `--test-clock`) covering every invariant across Stages 1–5.
+   - **M2-I:** Implement `src/avgrs/service/` and `src/avgrs/server/` (`SqliteStateStore`, `LocalFsBlobStore`, `AuthPolicy` + in-memory `RateLimiter`, `LeaseScheduler`, `EventSink`, 4 Gate v0.1 placeholders, FastAPI REST + MCP transport) against the locked M2-T suite.
+3. **M3-T → M3-I — Reference Client SDK & Starter Runner (`src/avgrs/client/`):**
+   - **M3-T:** Lock client SDK and end-to-end runner integration tests.
+   - **M3-I:** Implement thin `AvgrsClient` (`httpx`), a **fast starter computer-verifiable Direction & runner** (e.g., Lean 4 proof checker or mini chess-bot arena) for rapid swarm simulation, plus the HTTP-only adapter for `hidden_benchmark/daemon.py` (`avgrs.official/cl-gpu-docker-v2`) and minimal Auditor / Acceptance Reviewer clients.
+4. **M4 — Rust v1.0 Port & Formal Verification:**
+   - Port `core/` to Rust with formal verification (Kani / Verus) on `project(events, now)`, Bounded Liveness, DAG acyclicity, Direction isolation, and transitive taint.
+   - Validate the Rust HTTP binary directly against the **exact locked M2-T HTTP black-box conformance suite** (built with `--features test-clock` in CI, omitted in release builds).
+
+### 5.5 Open Experiments & Design Considerations *(Stage 5)*
+- **HTTP black-box conformance parity (Python → Rust):** Verify that the M2-T suite stays 100% implementation-agnostic (no SQLite timing assumptions or Python-specific error strings) so the Rust v1.0 port drops in cleanly.
+- **SQL graph query scaling (`lineage`, `subgraph`, `directions/{id}/graph`):** Benchmark recursive CTE performance in SQLite/Postgres as Direction DAGs grow to 10k+ nodes before ever considering a dedicated graph engine.
+- **MCP-driven LLM swarm testing:** Use the shared MCP transport to run adversarial and realistic multi-agent swarms (Proposers, Auditors, Evidencers, Acceptance Reviewers, Dispute Arbiters) against the starter Lean 4 / chess-bot Direction to surface protocol edge cases and gaming vectors before Public Hub trust mechanics are designed.
+- **Artifact streaming & future S3 migration:** Validate streaming memory footprint under concurrent 100 MB uploads/downloads and confirm `BlobStore` boundaries allow drop-in presigned-URL or chunked upload extensions later.

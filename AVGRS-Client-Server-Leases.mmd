@@ -1,0 +1,61 @@
+flowchart LR
+    subgraph CLIENTS["Thin Clients (Donate LLM Quota / Compute / Lab Effort)"]
+        PROP["Proposer Client\n(Frontier / Graph Queries,\nSelf-Contained PROPOSAL)"]
+        AUD["Semantic Auditor\n(LLM / Human)"]
+        EVID["Evidence Runner(s)\n(Lean 4 / Chess Bot /\nhidden_benchmark / Wet-Lab)"]
+        REV["Acceptance Reviewer\n(Independent Re-Runner / Human /\nLLM — REVIEWER_LEASE only)"]
+        ARB["Dispute Arbiter\n(Direction Admin / Oracle)"]
+        SWARM["LLM Test Swarm\n(Native MCP Simulation)"]
+    end
+
+    subgraph SERVER["AVGRS Authoritative Core"]
+        subgraph TRANSPORT["Transport Layer"]
+            REST["FastAPI REST API\n(/api/v1/* + dev --test-clock)"]
+            MCP["MCP Server Endpoint\n(Shared Service Handlers)"]
+        end
+
+        AUTH["Ingress AuthPolicy\n+ RateLimiter\n(In-Mem v0.1 / Redis later)"]
+
+        subgraph SERVICE["Transport-Agnostic Service Layer"]
+            LEASES["Unified Lease Manager\n+ LeaseScheduler Hook\n(pinned_tx_id, derived expiry)"]
+
+            subgraph GATES["4 Black-Box Gates (PENDING | COMMIT | DENY)"]
+                G_SEM["Semantic Gate"]
+                G_EVID["Evidence Gate\n(k >= 1 attestations)"]
+                G_ACC["Acceptance Gate\n(actor_id != evidencer)"]
+                G_DISP["Dispute Gate"]
+            end
+        end
+
+        STORE[("StateStore Adapter\n(SqliteStateStore v0.1 / Postgres later)\n- NodeEvent Log + Projection\n- Transactional IdempotencyStore\n- Dispute Pool + stage_attestations\n- node_metrics + ExternalRef")]
+        BLOBS[("BlobStore Adapter\n(LocalFs v0.1 / S3 later)\n- Raw Streaming SHA-256\n- ETag + Cache-Control: immutable")]
+        SINK["EventSink Hook\n(Noop / SSE / WebSocket UI)"]
+    end
+
+    PROP -->|"GET /frontier, /graph\nPOST /nodes"| REST
+    AUD -->|"CLAIM SEMANTIC_AUDIT"| REST
+    EVID -->|"CLAIM EVIDENCE_RUN\n(runner_type, exclude_disputed)"| REST
+    REV -->|"CLAIM ACCEPTANCE_REVIEW"| REST
+    ARB -->|"CLAIM DISPUTE_REVIEW"| REST
+    SWARM -->|"MCP Tool Calls"| MCP
+
+    PROP -.->|"POST /artifacts (stream)"| BLOBS
+    EVID -.->|"GET / POST /artifacts (stream)"| BLOBS
+    REV -.->|"GET / POST /artifacts (stream)"| BLOBS
+
+    REST --> AUTH
+    MCP --> AUTH
+    AUTH --> LEASES
+    AUTH -->|"Valid Proposal\n(NODE_CREATED)"| STORE
+
+    LEASES -->|"SUBMIT + Idempotency-Key\n(409 STAGE_INVALIDATED on rollback)"| G_SEM
+    LEASES -->|"SUBMIT (candidate fail -> EVIDENCED;\ninfra fail -> RELEASE)"| G_EVID
+    LEASES -->|"SUBMIT (PASS + SUPPORTS/CONTRADICTS\nor FAIL -> REJECTED)"| G_ACC
+    LEASES -->|"SUBMIT (ROLLBACK / KILL / DISMISS)"| G_DISP
+
+    G_SEM -->|"PENDING / COMMIT"| STORE
+    G_EVID -->|"PENDING / COMMIT"| STORE
+    G_ACC -->|"PENDING / COMMIT"| STORE
+    G_DISP -->|"COMMIT -> TX_VOIDED / KILL"| STORE
+
+    STORE -.->|"Post-Commit Events"| SINK
