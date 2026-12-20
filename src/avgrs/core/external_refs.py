@@ -1,9 +1,27 @@
-"""Domain-blind canonical ExternalRef normalization (arXiv, DOI, HTTP/HTTPS URLs).
-
-M1-I implementation target. Pure functions only.
-"""
+"""Domain-blind canonical ExternalRef normalization (arXiv, DOI, HTTP/HTTPS URLs)."""
 
 from __future__ import annotations
+
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from .errors import CoreError, CoreErrorCode
+
+_ARXIV_ID = re.compile(r"(?:[0-9]{4}\.[0-9]{4,5}|[a-z][a-z.-]*/[0-9]{7})(?:v[0-9]+)?")
+_DOI_ID = re.compile(r"10\.[0-9]+(?:\.[0-9]+)*/\S+")
+
+
+def _identifier(scheme: str, path: str) -> str | None:
+    value = path.strip().lower()
+    if scheme == "arxiv":
+        value = value.rstrip("/").removesuffix(".pdf")
+        if _ARXIV_ID.fullmatch(value):
+            return f"arxiv:{value}"
+    elif scheme == "doi":
+        value = value.rstrip(".,;)")
+        if _DOI_ID.fullmatch(value):
+            return f"doi:{value}"
+    return None
 
 
 def canonicalize_external_ref(raw: str) -> str:
@@ -38,4 +56,49 @@ def canonicalize_external_ref(raw: str) -> str:
       `canonicalize_external_ref(canonicalize_external_ref(x))`
       equals `canonicalize_external_ref(x)`.
     """
-    raise NotImplementedError("M1-I: implement canonicalize_external_ref")
+    try:
+        url = urlsplit(raw.strip())
+        host, port = url.hostname, url.port
+    except ValueError as exc:
+        raise CoreError(CoreErrorCode.INVALID_EXTERNAL_REF, "Malformed URL") from exc
+
+    if url.scheme in {"arxiv", "doi"} and not url.netloc:
+        if ref := _identifier(url.scheme, url.path):
+            return ref
+        raise CoreError(CoreErrorCode.INVALID_EXTERNAL_REF, "Malformed identifier")
+
+    if (
+        url.scheme not in {"http", "https"}
+        or not host
+        or any(char.isspace() for char in url.netloc + url.path)
+    ):
+        raise CoreError(CoreErrorCode.INVALID_EXTERNAL_REF, "Invalid HTTP(S) URL")
+
+    if port == (443 if url.scheme == "https" else 80):
+        port = None
+    path = url.path.rstrip("/")
+
+    # Resolver sites also serve ordinary pages, so only rewrite matching IDs.
+    if port is None and url.username is None:
+        if host in {"arxiv.org", "ar5iv.labs.arxiv.org"}:
+            route, _, paper = path.removeprefix("/").partition("/")
+            if route in {"abs", "pdf", "html", "e-print"}:
+                if ref := _identifier("arxiv", paper):
+                    return ref
+        elif host in {"doi.org", "dx.doi.org"}:
+            if ref := _identifier("doi", path.removeprefix("/")):
+                return ref
+
+    # Preserve userinfo verbatim and retain brackets around IPv6 addresses.
+    userinfo, separator, _ = url.netloc.rpartition("@")
+    authority = userinfo + separator + (f"[{host}]" if ":" in host else host)
+    if port is not None:
+        authority += f":{port}"
+    query = urlencode(
+        sorted(
+            (key, value)
+            for key, value in parse_qsl(url.query, keep_blank_values=True)
+            if not key.lower().startswith("utm_")
+        )
+    )
+    return urlunsplit((url.scheme, authority, path, query, ""))
