@@ -1,5 +1,8 @@
 import json
+import subprocess
 from collections import Counter
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -61,3 +64,91 @@ def test_scoring(stage: str, answer: str, expected: str) -> None:
     payload["input"] = [1, 2]
     assert lab.score(case, node) == "invalid"
     assert lab.score(case, None) == "missing"
+
+
+def test_partial_failure_and_retry(tmp_path: Path) -> None:
+    tokens = dict.fromkeys(lab.ACTORS.values(), "secret")
+    all_failed = dict.fromkeys(tokens, "identity")
+    results = [
+        {"reviewer": "identity", "auditor": "timeout"},
+        {"reviewer": "identity"},
+        {"reviewer": "identity"},
+        {},
+        all_failed,
+        all_failed,
+    ]
+    with (
+        patch.object(
+            lab,
+            "snapshot",
+            return_value={
+                "r1-reviewer": {
+                    "node_id": "x",
+                    "effective_stage": "PROPOSAL",
+                    "payload": {},
+                }
+            },
+        ),
+        patch.object(lab, "self_validation", return_value=None),
+        patch.object(lab, "launch", side_effect=results) as launch,
+    ):
+        lab.autonomous(tmp_path, "http://localhost", tokens, 10, 42)
+    cases = json.loads((tmp_path / "auto.json").read_text())["cases"]
+    assert len(cases) == 12
+    assert cases[0]["attempts"] == ["timeout"]
+    assert cases[2]["attempts"] == ["identity", "identity"]
+    assert cases[6]["attempts"] == ["identity", "ok"]
+    retry = launch.call_args_list[1].kwargs["assignments_by_actor"]
+    assert list(retry) == ["reviewer"]
+    assert "Do not create" in retry["reviewer"]
+
+
+def test_diagnostic_and_timeout(tmp_path: Path) -> None:
+    tokens = dict.fromkeys(lab.ACTORS.values(), "secret")
+    proc = Mock(returncode=0)
+    proc.wait.side_effect = [subprocess.TimeoutExpired("codex", 900), 0, 0]
+
+    def start(*args, **kwargs):
+        kwargs["stdout"].write(
+            b'{"item":{"type":"mcp_tool_call","tool":"getMe","error":"secret"}}\n'
+        )
+        return proc
+
+    logs = tmp_path / "logs"
+    with (
+        patch.object(lab.shutil, "which", return_value="codex"),
+        patch.object(lab.subprocess, "Popen", side_effect=start),
+    ):
+        failed = lab.launch(
+            tmp_path,
+            "http://localhost",
+            tokens,
+            set(),
+            assignments_by_actor={"auditor": "test", "reviewer": "test"},
+            diagnostics=logs,
+        )
+    assert failed == {"auditor": "timeout", "reviewer": "identity"}
+    proc.kill.assert_called_once()
+    report = (logs / "reviewer.json").read_text()
+    assert "secret" not in report
+    assert json.loads(report)["events"] == [
+        {"tool": "getMe", "error": True, "completed": False}
+    ]
+
+
+def test_self_validation() -> None:
+    lease = dict(
+        node_id="x",
+        actor_id="auditor",
+        lease_id="1",
+        work_kind="SEMANTIC_AUDIT",
+        completed=True,
+    )
+    leases = [lease, dict(lease, actor_id="reviewer"), dict(lease, completed=False)]
+    with patch.object(lab, "list_items", return_value=leases):
+        result = lab.self_validation(
+            "http://localhost", "secret", [{"actor": "auditor", "node_id": "x"}]
+        )
+    assert result["completed"] == 2
+    assert result["self_count"] == 1
+    assert result["events"][0]["lease_id"] == "1"
