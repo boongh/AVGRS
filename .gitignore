@@ -24,3 +24,9 @@ avgrs_workspace/state/runs/
 
 avgrs-datasets/*
 /avgrs_workspace/state/queue/recovery/
+
+# Standalone web observatory build outputs
+web/node_modules/
+web/dist/
+web/.vite/
+
