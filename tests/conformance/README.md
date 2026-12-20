@@ -1,0 +1,91 @@
+# Locked M2-T HTTP Black-Box Conformance Suite (`tests/conformance/`)
+
+This test suite defines the **locked black-box HTTP conformance contract** for
+**Milestone M2 (Python prototype M2-I)** and **Milestone M4 (Rust v1.0 server)**
+against the frozen `/api/v1/*` protocol (`AVGRS-Client-Server-Architecture-Plan.md`).
+
+## Strict Black-Box Purity Rules
+- **ZERO imports from `src/avgrs` anywhere in `tests/conformance/`.**
+- Uses only the Python standard library (`http.client`, `urllib.parse`, `json`,
+  `hashlib`, `uuid`, `os`) and `pytest`.
+- Speaks exclusively over HTTP against a live server configured via `AVGRS_BASE_URL`.
+- Never inspects SQLite tables, local filesystem blob directories, or Python internals.
+- Must run **identically** against the Python M2-I server and the Rust v1.0 server.
+- **Do NOT modify** locked conformance tests during M2-I or M4 implementation.
+
+## Coverage Map
+- `test_directions.py` — Direction lifecycle (`PENDING_APPROVAL -> ACTIVE -> ARCHIVED`,
+  `DENIED`), custom `runner_type`, `supersedes_direction_id`, `REVIEWER_LEASE`-only
+  acceptance mode, semantic/execution immutability (`400 IMMUTABLE_FIELD`), prospective
+  operational `PATCH /config` verified via `--test-clock`, idempotency.
+- `test_artifacts.py` — Raw binary streaming (`POST`/`HEAD`/`GET`), `ETag`,
+  `Cache-Control: immutable`, `X-Expected-Sha256` (`400 ARTIFACT_HASH_MISMATCH`),
+  deduplication, slot `media_type` (`400 ARTIFACT_MEDIA_TYPE_MISMATCH`) & `max_bytes`
+  / global 100 MiB caps (`413 ARTIFACT_SIZE_EXCEEDED`), idempotency.
+- `test_lifecycle_and_leases.py` — Full `PROPOSAL -> VERIFIED -> EVIDENCED -> ACCEPTED`,
+  rejections, runner infra `RELEASE` (with `retry_after_sec`) vs. candidate failure
+  empirical submission, unified leases (`CLAIM`, `RENEW`, `SUBMIT`, `RELEASE`,
+  `INVALID_CLAIM_TOKEN`, derived `LEASE_EXPIRED`), transactional `Idempotency-Key`
+  replay & `IDEMPOTENCY_CONFLICT`, `max_concurrent_leases` + `active_lease_count`,
+  `k > 1` multi-evidencer `PENDING -> COMMIT`, anti-self-attestation
+  (`403 SELF_ATTESTATION_FORBIDDEN`) & `allow_self_attestation=True`.
+- `test_disputes_and_taint.py` — Dispute pool, optimistic progress, surgical undo/redo,
+  `appeal_cooldown_sec`, Truncate-on-Forward-Progress seal, void limits, Fraud
+  Kill-Switch, `409 STAGE_INVALIDATED` on `RENEW`, derived `EXPIRED`, transitive
+  `TAINTED` quarantine/self-heal/permanence.
+- `test_graph_and_frontier.py` — `NOVEL`/`EXPLOIT`/`COMBINED` & Direction isolation,
+  `frontier`, `graph`, `events`, `lineage`, `subgraph`, `edges`, `external-refs`,
+  `REVISES`, cross-direction `PORTED_FROM`, `ACCEPTED`-only `SUPPORTS`/`CONTRADICTS`.
+- `test_auth_and_errors.py` — `UNAUTHORIZED`, `FORBIDDEN`, `RATE_LIMITED`, canonical
+  `{"error": {"code", "message", "details"}}` envelope, cursor pagination, and
+  `--test-clock` contract.
+
+## Environment Configuration
+
+| Environment Variable | Default | Actor Role & Permissions |
+| --- | --- | --- |
+| `AVGRS_BASE_URL` | `http://127.0.0.1:8000` | Target AVGRS HTTP server base URL |
+| `AVGRS_ADMIN_TOKEN` | `avgrs-admin-token` | Admin (approve/deny/archive Directions, `PATCH /config`, `DISPUTE_REVIEW`) |
+| `AVGRS_PROPOSER_TOKEN` | `avgrs-proposer-token` | Contributor (register Directions, upload blobs, propose, open disputes) |
+| `AVGRS_AUDITOR_TOKEN` | `avgrs-auditor-token` | Worker actor #1 (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, artifacts) |
+| `AVGRS_EVIDENCER_TOKEN` | `avgrs-evidencer-1-token` | Worker actor #2 (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, artifacts) |
+| `AVGRS_EVIDENCER2_TOKEN` | `avgrs-evidencer-2-token` | Distinct worker actor #3 (`k > 1` replication, concurrency) |
+| `AVGRS_EVIDENCER3_TOKEN` | `avgrs-evidencer-3-token` | Distinct worker actor #4 (concurrency cap overflow) |
+| `AVGRS_REVIEWER_TOKEN` | `avgrs-reviewer-token` | Distinct worker actor #5 (independent `ACCEPTANCE_REVIEW`) |
+| `AVGRS_ARBITER_TOKEN` | *(defaults to `AVGRS_ADMIN_TOKEN`)* | Dispute Arbiter (`DISPUTE_REVIEW`) |
+| `AVGRS_DISPUTER_TOKEN` | `avgrs-disputer-token` | Authenticated contributor opening disputes (`POST /nodes/{id}/disputes`) |
+| `AVGRS_UNPRIVILEGED_TOKEN` | `avgrs-unprivileged-token` | Authenticated non-admin actor (`403 FORBIDDEN` on admin/arbiter routes; allowed to upload artifacts for `429 RATE_LIMITED`) |
+| `AVGRS_INVALID_TOKEN` | `avgrs-invalid-token` | Invalid bearer token (`401 UNAUTHORIZED`) |
+
+### Target Server Requirements
+Start the target server (Python M2-I or Rust v1.0 built with `--features test-clock`)
+with:
+1. `--test-clock` enabled (exposes `POST /api/v1/_test/clock/advance`).
+2. Multi-actor bearer token auth configured with distinct `actor_id`s for the tokens
+   above (with `AVGRS_INVALID_TOKEN` rejected as `401 UNAUTHORIZED`):
+   - **Worker tokens** (`AVGRS_AUDITOR_TOKEN`, `AVGRS_EVIDENCER_TOKEN`,
+     `AVGRS_EVIDENCER2_TOKEN`, `AVGRS_EVIDENCER3_TOKEN`, `AVGRS_REVIEWER_TOKEN`)
+     MUST map to distinct `actor_id`s and be authorized to claim/submit worker
+     leases (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`) and upload
+     artifacts. In particular, `evidencer_client` claims `SEMANTIC_AUDIT` (cross-worker
+     reclaim) and `ACCEPTANCE_REVIEW` so `test_lifecycle_and_leases.py` exercises
+     `AcceptanceGate` anti-self-attestation (`403 SELF_ATTESTATION_FORBIDDEN` and
+     the `allow_self_attestation=True` toggle) rather than failing earlier in
+     `AuthPolicy` (`403 FORBIDDEN`).
+   - **Admin / Arbiter routes** (`approve`, `deny`, `archive`, `PATCH /config`,
+     `DISPUTE_REVIEW`) MUST remain restricted to `AVGRS_ADMIN_TOKEN` /
+     `AVGRS_ARBITER_TOKEN`, so `AVGRS_UNPRIVILEGED_TOKEN` (and non-admin worker
+     tokens) receive `403 FORBIDDEN` on admin operations while `unprivileged_client`
+     can still upload artifacts to exercise `429 RATE_LIMITED`.
+3. `auto_approve=False` recommended so `PENDING_APPROVAL -> ACTIVE | DENIED`
+   governance transitions are exercised end-to-end.
+
+## Verification Commands
+```bash
+# Lint & collection check (offline, requires no running server):
+.venv/bin/ruff check tests/conformance
+.venv/bin/pytest --collect-only tests/conformance/
+
+# Execute full black-box conformance suite against a running server:
+AVGRS_BASE_URL=http://127.0.0.1:8000 .venv/bin/pytest tests/conformance/
+```
