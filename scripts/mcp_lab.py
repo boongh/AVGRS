@@ -1,6 +1,7 @@
-"""Open a named lab with serve NAME, or use --check / --run for disposable labs."""
+"""Open a named lab with serve NAME, or use --check, --codex-check or --run."""
 
 import argparse
+import json
 import os
 import re
 import secrets
@@ -32,6 +33,30 @@ ACTORS = {
     "EVIDENCER2": "evidencer-2",
 }
 ROLES = {"AUDITOR", "CONTRIBUTOR", "EVIDENCER", "REVIEWER"}
+LAB_TOOLS = (
+    "getMe",
+    "getDirection",
+    "listDirectionNodes",
+    "getDirectionFrontier",
+    "getDirectionGraph",
+    "getNode",
+    "getNodeEvents",
+    "getNodeLineage",
+    "createNode",
+    "listLeases",
+    "claimLease",
+    "renewLease",
+    "releaseLease",
+    "submitLease",
+    "listDisputes",
+    "getDispute",
+    "openDispute",
+)
+PREFLIGHT = (
+    "Call the avgrs MCP tool getMe once with no arguments. Do nothing else. "
+    "Return only the exact actor_id from the result as plain text. "
+    "If the call fails, report the error instead."
+)
 CLAIMS = [
     "Sorting [3,1,3] gives [1,3,3]",
     "Sorting [0,-1,0] gives [-1,0,0]",
@@ -181,13 +206,51 @@ def results(url: str, tokens: dict[str, str], check: bool = False) -> set[str]:
         return {item["created_by"] for item in items}
 
 
+def verified_identity(log: Path, actor: str) -> bool:
+    """Require a successful MCP event even if Codex exits zero after a denial."""
+    with log.open(encoding="utf8", errors="replace") as events:
+        for line in events:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # The CLI also writes diagnostics to stderr.
+            if not isinstance(event, dict) or event.get("type") != "item.completed":
+                continue
+            item = event.get("item") or {}
+            if (
+                item.get("type") != "mcp_tool_call"
+                or item.get("server") != "avgrs"
+                or item.get("tool") != "getMe"
+                or item.get("status") != "completed"
+                or item.get("error")
+            ):
+                continue
+            result = item.get("result") or {}
+            me = result.get("structured_content") or result.get("structuredContent")
+            if isinstance(me, dict) and not (
+                result.get("isError") or result.get("is_error")
+            ):
+                return (
+                    me.get("actor_id") == actor
+                    and set(me.get("roles", [])) == ROLES
+                    and me.get("admin_direction_ids") == []
+                )
+    return False
+
+
 def launch(
-    root: Path, url: str, tokens: dict[str, str], run: bool, authors: set[str]
+    root: Path,
+    url: str,
+    tokens: dict[str, str],
+    authors: set[str],
+    *,
+    preflight: bool = False,
 ) -> None:
     codex = shutil.which("codex")
     if not codex:
         raise RuntimeError("Install Codex CLI and run codex login")
     base = {k: v for k, v in os.environ.items() if not k.upper().startswith("AVGRS_")}
+    enabled = ["getMe"] if preflight else LAB_TOOLS
     processes = {}
     try:
         for i, (actor, token) in enumerate(tokens.items()):
@@ -213,14 +276,16 @@ def launch(
                 'mcp_servers.avgrs.bearer_token_env_var="AVGRS_LAB_TOKEN"',
                 "-c",
                 "mcp_servers.avgrs.required=true",
+                "-c",
+                f"mcp_servers.avgrs.enabled_tools={json.dumps(enabled)}",
+                "-c",
+                'mcp_servers.avgrs.default_tools_approval_mode="approve"',
             ]
-            if not run:
-                subprocess.run(cmd + ["--version"], env=env, cwd=work, check=True)
-                continue
-            print("Starting", actor, flush=True)
+            task = PREFLIGHT if preflight else prompt(i, actor, actor in authors)
+            print("Checking" if preflight else "Starting", actor, flush=True)
             with (work / "log").open("wb") as log:
                 processes[actor] = subprocess.Popen(
-                    cmd + ["-o", "answer.txt", prompt(i, actor, actor in authors)],
+                    cmd + ["--json", "-o", "answer.txt", task],
                     cwd=work,
                     env=env,
                     stdin=subprocess.DEVNULL,
@@ -229,7 +294,7 @@ def launch(
                 )
         failed = []
         for actor, process in processes.items():
-            status = process.wait(timeout=900)
+            status = process.wait(timeout=180 if preflight else 900)
             answer = root / actor / "answer.txt"
             if status or not answer.exists():
                 failed.append(actor)
@@ -238,6 +303,9 @@ def launch(
                 )[-1200:]
             else:
                 report = answer.read_text(encoding="utf8")
+                if not verified_identity(root / actor / "log", actor):
+                    print(f"No verified getMe event for {actor}", file=sys.stderr)
+                    failed.append(actor)
             for secret in tokens.values():
                 report = report.replace(secret, "[redacted]")
             print(f"\n--- {actor} ---\n{report}", flush=True)
@@ -248,6 +316,12 @@ def launch(
             if process.poll() is None:
                 process.kill()
                 process.wait()
+
+
+def preflight(url: str, tokens: dict[str, str]) -> None:
+    with TemporaryDirectory(prefix="avgrs-preflight-") as temp:
+        launch(Path(temp), url, tokens, set(), preflight=True)
+    print(f"Codex MCP preflight passed for {len(tokens)} actor(s).")
 
 
 def console(url: str, tokens: dict[str, str], observer: str) -> None:
@@ -268,25 +342,36 @@ def console(url: str, tokens: dict[str, str], observer: str) -> None:
     print(f"Observatory {ORIGIN} | Server base URL {url}")
     print("Bearer token (contributor, keep private):", observer)
     results(url, tokens)
+    checked = False
     while True:
         try:
-            command = input("lab [run/status/quit]> ").strip().lower()
+            command = input("lab [preflight/run/status/quit]> ").strip().lower()
         except EOFError:
             return
         if command == "quit":
             return
         if command == "status":
             results(url, tokens)
-        elif command == "run":
-            authors = results(url, tokens)
+        elif command in {"run", "preflight"}:
             try:
+                if command == "preflight":
+                    preflight(url, tokens)
+                    checked = True
+                    continue
+                if not checked:
+                    preflight(url, {"auditor": tokens["auditor"]})
+                    checked = True
+                authors = results(url, tokens)
                 with TemporaryDirectory(prefix="avgrs-round-") as temp:
-                    launch(Path(temp), url, tokens, True, authors)
+                    launch(Path(temp), url, tokens, authors)
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-                print("Round interrupted:", error, file=sys.stderr)
+                checked = False
+                print("Lab command failed:", error, file=sys.stderr)
             results(url, tokens)
         else:
-            print("run starts four fresh agents, status shows nodes, quit closes lab")
+            print(
+                "preflight tests all identities, run starts a round, status shows nodes"
+            )
 
 
 def experiment(name: str) -> Path:
@@ -309,18 +394,23 @@ def main() -> None:
         "--check", action="store_true", help="verify the lab without model calls"
     )
     mode.add_argument(
+        "--codex-check",
+        action="store_true",
+        help="verify all four identities with real Codex MCP calls in a disposable lab",
+    )
+    mode.add_argument(
         "--run", action="store_true", help="launch four concurrent Codex sessions"
     )
     args = parser.parse_args()
-    if args.command and (args.check or args.run):
+    if args.command and (args.check or args.codex_check or args.run):
         parser.error("Disposable flags cannot be combined with named commands")
     if args.command == "list":
         for db in sorted(LABS.glob("*/avgrs.sqlite3")):
             print(db.parent.name)
         return
     named = args.command == "serve"
-    if not (named or args.check or args.run):
-        parser.error("Choose serve NAME, list, --check or --run")
+    if not (named or args.check or args.codex_check or args.run):
+        parser.error("Choose serve NAME, list, --check, --codex-check or --run")
     for key in list(os.environ):
         if key.startswith("AVGRS_") and key.endswith("_TOKEN"):
             del os.environ[key]
@@ -376,11 +466,19 @@ def main() -> None:
             prepare(url, tokens)
             if named:
                 console(url, tokens, os.environ["AVGRS_UNPRIVILEGED_TOKEN"])
+            elif args.codex_check:
+                preflight(url, tokens)
             else:
-                launch(root, url, tokens, args.run, set())
+                if args.run:
+                    preflight(url, {"auditor": tokens["auditor"]})
+                    launch(root, url, tokens, set())
+                else:
+                    subprocess.run(["codex", "exec", "--version"], check=True)
                 results(url, tokens, args.check)
         except KeyboardInterrupt:
             print("Stopping lab")
+            if not named:
+                raise SystemExit(130) from None
         finally:
             server.should_exit = True
             thread.join(10)
