@@ -119,6 +119,43 @@ class MetricAggregation(StrEnum):
     MAX = "max"
 
 
+class LeaseStatus(StrEnum):
+    """Derived lifecycle status of a work lease in observability queries."""
+
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    INVALIDATED = "invalidated"
+    EXPIRED = "expired"
+
+
+class ActivityKind(StrEnum):
+    """Unified event source discriminator for `GET /api/v1/activity`."""
+
+    NODE_EVENT = "node_event"
+    ATTESTATION = "attestation"
+    DISPUTE = "dispute"
+    LEASE = "lease"
+    DIRECTION_EVENT = "direction_event"
+    FRICTION = "friction"
+
+
+class FrictionKind(StrEnum):
+    """Kind of swarm friction entry recorded in the in-memory ring buffer."""
+
+    HTTP_ERROR = "http_error"
+    LEASE_RELEASED = "lease_released"
+
+
+class DirectionEventKind(StrEnum):
+    """Append-only audit event kind recorded in `direction_events`."""
+
+    CREATED = "CREATED"
+    APPROVED = "APPROVED"
+    DENIED = "DENIED"
+    ARCHIVED = "ARCHIVED"
+    CONFIG_UPDATED = "CONFIG_UPDATED"
+
+
 IMMUTABLE_DIRECTION_FIELDS: frozenset[str] = frozenset(
     {
         "direction_id",
@@ -1177,6 +1214,37 @@ EXTERNAL_REF_LOOKUP_RESPONSE_SCHEMA: JsonSchema = {
     },
 }
 
+EXTERNAL_REF_SUMMARY_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["canonical_uri", "node_count", "direction_ids"],
+    "properties": {
+        "canonical_uri": {"type": "string", "minLength": 1},
+        "node_count": {"type": "integer", "minimum": 0},
+        "direction_ids": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+        },
+    },
+}
+
+EXTERNAL_REF_LIST_RESPONSE_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["items", "next_cursor"],
+    "properties": {
+        "items": {"type": "array", "items": _ref("ExternalRefSummary")},
+        "next_cursor": {"type": ["string", "null"]},
+    },
+}
+
+EXTERNAL_REF_QUERY_RESPONSE_SCHEMA: JsonSchema = {
+    "oneOf": [
+        _ref("ExternalRefLookupResponse"),
+        _ref("ExternalRefListResponse"),
+    ],
+}
+
 # ---------------------------------------------------------------------------
 # Unified Pull-Based Leases schemas
 # ---------------------------------------------------------------------------
@@ -1519,6 +1587,227 @@ TEST_CLOCK_ADVANCE_RESPONSE_SCHEMA: JsonSchema = {
 }
 
 # ---------------------------------------------------------------------------
+# Observability & Audit schemas (v0.1.1 additive)
+# ---------------------------------------------------------------------------
+
+ME_RESPONSE_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["actor_id", "roles", "admin_direction_ids"],
+    "properties": {
+        "actor_id": {"type": "string", "minLength": 1},
+        "roles": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+        },
+        "admin_direction_ids": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+        },
+    },
+}
+
+LEASE_SUMMARY_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "description": (
+        "Read-only lease summary for observability queries. "
+        "CRITICAL: never includes `claim_token`."
+    ),
+    "required": [
+        "lease_id",
+        "work_kind",
+        "direction_id",
+        "node_id",
+        "dispute_id",
+        "pinned_tx_id",
+        "actor_id",
+        "worker_id",
+        "claimed_at",
+        "lease_until",
+        "stage_deadline",
+        "invalidated_at",
+        "completed",
+        "status",
+    ],
+    "properties": {
+        "lease_id": {"type": "string", "minLength": 1},
+        "work_kind": {
+            "type": "string",
+            "enum": [w.value for w in WorkKind],
+        },
+        "direction_id": {"type": "string", "minLength": 1},
+        "node_id": {"type": "string", "minLength": 1},
+        "dispute_id": {"type": ["string", "null"]},
+        "pinned_tx_id": {"type": "string", "minLength": 1},
+        "actor_id": {"type": "string", "minLength": 1},
+        "worker_id": {"type": "string", "minLength": 1},
+        "claimed_at": {"type": "number"},
+        "lease_until": {"type": "number"},
+        "stage_deadline": {"type": ["number", "null"]},
+        "invalidated_at": {"type": ["number", "null"]},
+        "completed": {"type": "boolean"},
+        "status": {
+            "type": "string",
+            "enum": [s.value for s in LeaseStatus],
+        },
+    },
+}
+
+LEASE_LIST_RESPONSE_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["items", "next_cursor"],
+    "properties": {
+        "items": {"type": "array", "items": _ref("LeaseSummary")},
+        "next_cursor": {"type": ["string", "null"]},
+    },
+}
+
+ACTIVITY_ITEM_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "id",
+        "timestamp",
+        "kind",
+        "actor_id",
+        "direction_id",
+        "node_id",
+        "lease_id",
+        "dispute_id",
+        "summary",
+        "details",
+    ],
+    "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "timestamp": {"type": "number"},
+        "kind": {
+            "type": "string",
+            "enum": [k.value for k in ActivityKind],
+        },
+        "actor_id": {"type": ["string", "null"]},
+        "direction_id": {"type": ["string", "null"]},
+        "node_id": {"type": ["string", "null"]},
+        "lease_id": {"type": ["string", "null"]},
+        "dispute_id": {"type": ["string", "null"]},
+        "summary": {"type": "string"},
+        "details": {"type": "object", "additionalProperties": True},
+    },
+}
+
+ACTIVITY_LIST_RESPONSE_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["items", "next_cursor"],
+    "properties": {
+        "items": {"type": "array", "items": _ref("ActivityItem")},
+        "next_cursor": {"type": ["string", "null"]},
+    },
+}
+
+ACTOR_SUMMARY_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "actor_id",
+        "event_count",
+        "lease_count",
+        "attestation_count",
+        "dispute_count",
+        "friction_count",
+        "last_seen_at",
+    ],
+    "properties": {
+        "actor_id": {"type": "string", "minLength": 1},
+        "event_count": {"type": "integer", "minimum": 0},
+        "lease_count": {"type": "integer", "minimum": 0},
+        "attestation_count": {"type": "integer", "minimum": 0},
+        "dispute_count": {"type": "integer", "minimum": 0},
+        "friction_count": {"type": "integer", "minimum": 0},
+        "last_seen_at": {"type": ["number", "null"]},
+    },
+}
+
+ACTOR_LIST_RESPONSE_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["items"],
+    "properties": {
+        "items": {"type": "array", "items": _ref("ActorSummary")},
+    },
+}
+
+FRICTION_EVENT_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "description": (
+        "Bounded in-memory swarm friction entry (4xx errors excluding 401 and "
+        "lease RELEASE surrenders). Never contains Bearer tokens or claim_token."
+    ),
+    "required": [
+        "id",
+        "timestamp",
+        "kind",
+        "actor_id",
+        "method",
+        "path",
+        "status_code",
+        "error_code",
+        "message",
+        "direction_id",
+        "node_id",
+        "lease_id",
+    ],
+    "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "timestamp": {"type": "number"},
+        "kind": {
+            "type": "string",
+            "enum": [k.value for k in FrictionKind],
+        },
+        "actor_id": {"type": "string", "minLength": 1},
+        "method": {"type": "string"},
+        "path": {"type": "string"},
+        "status_code": {"type": "integer", "minimum": 0},
+        "error_code": {"type": ["string", "null"]},
+        "message": {"type": "string"},
+        "direction_id": {"type": ["string", "null"]},
+        "node_id": {"type": ["string", "null"]},
+        "lease_id": {"type": ["string", "null"]},
+        "retry_after_sec": {"type": ["number", "null"]},
+    },
+}
+
+DOMAIN_NOTIFICATION_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "description": (
+        "Post-commit domain notification payload streamed as `event: domain` "
+        "over `GET /api/v1/events/stream`."
+    ),
+    "required": [
+        "event_type",
+        "timestamp",
+        "direction_id",
+        "node_id",
+        "tx_ids",
+        "payload",
+    ],
+    "properties": {
+        "event_type": {"type": "string", "minLength": 1},
+        "timestamp": {"type": "number"},
+        "direction_id": {"type": ["string", "null"]},
+        "node_id": {"type": ["string", "null"]},
+        "tx_ids": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+        },
+        "payload": {"type": "object", "additionalProperties": True},
+    },
+}
+
+# ---------------------------------------------------------------------------
 # Frozen registry of all named component schemas
 # ---------------------------------------------------------------------------
 
@@ -1566,6 +1855,9 @@ COMPONENT_SCHEMAS: Mapping[str, JsonSchema] = MappingProxyType(
         "EdgeListResponse": EDGE_LIST_RESPONSE_SCHEMA,
         "ExternalRefNodeHit": EXTERNAL_REF_NODE_HIT_SCHEMA,
         "ExternalRefLookupResponse": EXTERNAL_REF_LOOKUP_RESPONSE_SCHEMA,
+        "ExternalRefSummary": EXTERNAL_REF_SUMMARY_SCHEMA,
+        "ExternalRefListResponse": EXTERNAL_REF_LIST_RESPONSE_SCHEMA,
+        "ExternalRefQueryResponse": EXTERNAL_REF_QUERY_RESPONSE_SCHEMA,
         "LeaseClaimRequest": LEASE_CLAIM_REQUEST_SCHEMA,
         "LeaseClaimResponse": LEASE_CLAIM_RESPONSE_SCHEMA,
         "LeaseRenewRequest": LEASE_RENEW_REQUEST_SCHEMA,
@@ -1585,6 +1877,15 @@ COMPONENT_SCHEMAS: Mapping[str, JsonSchema] = MappingProxyType(
         "TestClockResponse": TEST_CLOCK_RESPONSE_SCHEMA,
         "TestClockAdvanceRequest": TEST_CLOCK_ADVANCE_REQUEST_SCHEMA,
         "TestClockAdvanceResponse": TEST_CLOCK_ADVANCE_RESPONSE_SCHEMA,
+        "MeResponse": ME_RESPONSE_SCHEMA,
+        "LeaseSummary": LEASE_SUMMARY_SCHEMA,
+        "LeaseListResponse": LEASE_LIST_RESPONSE_SCHEMA,
+        "ActivityItem": ACTIVITY_ITEM_SCHEMA,
+        "ActivityListResponse": ACTIVITY_LIST_RESPONSE_SCHEMA,
+        "ActorSummary": ACTOR_SUMMARY_SCHEMA,
+        "ActorListResponse": ACTOR_LIST_RESPONSE_SCHEMA,
+        "FrictionEvent": FRICTION_EVENT_SCHEMA,
+        "DomainNotification": DOMAIN_NOTIFICATION_SCHEMA,
     }
 )
 
@@ -2112,10 +2413,16 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
         path=f"{API_PREFIX}/external-refs",
         operation_id="lookupExternalRef",
         tag="ExternalRefs",
-        summary="Cross-Direction lookup of all nodes citing a canonicalized URI.",
+        summary=(
+            "Cross-Direction lookup of citing nodes when `uri` is provided "
+            "(public, auth_required=False), or authenticated cursor-paginated "
+            "directory of all indexed canonical URIs when `uri` is omitted."
+        ),
         success_statuses=(200,),
-        response_schema="ExternalRefLookupResponse",
+        response_schema="ExternalRefQueryResponse",
         error_codes=(
+            ApiErrorCode.UNAUTHORIZED,
+            ApiErrorCode.FORBIDDEN,
             ApiErrorCode.INVALID_EXTERNAL_REF,
             ApiErrorCode.SCHEMA_VALIDATION_FAILED,
             ApiErrorCode.RATE_LIMITED,
@@ -2125,13 +2432,76 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
             QueryParamSpec(
                 name="uri",
                 schema={"type": "string", "minLength": 1},
-                required=True,
-                description="External reference URI (DOI, arXiv, or URL).",
+                required=False,
+                description=(
+                    "External reference URI (DOI, arXiv, or URL). Public lookup "
+                    "mode when provided; omit (with Bearer auth) for directory "
+                    "list mode."
+                ),
+            ),
+            QueryParamSpec(
+                name="direction_id",
+                schema={"type": "string", "minLength": 1},
+                description=(
+                    "Filter directory list mode to URIs cited in direction_id "
+                    "(used only when uri is omitted)."
+                ),
+            ),
+            QueryParamSpec(
+                name="q",
+                schema={"type": "string"},
+                description=(
+                    "Case-insensitive substring filter on canonical_uri in "
+                    "directory list mode (used only when uri is omitted)."
+                ),
             ),
             *_CURSOR_PARAMS,
         ),
     ),
     # ---- Unified Pull-Based Leases ----
+    EndpointSchemaSpec(
+        method="GET",
+        path=f"{API_PREFIX}/leases",
+        operation_id="listLeases",
+        tag="Leases",
+        summary=(
+            "List active and historical work leases with optional filters "
+            "(claim_token is permanently redacted)."
+        ),
+        success_statuses=(200,),
+        response_schema="LeaseListResponse",
+        error_codes=(
+            *_COMMON_AUTH_ERRORS,
+            ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+        ),
+        auth_required=True,
+        query_params=(
+            QueryParamSpec(
+                name="direction_id",
+                schema={"type": "string", "minLength": 1},
+                description="Filter by Direction identifier.",
+            ),
+            QueryParamSpec(
+                name="work_kind",
+                schema={"type": "string", "enum": [w.value for w in WorkKind]},
+                description="Filter by WorkKind.",
+            ),
+            QueryParamSpec(
+                name="actor_id",
+                schema={"type": "string", "minLength": 1},
+                description="Filter by claiming actor_id.",
+            ),
+            QueryParamSpec(
+                name="status",
+                schema={"type": "string", "enum": [s.value for s in LeaseStatus]},
+                description=(
+                    "Filter by derived lease status "
+                    "(active, completed, invalidated, expired)."
+                ),
+            ),
+            *_CURSOR_PARAMS,
+        ),
+    ),
     EndpointSchemaSpec(
         method="POST",
         path=f"{API_PREFIX}/leases/claim",
@@ -2301,6 +2671,117 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
         response_schema="HealthResponse",
         auth_required=False,
     ),
+    # ---- Authenticated Observability & Audit (v0.1.1 additive) ----
+    EndpointSchemaSpec(
+        method="GET",
+        path=f"{API_PREFIX}/me",
+        operation_id="getMe",
+        tag="Observability",
+        summary="Return authenticated caller identity, roles, and admin Directions.",
+        success_statuses=(200,),
+        response_schema="MeResponse",
+        error_codes=_COMMON_AUTH_ERRORS,
+        auth_required=True,
+    ),
+    EndpointSchemaSpec(
+        method="GET",
+        path=f"{API_PREFIX}/activity",
+        operation_id="listActivity",
+        tag="Observability",
+        summary=(
+            "Unified chronological activity feed across node events, "
+            "attestations, disputes, leases, direction events, and friction."
+        ),
+        success_statuses=(200,),
+        response_schema="ActivityListResponse",
+        error_codes=(
+            *_COMMON_AUTH_ERRORS,
+            ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+        ),
+        auth_required=True,
+        query_params=(
+            QueryParamSpec(
+                name="direction_id",
+                schema={"type": "string", "minLength": 1},
+                description="Filter activity items by Direction identifier.",
+            ),
+            QueryParamSpec(
+                name="actor_id",
+                schema={"type": "string", "minLength": 1},
+                description="Filter activity items by actor_id.",
+            ),
+            QueryParamSpec(
+                name="kinds",
+                schema={"type": "string", "minLength": 1},
+                description=(
+                    "Comma-separated subset of: node_event, attestation, "
+                    "dispute, lease, direction_event, friction."
+                ),
+            ),
+            QueryParamSpec(
+                name="since",
+                schema={"type": "number"},
+                description=(
+                    "Include only activity items with timestamp >= since "
+                    "(Unix epoch seconds)."
+                ),
+            ),
+            QueryParamSpec(
+                name="order",
+                schema={
+                    "type": "string",
+                    "enum": [o.value for o in MetricOrder],
+                    "default": MetricOrder.DESC.value,
+                },
+                description="Chronological sort order: desc (default) or asc.",
+            ),
+            *_CURSOR_PARAMS,
+        ),
+    ),
+    EndpointSchemaSpec(
+        method="GET",
+        path=f"{API_PREFIX}/actors",
+        operation_id="listActors",
+        tag="Observability",
+        summary=(
+            "List distinct actors observed across activity, leases, "
+            "attestations, disputes, and swarm friction."
+        ),
+        success_statuses=(200,),
+        response_schema="ActorListResponse",
+        error_codes=(
+            *_COMMON_AUTH_ERRORS,
+            ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+        ),
+        auth_required=True,
+        query_params=(
+            QueryParamSpec(
+                name="direction_id",
+                schema={"type": "string", "minLength": 1},
+                description="Optional Direction filter for per-actor activity counts.",
+            ),
+        ),
+    ),
+    EndpointSchemaSpec(
+        method="GET",
+        path=f"{API_PREFIX}/events/stream",
+        operation_id="streamEvents",
+        tag="Observability",
+        summary=(
+            "Live Server-Sent Events stream carrying `event: domain` "
+            "(DomainNotification), `event: friction` (FrictionEvent), and "
+            "`: keepalive` comments."
+        ),
+        success_statuses=(200,),
+        response_schema=None,
+        response_content_type="text/event-stream",
+        error_codes=_COMMON_AUTH_ERRORS,
+        auth_required=True,
+        response_headers=(
+            (HEADER_CONTENT_TYPE, 'Always `"text/event-stream"`.'),
+            (HEADER_CACHE_CONTROL, 'Always `"no-cache"`.'),
+        ),
+    ),
     # ---- Dev/Test-Only Deterministic Test Clock ----
     EndpointSchemaSpec(
         method="GET",
@@ -2412,6 +2893,19 @@ def _build_operation(spec: EndpointSchemaSpec) -> dict[str, JsonValue]:
                 resp_obj["content"] = {
                     spec.response_content_type: {
                         "schema": _ref(spec.response_schema),
+                    }
+                }
+            elif spec.response_content_type == "text/event-stream":
+                resp_obj["content"] = {
+                    "text/event-stream": {
+                        "schema": {
+                            "type": "string",
+                            "description": (
+                                "Server-Sent Events stream carrying `event: domain` "
+                                "(JSON DomainNotification), `event: friction` "
+                                "(JSON FrictionEvent), and `: keepalive` comments."
+                            ),
+                        }
                     }
                 }
             else:

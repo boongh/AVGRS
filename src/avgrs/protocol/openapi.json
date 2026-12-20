@@ -1789,7 +1789,7 @@
     "/api/v1/external-refs": {
       "get": {
         "operationId": "lookupExternalRef",
-        "summary": "Cross-Direction lookup of all nodes citing a canonicalized URI.",
+        "summary": "Cross-Direction lookup of citing nodes when `uri` is provided (public, auth_required=False), or authenticated cursor-paginated directory of all indexed canonical URIs when `uri` is omitted.",
         "tags": [
           "ExternalRefs"
         ],
@@ -1799,13 +1799,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExternalRefLookupResponse"
+                  "$ref": "#/components/schemas/ExternalRefQueryResponse"
                 }
               }
             }
           },
           "400": {
             "description": "Structured error response (INVALID_EXTERNAL_REF, SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1829,11 +1849,30 @@
           {
             "name": "uri",
             "in": "query",
-            "required": true,
-            "description": "External reference URI (DOI, arXiv, or URL).",
+            "required": false,
+            "description": "External reference URI (DOI, arXiv, or URL). Public lookup mode when provided; omit (with Bearer auth) for directory list mode.",
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter directory list mode to URIs cited in direction_id (used only when uri is omitted).",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Case-insensitive substring filter on canonical_uri in directory list mode (used only when uri is omitted).",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -1856,6 +1895,145 @@
               "maximum": 200,
               "default": 50
             }
+          }
+        ]
+      }
+    },
+    "/api/v1/leases": {
+      "get": {
+        "operationId": "listLeases",
+        "summary": "List active and historical work leases with optional filters (claim_token is permanently redacted).",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter by Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "work_kind",
+            "in": "query",
+            "required": false,
+            "description": "Filter by WorkKind.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SEMANTIC_AUDIT",
+                "EVIDENCE_RUN",
+                "ACCEPTANCE_REVIEW",
+                "DISPUTE_REVIEW"
+              ]
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter by claiming actor_id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by derived lease status (active, completed, invalidated, expired).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "completed",
+                "invalidated",
+                "expired"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
           }
         ]
       }
@@ -2596,6 +2774,353 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "operationId": "getMe",
+        "summary": "Return authenticated caller identity, roles, and admin Directions.",
+        "tags": [
+          "Observability"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/activity": {
+      "get": {
+        "operationId": "listActivity",
+        "summary": "Unified chronological activity feed across node events, attestations, disputes, leases, direction events, and friction.",
+        "tags": [
+          "Observability"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter activity items by Direction identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "description": "Filter activity items by actor_id.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated subset of: node_event, attestation, dispute, lease, direction_event, friction.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Include only activity items with timestamp >= since (Unix epoch seconds).",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "Chronological sort order: desc (default) or asc.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "desc"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from prior response.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of items per page (default 50, max 200).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/actors": {
+      "get": {
+        "operationId": "listActors",
+        "summary": "List distinct actors observed across activity, leases, attestations, disputes, and swarm friction.",
+        "tags": [
+          "Observability"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActorListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional Direction filter for per-actor activity counts.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/events/stream": {
+      "get": {
+        "operationId": "streamEvents",
+        "summary": "Live Server-Sent Events stream carrying `event: domain` (DomainNotification), `event: friction` (FrictionEvent), and `: keepalive` comments.",
+        "tags": [
+          "Observability"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "headers": {
+              "Content-Type": {
+                "description": "Always `\"text/event-stream\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Always `\"no-cache\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-Sent Events stream carrying `event: domain` (JSON DomainNotification), `event: friction` (JSON FrictionEvent), and `: keepalive` comments."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/_test/clock": {
@@ -4545,6 +5070,64 @@
           }
         }
       },
+      "ExternalRefSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canonical_uri",
+          "node_count",
+          "direction_ids"
+        ],
+        "properties": {
+          "canonical_uri": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "direction_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "ExternalRefListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalRefSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ExternalRefQueryResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ExternalRefLookupResponse"
+          },
+          {
+            "$ref": "#/components/schemas/ExternalRefListResponse"
+          }
+        ]
+      },
       "LeaseClaimRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -5192,6 +5775,431 @@
           "advanced_by": {
             "type": "number",
             "minimum": 0
+          }
+        }
+      },
+      "MeResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor_id",
+          "roles",
+          "admin_direction_ids"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "admin_direction_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "LeaseSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Read-only lease summary for observability queries. CRITICAL: never includes `claim_token`.",
+        "required": [
+          "lease_id",
+          "work_kind",
+          "direction_id",
+          "node_id",
+          "dispute_id",
+          "pinned_tx_id",
+          "actor_id",
+          "worker_id",
+          "claimed_at",
+          "lease_until",
+          "stage_deadline",
+          "invalidated_at",
+          "completed",
+          "status"
+        ],
+        "properties": {
+          "lease_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "work_kind": {
+            "type": "string",
+            "enum": [
+              "SEMANTIC_AUDIT",
+              "EVIDENCE_RUN",
+              "ACCEPTANCE_REVIEW",
+              "DISPUTE_REVIEW"
+            ]
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dispute_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pinned_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "worker_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "claimed_at": {
+            "type": "number"
+          },
+          "lease_until": {
+            "type": "number"
+          },
+          "stage_deadline": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "invalidated_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "completed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "completed",
+              "invalidated",
+              "expired"
+            ]
+          }
+        }
+      },
+      "LeaseListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaseSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ActivityItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "timestamp",
+          "kind",
+          "actor_id",
+          "direction_id",
+          "node_id",
+          "lease_id",
+          "dispute_id",
+          "summary",
+          "details"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "node_event",
+              "attestation",
+              "dispute",
+              "lease",
+              "direction_event",
+              "friction"
+            ]
+          },
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direction_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lease_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dispute_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "ActivityListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ActorSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor_id",
+          "event_count",
+          "lease_count",
+          "attestation_count",
+          "dispute_count",
+          "friction_count",
+          "last_seen_at"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "event_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lease_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "attestation_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dispute_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "friction_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_seen_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "ActorListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActorSummary"
+            }
+          }
+        }
+      },
+      "FrictionEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Bounded in-memory swarm friction entry (4xx errors excluding 401 and lease RELEASE surrenders). Never contains Bearer tokens or claim_token.",
+        "required": [
+          "id",
+          "timestamp",
+          "kind",
+          "actor_id",
+          "method",
+          "path",
+          "status_code",
+          "error_code",
+          "message",
+          "direction_id",
+          "node_id",
+          "lease_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http_error",
+              "lease_released"
+            ]
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "status_code": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "direction_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lease_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retry_after_sec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "DomainNotification": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Post-commit domain notification payload streamed as `event: domain` over `GET /api/v1/events/stream`.",
+        "required": [
+          "event_type",
+          "timestamp",
+          "direction_id",
+          "node_id",
+          "tx_ids",
+          "payload"
+        ],
+        "properties": {
+          "event_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "direction_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tx_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": true
           }
         }
       }
