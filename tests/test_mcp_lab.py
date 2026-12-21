@@ -1,6 +1,8 @@
 import json
 import subprocess
+import time
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -235,10 +237,10 @@ def test_array_retry_rotates_after_rejection_and_missing_proposal() -> None:
 def test_research_resumes_array_history_and_scores_agent_choices(
     tmp_path: Path,
 ) -> None:
-    tokens = dict.fromkeys(lab.ACTORS.values(), "secret")
+    tokens = dict.fromkeys([*lab.ACTORS.values(), lab.ARRAY_RESEARCHER], "secret")
     path = tmp_path / "array-auto.json"
     path.write_text(json.dumps({"seed": 42, "round": 3, "cases": [], "rounds": []}))
-    case = lab.research_case(42, 4, "auditor", "")
+    case = lab.research_case(42, 4, "auditor")
     steps = ["keep-positive", "reverse"]
     parent = {"node_id": "parent", "payload": {"steps": steps[:1]}}
     child = {
@@ -257,6 +259,16 @@ def test_research_resumes_array_history_and_scores_agent_choices(
     assert lab.research_score(case, child, {"parent": parent}) == "true_accept"
     assert lab.research_score(case, child, {}) == "invalid"
     history = {"r1-auditor": parent, case["id"]: child}
+
+    def activity(url, token, records, number, started_at):
+        records["false-challenge"] = {
+            "opened_by": lab.ADVERSARY,
+            "historical": True,
+            "target_stage": "ACCEPTED",
+            "claim_correct": True,
+        }
+        return {"opened_disputes": ["false-challenge"]}
+
     with (
         patch.object(
             lab,
@@ -264,6 +276,7 @@ def test_research_resumes_array_history_and_scores_agent_choices(
             side_effect=[{"pending": {"effective_stage": "EVIDENCED"}}, history],
         ),
         patch.object(lab, "self_validation", return_value=None),
+        patch.object(lab, "research_activity", side_effect=activity),
         patch.object(lab, "launch", return_value={}) as launch,
     ):
         lab.autonomous(
@@ -272,46 +285,169 @@ def test_research_resumes_array_history_and_scores_agent_choices(
     state = json.loads(path.read_text())
     assert state["round"] == 4
     assert state["rounds"][0]["mode"] == "research"
-    assert state["totals"] == {"true_accept": 1, "no_proposal": 3}
+    assert state["totals"] == {"true_accept": 1, "no_proposal": 4}
+    assert state["rounds"][0]["activity"]["opened_disputes"] == ["false-challenge"]
+    adversary = next(case for case in state["cases"] if case["actor"] == lab.ADVERSARY)
+    assert adversary["adversarial_profile"] == "false_dispute"
+    assert adversary["adversarial_action"] == "false_dispute"
     tasks = launch.call_args.kwargs["assignments_by_actor"]
+    assert set(tasks) == set(tokens)
     assert all(
         "NOVEL" in task and "EXPLOIT" in task and "COMBINED" in task
         for task in tasks.values()
     )
-    assert "deliberately submit an incorrect output" in tasks["evidencer-2"]
-
-
-def test_empty_backlog_reserves_rotating_structural_proposals() -> None:
-    actors = list(lab.ACTORS.values())
-    nodes = {
-        name: {
-            "node_id": name,
-            "head_tx_id": f"tx-{name}",
-            "effective_stage": "ACCEPTED",
-            "payload": {"steps": [name]},
-        }
-        for name in ("sort", "negate")
-    }
-    slots = lab.research_slots(actors, 1, nodes)
-    assert slots["auditor"]["kind"] == "EXPLOIT"
-    assert slots["evidencer-1"]["kind"] == "COMBINED"
-    example = slots["evidencer-1"]["examples"][0]
-    assert example["steps"] == ("sort", "negate")
-    assert example["parents"] == [
-        {"parent_node_id": name, "parent_tx_id": f"tx-{name}"}
-        for name in ("sort", "negate")
-    ]
-    assert set(lab.research_slots(actors, 2, nodes)) == {"evidencer-1", "reviewer"}
-    case = lab.research_case(42, 1, "auditor", "")
-    case["proposal_slot"] = slots["auditor"]
-    assert lab.research_score(case, None, {}) == "missing"
-    task = lab.research_assignment(case)
-    assert "Submit one proposal before claiming validation work" in task
-    prompt = lab.prompt(0, "auditor", assignment=task, direction=lab.ARRAYS)
-    assert "Researcher 1" in prompt and "Limit yourself to 20 tool calls" in prompt
-    assert "using the inputs stored on that node" in prompt
-    assert all(
-        slot["kind"] == "NOVEL" for slot in lab.research_slots(actors, 1, {}).values()
+    assert "required action this round is to open one dispute" in tasks[lab.ADVERSARY]
+    for index, actor in enumerate(tokens):
+        prompt = lab.prompt(
+            index, actor, assignment=tasks[actor], direction=lab.ARRAYS, research=True
+        )
+        assert f"Researcher {index + 1}" in prompt
+        assert "Limit yourself to 20 tool calls" in prompt
+        assert "using the inputs stored on that node" in prompt
+        assert "openDispute" in prompt and "DISPUTE_REVIEW" in prompt
+        if actor != lab.ADVERSARY:
+            assert "Choose your own research work" in prompt
+            assert "required action" not in prompt
+    case = lab.research_case(42, 5, lab.ADVERSARY)
+    assert (
+        "required action this round is to submit a proposal"
+        in lab.research_assignment(case, 123.0)
     )
-    nodes["sort"]["effective_stage"] = "EVIDENCED"
-    assert lab.research_slots(actors, 1, nodes) == {}
+
+
+def test_researcher_can_open_and_peer_can_resolve_historical_dispute(
+    tmp_path: Path, monkeypatch
+) -> None:
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    actors = {**lab.ACTORS, "EVIDENCER3": lab.ARRAY_RESEARCHER}
+    tokens = {actor: f"token-{actor}" for actor in actors.values()}
+    for name, actor in actors.items():
+        monkeypatch.setenv(f"AVGRS_{name}_TOKEN", tokens[actor])
+    monkeypatch.setenv("AVGRS_PROPOSER_TOKEN", "organizer")
+    app = lab.create_app(
+        config=lab.ServerConfig(
+            db_path=":memory:",
+            blob_root=str(tmp_path),
+            enable_mcp=True,
+            auto_approve_directions=True,
+            worker_dispute_review=True,
+        )
+    )
+    with TestClient(app, base_url="http://localhost:8000") as client:
+
+        def client_factory(**options):
+            client.headers.update(options.get("headers", {}))
+            return nullcontext(client)
+
+        def call(actor, tool, **arguments):
+            result = (
+                client.post(
+                    "/mcp",
+                    headers={
+                        "Authorization": f"Bearer {tokens[actor]}",
+                        "Accept": "application/json, text/event-stream",
+                    },
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": tool, "arguments": arguments},
+                    },
+                )
+                .raise_for_status()
+                .json()["result"]
+            )
+            assert not result["isError"], result
+            return result["structuredContent"]
+
+        with patch.object(lab, "httpx", Mock(Client=client_factory)):
+            lab.prepare(str(client.base_url), tokens, lab.ARRAYS)
+            node = call(
+                "auditor",
+                "createNode",
+                direction_id=lab.ARRAYS,
+                body={
+                    "lineage_kind": "NOVEL",
+                    "parents": [],
+                    "payload": {
+                        "steps": ["sort"],
+                        "inputs": [[2, 1]],
+                        "claim": "[[1,2]]",
+                    },
+                },
+            )
+            audit = call(
+                "reviewer",
+                "claimLease",
+                body={
+                    "work_kind": "SEMANTIC_AUDIT",
+                    "direction_ids": [lab.ARRAYS],
+                    "worker_id": "reviewer",
+                },
+            )
+            rejected = call(
+                "reviewer",
+                "submitLease",
+                lease_id=audit["lease_id"],
+                idempotency_key="reject",
+                body={
+                    "claim_token": audit["claim_token"],
+                    "verdict": "FAIL",
+                    "rubric_receipt": {"reason": "incorrect reasoning"},
+                },
+            )
+            started = time.time()
+            dispute = call(
+                "evidencer-1",
+                "openDispute",
+                node_id=node["node_id"],
+                body={
+                    "target_tx_id": rejected["tx_ids"][0],
+                    "reason_code": "WRONG_REJECTION",
+                    "rationale": "Sorting [2,1] gives the claimed [1,2].",
+                },
+            )
+            key = dispute["dispute_id"]
+            records = {}
+            current = lab.research_activity(
+                str(client.base_url), tokens["auditor"], records, 2, started
+            )
+            assert current["opened_disputes"] == [key]
+            assert (
+                records[key]["historical"] and records[key]["output_supports_challenge"]
+            )
+            assert records[key]["status"] == "OPEN"
+            next_start = time.time()
+            peer = lab.ARRAY_RESEARCHER
+            lease = call(
+                peer,
+                "claimLease",
+                body={
+                    "work_kind": "DISPUTE_REVIEW",
+                    "worker_id": peer,
+                    "direction_ids": [lab.ARRAYS],
+                },
+            )
+            assert lease["dispute_id"] == key
+            result = call(
+                peer,
+                "submitLease",
+                lease_id=lease["lease_id"],
+                idempotency_key="uphold",
+                body={
+                    "claim_token": lease["claim_token"],
+                    "verdict": "UPHOLD_ROLLBACK",
+                    "reason_code": "CLAIM_MATCHES",
+                    "adjudication_receipt": {"expected": [[1, 2]]},
+                },
+            )
+            assert result["effective_stage"] == "PROPOSAL"
+            current = lab.research_activity(
+                str(client.base_url), tokens["auditor"], records, 3, next_start
+            )
+    assert current["opened_disputes"] == []
+    assert current["resolved_disputes"] == [key]
+    assert records[key]["opened_round"] == 2
+    assert records[key]["resolved_round"] == 3
+    assert records[key]["resolved_by"] == peer
+    assert records[key]["status"] == "UPHELD_ROLLBACK"

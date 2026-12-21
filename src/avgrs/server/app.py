@@ -96,11 +96,14 @@ class ServerConfig:
     conformance_tokens: bool = False
     cors_origins: tuple[str, ...] = ()
     sse_keepalive_sec: float = 15.0
+    worker_dispute_review: bool = False
 
 
-def _tokens(conformance: bool) -> dict[str, Actor]:
+def _tokens(conformance: bool, worker_dispute_review: bool = False) -> dict[str, Actor]:
     """Load explicit bearer tokens. Known fixture credentials are opt-in."""
-    workers = {ActorRole.AUDITOR, ActorRole.EVIDENCER, ActorRole.REVIEWER}
+    workers: set[str] = {ActorRole.AUDITOR, ActorRole.EVIDENCER, ActorRole.REVIEWER}
+    if worker_dispute_review:
+        workers.add("DISPUTE_ARBITER")
     tokens = {}
     for name, actor_id, roles in (
         ("ADMIN", "admin", {ActorRole.SYSTEM_ADMIN}),
@@ -141,7 +144,7 @@ def _service(
         state_store=store,
         blob_store=LocalFsBlobStore(cfg.blob_root, clock=clock),
         auth_policy=BearerTokenAuthPolicy(
-            tokens=_tokens(cfg.conformance_tokens),
+            tokens=_tokens(cfg.conformance_tokens, cfg.worker_dispute_review),
             rate_limiter=InMemoryRateLimiter(),
             allow_open_dev=cfg.allow_unauthenticated_dev,
         ),
