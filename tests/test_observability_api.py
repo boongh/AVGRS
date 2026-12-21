@@ -285,7 +285,8 @@ def test_me_and_read_observability_auth(tmp_path: Path) -> None:
         )
         assert bad.status_code == 401
 
-        # Create a direction with proposer in metadata.admin_actor_ids
+        # Untrusted metadata.admin_actor_ids MUST NOT grant admin ownership in /me
+        # (keeps GET /api/v1/me strictly aligned with AuthPolicy.authorize).
         _create_approved_direction(
             client,
             "dir-proposer",
@@ -310,7 +311,7 @@ def test_me_and_read_observability_auth(tmp_path: Path) -> None:
         _validate_schema("MeResponse", prop_data)
         assert prop_data["actor_id"] == "proposer"
         assert "SYSTEM_ADMIN" not in prop_data["roles"]
-        assert prop_data["admin_direction_ids"] == ["dir-proposer"]
+        assert prop_data["admin_direction_ids"] == []
 
         # Unprivileged non-admin authenticated user gets 200 across all observability
         # endpoints (AuthAction.READ_OBSERVABILITY requires login, NOT admin role)
