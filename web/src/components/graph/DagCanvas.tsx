@@ -518,7 +518,12 @@ export function DagCanvas({
                     }`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleSelection();
+                      if (e.detail <= 1) toggleSelection();
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      onSelectNode(node.node_id);
+                      onInspectNode(node.node_id);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
