@@ -59,6 +59,7 @@ export function GraphFrontierView() {
 
   // Selected node for NodeInspectorDrawer (synced with external focusedNodeId)
   const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(focusedNodeId);
+  const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
 
   // Time-scrubber replay state
   const [nodeEventsById, setNodeEventsById] = useState<Map<string, NodeEvent[]>>(
@@ -118,6 +119,7 @@ export function GraphFrontierView() {
 
   // Reset replay mode when switching directions
   useEffect(() => {
+    setSelectedGraphNodeId(null);
     setIsReplaying(false);
     setReplayIndex(0);
     setNodeEventsById(new Map());
@@ -458,11 +460,12 @@ export function GraphFrontierView() {
         {displayedGraph ? (
           <DagCanvas
             graph={displayedGraph}
-            selectedNodeId={inspectedNodeId}
+            selectedNodeId={inspectedNodeId ?? selectedGraphNodeId}
             primaryMetricName={sortBy ?? metricKeys[0] ?? null}
             defaultMaxLeases={direction.max_concurrent_leases}
             replayMode={isReplaying}
-            onSelectNode={(id) => setInspectedNodeId(id)}
+            onSelectNode={setSelectedGraphNodeId}
+            onInspectNode={setInspectedNodeId}
           />
         ) : (
           <div className="empty-state" style={{ minHeight: 340, justifyContent: 'center' }}>

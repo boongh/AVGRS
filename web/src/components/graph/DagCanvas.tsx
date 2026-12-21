@@ -18,6 +18,7 @@ import {
   computeTaintedSubtreeIds,
   NODE_HEIGHT,
   NODE_WIDTH,
+  routeInformationalEdge,
 } from './dagLayout';
 import { formatMetricValue, shortId } from './formatters';
 
@@ -27,7 +28,8 @@ export interface DagCanvasProps {
   primaryMetricName: string | null;
   defaultMaxLeases: number;
   replayMode?: boolean;
-  onSelectNode: (nodeId: string) => void;
+  onSelectNode: (nodeId: string | null) => void;
+  onInspectNode: (nodeId: string) => void;
 }
 
 const STAGE_STYLE: Record<
@@ -89,6 +91,7 @@ export function DagCanvas({
   defaultMaxLeases,
   replayMode = false,
   onSelectNode,
+  onInspectNode,
 }: DagCanvasProps) {
   const [showInfoEdges, setShowInfoEdges] = useState(true);
   const [highlightTainted, setHighlightTainted] = useState(false);
@@ -225,6 +228,11 @@ export function DagCanvas({
   };
 
   const highlightActive = highlightTainted || highlightContested;
+  const activeSelectionId =
+    selectedNodeId !== null && layout.nodeMap.has(selectedNodeId) ? selectedNodeId : null;
+  const isIncidentEdge = (sourceId: string, targetId: string): boolean =>
+    activeSelectionId === sourceId || activeSelectionId === targetId;
+
   const isNodeHighlighted = (nodeId: string): boolean => {
     if (!highlightActive) return true;
     if (highlightTainted && taintedSubtreeIds.has(nodeId)) return true;
@@ -271,12 +279,24 @@ export function DagCanvas({
           </button>
         </div>
 
-        <div className="toolbar-group text-muted mono" style={{ fontSize: 12 }}>
-          <span>{graph.nodes.length} nodes</span>
-          <span>{graph.structural_edges.length} structural</span>
-          {replayMode ? (
-            <span className="badge badge-tainted">Replay snapshot</span>
-          ) : null}
+        <div className="toolbar-group">
+          <div className="toolbar-group text-muted mono" style={{ fontSize: 12 }}>
+            <span>{graph.nodes.length} nodes</span>
+            <span>{graph.structural_edges.length} structural</span>
+            {replayMode ? (
+              <span className="badge badge-tainted">Replay snapshot</span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={activeSelectionId === null}
+            onClick={() => {
+              if (activeSelectionId !== null) onInspectNode(activeSelectionId);
+            }}
+          >
+            Inspect selected node
+          </button>
         </div>
       </div>
 
@@ -303,7 +323,7 @@ export function DagCanvas({
         >
           <svg
             className="dag-svg"
-            role="img"
+            role="group"
             aria-label={`Research graph for ${graph.direction_id}`}
           >
             <defs>
@@ -412,25 +432,26 @@ export function DagCanvas({
                 const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
                 const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 
-                const highlighted =
-                  !highlightActive ||
-                  (isNodeHighlighted(edge.parent_node_id) &&
+                const incident = isIncidentEdge(edge.parent_node_id, edge.child_node_id);
+                const dimmed =
+                  activeSelectionId !== null ||
+                  !(isNodeHighlighted(edge.parent_node_id) &&
                     isNodeHighlighted(edge.child_node_id));
+                const stroke = edge.pin_valid ? 'var(--edge-structural)' : 'var(--taint-stroke)';
+                const strokeWidth = edge.pin_valid ? 1.75 : 2;
 
                 return (
                   <path
                     key={`struct-${edge.parent_node_id}-${edge.child_node_id}-${idx}`}
                     d={d}
                     fill="none"
-                    stroke={
-                      edge.pin_valid ? 'var(--edge-structural)' : 'var(--taint-stroke)'
-                    }
-                    strokeWidth={edge.pin_valid ? 1.75 : 2}
+                    stroke={stroke}
+                    strokeWidth={incident ? 3 : strokeWidth}
                     strokeDasharray={edge.pin_valid ? undefined : '5 3'}
                     markerEnd={
                       edge.pin_valid ? 'url(#arrow-structural)' : 'url(#arrow-broken)'
                     }
-                    opacity={highlighted ? 0.92 : 0.2}
+                    opacity={incident ? 1 : dimmed ? 0.2 : 0.92}
                   />
                 );
               })}
@@ -442,15 +463,7 @@ export function DagCanvas({
                     const tgt = layout.nodeMap.get(edge.target_node_id);
                     if (!src || !tgt) return null;
 
-                    const x1 = src.x + NODE_WIDTH / 2;
-                    const y1 = src.y;
-                    const x2 = tgt.x + NODE_WIDTH / 2;
-                    const y2 = tgt.y;
-                    const arch = Math.min(72, 26 + Math.abs(x2 - x1) * 0.14);
-                    const cy = Math.min(y1, y2) - arch;
-                    const d = `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${cy}, ${x2} ${y2}`;
-                    const midX = (x1 + x2) / 2;
-                    const midY = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+                    const { path, labelX, labelY, labelAngle } = routeInformationalEdge(src, tgt);
 
                     const color = edge.active
                       ? INFO_EDGE_COLOR[edge.relation]
@@ -466,29 +479,33 @@ export function DagCanvas({
                       : 'url(#arrow-info-inactive)';
 
                     const baseOpacity = edge.active ? 0.85 : 0.35;
+                    const incident = isIncidentEdge(edge.source_node_id, edge.target_node_id);
                     const dimmed =
-                      highlightActive &&
-                      (!isNodeHighlighted(edge.source_node_id) ||
-                        !isNodeHighlighted(edge.target_node_id));
+                      activeSelectionId !== null ||
+                      !isNodeHighlighted(edge.source_node_id) ||
+                      !isNodeHighlighted(edge.target_node_id);
                     const isHovered = hoveredInfoEdgeIdx === idx;
+                    const showLabel =
+                      isHovered ||
+                      (graph.informational_edges.length <= 6 && (activeSelectionId === null || incident));
 
                     return (
                       <g
                         key={`info-${edge.edge_id ?? idx}`}
-                        opacity={dimmed ? 0.14 : baseOpacity}
+                        opacity={incident ? 1 : dimmed ? 0.14 : baseOpacity}
                         onMouseEnter={() => setHoveredInfoEdgeIdx(idx)}
                         onMouseLeave={() => setHoveredInfoEdgeIdx(null)}
                       >
                         <path
-                          d={d}
+                          d={path}
                           fill="none"
                           stroke={color}
-                          strokeWidth={isHovered ? 2.2 : 1.4}
+                          strokeWidth={incident ? 2.8 : isHovered ? 2.2 : 1.4}
                           strokeDasharray="6 4"
                           markerEnd={marker}
                         />
-                        {isHovered || graph.informational_edges.length <= 6 ? (
-                          <g transform={`translate(${midX}, ${midY})`}>
+                        {showLabel ? (
+                          <g transform={`translate(${labelX}, ${labelY}) rotate(${labelAngle})`}>
                             <rect
                               x={-44}
                               y={-9}
@@ -519,8 +536,9 @@ export function DagCanvas({
               {/* DAG Nodes */}
               {layout.nodes.map(({ node, x, y }) => {
                 const st = STAGE_STYLE[node.effective_stage];
-                const isSelected = selectedNodeId === node.node_id;
-                const highlighted = isNodeHighlighted(node.node_id);
+                const isSelected = activeSelectionId === node.node_id;
+                const toggleSelection = () => onSelectNode(isSelected ? null : node.node_id);
+                const highlighted = isSelected || isNodeHighlighted(node.node_id);
                 const maxLeases = node.max_concurrent_leases ?? defaultMaxLeases;
                 const activeLeases = node.active_lease_count ?? 0;
                 const firstMetricKey = Object.keys(node.metrics)[0];
@@ -540,17 +558,18 @@ export function DagCanvas({
                     opacity={highlighted ? 1 : 0.25}
                     tabIndex={0}
                     role="button"
-                    aria-label={`Inspect node ${node.node_id}, stage ${st.label}${
+                    aria-pressed={isSelected}
+                    aria-label={`Select node ${node.node_id}, stage ${st.label}${
                       node.tainted ? ', tainted' : ''
                     }`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onSelectNode(node.node_id);
+                      toggleSelection();
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        onSelectNode(node.node_id);
+                        toggleSelection();
                       }
                     }}
                   >

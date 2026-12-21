@@ -33,6 +33,41 @@ export interface DagLayoutResult {
   maxRank: number;
 }
 
+export function routeInformationalEdge(source: LayoutNode, target: LayoutNode) {
+  if (source.rank === target.rank) {
+    // Keep links between stacked cards in the gutter so the full path stays visible.
+    const direction = Math.sign(target.y - source.y);
+    const x = direction > 0 ? source.x + source.width : source.x;
+    const y1 = source.y + source.height / 2;
+    const y2 = target.y + target.height / 2;
+    const gutterX = x + direction * 32;
+    const bend = direction * 8;
+    const turnX = gutterX - bend;
+    const path = [
+      `M ${x} ${y1} H ${turnX}`,
+      `Q ${gutterX} ${y1}, ${gutterX} ${y1 + bend}`,
+      `V ${y2 - bend}`,
+      `Q ${gutterX} ${y2}, ${turnX} ${y2}`,
+      `H ${x}`,
+    ].join(' ');
+    return { path, labelX: gutterX, labelY: (y1 + y2) / 2, labelAngle: -90 };
+  }
+
+  const x1 = source.x + source.width / 2;
+  const x2 = target.x + target.width / 2;
+  const y1 = source.y;
+  const y2 = target.y;
+  const arch = Math.min(72, 26 + Math.abs(x2 - x1) * 0.14);
+  const controlY = Math.min(y1, y2) - arch;
+  const labelX = (x1 + x2) / 2;
+  return {
+    path: `M ${x1} ${y1} Q ${labelX} ${controlY}, ${x2} ${y2}`,
+    labelX,
+    labelY: (y1 + 2 * controlY + y2) / 4,
+    labelAngle: 0,
+  };
+}
+
 /**
  * Computes structural depth (longest path from a root node) for every node.
  */
