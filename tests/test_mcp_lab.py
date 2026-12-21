@@ -258,7 +258,11 @@ def test_research_resumes_array_history_and_scores_agent_choices(
     assert lab.research_score(case, child, {}) == "invalid"
     history = {"r1-auditor": parent, case["id"]: child}
     with (
-        patch.object(lab, "snapshot", side_effect=[{}, history]),
+        patch.object(
+            lab,
+            "snapshot",
+            side_effect=[{"pending": {"effective_stage": "EVIDENCED"}}, history],
+        ),
         patch.object(lab, "self_validation", return_value=None),
         patch.object(lab, "launch", return_value={}) as launch,
     ):
@@ -275,3 +279,39 @@ def test_research_resumes_array_history_and_scores_agent_choices(
         for task in tasks.values()
     )
     assert "deliberately submit an incorrect output" in tasks["evidencer-2"]
+
+
+def test_empty_backlog_reserves_rotating_structural_proposals() -> None:
+    actors = list(lab.ACTORS.values())
+    nodes = {
+        name: {
+            "node_id": name,
+            "head_tx_id": f"tx-{name}",
+            "effective_stage": "ACCEPTED",
+            "payload": {"steps": [name]},
+        }
+        for name in ("sort", "negate")
+    }
+    slots = lab.research_slots(actors, 1, nodes)
+    assert slots["auditor"]["kind"] == "EXPLOIT"
+    assert slots["evidencer-1"]["kind"] == "COMBINED"
+    example = slots["evidencer-1"]["examples"][0]
+    assert example["steps"] == ("sort", "negate")
+    assert example["parents"] == [
+        {"parent_node_id": name, "parent_tx_id": f"tx-{name}"}
+        for name in ("sort", "negate")
+    ]
+    assert set(lab.research_slots(actors, 2, nodes)) == {"evidencer-1", "reviewer"}
+    case = lab.research_case(42, 1, "auditor", "")
+    case["proposal_slot"] = slots["auditor"]
+    assert lab.research_score(case, None, {}) == "missing"
+    task = lab.research_assignment(case)
+    assert "Submit one proposal before claiming validation work" in task
+    prompt = lab.prompt(0, "auditor", assignment=task, direction=lab.ARRAYS)
+    assert "Researcher 1" in prompt and "Limit yourself to 20 tool calls" in prompt
+    assert "using the inputs stored on that node" in prompt
+    assert all(
+        slot["kind"] == "NOVEL" for slot in lab.research_slots(actors, 1, {}).values()
+    )
+    nodes["sort"]["effective_stage"] = "EVIDENCED"
+    assert lab.research_slots(actors, 1, nodes) == {}
