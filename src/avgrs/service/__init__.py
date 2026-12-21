@@ -57,6 +57,7 @@ from .adapters import (
     SystemClock,
     TestClock,
     WorkKind,
+    lease_actor_eligibility_error,
 )
 from .auth import (
     Actor,
@@ -186,4 +187,5 @@ __all__ = [
     "TestClockStatus",
     "WorkKind",
     "aggregate_indexed_metrics",
+    "lease_actor_eligibility_error",
 ]

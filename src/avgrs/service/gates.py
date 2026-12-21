@@ -56,6 +56,8 @@ from avgrs.service.adapters import (
     DirectionRecord,
     DisputeRecord,
     StageAttestation,
+    WorkKind,
+    lease_actor_eligibility_error,
 )
 
 
@@ -444,8 +446,16 @@ class QuorumEvidenceGate:
             and a.pinned_tx_id == s.pinned_tx_id
             and a.gate == self.gate_type
         )
-        actors = {a.actor_id for a in prior}
-        if s.actor_id in actors or len(actors) != len(prior):
+        if err := lease_actor_eligibility_error(
+            work_kind=WorkKind.EVIDENCE_RUN,
+            actor_id=s.actor_id,
+            direction=g.direction,
+            prior_attestations=prior,
+            attempt_epoch=g.attempt_epoch,
+            pinned_tx_id=s.pinned_tx_id,
+        ):
+            return _deny(err[1], err[0])
+        if len({a.actor_id for a in prior}) != len(prior):
             return _deny(
                 "Duplicate evidence contributor",
                 ApiErrorCode.SELF_ATTESTATION_FORBIDDEN,
@@ -489,13 +499,13 @@ class ReviewerLeaseAcceptanceGate:
         contributors = [
             a for a in g.prior_stage_attestations if a.gate == GateType.EVIDENCE
         ]
-        if not g.direction.config.allow_self_attestation and any(
-            a.actor_id == g.incoming_submission.actor_id for a in contributors
+        if err := lease_actor_eligibility_error(
+            work_kind=WorkKind.ACCEPTANCE_REVIEW,
+            actor_id=g.incoming_submission.actor_id,
+            direction=g.direction,
+            prior_attestations=contributors,
         ):
-            return _deny(
-                "Evidence contributors cannot review their own evidence",
-                ApiErrorCode.SELF_ATTESTATION_FORBIDDEN,
-            )
+            return _deny(err[1], err[0])
         decision = _review(g, self.gate_type, "review_receipt", NodeStage.ACCEPTED)
         if decision.events and isinstance(decision.events[0], StageAdvancedEvent):
             return replace(decision, extracted_metrics=_metrics(g, contributors))

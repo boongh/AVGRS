@@ -84,6 +84,49 @@ STAGE_ADVANCING_WORK_KINDS: frozenset[WorkKind] = frozenset(
     }
 )
 
+
+def lease_actor_eligibility_error(
+    *,
+    work_kind: WorkKind,
+    actor_id: str,
+    direction: DirectionRecord,
+    prior_attestations: Sequence[StageAttestation],
+    attempt_epoch: int | None = None,
+    pinned_tx_id: str | None = None,
+) -> tuple[Code, str] | None:
+    """Single pure actor-eligibility predicate shared by claim, Gates, and `_attest`.
+
+    Invariant 6 (Claim/Submit Actor Eligibility Parity):
+    - `EVIDENCE_RUN`: excludes actors who already submitted an `EVIDENCE` attestation
+      for the active `(attempt_epoch, pinned_tx_id)`.
+    - `ACCEPTANCE_REVIEW`: when `allow_self_attestation` is `False`, excludes actors
+      who contributed any `EVIDENCE` attestation on the current `EVIDENCED` transition.
+    - Future stage role-separation policies (`created_by`, `opened_by`) plug in here.
+    """
+    if work_kind is WorkKind.EVIDENCE_RUN:
+        for att in prior_attestations:
+            if (
+                att.gate == GateType.EVIDENCE
+                and (attempt_epoch is None or att.attempt_epoch == attempt_epoch)
+                and (pinned_tx_id is None or att.pinned_tx_id == pinned_tx_id)
+                and att.actor_id == actor_id
+            ):
+                return (
+                    Code.SELF_ATTESTATION_FORBIDDEN,
+                    "Duplicate evidence contributor",
+                )
+    elif work_kind is WorkKind.ACCEPTANCE_REVIEW:
+        if not direction.config.allow_self_attestation and any(
+            att.gate == GateType.EVIDENCE and att.actor_id == actor_id
+            for att in prior_attestations
+        ):
+            return (
+                Code.SELF_ATTESTATION_FORBIDDEN,
+                "Evidence contributors cannot review their own evidence",
+            )
+    return None
+
+
 RECORDED_FRICTION_STATUS_CODES: frozenset[int] = frozenset({400, 403, 409, 413, 429})
 _BEARER_PATTERN = re.compile(r"(?i)\bbearer\s+\S+")
 
@@ -2039,7 +2082,9 @@ class SqliteStateStore(GraphQueries):
                 "AND tx IS NULL ORDER BY rowid",
                 (nid, epoch),
             )
-        attestations = tuple(_load(row[0]) for row in att_rows)
+        attestations = tuple(
+            att for (raw,) in att_rows if (att := _load(raw)).gate == GateType.EVIDENCE
+        )
         open_targets = []
         if node.effective_stage != NodeStage.EXPIRED:
             open_targets = [
@@ -2613,8 +2658,15 @@ class SqliteStateStore(GraphQueries):
                     or (exclude_disputed and v.disputes.open_count)
                     or p.cooldown_until is not None
                     and p.cooldown_until > now
-                    or work_kind == WorkKind.EVIDENCE_RUN
-                    and any(a.actor_id == actor_id for a in v.evidence_attestations)
+                    or lease_actor_eligibility_error(
+                        work_kind=work_kind,
+                        actor_id=actor_id,
+                        direction=d,
+                        prior_attestations=v.evidence_attestations,
+                        attempt_epoch=v.attempt_epoch,
+                        pinned_tx_id=p.head_tx_id,
+                    )
+                    is not None
                 ):
                     continue
                 item = dispute.dispute_id if dispute else p.node_id
@@ -2767,10 +2819,15 @@ class SqliteStateStore(GraphQueries):
             or attestation.attempt_epoch != ctx.attempt_epoch
         ):
             _fail(Code.STAGE_INVALIDATED, "Invalid attestation context")
-        if attestation.gate == GateType.EVIDENCE and any(
-            a.actor_id == attestation.actor_id for a in ctx.prior_stage_attestations
+        if err := lease_actor_eligibility_error(
+            work_kind=lease.work_kind,
+            actor_id=attestation.actor_id,
+            direction=ctx.direction,
+            prior_attestations=ctx.prior_stage_attestations,
+            attempt_epoch=ctx.attempt_epoch,
+            pinned_tx_id=lease.pinned_tx_id,
         ):
-            _fail(Code.SELF_ATTESTATION_FORBIDDEN, "Duplicate evidence")
+            _fail(err[0], err[1])
         self._db.execute(
             "INSERT INTO stage_attestations VALUES(?,?,?,?,?)",
             (
@@ -3598,11 +3655,10 @@ class SqliteStateStore(GraphQueries):
 
     @_read
     def list_admin_direction_ids(self, actor_id: str) -> tuple[str, ...]:
-        """Return sorted Direction IDs where `actor_id` has stored admin ownership."""
-        admin_dirs: list[str] = []
-        for (data,) in self._db.execute("SELECT data FROM directions"):
-            direction = _load(data)
-            admins = direction.config.metadata.get("admin_actor_ids")
-            if isinstance(admins, list) and actor_id in admins:
-                admin_dirs.append(direction.direction_id)
-        return tuple(sorted(admin_dirs))
+        """Return sorted Direction IDs with authoritative DB-stored admin ownership.
+
+        Untrusted `config.metadata["admin_actor_ids"]` is intentionally ignored so
+        `GET /api/v1/me` stays strictly aligned with `AuthPolicy.authorize` until a
+        privileged `direction_admins` table replaces static bearer tokens.
+        """
+        return ()

@@ -963,6 +963,67 @@ class AvgrsService:
 
     # -- Unified Pull-Based Leases (Stage 5.2) -------------------------------------
 
+    def _authorize_claim_directions(
+        self,
+        actor: Actor,
+        work_kind: WorkKind,
+        direction_ids: Sequence[str] | None,
+        now: float,
+    ) -> tuple[str, ...] | None:
+        """Authorize `CLAIM_LEASE` with concrete `DirectionRecord` context (Inv. 6)."""
+        if direction_ids and len(direction_ids) == 1:
+            did = direction_ids[0]
+            self._auth_policy.authorize(
+                actor,
+                AuthAction.CLAIM_LEASE,
+                direction=self._state_store.get_direction(did),
+                work_kind=work_kind,
+                now=now,
+            )
+            return (did,)
+        try:
+            self._auth_policy.authorize(
+                actor, AuthAction.CLAIM_LEASE, work_kind=work_kind, now=now
+            )
+        except ServiceError as exc:
+            if exc.code != ApiErrorCode.FORBIDDEN:
+                raise
+            if not direction_ids:
+                allowed_dirs: list[str] = []
+                for did in sorted(actor.admin_direction_ids):
+                    direction = self._state_store.get_direction(did)
+                    if direction is None:
+                        continue
+                    try:
+                        self._auth_policy.authorize(
+                            actor,
+                            AuthAction.CLAIM_LEASE,
+                            direction=direction,
+                            work_kind=work_kind,
+                            now=now,
+                        )
+                    except ServiceError as dir_exc:
+                        if dir_exc.code != ApiErrorCode.FORBIDDEN:
+                            raise
+                    else:
+                        allowed_dirs.append(did)
+                if not allowed_dirs:
+                    raise
+                return tuple(allowed_dirs)
+            for did in direction_ids:
+                direction = self._state_store.get_direction(did)
+                if direction is None:
+                    raise
+                self._auth_policy.authorize(
+                    actor,
+                    AuthAction.CLAIM_LEASE,
+                    direction=direction,
+                    work_kind=work_kind,
+                    now=now,
+                )
+            return tuple(direction_ids)
+        return tuple(direction_ids) if direction_ids else None
+
     @_write
     def claim_lease(
         self,
@@ -983,16 +1044,18 @@ class AvgrsService:
         with preserved `PENDING` attestations in the current `attempt_epoch` remain
         excluded from reclaiming the same attempt.
         Item 18: Actor-scoped `2xx`-only idempotency lookup precedes claim checks.
+        Invariant 6: Uses `lease_actor_eligibility_error` and concrete Direction
+        authorization so actors ineligible to submit are never granted leases.
         """
         now = self._clock.now()
-        self._auth_policy.authorize(
-            actor, AuthAction.CLAIM_LEASE, work_kind=work_kind, now=now
+        effective_direction_ids = self._authorize_claim_directions(
+            actor, work_kind, direction_ids, now
         )
         result = self._state_store.claim_lease_atomic(
             actor_id=actor.actor_id,
             worker_id=worker_id,
             work_kind=work_kind,
-            direction_ids=direction_ids,
+            direction_ids=effective_direction_ids,
             runner_types=runner_types,
             exclude_disputed=exclude_disputed,
             requested_ttl_sec=requested_ttl_sec,
@@ -1017,12 +1080,23 @@ class AvgrsService:
         local rollback, transitive ancestor rollback (for stage-advancing leases even
         after ancestor `Redo`; `DISPUTE_REVIEW` leases on descendants stay intact),
         or dispute supersession from a lowered `max_voids_per_node`.
+        Invariant 6: Re-checks `AuthPolicy.authorize` with concrete Direction context.
         """
+        now = self._clock.now()
+        summary = _required(self._state_store.get_lease_summary(lease_id, now=now))
+        direction = _required(self._state_store.get_direction(summary.direction_id))
+        self._auth_policy.authorize(
+            actor,
+            AuthAction.CLAIM_LEASE,
+            direction=direction,
+            work_kind=summary.work_kind,
+            now=now,
+        )
         return self._state_store.renew_lease_atomic(
             lease_id=lease_id,
             claim_token=claim_token,
             extend_sec=extend_sec,
-            now=self._clock.now(),
+            now=now,
         )
 
     @_write
@@ -1059,6 +1133,15 @@ class AvgrsService:
             lease_id=lease_id, claim_token=claim_token, now=now
         )
         lease = ctx.lease
+        # Invariant 6: Re-check live authz after Item 18 idempotency replay and
+        # claim_token verification so revoked roles cannot finalize held leases.
+        self._auth_policy.authorize(
+            actor,
+            AuthAction.CLAIM_LEASE,
+            direction=ctx.direction,
+            work_kind=lease.work_kind,
+            now=now,
+        )
         gate_type = {
             WorkKind.SEMANTIC_AUDIT: GateType.SEMANTIC,
             WorkKind.EVIDENCE_RUN: GateType.EVIDENCE,
@@ -1142,7 +1225,12 @@ class AvgrsService:
         retry_after_sec: float | None = None,
         idempotency_key: str | None = None,
     ) -> LeaseReleaseResult:
-        """`POST /api/v1/leases/{lease_id}/release` — Infra-error surrender."""
+        """`POST /api/v1/leases/{lease_id}/release` — Infra-error surrender.
+
+        Invariant 6: Intentionally skips `AuthPolicy.authorize` (requiring only
+        authentication, lease ownership, and `claim_token`) so revoked workers
+        can surrender held leases cleanly instead of stranding slots until expiry.
+        """
         now = self._clock.now()
         result = self._state_store.release_lease_atomic(
             lease_id=lease_id,
