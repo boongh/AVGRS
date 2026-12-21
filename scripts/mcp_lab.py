@@ -23,6 +23,7 @@ import uvicorn
 from starlette.middleware.cors import CORSMiddleware
 
 from avgrs.server import ServerConfig, create_app
+from avgrs.service import Actor, ActorRole
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests.conformance._http import make_direction_payload  # noqa: E402
@@ -31,12 +32,7 @@ LABS = Path(__file__).resolve().parents[1] / "experiments"
 SORTING = "sorting-lab"
 ARRAYS = "array-lab"
 ORIGIN = "http://127.0.0.1:5173"
-ACTORS = {
-    "AUDITOR": "auditor",
-    "EVIDENCER": "evidencer-1",
-    "REVIEWER": "reviewer",
-    "EVIDENCER2": "evidencer-2",
-}
+ACTORS = ("auditor", "evidencer-1", "reviewer", "evidencer-2")
 ARRAY_RESEARCHER = "evidencer-3"
 ADVERSARY = "evidencer-2"
 ROLES = {"AUDITOR", "CONTRIBUTOR", "EVIDENCER", "REVIEWER"}
@@ -159,7 +155,21 @@ decisions, outcomes and errors without tokens.
 Distinguish observed results from predictions."""
 
 
-def prepare(url: str, tokens: dict[str, str], direction: str = SORTING) -> None:
+def lab_actor_tokens(
+    tokens: dict[str, str], organizer: str, observer: str | None, direction: str
+) -> dict[str, Actor]:
+    roles = frozenset(ARRAY_ROLES if direction == ARRAYS else ROLES)
+    actors = {token: Actor(actor, roles) for actor, token in tokens.items()}
+    contributor = frozenset({ActorRole.CONTRIBUTOR})
+    actors[organizer] = Actor("proposer", contributor)
+    if observer is not None:
+        actors[observer] = Actor("unprivileged", contributor)
+    return actors
+
+
+def prepare(
+    url: str, tokens: dict[str, str], organizer: str, direction: str = SORTING
+) -> None:
     roles = ARRAY_ROLES if direction == ARRAYS else ROLES
     with httpx.Client(base_url=url, trust_env=False) as client:
         for actor, token in tokens.items():
@@ -191,7 +201,7 @@ def prepare(url: str, tokens: dict[str, str], direction: str = SORTING) -> None:
             print("Resuming", direction, existing.raise_for_status().json()["status"])
             return
         # Seed with a separate organizer so no researcher owns the direction.
-        client.headers["Authorization"] = "Bearer " + os.environ["AVGRS_PROPOSER_TOKEN"]
+        client.headers["Authorization"] = "Bearer " + organizer
         arrays = direction == ARRAYS
         description = (
             "Apply array transformations in the specified order. Keep duplicates "
@@ -515,7 +525,7 @@ def assignments(seed: int, number: int, history: list[dict]) -> list[dict]:
     kinds = list(WORKLOAD[(number - 1) % len(WORKLOAD)])
     rng.shuffle(kinds)
     cases = []
-    for actor, code in zip(ACTORS.values(), kinds, strict=True):
+    for actor, code in zip(ACTORS, kinds, strict=True):
         source = None
         if code == "N":
             values = [rng.randint(-20, 20) for _ in range(rng.randint(3, 9))]
@@ -676,7 +686,7 @@ def array_assignments(
     ]
     batch = []
     blocked = []
-    actors = list(ACTORS.values())[:3]
+    actors = ACTORS[:3]
     available = set(actors)
     for name, (steps, parent_names) in ARRAY_PIPELINES.items():
         if any(parent not in accepted for parent in parent_names):
@@ -1260,7 +1270,7 @@ def console(
                         url,
                         tokens
                         if action == "research"
-                        else {actor: tokens[actor] for actor in ACTORS.values()},
+                        else {actor: tokens[actor] for actor in ACTORS},
                         rounds,
                         seed,
                         direction,
@@ -1338,19 +1348,11 @@ def main() -> None:
     named = args.command == "serve"
     if not (named or args.check or args.codex_check or args.run):
         parser.error("Choose serve NAME, list, --check, --codex-check or --run")
-    for key in list(os.environ):
-        if key.startswith("AVGRS_") and key.endswith("_TOKEN"):
-            del os.environ[key]
     direction = args.direction if named else SORTING
-    actors = (
-        ACTORS if direction == SORTING else {**ACTORS, "EVIDENCER3": ARRAY_RESEARCHER}
-    )
-    tokens = {actor: secrets.token_urlsafe(32) for actor in actors.values()}
-    for role, actor in actors.items():
-        os.environ[f"AVGRS_{role}_TOKEN"] = tokens[actor]
-    os.environ["AVGRS_PROPOSER_TOKEN"] = secrets.token_urlsafe(32)
-    if named:
-        os.environ["AVGRS_UNPRIVILEGED_TOKEN"] = secrets.token_urlsafe(32)
+    actors = (*ACTORS, ARRAY_RESEARCHER) if direction == ARRAYS else ACTORS
+    tokens = {actor: secrets.token_urlsafe(32) for actor in actors}
+    organizer = secrets.token_urlsafe(32)
+    observer = secrets.token_urlsafe(32) if named else None
     with TemporaryDirectory(prefix="avgrs-lab-") as directory, socket.socket() as sock:
         root = args.name if named else Path(directory)
         try:
@@ -1367,8 +1369,8 @@ def main() -> None:
                 blob_root=str(root / "blobs"),
                 enable_mcp=True,
                 auto_approve_directions=True,
-                worker_dispute_review=direction == ARRAYS,
-            )
+            ),
+            actor_tokens=lab_actor_tokens(tokens, organizer, observer, direction),
         )
         if named:
             # The Observatory's fetch-based SSE client sends Cache-Control.
@@ -1395,11 +1397,9 @@ def main() -> None:
                 time.sleep(0.05)
             else:
                 raise RuntimeError("Lab startup failed")
-            prepare(url, tokens, direction)
-            if named:
-                console(
-                    root, url, tokens, os.environ["AVGRS_UNPRIVILEGED_TOKEN"], direction
-                )
+            prepare(url, tokens, organizer, direction)
+            if observer is not None:
+                console(root, url, tokens, observer, direction)
             elif args.codex_check:
                 preflight(url, tokens)
             else:

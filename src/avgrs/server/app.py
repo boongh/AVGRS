@@ -96,14 +96,11 @@ class ServerConfig:
     conformance_tokens: bool = False
     cors_origins: tuple[str, ...] = ()
     sse_keepalive_sec: float = 15.0
-    worker_dispute_review: bool = False
 
 
-def _tokens(conformance: bool, worker_dispute_review: bool = False) -> dict[str, Actor]:
+def _tokens(conformance: bool) -> dict[str, Actor]:
     """Load explicit bearer tokens. Known fixture credentials are opt-in."""
-    workers: set[str] = {ActorRole.AUDITOR, ActorRole.EVIDENCER, ActorRole.REVIEWER}
-    if worker_dispute_review:
-        workers.add("DISPUTE_ARBITER")
+    workers = {ActorRole.AUDITOR, ActorRole.EVIDENCER, ActorRole.REVIEWER}
     tokens = {}
     for name, actor_id, roles in (
         ("ADMIN", "admin", {ActorRole.SYSTEM_ADMIN}),
@@ -135,6 +132,7 @@ def _service(
     cfg: ServerConfig,
     test_clock: bool,
     *,
+    actor_tokens: Mapping[str, Actor],
     event_sink: EventSink | None = None,
     friction_buffer: FrictionRingBuffer | None = None,
 ) -> AvgrsService:
@@ -144,7 +142,7 @@ def _service(
         state_store=store,
         blob_store=LocalFsBlobStore(cfg.blob_root, clock=clock),
         auth_policy=BearerTokenAuthPolicy(
-            tokens=_tokens(cfg.conformance_tokens, cfg.worker_dispute_review),
+            tokens=actor_tokens,
             rate_limiter=InMemoryRateLimiter(),
             allow_open_dev=cfg.allow_unauthenticated_dev,
         ),
@@ -405,6 +403,7 @@ def create_app(
     service: AvgrsService | None = None,
     *,
     config: ServerConfig | None = None,
+    actor_tokens: Mapping[str, Actor] | None = None,
     enable_test_clock: bool = False,
     event_sink: EventSink | None = None,
     friction_buffer: FrictionRingBuffer | None = None,
@@ -419,7 +418,8 @@ def create_app(
        alongside `config.db_path` if `enable_test_clock` else `SystemClock`,
        and the 4 v0.1 Gates including `REVIEWER_LEASE`-only
        `ReviewerLeaseAcceptanceGate`). Callers/tests may override `event_sink`
-       or `friction_buffer`.
+       or `friction_buffer`. An explicit `actor_tokens` map replaces all
+       environment and conformance credentials for the default service.
     2. Mount every Stage 5.2 + v0.1.1 observability route under `/api/v1/...`
        matching `src/avgrs/protocol/openapi.json` and `schemas.py`, including
        authenticated `GET /api/v1/events/stream` SSE over `BroadcasterEventSink`.
@@ -454,6 +454,9 @@ def create_app(
         service = _service(
             cfg,
             test_clock,
+            actor_tokens=_tokens(cfg.conformance_tokens)
+            if actor_tokens is None
+            else actor_tokens,
             event_sink=event_sink,
             friction_buffer=friction_buffer,
         )

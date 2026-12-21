@@ -54,6 +54,7 @@ def test_mcp_and_rest_share_service_and_idempotency(tmp_path):
 
 def test_mcp_and_rest_share_actor_and_error_handling(tmp_path, monkeypatch):
     monkeypatch.setenv("AVGRS_PROPOSER_TOKEN", "sample-proposer")
+    monkeypatch.setenv("AVGRS_AUDITOR_TOKEN", "sample-worker")
     config = server.ServerConfig(
         db_path=str(tmp_path / "db"),
         blob_root=str(tmp_path / "blobs"),
@@ -63,7 +64,11 @@ def test_mcp_and_rest_share_actor_and_error_handling(tmp_path, monkeypatch):
         server.create_app(config=config), base_url="http://localhost:8000"
     ) as client:
         body = {"worker_id": "worker", "work_kind": "DISPUTE_REVIEW"}
-        for token, status in ((None, 401), ("sample-proposer", 403)):
+        for token, status in (
+            (None, 401),
+            ("sample-proposer", 403),
+            ("sample-worker", 403),
+        ):
             if token:
                 client.headers["Authorization"] = f"Bearer {token}"
             http = client.post("/api/v1/leases/claim", json=body)
@@ -71,6 +76,12 @@ def test_mcp_and_rest_share_actor_and_error_handling(tmp_path, monkeypatch):
             assert http.status_code == status
             assert result["isError"]
             assert result["structuredContent"] == http.json()
+        assert set(_call(client, "getMe")["structuredContent"]["roles"]) == {
+            "CONTRIBUTOR",
+            "AUDITOR",
+            "EVIDENCER",
+            "REVIEWER",
+        }
         response = client.post(
             "/mcp",
             headers={"Accept": "application/json, text/event-stream"},

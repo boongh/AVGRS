@@ -16,7 +16,7 @@ def test_seeded_workload() -> None:
     for number in range(1, 6):
         batch = lab.assignments(17, number, cases)
         assert batch == lab.assignments(17, number, cases)
-        assert {c["actor"] for c in batch} == set(lab.ACTORS.values())
+        assert {c["actor"] for c in batch} == set(lab.ACTORS)
         for case in batch:
             assert len(set(case["input"])) < len(case["input"])
             if case["source"]:
@@ -69,7 +69,7 @@ def test_scoring(stage: str, answer: str, expected: str) -> None:
 
 
 def test_partial_failure_and_retry(tmp_path: Path) -> None:
-    tokens = dict.fromkeys(lab.ACTORS.values(), "secret")
+    tokens = dict.fromkeys(lab.ACTORS, "secret")
     all_failed = dict.fromkeys(tokens, "identity")
     results = [
         {"reviewer": "identity", "auditor": "timeout"},
@@ -106,7 +106,7 @@ def test_partial_failure_and_retry(tmp_path: Path) -> None:
 
 
 def test_diagnostic_and_timeout(tmp_path: Path) -> None:
-    tokens = dict.fromkeys(lab.ACTORS.values(), "secret")
+    tokens = dict.fromkeys(lab.ACTORS, "secret")
     proc = Mock(returncode=0)
     proc.wait.side_effect = [subprocess.TimeoutExpired("codex", 900), 0, 0]
 
@@ -237,7 +237,7 @@ def test_array_retry_rotates_after_rejection_and_missing_proposal() -> None:
 def test_research_resumes_array_history_and_scores_agent_choices(
     tmp_path: Path,
 ) -> None:
-    tokens = dict.fromkeys([*lab.ACTORS.values(), lab.ARRAY_RESEARCHER], "secret")
+    tokens = dict.fromkeys([*lab.ACTORS, lab.ARRAY_RESEARCHER], "secret")
     path = tmp_path / "array-auto.json"
     path.write_text(json.dumps({"seed": 42, "round": 3, "cases": [], "rounds": []}))
     case = lab.research_case(42, 4, "auditor")
@@ -319,21 +319,28 @@ def test_researcher_can_open_and_peer_can_resolve_historical_dispute(
     tmp_path: Path, monkeypatch
 ) -> None:
     TestClient = pytest.importorskip("fastapi.testclient").TestClient
-    actors = {**lab.ACTORS, "EVIDENCER3": lab.ARRAY_RESEARCHER}
-    tokens = {actor: f"token-{actor}" for actor in actors.values()}
-    for name, actor in actors.items():
-        monkeypatch.setenv(f"AVGRS_{name}_TOKEN", tokens[actor])
-    monkeypatch.setenv("AVGRS_PROPOSER_TOKEN", "organizer")
+    tokens = {actor: f"token-{actor}" for actor in (*lab.ACTORS, lab.ARRAY_RESEARCHER)}
+    organizer, observer = "organizer", "observer"
+    monkeypatch.setenv("AVGRS_ADMIN_TOKEN", "ambient-admin")
     app = lab.create_app(
         config=lab.ServerConfig(
             db_path=":memory:",
             blob_root=str(tmp_path),
             enable_mcp=True,
             auto_approve_directions=True,
-            worker_dispute_review=True,
-        )
+        ),
+        actor_tokens=lab.lab_actor_tokens(tokens, organizer, observer, lab.ARRAYS),
     )
     with TestClient(app, base_url="http://localhost:8000") as client:
+        assert (
+            client.get(
+                "/api/v1/me", headers={"Authorization": "Bearer ambient-admin"}
+            ).status_code
+            == 401
+        )
+        for token in (organizer, observer):
+            me = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+            assert me.raise_for_status().json()["roles"] == ["CONTRIBUTOR"]
 
         def client_factory(**options):
             client.headers.update(options.get("headers", {}))
@@ -361,7 +368,7 @@ def test_researcher_can_open_and_peer_can_resolve_historical_dispute(
             return result["structuredContent"]
 
         with patch.object(lab, "httpx", Mock(Client=client_factory)):
-            lab.prepare(str(client.base_url), tokens, lab.ARRAYS)
+            lab.prepare(str(client.base_url), tokens, organizer, lab.ARRAYS)
             node = call(
                 "auditor",
                 "createNode",
