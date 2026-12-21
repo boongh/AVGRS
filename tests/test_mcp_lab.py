@@ -206,3 +206,27 @@ def test_array_workload_builds_from_accepted_parents() -> None:
             assert "sort-positives" in blocked
             root["effective_stage"] = "ACCEPTED"
     assert lab.array_assignments(42, 5, history, nodes) == ([], [])
+
+
+def test_array_retry_rotates_after_rejection_and_missing_proposal() -> None:
+    history, _ = lab.array_assignments(42, 1, [], {})
+    nodes = {
+        case["id"]: {
+            "effective_stage": "REJECTED"
+            if case["pipeline"] == "keep-positive"
+            else "PROPOSAL"
+        }
+        for case in history
+    }
+    retry, _ = lab.array_assignments(42, 2, history, nodes)
+    assert [(case["pipeline"], case["actor"]) for case in retry] == [
+        ("keep-positive", "evidencer-1")
+    ]
+    history.extend(retry)
+    retry, _ = lab.array_assignments(42, 3, history, nodes)
+    assert [(case["pipeline"], case["actor"]) for case in retry] == [
+        ("keep-positive", "reviewer")
+    ]
+    history.extend(retry)
+    retry, _ = lab.array_assignments(42, 4, history, nodes)
+    assert [case["actor"] for case in retry] == ["auditor"]
