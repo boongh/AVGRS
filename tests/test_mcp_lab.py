@@ -230,3 +230,48 @@ def test_array_retry_rotates_after_rejection_and_missing_proposal() -> None:
     history.extend(retry)
     retry, _ = lab.array_assignments(42, 4, history, nodes)
     assert [case["actor"] for case in retry] == ["auditor"]
+
+
+def test_research_resumes_array_history_and_scores_agent_choices(
+    tmp_path: Path,
+) -> None:
+    tokens = dict.fromkeys(lab.ACTORS.values(), "secret")
+    path = tmp_path / "array-auto.json"
+    path.write_text(json.dumps({"seed": 42, "round": 3, "cases": [], "rounds": []}))
+    case = lab.research_case(42, 4, "auditor", "")
+    steps = ["keep-positive", "reverse"]
+    parent = {"node_id": "parent", "payload": {"steps": steps[:1]}}
+    child = {
+        "node_id": "child",
+        "effective_stage": "ACCEPTED",
+        "lineage_kind": "EXPLOIT",
+        "parents": [{"parent_node_id": "parent", "parent_tx_id": "accepted"}],
+        "payload": {
+            "steps": steps,
+            "inputs": case["inputs"],
+            "claim": json.dumps(
+                [lab.apply_array_steps(a, steps) for a in case["inputs"]]
+            ),
+        },
+    }
+    assert lab.research_score(case, child, {"parent": parent}) == "true_accept"
+    assert lab.research_score(case, child, {}) == "invalid"
+    history = {"r1-auditor": parent, case["id"]: child}
+    with (
+        patch.object(lab, "snapshot", side_effect=[{}, history]),
+        patch.object(lab, "self_validation", return_value=None),
+        patch.object(lab, "launch", return_value={}) as launch,
+    ):
+        lab.autonomous(
+            tmp_path, "http://localhost", tokens, 1, None, lab.ARRAYS, research=True
+        )
+    state = json.loads(path.read_text())
+    assert state["round"] == 4
+    assert state["rounds"][0]["mode"] == "research"
+    assert state["totals"] == {"true_accept": 1, "no_proposal": 3}
+    tasks = launch.call_args.kwargs["assignments_by_actor"]
+    assert all(
+        "NOVEL" in task and "EXPLOIT" in task and "COMBINED" in task
+        for task in tasks.values()
+    )
+    assert "deliberately submit an incorrect output" in tasks["evidencer-2"]
