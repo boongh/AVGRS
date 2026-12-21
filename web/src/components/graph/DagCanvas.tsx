@@ -81,6 +81,16 @@ const INFO_EDGE_COLOR: Record<InformationalRelation, string> = {
   CONTRADICTS: 'var(--edge-contradicts)',
 };
 
+const ARROW_MARKER_PROPS = {
+  viewBox: '0 0 10 8',
+  refX: 9,
+  refY: 4,
+  markerWidth: 8,
+  markerHeight: 6,
+  markerUnits: 'userSpaceOnUse',
+  orient: 'auto',
+} as const;
+
 const MIN_SCALE = 0.3;
 const MAX_SCALE = 2.2;
 
@@ -335,81 +345,25 @@ export function DagCanvas({
               >
                 <circle cx="1.5" cy="1.5" r="0.9" fill="var(--dot-grid)" />
               </pattern>
-              <marker
-                id="arrow-structural"
-                viewBox="0 0 10 8"
-                refX="9"
-                refY="4"
-                markerWidth="7"
-                markerHeight="6"
-                orient="auto"
-              >
+              <marker id="arrow-structural" {...ARROW_MARKER_PROPS}>
                 <path d="M 0 1 L 9 4 L 0 7 z" fill="var(--edge-structural)" />
               </marker>
-              <marker
-                id="arrow-broken"
-                viewBox="0 0 10 8"
-                refX="9"
-                refY="4"
-                markerWidth="7"
-                markerHeight="6"
-                orient="auto"
-              >
+              <marker id="arrow-broken" {...ARROW_MARKER_PROPS}>
                 <path d="M 0 1 L 9 4 L 0 7 z" fill="var(--taint-stroke)" />
               </marker>
-              <marker
-                id="arrow-info-revises"
-                viewBox="0 0 10 8"
-                refX="9"
-                refY="4"
-                markerWidth="6"
-                markerHeight="5"
-                orient="auto"
-              >
+              <marker id="arrow-info-revises" {...ARROW_MARKER_PROPS}>
                 <path d="M 0 1 L 9 4 L 0 7 z" fill="var(--edge-revises)" />
               </marker>
-              <marker
-                id="arrow-info-ported"
-                viewBox="0 0 10 8"
-                refX="9"
-                refY="4"
-                markerWidth="6"
-                markerHeight="5"
-                orient="auto"
-              >
+              <marker id="arrow-info-ported" {...ARROW_MARKER_PROPS}>
                 <path d="M 0 1 L 9 4 L 0 7 z" fill="var(--edge-ported)" />
               </marker>
-              <marker
-                id="arrow-info-supports"
-                viewBox="0 0 10 8"
-                refX="9"
-                refY="4"
-                markerWidth="6"
-                markerHeight="5"
-                orient="auto"
-              >
+              <marker id="arrow-info-supports" {...ARROW_MARKER_PROPS}>
                 <path d="M 0 1 L 9 4 L 0 7 z" fill="var(--edge-supports)" />
               </marker>
-              <marker
-                id="arrow-info-contradicts"
-                viewBox="0 0 10 8"
-                refX="9"
-                refY="4"
-                markerWidth="6"
-                markerHeight="5"
-                orient="auto"
-              >
+              <marker id="arrow-info-contradicts" {...ARROW_MARKER_PROPS}>
                 <path d="M 0 1 L 9 4 L 0 7 z" fill="var(--edge-contradicts)" />
               </marker>
-              <marker
-                id="arrow-info-inactive"
-                viewBox="0 0 10 8"
-                refX="9"
-                refY="4"
-                markerWidth="6"
-                markerHeight="5"
-                orient="auto"
-              >
+              <marker id="arrow-info-inactive" {...ARROW_MARKER_PROPS}>
                 <path d="M 0 1 L 9 4 L 0 7 z" fill="var(--edge-inactive)" />
               </marker>
             </defs>

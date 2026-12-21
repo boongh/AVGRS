@@ -361,7 +361,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
   gap: var(--space-5);
-  align-items: start;
 }
 
 .frontier-single {
