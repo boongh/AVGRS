@@ -552,7 +552,7 @@ export function LeasesFrictionView() {
             </div>
           ) : null}
 
-          <div className="table-wrap">
+          <div className="panel-scroll" tabIndex={0} role="region" aria-label="Worker lease rows">
             <table className="data-table">
               <thead>
                 <tr>
@@ -857,7 +857,7 @@ export function LeasesFrictionView() {
               </p>
             </div>
           ) : (
-            <div className="ops-friction-list">
+            <div className="panel-scroll" tabIndex={0} role="region" aria-label="Swarm friction events">
               {visibleFriction.map((item) => {
                 const isRelease = item.frictionKind === 'lease_released';
                 const isNotable =

@@ -274,7 +274,7 @@ export function DisputesView() {
             </div>
           ) : null}
 
-          <div className="table-wrap">
+          <div className="panel-scroll" tabIndex={0} role="region" aria-label="Dispute rows">
             <table className="data-table">
               <thead>
                 <tr>

@@ -261,7 +261,7 @@ export function MetricChart({
             </p>
           </div>
         ) : (
-          <div className="table-wrap">
+          <div className="panel-scroll" tabIndex={0} role="region" aria-label="Eligible parent frontier rows">
             <table className="data-table">
               <thead>
                 <tr>

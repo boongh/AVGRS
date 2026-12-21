@@ -670,6 +670,15 @@ a:focus-visible,
   overflow-x: auto;
 }
 
+.panel-scroll {
+  max-height: clamp(14rem, 50dvh, 32rem);
+  overflow: auto;
+}
+
+.panel-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -685,6 +694,17 @@ a:focus-visible,
   padding: 10px var(--space-4);
   border-bottom: 1px solid var(--border-default);
   white-space: nowrap;
+}
+
+.panel-scroll > .data-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.panel-scroll > .data-table > thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .data-table td {

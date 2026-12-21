@@ -314,7 +314,7 @@ export function ExternalRefsView() {
           </div>
         ) : null}
 
-        <div className="table-wrap">
+        <div className="panel-scroll" tabIndex={0} role="region" aria-label="Canonical external reference rows">
           <table className="data-table">
             <thead>
               <tr>

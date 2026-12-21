@@ -602,7 +602,7 @@ export function ActivityAuditView() {
           </div>
         ) : null}
 
-        <div className="table-wrap">
+        <div className="panel-scroll" tabIndex={0} role="region" aria-label="Audit stream rows">
           <table className="data-table">
             <thead>
               <tr>
