@@ -103,14 +103,17 @@ Call getMe first and stop if actor_id is not {actor}. {behavior}
 Inspect direction {direction} and its current nodes and leases. {assignment}
 Then inspect the shared nodes and try SEMANTIC_AUDIT, EVIDENCE_RUN and
 ACCEPTANCE_REVIEW in order on eligible peers' work. Use worker_id {actor}.
+If a claim returns null, immediately try the next work kind. Attempt
+EVIDENCE_RUN even when no audit was available, and attempt ACCEPTANCE_REVIEW
+even when neither audit nor evidence work was available.
 Submit or release each lease before claiming another. Use distinct idempotency
 keys per action prefixed with {secrets.token_hex(8)}. Reuse a key only on retry.
 For audits use verdict PASS or FAIL and rubric_receipt. Evidence needs status
 and metrics.primary_score (1 correct or 0 incorrect). Reviews use verdict and
 review_receipt. Include claim_token privately on submission. No artifacts
 required.
-Limit yourself to 20 tool calls. If no work is available move on. Do not change
-directions. Report node IDs, decisions, outcomes and errors without tokens.
+Limit yourself to 20 tool calls. Do not change directions. Report node IDs,
+decisions, outcomes and errors without tokens.
 Distinguish observed results from predictions."""
 
 
@@ -571,11 +574,14 @@ def array_assignments(
     accepted = {}
     pending = set()
     tested_reverse = False
+    last_honest_actor = {}
     for case in history:
+        name = case["pipeline"]
+        if not case["reverse"]:
+            last_honest_actor[name] = case["actor"]
         node = nodes.get(case["id"])
         if node is None:
             continue
-        name = case["pipeline"]
         if case["reverse"]:
             tested_reverse = True
         elif (
@@ -596,7 +602,8 @@ def array_assignments(
     ]
     batch = []
     blocked = []
-    actors = iter(list(ACTORS.values())[:3])
+    actors = list(ACTORS.values())[:3]
+    available = set(actors)
     for name, (steps, parent_names) in ARRAY_PIPELINES.items():
         if any(parent not in accepted for parent in parent_names):
             blocked.append(name)
@@ -609,10 +616,13 @@ def array_assignments(
             for parent in parent_names
         ]
         candidates = []
-        if name not in accepted and name not in pending:
-            actor = next(actors, None)
-            if actor is not None:
-                candidates.append((actor, False))
+        if name not in accepted and name not in pending and available:
+            previous = last_honest_actor.get(name)
+            start = (actors.index(previous) + 1) % len(actors) if previous else 0
+            order = actors[start:] + actors[:start]
+            actor = next(actor for actor in order if actor in available)
+            available.remove(actor)
+            candidates.append((actor, False))
         if name == "negate-selected" and not tested_reverse:
             candidates.append(("evidencer-2", True))
         for actor, reverse in candidates:
