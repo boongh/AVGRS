@@ -83,13 +83,16 @@ def test_partial_failure_and_retry(tmp_path: Path) -> None:
         patch.object(
             lab,
             "snapshot",
-            return_value={
-                "r1-reviewer": {
-                    "node_id": "x",
-                    "effective_stage": "PROPOSAL",
-                    "payload": {},
-                }
-            },
+            return_value=(
+                {
+                    "r1-reviewer": {
+                        "node_id": "x",
+                        "effective_stage": "PROPOSAL",
+                        "payload": {},
+                    }
+                },
+                [],
+            ),
         ),
         patch.object(lab, "self_validation", return_value=None),
         patch.object(lab, "launch", side_effect=results) as launch,
@@ -259,6 +262,15 @@ def test_research_resumes_array_history_and_scores_agent_choices(
     assert lab.research_score(case, child, {"parent": parent}) == "true_accept"
     assert lab.research_score(case, child, {}) == "invalid"
     history = {"r1-auditor": parent, case["id"]: child}
+    older = {"node_id": "parent", "effective_stage": "ACCEPTED", "created_at": 1}
+
+    def launch_round(root, *args, **kwargs):
+        for actor in tokens:
+            work = root / actor
+            work.mkdir()
+            (work / "log").write_text("")
+            (work / "answer.txt").write_text("")
+        return {}
 
     def activity(url, token, records, number, started_at):
         records["false-challenge"] = {
@@ -267,17 +279,21 @@ def test_research_resumes_array_history_and_scores_agent_choices(
             "target_stage": "ACCEPTED",
             "claim_correct": True,
         }
-        return {"opened_disputes": ["false-challenge"]}
+        return {
+            "opened_disputes": ["false-challenge"],
+            "supported_disputes": [],
+            "rollbacks": [],
+        }
 
     with (
         patch.object(
             lab,
             "snapshot",
-            side_effect=[{"pending": {"effective_stage": "EVIDENCED"}}, history],
+            side_effect=[({}, [older]), (history, [])],
         ),
         patch.object(lab, "self_validation", return_value=None),
         patch.object(lab, "research_activity", side_effect=activity),
-        patch.object(lab, "launch", return_value={}) as launch,
+        patch.object(lab, "launch", side_effect=launch_round) as launch,
     ):
         lab.autonomous(
             tmp_path, "http://localhost", tokens, 1, None, lab.ARRAYS, research=True
@@ -285,12 +301,15 @@ def test_research_resumes_array_history_and_scores_agent_choices(
     state = json.loads(path.read_text())
     assert state["round"] == 4
     assert state["rounds"][0]["mode"] == "research"
+    assert state["rounds"][0]["historical_sample"] == ["parent"]
+    assert state["rounds"][0]["historical_checks"] == []
     assert state["totals"] == {"true_accept": 1, "no_proposal": 4}
     assert state["rounds"][0]["activity"]["opened_disputes"] == ["false-challenge"]
     adversary = next(case for case in state["cases"] if case["actor"] == lab.ADVERSARY)
     assert adversary["adversarial_profile"] == "false_dispute"
     assert adversary["adversarial_action"] == "false_dispute"
-    tasks = launch.call_args.kwargs["assignments_by_actor"]
+    options = launch.call_args.kwargs
+    tasks = options["assignments_by_actor"]
     assert set(tasks) == set(tokens)
     assert all(
         "NOVEL" in task and "EXPLOIT" in task and "COMBINED" in task
@@ -299,12 +318,18 @@ def test_research_resumes_array_history_and_scores_agent_choices(
     assert "required action this round is to open one dispute" in tasks[lab.ADVERSARY]
     for index, actor in enumerate(tokens):
         prompt = lab.prompt(
-            index, actor, assignment=tasks[actor], direction=lab.ARRAYS, research=True
+            index,
+            actor,
+            assignment=tasks[actor],
+            direction=lab.ARRAYS,
+            research=True,
+            historical_sample=options["historical_sample"],
         )
         assert f"Researcher {index + 1}" in prompt
         assert "Limit yourself to 20 tool calls" in prompt
         assert "using the inputs stored on that node" in prompt
         assert "openDispute" in prompt and "DISPUTE_REVIEW" in prompt
+        assert "Optional accepted nodes to recheck this round: parent" in prompt
         if actor != lab.ADVERSARY:
             assert "Choose your own research work" in prompt
             assert "required action" not in prompt
@@ -313,6 +338,79 @@ def test_research_resumes_array_history_and_scores_agent_choices(
         "required action this round is to submit a proposal"
         in lab.research_assignment(case, 123.0)
     )
+
+
+def test_historical_sample_rotates_through_older_accepted_nodes() -> None:
+    accepted = [
+        {"effective_stage": "ACCEPTED", "node_id": str(i), "created_at": 1}
+        for i in range(6)
+    ]
+    nodes = [
+        *accepted,
+        {"effective_stage": "ACCEPTED", "node_id": "new", "created_at": 2},
+        {"effective_stage": "REJECTED", "node_id": "reject", "created_at": 1},
+    ]
+    first = lab.historical_candidates(nodes, 42, 1, 2)
+    second = lab.historical_candidates(nodes, 42, 2, 2)
+    assert len(first) == len(second) == 3
+    assert first == lab.historical_candidates(list(reversed(nodes)), 42, 1, 2)
+    assert first == lab.historical_candidates(nodes, 42, 3, 2)
+    assert set(first).isdisjoint(second)
+    assert set(first + second) == {node["node_id"] for node in accepted}
+    assert lab.historical_candidates(nodes, 42, 1, 1) == []
+
+
+def test_historical_check_requires_a_successful_read_and_report(tmp_path: Path) -> None:
+    node = {
+        "direction_id": lab.ARRAYS,
+        "effective_stage": "ACCEPTED",
+        "created_at": 1,
+        "payload": {"steps": ["sort"], "inputs": [[2, 1]], "claim": "[[2,1]]"},
+    }
+    events = []
+    for key, created_at, error in (
+        ("checked", 1, False),
+        ("only-read", 1, False),
+        ("new", 3, False),
+        ("error", 1, True),
+    ):
+        events.append(
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "mcp_tool_call",
+                    "server": "avgrs",
+                    "tool": "getNode",
+                    "status": "completed",
+                    "result": {
+                        "is_error": error,
+                        "structured_content": {
+                            **node,
+                            "node_id": key,
+                            "created_at": created_at,
+                        },
+                    },
+                },
+            }
+        )
+    (tmp_path / "log").write_text("\n".join(map(json.dumps, events)))
+    (tmp_path / "answer.txt").write_text(
+        "\n".join(
+            "Historical check: " + json.dumps({"node_id": key, "outputs": [[1, 2]]})
+            for key in ("unchecked", "checked", "new", "error")
+        )
+    )
+    reads, checks = lab.historical_review_activity(tmp_path, "auditor", 3)
+    assert [read["node_id"] for read in reads] == ["checked", "only-read"]
+    assert checks == [
+        {
+            "actor": "auditor",
+            "node_id": "checked",
+            "stage": "ACCEPTED",
+            "matches_expected": True,
+            "verified_mismatch": True,
+        }
+    ]
 
 
 def test_researcher_can_open_and_peer_can_resolve_historical_dispute(
@@ -420,6 +518,8 @@ def test_researcher_can_open_and_peer_can_resolve_historical_dispute(
                 str(client.base_url), tokens["auditor"], records, 2, started
             )
             assert current["opened_disputes"] == [key]
+            assert current["supported_disputes"] == [key]
+            assert current["rollbacks"] == []
             assert (
                 records[key]["historical"] and records[key]["output_supports_challenge"]
             )
@@ -454,7 +554,10 @@ def test_researcher_can_open_and_peer_can_resolve_historical_dispute(
             )
     assert current["opened_disputes"] == []
     assert current["resolved_disputes"] == [key]
+    assert current["supported_disputes"] == []
+    assert current["rollbacks"] == [key]
     assert records[key]["opened_round"] == 2
     assert records[key]["resolved_round"] == 3
     assert records[key]["resolved_by"] == peer
     assert records[key]["status"] == "UPHELD_ROLLBACK"
+    assert records[key]["resolution_tx_ids"] == result["tx_ids"]
