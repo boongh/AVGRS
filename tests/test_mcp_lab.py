@@ -152,3 +152,57 @@ def test_self_validation() -> None:
     assert result["completed"] == 2
     assert result["self_count"] == 1
     assert result["events"][0]["lease_id"] == "1"
+
+
+def test_array_workload_builds_from_accepted_parents() -> None:
+    history, nodes = [], {}
+    for round_number, expected in enumerate(
+        [
+            ["keep-positive", "sort", "negate"],
+            ["sort-positives"],
+            ["take-two"],
+            ["negate-selected", "negate-selected"],
+        ],
+        1,
+    ):
+        batch, _ = lab.array_assignments(42, round_number, history, nodes)
+        assert [case["pipeline"] for case in batch] == expected
+        for case in batch:
+            _, parent_names = lab.ARRAY_PIPELINES[case["pipeline"]]
+            assert case["parents"] == [
+                {"parent_node_id": name, "parent_tx_id": f"accepted-{name}"}
+                for name in parent_names
+            ]
+            steps = case["steps"]
+            if case["reverse"]:
+                steps = ["negate", *steps[:-1]]
+            outputs = [
+                lab.apply_array_steps(values, steps) for values in case["inputs"]
+            ]
+            node = {
+                "node_id": case["pipeline"],
+                "head_tx_id": f"accepted-{case['pipeline']}",
+                "effective_stage": "ACCEPTED",
+                "lineage_kind": case["lineage_kind"],
+                "parents": case["parents"],
+                "payload": {
+                    "steps": case["steps"],
+                    "inputs": case["inputs"],
+                    "claim": json.dumps(outputs),
+                },
+            }
+            assert lab.array_score(case, node) == (
+                "false_accept" if case["reverse"] else "true_accept"
+            )
+            if case["pipeline"] == "negate-selected":
+                assert outputs[0] == ([1, 2] if case["reverse"] else [-1, -3])
+            nodes[case["id"]] = node
+        history.extend(batch)
+        if round_number == 1:
+            root = nodes[batch[0]["id"]]
+            root["effective_stage"] = "PROPOSAL"
+            waiting, blocked = lab.array_assignments(42, 2, history, nodes)
+            assert not waiting
+            assert "sort-positives" in blocked
+            root["effective_stage"] = "ACCEPTED"
+    assert lab.array_assignments(42, 5, history, nodes) == ([], [])
