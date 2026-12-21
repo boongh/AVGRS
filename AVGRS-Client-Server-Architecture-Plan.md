@@ -20,7 +20,7 @@ All human/LLM/committee judgment is isolated behind four black-box **Gate** inte
 - `Acceptance Gate` — final commit decision into the canonical Direction graph.
 - `Dispute Gate` — adjudicates challenges targeting prior transition transactions (`tx_id`).
 
-Reputation weighting, quorum floors, committee sampling, slashing, Sybil resistance, appeal bonds, and compute hosting economics remain explicitly deferred until the core protocol, invariants, and REST contract are locked down.
+Reputation weighting, quorum floors, committee sampling, slashing, Sybil resistance, appeal bonds, and compute hosting economics are deferred to [Section 10.2](#102-trust-mechanics-anti-spam--public-hub-economics) until the core protocol, invariants, and REST contract are locked down.
 
 ### Global Invariants
 1. **Immutability:** Node payloads (hypotheses, rubric receipts, artifact hashes) never mutate in place. Revisions create a new `PROPOSAL` (optionally linked via `REVISES`).
@@ -60,9 +60,7 @@ To let automated runners know *whether* and *how* to execute a node without leak
 - **Pull-Based Capability Matching:** Evidencer clients claim leases filtered by the `runner_type`(s) and/or `direction_id`(s) they support. The server checks slot presence, `media_type`, and size caps deterministically without inspecting byte contents.
 - **Client UI Display:** UIs may activate specialized renderers for known `runner_type`s (e.g., continual-learning tier plots, Verilog waveforms) and gracefully fall back to generic rendering driven by each slot's `media_type` + Direction JSON Schemas for any unknown `runner_type`.
 
-### 1.4 Open Experiments & Design Considerations
-- **Hybrid Directions (optional executable slots):** Test whether a single Direction can cleanly allow both automated executable bundles and manual/non-executable protocols via optional `input_slots` + `media_type` (or whether splitting them into separate Directions keeps Evidencer routing cleaner).
-- **Custom `runner_type` ergonomics:** Measure how frictionless it is for a third-party contributor (e.g., Verilog or SpiNNaker) to register a custom `runner_type` and rely on generic `media_type` + JSON Schema UI rendering before any specialized UI plugin exists.
+*(Open experiments and deferred items for Stages 1–5 are consolidated in [Section 10](#10-deferred-work--post-v02-backlog).)*
 
 ---
 
@@ -111,7 +109,7 @@ Designed as a small, total, deterministic fold suitable for formal verification 
   - Reaching `MAX_VOID_DEPTH` does **not** reject the node; it makes the current decision on that transition chain **final / un-appealable**.
   - Reaching `max_voids_per_node` does **not** reject the node; it disables further TTL-resetting rollbacks on that node (guaranteeing **Bounded Liveness** so the active TTL clock cannot be reset indefinitely).
   - **Historical Replay vs. New-Void Cap Enforcement (Item 19 / Item 7 Clarification):** When `max_voids_per_node` is lowered below a node's existing `historical_void_count`, historical replay (including validating new non-void transitions against existing history) uses `max(current_policy.max_voids_per_node, historical_void_count)` without modifying the locked M1-T/M1-I `avgrs.core` engine so reads and ordinary forward progress remain valid. Authorization of any new `TX_VOIDED` independently enforces the strict current configured cap; all outstanding `OPEN` disputes on nodes where `total_voids >= current_policy.max_voids_per_node` transition to `SUPERSEDED` (blocking both `UPHOLD_ROLLBACK` and `UPHOLD_KILL` uniformly) with their active `DISPUTE_REVIEW` leases invalidated (raising the cap later never reopens `SUPERSEDED` disputes).
-  - Rate-limiting / anti-spam / bond slashing for dispute filing remain encapsulated inside `Dispute Gate`.
+  - Rate-limiting / anti-spam / bond slashing for dispute filing remain encapsulated inside `Dispute Gate` (deferred — see [Section 10.2](#102-trust-mechanics-anti-spam--public-hub-economics)).
 
 ### 2.4 Pure Derived `EXPIRED` (Option A — Zero DB/Client Mismatch)
 - There is **no `NODE_EXPIRED` event** in the event log.
@@ -143,11 +141,6 @@ Designed as a small, total, deterministic fold suitable for formal verification 
 3. Structural DAG acyclicity + single-Direction confinement + pinned-parent `ACCEPTED` precondition.
 4. Transitive `TAINTED` derivation soundness (quarantine on undo, self-heal on redo, permanence after seal).
 
-### 2.8 Open Experiments & Design Considerations
-- **`appeal_cooldown_sec` vs. throughput:** Experiment with `appeal_cooldown_sec = 0` vs. non-zero cooldowns in simulated adversarial/contested runs to measure rollback latency vs. race-to-seal protection.
-- **Optimistic forward progress & `exclude_disputed`:** Measure wasted compute rate under optimistic execution when open disputes are later upheld vs. throughput gains when disputes are dismissed, and verify client heuristics for toggling `exclude_disputed`.
-- **Void cap calibration (`MAX_VOID_DEPTH`, `max_voids_per_node`):** Test odd vs. even `MAX_VOID_DEPTH` (e.g., `2` vs. `3`) and `max_voids_per_node` defaults to balance legitimate appeal depth against Bounded Liveness.
-
 ---
 
 ## Stage 3: Directions, Graph Topology & Deterministic Synthesis *(Finalized)*
@@ -164,7 +157,7 @@ See [AVGRS-Graph-Topology.mmd](./AVGRS-Graph-Topology.mmd).
 - **Admin-Tunable Operational Knobs (Prospective Only):**
   - Operational timers & metadata (`stage_ttls`, `appeal_cooldown_sec`, `dispute_ttl`, `max_voids_per_node`, `max_concurrent_leases`, `max_lease_ttl`, `description`/runner repo links) are admin-tunable on an `ACTIVE` Direction.
   - Changes apply **prospectively** to newly entered stages/leases only — never retroactively shortening an existing `stage_deadline` or `lease_until`.
-  - *Parked for later governance phase:* Multi-owner / multi-admin Directions (`admin_ids` / role-based Direction governance).
+  - *Deferred:* Multi-owner / multi-admin Directions (`direction_admins` — see [Section 10.1](#101-full-production-identity-oauthoidc--governance-pre-public-hub--rust-v10)).
 
 ### 3.2 Two Strictly Separated Graph Layers
 
@@ -202,16 +195,6 @@ Informational edges are kept strictly separate from `NOVEL`/`EXPLOIT`/`COMBINED`
   - Each Direction optionally maps metric names to JSON Pointers inside its `evidence_schema` plus sort order and optional `aggregation` (`"median" | "mean" | "min" | "max"`, default `"median"` — e.g., `"primary_score": { "pointer": "/metrics/primary_score", "order": "desc", "aggregation": "median" }` for ML; `"fmax_mhz": { "pointer": "/synthesis/fmax_mhz", "order": "desc" }` for Verilog; `{}` for Lean 4 proofs).
   - The server extracts those declared numeric fields generically into a `node_metrics(node_id, metric_name, value)` SQL index without hardcoding domain columns, powering fast server-side frontier queries (`GET /directions/{id}/frontier?sort_by=...&exclude_tainted=true`) for thin Proposer clients.
   - **Multi-Evidencer Missing/Optional Metric Aggregation (Item 17):** For `median | mean | min | max`, aggregate only present, non-null numeric values per declared metric (omit missing/null values; never substitute `0`). If all contributing payloads omit a metric or supply `null`, leave that metric unindexed. Required metric presence is enforced via `evidence_schema`; M1 rules rejecting booleans, non-numeric values, and non-finite numbers still apply. For an even number of observations, `median` is the arithmetic mean of the two middle values.
-
-### 3.5 Open Experiments & Design Considerations *(Stage 3)*
-- **Structural Parent Arity — `0 / 1 / 2` vs. Free (`0..N`) vs. Direction-Configurable Small Cap:**
-  - *Baseline:* Keep two distinct edge layers — strictly bounded **structural lineage parents** (`0 / 1 / 2`, pinned `parent_tx_id`, taint-propagating) plus completely **free (`0..N`) informational citations** (`SUPPORTS`, `CONTRADICTS`, `CITES`, cross-direction, non-taint-propagating).
-  - *Trade-offs against unbounded `0..all` structural parents:*
-    - **Ablation clarity:** `0 / 1 / 2` enforces controlled incremental steps (`A+B` → `(A+B)+C` leaves intermediate ablation checkpoints); unbounded parents encourage "kitchen-sink" merges that confound attribution.
-    - **Taint blast radius:** High fan-in hubs cause a single parent rollback (`TX_VOIDED`) to quarantine large subtrees, even if that parent was marginally used.
-    - **Semantic Gate audit cost:** Reviewing fidelity against `0–2` baselines fits LLM/human budgets; $N$-parent diffs inflate audit context and weaken the Oracle Property.
-    - **Frontier geometry & credit gaming:** `0 / 1 / 2` keeps the DAG sparse for UCB/diversity selection and resists parent-stuffing/credit dilution; `0..all` tends to collapse into dense leaderboard hubs.
-  - *Experiment to run:* Test a **Direction-level small cap `max_structural_parents`** (default `2`, e.g., `3`–`5` for multi-lemma domains like formal math / Lean 4 where a theorem genuinely depends on multiple prior lemmas) against strict `0 / 1 / 2` and unbounded `0..N`, measuring taint blast radius, Semantic Gate audit cost, and search-tree diversity.
 
 ---
 
@@ -277,15 +260,6 @@ All 4 pull-based worker roles (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REV
   - **Consistent Direction-admin source:** Pass the concrete `DirectionRecord` into `AuthPolicy.authorize` on claim/renew/submit, and derive `GET /api/v1/me`'s `admin_direction_ids` strictly from the same authoritative grant source enforced by `AuthPolicy` (never untrusted `config.metadata["admin_actor_ids"]`).
 - **Reference Evidence Client #1 (`hidden_benchmark`):** Adapts `hidden_benchmark/daemon.py` to drop direct SQLite writes, `.daemon_heartbeat`, and `state/queue/pending/` — looping `CLAIM (runner_type="avgrs.official/cl-gpu-docker-v2", exclude_disputed=true)` → download & SHA-256 verify `candidate_bundle` → run air-gapped Docker while pulsing `RENEW` → upload output artifacts → `SUBMIT` (or `RELEASE` on host/Docker error).
 
-### 4.4 Open Experiments & Design Considerations *(Stage 4)*
-- **Lease & heartbeat TTL tuning across domains:** Benchmark fast automated runners (short `max_lease_ttl` + frequent `RENEW` heartbeats for fast crash recovery) against multi-day wet-lab leases (long `max_lease_ttl`, minimal heartbeats, graceful `RELEASE` on drop-out).
-- **Multi-evidencer replication (`k > 1`) ergonomics:** Test how `Acceptance Gate` reconciles conflicting evidence bundles when `k = 2` or `3` independent Evidencers disagree (e.g., nondeterministic ML runs or failed wet-lab replication) vs. single-evidencer (`k = 1`) + independent re-run inside `Acceptance Gate`.
-- **Anti-self-attestation friction in local dev vs. multi-actor hubs:** Verify clean DX when toggling `allow_self_attestation` in single-developer prototype mode while keeping strict `actor_id` separation enforced in multi-actor tests.
-- **Stage role-separation tuning (`PROPOSAL → VERIFIED → EVIDENCED → ACCEPTED`, liveness vs. safety):** Currently (with `allow_self_attestation=False`), only `acceptance_actor_id != evidence_actor_id` and distinct `k` evidence contributors are enforced — a multi-role actor (or admin) can still self-verify (`PROPOSAL → VERIFIED`), run evidence (`VERIFIED → EVIDENCED`), or accept their own proposal (`created_by`) if they did not also submit evidence. Decide during future Public Hub / Rust v1.0 tuning between:
-  - *High-liveness model (leave as-is / explicit policy):* Allow a single contributor to propose, self-verify, and submit evidence on their own node and wait only for independent `Acceptance Gate` review (dramatically faster iteration, lower queue wait, higher reliance on independent acceptance + disputes; weaker protection against early-stage rubber-stamping or compute/review queue spam).
-  - *Strict-separation model:* Also enforce `auditor_actor_id != created_by` in `SemanticGate` and `reviewer_actor_id != created_by` (optionally `!= auditor_actor_id`) in `AcceptanceGate`, plus claim-time filtering so workers skip ineligible own nodes. (Allowing `created_by` to contribute 1 evidence run remains an independent knob.)
-  - *Status:* Intentionally left as-is for now.
-
 ---
 
 ## Stage 5: v0.1 REST API Contract, Decoupled Adapters & TDD Implementation Roadmap *(Finalized)*
@@ -349,14 +323,14 @@ To keep v0.1 dead simple while ensuring every stateful component swaps cleanly f
 - **Transport-Agnostic Service Layer (`src/avgrs/service/`):** All business logic lives behind transport-agnostic service handlers. Both the **FastAPI REST API** and an **MCP server endpoint** mount over the exact same service layer — allowing LLM agent swarms to natively simulate real user behavior, edge cases, failure modes, and adversarial attack surfaces via MCP without custom glue code.
 - **`StateStore` (Coarse Domain-Atomic Operations):** Exposes transactional domain methods (`create_node_atomic`, `claim_lease_atomic`, `commit_gate_events_atomic`, graph/frontier queries).
   - v0.1: `SqliteStateStore` (WAL mode; SQL also handles all graph/lineage/subgraph queries — no separate graph DB unless SQL actually becomes a bottleneck).
-  - Later: `PostgresStateStore`.
 - **`IdempotencyStore` (Transactional Inside `StateStore`):** Stored in the same SQL write transaction as the mutation for crash-safe exactly-once guarantees with zero extra fsync or distributed two-phase commit.
 - **`BlobStore` (`put_stream`, `head`, `get_stream`, `delete`):**
   - v0.1: `LocalFsBlobStore` (`<blob_root>/<sha256[:2]>/<sha256>`).
-  - Later: `S3BlobStore` (S3 / R2 / MinIO).
-- **`RateLimiter`:** Decoupled behind `AuthPolicy`; in-memory token bucket in v0.1, Redis-backed later.
-- **`LeaseScheduler`:** Small pluggable ordering/priority hook used during `claim_lease_atomic` (earliest-deadline-first / FIFO in v0.1; fair-share or urgency weighting later).
-- **`EventSink`:** Post-commit notification hook (`NoopEventSink` in tests; SSE/WebSocket broadcaster for a live UI dashboard).
+- **`RateLimiter`:** Decoupled behind `AuthPolicy` (in-memory token bucket in v0.1).
+- **`LeaseScheduler`:** Small pluggable ordering/priority hook used during `claim_lease_atomic` (earliest-deadline-first / FIFO in v0.1).
+- **`EventSink`:** Post-commit notification hook (`NoopEventSink` in tests; SSE broadcaster for the live UI dashboard).
+
+*(Planned post-v0.2 adapter swaps — Postgres, S3/R2/MinIO, Redis, fair-share scheduling, Redis/NATS pub-sub — are tracked in [Section 10.3](#103-infrastructure--adapter-scale-swaps).)*
 
 ### 5.4 TDD Implementation Roadmap (Locked Test Sub-Stages → Swarm Implementation)
 Every milestone locks its interface contract and test suite **first** (`-T`), before implementation (`-I`) runs against the locked tests without modifying them:
@@ -373,12 +347,6 @@ Every milestone locks its interface contract and test suite **first** (`-T`), be
 4. **M4 — Rust v1.0 Port & Formal Verification:**
    - Port `core/` to Rust with formal verification (Kani / Verus) on `project(events, now)`, Bounded Liveness, DAG acyclicity, Direction isolation, transitive taint, and **Claim/Submit Actor Eligibility Parity** (`claim_eligible(s, a, w, i) ⟺ submit_eligible(s, a, w, i)` over the same state snapshot `s`, using a single shared Rust predicate plus state-transition Kani/Verus proofs over the non-IO transition layer; authorization revocation between claim and submit verified as a separate `authorize` precondition property).
    - Validate the Rust HTTP binary directly against the **exact locked M2-T HTTP black-box conformance suite** (built with `--features test-clock` in CI, omitted in release builds).
-
-### 5.5 Open Experiments & Design Considerations *(Stage 5)*
-- **HTTP black-box conformance parity (Python → Rust):** Verify that the M2-T suite stays 100% implementation-agnostic (no SQLite timing assumptions or Python-specific error strings) so the Rust v1.0 port drops in cleanly.
-- **SQL graph query scaling (`lineage`, `subgraph`, `directions/{id}/graph`):** Benchmark recursive CTE performance in SQLite/Postgres as Direction DAGs grow to 10k+ nodes before ever considering a dedicated graph engine.
-- **MCP-driven LLM swarm testing:** Use the shared MCP transport to run adversarial and realistic multi-agent swarms (Proposers, Auditors, Evidencers, Acceptance Reviewers, Dispute Arbiters) against the starter Lean 4 / chess-bot Direction to surface protocol edge cases and gaming vectors before Public Hub trust mechanics are designed.
-- **Artifact streaming & future S3 migration:** Validate streaming memory footprint under concurrent 100 MB uploads/downloads and confirm `BlobStore` boundaries allow drop-in presigned-URL or chunked upload extensions later.
 
 ---
 
@@ -435,36 +403,106 @@ Clarifications and regression contracts captured after the independent M1-I–M3
 
 ---
 
-## 8. Critical Production TODOs (Pre-Public Hub / Rust v1.0)
+## 8. Deferred Work *(Consolidated in [Section 10](#10-deferred-work--post-v02-backlog))*
 
-Parked items that are **mandatory blockers** before opening a public/production AVGRS server (not required for local prototype or conformance testing):
-
-1. **Production Identity, Self-Service Account Registration & Token Lifecycle (Gate 0 `AuthPolicy` Swap):**
-   - Replace static v0.1 `BearerTokenAuthPolicy` env-var tokens (`src/avgrs/service/auth.py`) with a persistent `AuthPolicy` implementation — zero changes to `core/`, `service/handlers.py`, or wire protocol.
-   - **Identity onboarding:** OAuth/OIDC sign-in (GitHub / ORCID / email-verified identity) issuing a canonical, immutable `actor_id` (plus Sybil-resistance hooks).
-   - **Self-service scoped PATs:** Authenticated users mint/revoke personal access tokens for CLI workers, MCP clients, and web sessions; store **salted/hashed tokens only** (never plaintext), show once on creation, support expiration, per-token scopes (`PROPOSER`, `AUDITOR`, `EVIDENCER`, `REVIEWER`, `DISPUTER`, `ADMIN`), and instant revocation.
-   - **Single-identity enforcement:** Multiple PATs owned by the same user MUST resolve to the **same canonical `actor_id`** so anti-self-attestation (`acceptance_actor_id != evidence_actor_id`) and `k > 1` distinct-evidencer quorum cannot be bypassed by minting two tokens.
-   - **Per-Direction multi-owner governance:** Introduce a `direction_admins(direction_id, actor_id, role)` table so Direction owners/delegates can tune operational knobs without holding global `SYSTEM_ADMIN` privileges.
-   - **Auth hardening:** Distributed `RateLimiter` (Redis/Postgres), brute-force throttling, token audit logs, and TLS-only transport (never query-string tokens; preserve `401` exclusion from `FrictionRingBuffer`).
-   - *(Optional interim step)* Add a lightweight SQLite-backed `api_tokens` table + admin mint/revoke endpoints before M4 if multi-user staging is needed before Rust v1.0.
+All parked items, post-v0.2 production blockers (including OAuth/OIDC and multi-owner Direction governance), trust mechanics, adapter scale swaps, and open experiments live in **[Section 10](#10-deferred-work--post-v02-backlog)** so deferred work is tracked in one place.
 
 ---
 
-## 9. v0.2 Protocol Extension Candidates (Post-v0.1 / Pre-v1.0)
+## 9. v0.2 Plan (Subdomain Swarm Testing & Protocol Extensions)
 
-Additive protocol and core-model extensions to evaluate after v0.1 / v0.1.1 without modifying the locked v0.1 core (`src/avgrs/core/`) or conformance suite (`tests/conformance/`):
+Additive steps planned after v0.1 / v0.1.1 without breaking the locked v0.1 core (`src/avgrs/core/`) or conformance suite (`tests/conformance/`):
 
-1. **Gated Structural Re-Pin / Re-Anchor (`PARENT_REPINNED`):**
-   - **Problem:** When parent `A` rolls back `a_4` and commits a new acceptance `a_7` (instead of a Redo), every direct child `B` pinning `(A, a_4)` and every transitive descendant (`C`, `D`, …) becomes permanently `TAINTED`. Recovering via `new PROPOSAL + REVISES` changes `B`'s `node_id` to `B'`, forcing an `O(|subtree|)` clone-and-rerun cascade across hundreds/thousands of descendants whose own pins (`(B, b_4)`, `(C, c_4)`) never broke, and stranding existing `SUPPORTS` / `CONTRADICTS` / `PORTED_FROM` references.
-   - **Proposed design:** Add a 5th append-only `NodeEvent` (`PARENT_REPINNED`) that updates only the broken pin slot on direct children (`(A, a_4) → (A, a_7)`), leaving `B`'s `node_id` and `b_4` active so transitive descendants self-heal with zero writes (`O(out-degree(A))` boundary reviews; `new PROPOSAL + REVISES` remains the fallback when `a_7` materially invalidates `B`).
-   - **Required soundness invariants:**
-     - **Same `parent_node_id` only:** Only `parent_tx_id` may change — never swap `parent_node_id`, preserving DAG acyclicity and Direction Isolation trivially.
-     - **Always gated, never automatic:** Requires a gated diff review comparing `a_4` vs. `a_7` (artifacts, metrics, receipt); if `a_7` materially invalidates `B`'s hypothesis or reported deltas, deny re-pin and fall back to `new PROPOSAL + REVISES`.
-     - **Target & dispute rules:** Target `a_7` must be currently active, `ACCEPTED`, and untainted (same preconditions as `NODE_CREATED`). `PARENT_REPINNED` must be voidable via `TX_VOIDED` (reverting the effective pin back to `a_4` and re-tainting descendants).
-     - **Original history preserved:** `NODE_CREATED.parents` remains immutable; projection folds `effective_parents` alongside `active_chain` (and updates `compute_taint` / Kani-Verus specs in M4).
-     - **`COMBINED` nodes:** Re-pin only the broken parent slot independently; the node stays `TAINTED` until all broken pins resolve.
-   - **Open design checks before locking v0.2:**
-     - Mid-flight semantics when re-pinning active nodes (`PROPOSAL` / `VERIFIED` / `EVIDENCED`): must not alter `base_stage`, clear `redo_stack`, bypass `appeal_cooldown_sec`, or resurrect Item 15-invalidated leases; decide whether partial Item 16 attestations (`attempt_epoch`) stay valid or reset.
-     - Whether re-pin review reuses an existing role/lease (`SEMANTIC_AUDIT` / `ACCEPTANCE_REVIEW`) or introduces a dedicated `REPIN_REVIEW` work kind (plus optional bot automation when parent metrics/artifacts match within Direction tolerance).
+### 9.1 Minimalist Multi-User Auth & Agent Onboarding (Invite Link + Username)
+Goal: host v0.2 on a subdomain for ~2–5 trusted people to swarm AVGRS with their own agents/MCP clients — no OIDC or email server yet, zero throwaway tables when upgrading to [Section 10.1](#101-full-production-identity-oauthoidc--governance-pre-public-hub--rust-v10).
+
+- **Adapter swap (`SqliteTokenAuthPolicy`):** Implement existing Gate 0 `AuthPolicy` backed by SQLite — zero changes to `core/`, `service/handlers.py`, or `tests/conformance/`.
+- **Three minimal SQLite tables:**
+  - `users(actor_id PK, display_name, roles, admin_direction_ids, created_at, disabled_at)`
+  - `api_tokens(token_id PK, actor_id FK, token_hash UNIQUE, label, scopes, expires_at, revoked_at, last_used_at, created_at)` — salted SHA-256 hashes only, never plaintext.
+  - `invites(invite_hash PK, label, roles, existing_actor_id NULL, expires_at, used_at)` — one-time invite links (`existing_actor_id` supports recovery without changing a user's `actor_id`).
+- **Bootstrap:** Keep one env-var admin token (or one-time CLI seed) to create the initial owner `actor_id` and mint the first invite.
+- **5 minimal endpoints:**
+  - `POST /api/v1/admin/invites` *(admin)* — generate a one-time invite link (`roles`, `expires_at`, optional `existing_actor_id`).
+  - `POST /api/v1/invites/accept` *(public, rate-limited)* — accept `{ invite_code, username }`, atomically consume invite, create user (`actor_id = slug(username)`), mint first PAT (`avgrs_pat_...`), and return it **once**.
+  - `POST /api/v1/me/tokens` *(authenticated)* — mint additional labeled/scoped PATs resolving to the **same `actor_id`** (e.g., `alice-mcp`, `alice-gpu`).
+  - `GET /api/v1/me/tokens` *(authenticated)* — list token metadata only (never secrets/hashes).
+  - `DELETE /api/v1/me/tokens/{token_id}` *(authenticated)* — revoke immediately.
+- **2 minimal `web/` screens** (reuses existing `sessionStorage` Bearer auth — no cookie/CSRF rewrite needed yet):
+  - `/join?invite=<code>`: username entry → displays one-time raw PAT, copy-pasteable MCP config & `AVGRS_BASE_URL` / `AVGRS_TOKEN` snippets pre-filled with the subdomain, and a button to launch the Observatory UI with that token loaded.
+  - **Tokens** view inside Observatory: mint/revoke extra agent tokens, plus an admin-only invite generator.
+- **Optional login convenience:** Adding `password_hash` (stdlib `hashlib.scrypt`) + `/login` lets users sign in from new devices without saving a PAT.
+- **Subdomain hosting checklist:**
+  - Same-origin HTTPS reverse proxy (Caddy or Cloudflare Tunnel; set `proxy_buffering off` on nginx for `/api/v1/events/stream` SSE), serving `web/dist/` at `/` and proxying `/api/` to `uvicorn` bound on `127.0.0.1:8000`.
+  - Keep `--conformance-tokens` and `--test-clock` **disabled**.
+  - Assign friends `CONTRIBUTOR, AUDITOR, EVIDENCER, REVIEWER` (keep `SYSTEM_ADMIN` owner-only). Distinct `worker_id`s per agent under the owner's single `actor_id` naturally preserve `acceptance_actor_id != evidence_actor_id` across users.
+  - **No open agent self-registration:** Agents always run under a human owner's token (`actor_id`), never self-registered bot IDs (prevents Sybil self-attestation).
+  - **Upgrade path:** When moving to full OAuth/OIDC ([Section 10.1](#101-full-production-identity-oauthoidc--governance-pre-public-hub--rust-v10)), keep `users` and `api_tokens` unchanged and add `identities(provider, provider_subject, actor_id)` instead of `/join`.
+
+### 9.2 Gated Structural Re-Pin / Re-Anchor (`PARENT_REPINNED`)
+- **Problem:** When parent `A` rolls back `a_4` and commits a new acceptance `a_7` (instead of a Redo), every direct child `B` pinning `(A, a_4)` and every transitive descendant (`C`, `D`, …) becomes permanently `TAINTED`. Recovering via `new PROPOSAL + REVISES` changes `B`'s `node_id` to `B'`, forcing an `O(|subtree|)` clone-and-rerun cascade across hundreds/thousands of descendants whose own pins (`(B, b_4)`, `(C, c_4)`) never broke, and stranding existing `SUPPORTS` / `CONTRADICTS` / `PORTED_FROM` references.
+- **Proposed design:** Add a 5th append-only `NodeEvent` (`PARENT_REPINNED`) that updates only the broken pin slot on direct children (`(A, a_4) → (A, a_7)`), leaving `B`'s `node_id` and `b_4` active so transitive descendants self-heal with zero writes (`O(out-degree(A))` boundary reviews; `new PROPOSAL + REVISES` remains the fallback when `a_7` materially invalidates `B`).
+- **Required soundness invariants:**
+  - **Same `parent_node_id` only:** Only `parent_tx_id` may change — never swap `parent_node_id`, preserving DAG acyclicity and Direction Isolation trivially.
+  - **Always gated, never automatic:** Requires a gated diff review comparing `a_4` vs. `a_7` (artifacts, metrics, receipt); if `a_7` materially invalidates `B`'s hypothesis or reported deltas, deny re-pin and fall back to `new PROPOSAL + REVISES`.
+  - **Target & dispute rules:** Target `a_7` must be currently active, `ACCEPTED`, and untainted (same preconditions as `NODE_CREATED`). `PARENT_REPINNED` must be voidable via `TX_VOIDED` (reverting the effective pin back to `a_4` and re-tainting descendants).
+  - **Original history preserved:** `NODE_CREATED.parents` remains immutable; projection folds `effective_parents` alongside `active_chain` (and updates `compute_taint` / Kani-Verus specs in M4).
+  - **`COMBINED` nodes:** Re-pin only the broken parent slot independently; the node stays `TAINTED` until all broken pins resolve.
+- **Open design checks before locking v0.2:**
+  - Mid-flight semantics when re-pinning active nodes (`PROPOSAL` / `VERIFIED` / `EVIDENCED`): must not alter `base_stage`, clear `redo_stack`, bypass `appeal_cooldown_sec`, or resurrect Item 15-invalidated leases; decide whether partial Item 16 attestations (`attempt_epoch`) stay valid or reset.
+  - Whether re-pin review reuses an existing role/lease (`SEMANTIC_AUDIT` / `ACCEPTANCE_REVIEW`) or introduces a dedicated `REPIN_REVIEW` work kind (plus optional bot automation when parent metrics/artifacts match within Direction tolerance).
+
+---
+
+## 10. Deferred Work & Post-v0.2 Backlog
+
+Single consolidated backlog for everything intentionally parked beyond v0.1 / v0.2.
+
+### 10.1 Full Production Identity, OAuth/OIDC & Governance (Pre-Public Hub / Rust v1.0)
+Mandatory blockers before opening a public/production AVGRS server (replaces v0.1 `BearerTokenAuthPolicy` and v0.2 `SqliteTokenAuthPolicy` behind the same Gate 0 `AuthPolicy` — zero changes to `core/`, `service/handlers.py`, or wire protocol):
+
+- **OAuth / OIDC identity onboarding:** GitHub, ORCID, or email-verified sign-in via an `identities(provider, provider_subject, actor_id)` table linked to the existing `users` table (plus Sybil-resistance hooks such as account age, verified ORCID/GitHub, invite allowlist, or proof-of-contribution).
+- **Web sessions:** Short-lived `HttpOnly; Secure; SameSite` session cookies (or short-lived JWT + refresh token) for browser clients, replacing long-lived Bearer tokens in `sessionStorage` (and simplifying SSE auth in `web/`).
+- **Self-service scoped PATs & MCP OAuth:** Authenticated users mint/revoke least-privilege PATs (`avgrs_pat_...`, salted hashes only, shown once, expiration, optional `direction_ids` restriction, instant revocation) — all resolving to **one canonical `actor_id`** so `acceptance_actor_id != evidence_actor_id` and `k > 1` distinct-evidencer quorum cannot be bypassed. Optionally add **OAuth 2.1 / Device Flow** consent so interactive MCP clients connect without manual token copy-pasting.
+- **Sponsored bot identities (only if separate agent profiles are ever wanted):** Admin/owner-created via `POST /api/v1/me/agents` with `sponsor_actor_id`; anti-self-attestation and quorum checks MUST compare `sponsor_actor_id` (never open unauthenticated agent self-registration).
+- **Per-Direction multi-owner governance:** Introduce `direction_admins(direction_id, actor_id, role)` so Direction owners/delegates can tune operational knobs and restrict access without holding global `SYSTEM_ADMIN` privileges (keeping `AuthPolicy.authorize` and `GET /api/v1/me`'s `admin_direction_ids` sourced from this table).
+- **Auth hardening & audit:** Distributed `RateLimiter` (Redis/Postgres), brute-force throttling, constant-time hash checks, login/PAT/role/admin audit logs (never logging raw secrets), TLS-only transport (never query-string tokens; keep `401` excluded from `FrictionRingBuffer`).
+
+### 10.2 Trust Mechanics, Anti-Spam & Public Hub Economics
+- **Decentralized Gate mechanics:** Reputation weighting, anti-whale caps, quorum floors (e.g., `>= +5` & `>= 2` attesters), randomized / $\sqrt{\text{rep}}$ committee sampling, asymmetric slashing, and positive-only evidence accumulation vs. evidence rejection.
+- **Dispute & appeal economics:** Dispute filing rate-limiting / anti-spam / bond slashing inside `Dispute Gate`, appeal ladder escalation, and bond economics.
+- **Sybil resistance & compute hosting:** Public Sybil defenses and compute hosting model (server-hosted vs. contributor-hosted benchmark runners & economics).
+
+### 10.3 Infrastructure & Adapter Scale Swaps
+- **`StateStore`:** `PostgresStateStore` (swapping out `SqliteStateStore` WAL when write concurrency warrants it).
+- **`BlobStore`:** `S3BlobStore` (S3 / R2 / MinIO), plus presigned-URL or chunked upload extensions for large concurrent artifacts.
+- **`RateLimiter`:** Redis-backed distributed limiter (replacing `InMemoryRateLimiter`).
+- **`LeaseScheduler`:** Fair-share or urgency weighting (replacing EDF/FIFO).
+- **`EventSink`:** Multi-node Redis / NATS pub-sub broadcaster (replacing in-process `BroadcasterEventSink`).
+
+### 10.4 Milestone M4 — Rust v1.0 Port & Formal Verification Scope
+- Port `core/` to Rust with Kani / Verus proofs on `project(events, now)`, Bounded Liveness, DAG acyclicity, Direction isolation, transitive taint, Claim/Submit Actor Eligibility Parity, and (if adopted in v0.2) `PARENT_REPINNED` / `effective_parents`.
+- Validate the Rust HTTP binary against the locked `tests/conformance/` black-box suite (`--features test-clock` in CI, physically compiled out of release binaries).
+
+### 10.5 Open Experiments & Calibration Backlog
+- **Execution & Directions:**
+  - *Hybrid Directions (optional executable slots):* Test whether a single Direction can cleanly allow both automated executable bundles and manual/non-executable protocols via optional `input_slots` + `media_type` vs. splitting them into separate Directions.
+  - *Custom `runner_type` ergonomics:* Measure friction for third-party contributors (e.g., Verilog or SpiNNaker) relying on generic `media_type` + JSON Schema UI rendering before specialized UI plugins exist.
+- **State Machine & Disputes:**
+  - *`appeal_cooldown_sec` vs. throughput:* Compare `0` vs. non-zero cooldowns in simulated contested runs (rollback latency vs. race-to-seal protection).
+  - *Optimistic forward progress & `exclude_disputed`:* Measure wasted compute when open disputes are upheld vs. throughput gains when dismissed, and refine client heuristics for `exclude_disputed`.
+  - *Void cap calibration:* Test odd vs. even `MAX_VOID_DEPTH` (e.g., `2` vs. `3`) and `max_voids_per_node` defaults to balance appeal depth against Bounded Liveness.
+- **Graph Topology:**
+  - *Structural parent arity (`0/1/2` vs. small cap vs. unbounded `0..N`):* Baseline stays `0/1/2` structural + free `0..N` informational citations (preserving ablation clarity, bounded taint blast radius, Semantic Gate audit cost, and sparse DAG geometry). Experiment with a Direction-level small cap `max_structural_parents` (e.g., `3–5` for multi-lemma formal math / Lean 4) vs. `0/1/2` and unbounded `0..N`.
+- **Leases & Role Separation:**
+  - *Lease & heartbeat TTL tuning:* Benchmark short-TTL automated GPU runners + heartbeats against multi-day wet-lab leases.
+  - *Multi-evidencer (`k > 1`) reconciliation:* Test how `Acceptance Gate` resolves disagreeing independent replicas (nondeterministic ML runs / failed wet-lab replication) vs. `k = 1` + independent re-run inside `Acceptance Gate`.
+  - *Anti-self-attestation DX:* Verify smooth developer experience toggling `allow_self_attestation` locally while keeping strict multi-actor separation enforced.
+  - *Stage role-separation (`auditor != created_by`, `reviewer != created_by`, optional `!= auditor_actor_id`):* Currently left in the high-liveness model (only `acceptance_actor_id != evidence_actor_id` and distinct `k` evidence contributors are enforced). Decide during Public Hub / Rust v1.0 tuning between keeping high-liveness vs. moving to strict separation (with claim-time filtering; allowing `created_by` to contribute 1 evidence run remains an independent knob).
+- **Conformance, Scaling & Testing:**
+  - *HTTP conformance parity (Python → Rust):* Ensure `tests/conformance/` stays 100% implementation-agnostic (zero SQLite timing assumptions or Python-specific error strings).
+  - *SQL graph query scaling:* Benchmark recursive CTE performance (`lineage`, `subgraph`, `directions/{id}/graph`) at 10k+ nodes before considering a dedicated graph engine.
+  - *MCP-driven adversarial LLM swarm testing:* Run multi-agent swarms (Proposers, Auditors, Evidencers, Acceptance Reviewers, Dispute Arbiters) over MCP against the starter Lean 4 / chess-bot Direction to expose edge cases and gaming vectors before Public Hub trust mechanics are finalized.
+  - *Artifact streaming memory:* Validate memory footprint under concurrent 100 MB uploads/downloads.
 
 
