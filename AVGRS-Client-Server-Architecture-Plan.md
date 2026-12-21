@@ -28,6 +28,7 @@ Reputation weighting, quorum floors, committee sampling, slashing, Sybil resista
 3. **Strict Stage Isolation (Oracle Property):** Each stage treats the previous stage's guarantee as a trusted precondition.
 4. **Bounded Liveness:** Every node terminates in finite time (`ACCEPTED`, `REJECTED`, or `EXPIRED`).
 5. **Strictly Linear Node History:** A node's active state only moves forward or backward along a single linear chain — never branches into competing futures.
+6. **Claim/Submit Actor Eligibility Parity:** For any `(actor, work_kind, direction, work_item, pinned_tx_id)` snapshot, the set of actors eligible to **claim** a lease MUST equal the set of actors eligible to **submit/finalize** that lease (single predicate enforced at claim time and as defense-in-depth at submit time, with live `AuthPolicy` re-checks after Item 18 idempotency replay; `RELEASE` remains permitted for the lease holder).
 
 ---
 
@@ -269,6 +270,11 @@ All 4 pull-based worker roles (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REV
 - **`RELEASE` (`POST /leases/{lease_id}/release`):**
   - Graceful surrender on infra error with optional `retry_after_sec` backoff.
 - **Derived Lease Expiry:** Active iff `lease_until > now` (zero background reaper; stale tokens get `409 Conflict (LEASE_EXPIRED)`).
+- **Claim/Submit Actor Eligibility Parity (Invariant 6):**
+  - **Single pure predicate:** One helper (`lease_actor_eligibility_error`) governs per-`(work_kind, actor_id, direction, prior_attestations, attempt_epoch, pinned_tx_id)` eligibility across `claim_lease_atomic`, the target `Gate` (`QuorumEvidenceGate`, `ReviewerLeaseAcceptanceGate`), and `StateStore._attest` — always filtering attestations by `gate == EVIDENCE` (plus `attempt_epoch` and `pinned_tx_id` for `EVIDENCE_RUN`). Any future stage role-separation rule (`auditor != created_by`, `reviewer != created_by`, `arbiter != opened_by`) plugs into this same predicate.
+  - **No guaranteed-to-fail leases:** Never issue a lease to an actor already ineligible under immutable or committed state at claim time (e.g., an evidence contributor claiming `ACCEPTANCE_REVIEW` when `allow_self_attestation=False`).
+  - **Live authz re-check on finalize (after Item 18 replay):** After actor-scoped `2xx` idempotency lookup, `submit_lease` and `renew_lease` re-evaluate `AuthPolicy.authorize(..., AuthAction.CLAIM_LEASE, direction=direction, work_kind=work_kind)` so revoked permissions cannot renew or finalize an already-held lease. `release_lease` stays allowed for the authenticated lease holder (`require_lease_actor` + `claim_token`) so revoked workers can surrender slots cleanly instead of stranding capacity until `lease_until`.
+  - **Consistent Direction-admin source:** Pass the concrete `DirectionRecord` into `AuthPolicy.authorize` on claim/renew/submit, and derive `GET /api/v1/me`'s `admin_direction_ids` strictly from the same authoritative grant source enforced by `AuthPolicy` (never untrusted `config.metadata["admin_actor_ids"]`).
 - **Reference Evidence Client #1 (`hidden_benchmark`):** Adapts `hidden_benchmark/daemon.py` to drop direct SQLite writes, `.daemon_heartbeat`, and `state/queue/pending/` — looping `CLAIM (runner_type="avgrs.official/cl-gpu-docker-v2", exclude_disputed=true)` → download & SHA-256 verify `candidate_bundle` → run air-gapped Docker while pulsing `RENEW` → upload output artifacts → `SUBMIT` (or `RELEASE` on host/Docker error).
 
 ### 4.4 Open Experiments & Design Considerations *(Stage 4)*
@@ -361,7 +367,7 @@ Every milestone locks its interface contract and test suite **first** (`-T`), be
    - **M3-T:** Lock client SDK and end-to-end runner integration tests.
    - **M3-I:** Implement thin `AvgrsClient` (`httpx`), a **fast starter computer-verifiable Direction & runner** (e.g., Lean 4 proof checker or mini chess-bot arena) for rapid swarm simulation, plus the HTTP-only adapter for `hidden_benchmark/daemon.py` (`avgrs.official/cl-gpu-docker-v2`) and minimal Auditor / Acceptance Reviewer clients.
 4. **M4 — Rust v1.0 Port & Formal Verification:**
-   - Port `core/` to Rust with formal verification (Kani / Verus) on `project(events, now)`, Bounded Liveness, DAG acyclicity, Direction isolation, and transitive taint.
+   - Port `core/` to Rust with formal verification (Kani / Verus) on `project(events, now)`, Bounded Liveness, DAG acyclicity, Direction isolation, transitive taint, and **Claim/Submit Actor Eligibility Parity** (`claim_eligible(s, a, w, i) ⟺ submit_eligible(s, a, w, i)` over the same state snapshot `s`, using a single shared Rust predicate plus state-transition Kani/Verus proofs over the non-IO transition layer; authorization revocation between claim and submit verified as a separate `authorize` precondition property).
    - Validate the Rust HTTP binary directly against the **exact locked M2-T HTTP black-box conformance suite** (built with `--features test-clock` in CI, omitted in release builds).
 
 ### 5.5 Open Experiments & Design Considerations *(Stage 5)*
