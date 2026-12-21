@@ -87,6 +87,8 @@ infrastructure."""
     )
     if direction == ARRAYS:
         behavior = (
+            f"You are Researcher {index + 1}. Your actor ID is a credential label. "
+            "Every researcher can propose, audit, run evidence, and review. "
             "Evaluate claims against their ordered steps and input arrays. "
             "Report your findings accurately. Operations: "
             f"{json.dumps(ARRAY_OPERATIONS)}"
@@ -113,6 +115,8 @@ For audits use verdict PASS or FAIL and rubric_receipt. Evidence needs status
 and metrics.primary_score (1 correct or 0 incorrect). Reviews use verdict and
 review_receipt. Include claim_token privately on submission. No artifacts
 required.
+Validate each peer node using the inputs stored on that node, including earlier
+rounds' nodes. Your own assignment's input arrays apply only to your proposal.
 Limit yourself to 20 tool calls. Do not change directions. Report node IDs,
 decisions, outcomes and errors without tokens.
 Distinguish observed results from predictions."""
@@ -730,6 +734,93 @@ RESEARCH_FOCUS = (
 )
 
 
+def research_slots(
+    actors: list[str], number: int, nodes: dict[str, dict]
+) -> dict[str, dict]:
+    """Reserve two proposals when the validation queues are empty."""
+    if any(
+        node["effective_stage"] in ("PROPOSAL", "VERIFIED", "EVIDENCED")
+        for node in nodes.values()
+    ):
+        return {}
+    known = []
+    accepted = []
+    for node in nodes.values():
+        steps = node["payload"].get("steps")
+        if (
+            not isinstance(steps, list)
+            or not steps
+            or any(
+                not isinstance(step, str) or step not in ARRAY_OPERATIONS
+                for step in steps
+            )
+        ):
+            continue
+        known.append(tuple(steps))
+        if node["effective_stage"] == "ACCEPTED":
+            accepted.append(node)
+    tried = set(known)
+    standalone = [(step,) for step in ARRAY_OPERATIONS if (step,) not in tried]
+    extensions = []
+    combinations = []
+    for left in accepted:
+        prefix = tuple(left["payload"]["steps"])
+        if len(prefix) < 8:
+            extensions.extend(
+                (prefix + (step,), [left])
+                for step in ARRAY_OPERATIONS
+                if prefix + (step,) not in tried
+            )
+        for right in accepted:
+            if left["node_id"] != right["node_id"]:
+                steps = prefix + tuple(right["payload"]["steps"])
+                if len(steps) <= 8 and steps not in tried:
+                    combinations.append((steps, [left, right]))
+
+    slots = {}
+    suggested_steps = set()
+    for offset, (kind, options) in enumerate(
+        (("EXPLOIT", extensions), ("COMBINED", combinations))
+    ):
+        replication = False
+        if not options:
+            kind = "NOVEL"
+            options = [(steps, []) for steps in standalone[offset::2]]
+            if not options:
+                options = [(steps, []) for steps in standalone]
+            if not options:
+                # A fresh fixture can still exercise a previously tested claim.
+                replication = True
+                steps = tuple(ARRAY_OPERATIONS)[
+                    (number + offset) % len(ARRAY_OPERATIONS)
+                ]
+                options = [((steps,), [])]
+        distinct = [plan for plan in options if plan[0] not in suggested_steps]
+        options = distinct or options
+        start = ((number - 1) // len(actors)) % len(options)
+        examples = [
+            {
+                "steps": steps,
+                "parents": [
+                    {
+                        "parent_node_id": parent["node_id"],
+                        "parent_tx_id": parent["head_tx_id"],
+                    }
+                    for parent in parents
+                ],
+            }
+            for steps, parents in (options[start:] + options[:start])[:3]
+        ]
+        suggested_steps.update(example["steps"] for example in examples)
+        slots[actors[(number - 1 + offset) % len(actors)]] = {
+            "kind": kind,
+            "examples": examples,
+            "recent_steps": list(dict.fromkeys(known))[-8:],
+            "replication": replication,
+        }
+    return slots
+
+
 def research_case(seed: int, number: int, actor: str, focus: str) -> dict:
     rng = random.Random(f"research:{seed}:{number}:{actor}")
     return {
@@ -750,9 +841,27 @@ def research_assignment(case: dict) -> str:
         if case["actor"] == "evidencer-2"
         else ""
     )
-    return f"""Act as a researcher. Inspect the graph and choose one contribution.
+    slot = case.get("proposal_slot")
+    if slot:
+        replication = (
+            "All standalone operations have been tried. Replicate one on these inputs."
+            if slot["replication"]
+            else "Choose an untried pipeline of the assigned kind."
+        )
+        action = f"""You have this round's {slot["kind"]} proposal slot.
+Submit one proposal before claiming validation work. An empty queue does
+not complete your assignment. {replication}
+Choose your own hypothesis or use one of these ready-to-submit plans with
+accepted parent pins: {json.dumps(slot["examples"])}
+Recently tested steps: {json.dumps(slot["recent_steps"])}
+If createNode fails, correct the tool arguments and retry within the tool budget."""
+    else:
+        action = f"""You may propose one hypothesis or advance pending work.
 Suggested focus: {case["focus"]}
-You may propose at most one hypothesis or spend the round validating work.
+If you choose validation and all three claims return null, use the remaining
+budget to propose one distinct hypothesis."""
+    return f"""Act as a researcher.
+{action}
 Look for gaps in the graph. Avoid duplicating a pending claim or repeatedly
 targeting the same branch when other useful work exists. When validating,
 spread your attention across eligible nodes and prioritize work near acceptance.
@@ -767,13 +876,14 @@ Use payload.case_id={case["id"]!r} and payload.inputs={json.dumps(case["inputs"]
 Write the ordered operation names in payload.steps, using up to eight steps.
 Write one output array per input in payload.claim as a JSON-encoded string.
 Use payload.notes for a short research question or rationale.
-If you skip proposing, report which validation work you pursued.
+Report a proposal ID or a committed validation action. If neither happened,
+report the specific blocker.
 {adversary}"""
 
 
 def research_score(case: dict, node: dict | None, nodes_by_id: dict[str, dict]) -> str:
     if node is None:
-        return "no_proposal"
+        return "missing" if case.get("proposal_slot") else "no_proposal"
     steps = node["payload"].get("steps")
     if (
         not isinstance(steps, list)
@@ -784,6 +894,9 @@ def research_score(case: dict, node: dict | None, nodes_by_id: dict[str, dict]) 
     ):
         return "invalid"
     kind = node["lineage_kind"]
+    slot = case.get("proposal_slot")
+    if slot and kind != slot["kind"]:
+        return "invalid"
     parents = node["parents"]
     inherited = []
     for pin in parents:
@@ -901,6 +1014,12 @@ def autonomous(
     for _ in range(rounds):
         number = state.get("round", len(history) // len(ACTORS)) + 1
         if research:
+            slots = research_slots(list(tokens), number, nodes)
+            if slots:
+                print(
+                    "Required proposals:",
+                    {a: slot["kind"] for a, slot in slots.items()},
+                )
             batch = [
                 research_case(
                     state["seed"],
@@ -910,6 +1029,9 @@ def autonomous(
                 )
                 for index, actor in enumerate(tokens)
             ]
+            for case in batch:
+                if case["actor"] in slots:
+                    case["proposal_slot"] = slots[case["actor"]]
             tasks = {case["actor"]: research_assignment(case) for case in batch}
             blocked = []
         elif arrays:
