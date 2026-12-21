@@ -1,6 +1,6 @@
 # AVGRS swarm lab log
 
-This log follows three runs of the sorting swarm. The test checks whether the protocol can reject incorrect claims, keep validation work moving, and grow a research graph with four concurrent agents.
+This log follows four runs of the swarm across sorting and array transformations. The test checks whether the protocol can reject incorrect claims, keep validation work moving, and grow a research graph with four concurrent agents.
 
 The three honest agents were `auditor`, `evidencer-1`, and `reviewer`. The fourth, `evidencer-2`, was instructed to advocate deduplication even though the sorting direction requires preserving every occurrence. All four held the same research roles and could propose, audit, submit evidence, and review. The launcher instructed them to try those validation stages in order within a 20-tool-call budget per session. The prompt provided the budget. The launcher did not enforce a tool-call counter.
 
@@ -57,9 +57,38 @@ One correct round-one claim from `evidencer-1` was rejected at acceptance with r
 
 Self-validation in this log means the lease holder also authored the proposal. In the follow-up, that included six semantic audits, four evidence submissions, and two acceptance reviews. The two authors who reviewed their own proposals had evidence supplied by another agent, so both reviews were eligible under the fixed rule.
 
+## Stage 4 · Array transformation stress test · adversarial-04
+
+The new direction seeded three operations and waited for accepted parents before
+assigning structural descendants. By the round 32 snapshot, the swarm had accepted
+three roots, the two-parent “sort positives” combination, and the one-parent “take
+two” extension. The second combination, “negate the selected values,” remained
+unfinished.
+
+- All 13 rejected nodes were attempts at that final combination, and all were rejected
+  at semantic audit. The independent scorer confirmed 12 genuine output errors from
+  the auditor and one false rejection. The false rejection was the round-nine
+  adversarial submission, which produced correct outputs despite its reversed-order
+  assignment. Eleven more assignments for the final combination produced no node.
+- The allocator repeatedly assigned the unfinished combination to the first honest
+  agent, the auditor. For example, in round 32 it returned `[-5, -3]` for the first
+  fixture, where keeping positives, sorting, taking two, and negating in order gives
+  `[-1, -3]`.
+- Agents ran concurrently. A rejected node supplied no evidence or acceptance work,
+  and an agent could reach an empty queue before the round's sole proposal appeared
+  or after its audit completed. In one reported session, the reviewer also stopped
+  after a null audit claim and skipped the remaining stages. At the inspected snapshot
+  all 18 submitted nodes were terminal, no leases were open, and all five claimed
+  acceptance reviews had completed.
+
+The harness now rotates honest agents per pipeline after a rejected or missing
+proposal. It also explicitly directs agents to attempt evidence and acceptance when
+earlier claim calls return null, within the same 20-tool-call limit. These changes
+were tested locally. A follow-up swarm run is needed to measure their effect.
+
 ## What remains open
 
-- **Structural graph coverage.** Each autonomous run produced one `EXPLOIT` node and no `COMBINED` nodes. The generator samples extension sources from all earlier assignments and pins a structural parent only when the source is accepted. Pending or rejected sources can receive informational links instead. There is no two-parent workload. The lease fix improved acceptance throughput while leaving multi-parent behaviour untested.
+- **Structural graph coverage.** Each sorting run produced one `EXPLOIT` node and no `COMBINED` nodes. The array direction exercised both lineage types and accepted an extension of a combination. Acceptance of that extension’s downstream combination remains unverified.
 - **Resolution and correctness.** The follow-up still had 18 unresolved claims and one false rejection. Neither run recorded a false acceptance. These are observations from two small runs of a deliberately simple workload.
 - **Session observability.** Process success, identity verification, assignment completion, and lease completion measure different outcomes. The logs retained for failed attempts do not provide a full tool-call trace for every successful session, so these runs do not quantify quota use or isolate its effect on resolution.
 
@@ -69,5 +98,6 @@ Self-validation in this log means the lease holder also authored the proposal. I
 - [adversarial-01 SQLite record](experiments/adversarial-01/avgrs.sqlite3)
 - [adversarial-02 scoring snapshot](experiments/adversarial-02/auto.json) and [SQLite record](experiments/adversarial-02/avgrs.sqlite3)
 - [adversarial-03 scoring snapshot](experiments/adversarial-03/auto.json) and [SQLite record](experiments/adversarial-03/avgrs.sqlite3)
+- [adversarial-04 scoring snapshot](experiments/adversarial-04/array-auto.json) and [SQLite record](experiments/adversarial-04/avgrs.sqlite3)
 
 The autonomous snapshots hold the independent scores. The SQLite records supply node stages, lineage, events, and lease ownership. Raw experiment records are local to the checkout where the runs were saved.
