@@ -723,6 +723,8 @@ class StarterAcceptanceVerifier:
     ) -> SubmissionPayload:
         """Execute `verify(...)` and wrap result as `AcceptanceReviewSubmission`."""
         result = self.verify(work_item, cancel_event)
+        if result.reason_code == "SELF_ATTESTATION_FORBIDDEN":
+            raise RunnerInfraError("SELF_ATTESTATION_FORBIDDEN")
         return SubmissionPayload(
             {
                 "verdict": result.verdict,
