@@ -448,3 +448,23 @@ Parked items that are **mandatory blockers** before opening a public/production 
    - **Auth hardening:** Distributed `RateLimiter` (Redis/Postgres), brute-force throttling, token audit logs, and TLS-only transport (never query-string tokens; preserve `401` exclusion from `FrictionRingBuffer`).
    - *(Optional interim step)* Add a lightweight SQLite-backed `api_tokens` table + admin mint/revoke endpoints before M4 if multi-user staging is needed before Rust v1.0.
 
+---
+
+## 9. v0.2 Protocol Extension Candidates (Post-v0.1 / Pre-v1.0)
+
+Additive protocol and core-model extensions to evaluate after v0.1 / v0.1.1 without modifying the locked v0.1 core (`src/avgrs/core/`) or conformance suite (`tests/conformance/`):
+
+1. **Gated Structural Re-Pin / Re-Anchor (`PARENT_REPINNED`):**
+   - **Problem:** When parent `A` rolls back `a_4` and commits a new acceptance `a_7` (instead of a Redo), every direct child `B` pinning `(A, a_4)` and every transitive descendant (`C`, `D`, …) becomes permanently `TAINTED`. Recovering via `new PROPOSAL + REVISES` changes `B`'s `node_id` to `B'`, forcing an `O(|subtree|)` clone-and-rerun cascade across hundreds/thousands of descendants whose own pins (`(B, b_4)`, `(C, c_4)`) never broke, and stranding existing `SUPPORTS` / `CONTRADICTS` / `PORTED_FROM` references.
+   - **Proposed design:** Add a 5th append-only `NodeEvent` (`PARENT_REPINNED`) that updates only the broken pin slot on direct children (`(A, a_4) → (A, a_7)`), leaving `B`'s `node_id` and `b_4` active so transitive descendants self-heal with zero writes (`O(out-degree(A))` boundary reviews; `new PROPOSAL + REVISES` remains the fallback when `a_7` materially invalidates `B`).
+   - **Required soundness invariants:**
+     - **Same `parent_node_id` only:** Only `parent_tx_id` may change — never swap `parent_node_id`, preserving DAG acyclicity and Direction Isolation trivially.
+     - **Always gated, never automatic:** Requires a gated diff review comparing `a_4` vs. `a_7` (artifacts, metrics, receipt); if `a_7` materially invalidates `B`'s hypothesis or reported deltas, deny re-pin and fall back to `new PROPOSAL + REVISES`.
+     - **Target & dispute rules:** Target `a_7` must be currently active, `ACCEPTED`, and untainted (same preconditions as `NODE_CREATED`). `PARENT_REPINNED` must be voidable via `TX_VOIDED` (reverting the effective pin back to `a_4` and re-tainting descendants).
+     - **Original history preserved:** `NODE_CREATED.parents` remains immutable; projection folds `effective_parents` alongside `active_chain` (and updates `compute_taint` / Kani-Verus specs in M4).
+     - **`COMBINED` nodes:** Re-pin only the broken parent slot independently; the node stays `TAINTED` until all broken pins resolve.
+   - **Open design checks before locking v0.2:**
+     - Mid-flight semantics when re-pinning active nodes (`PROPOSAL` / `VERIFIED` / `EVIDENCED`): must not alter `base_stage`, clear `redo_stack`, bypass `appeal_cooldown_sec`, or resurrect Item 15-invalidated leases; decide whether partial Item 16 attestations (`attempt_epoch`) stay valid or reset.
+     - Whether re-pin review reuses an existing role/lease (`SEMANTIC_AUDIT` / `ACCEPTANCE_REVIEW`) or introduces a dedicated `REPIN_REVIEW` work kind (plus optional bot automation when parent metrics/artifacts match within Direction tolerance).
+
+
