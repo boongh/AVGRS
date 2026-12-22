@@ -49,6 +49,7 @@ from avgrs.protocol.schemas import (
     PROTOCOL_VERSION,
     SCHEMA_VERSION,
     ActivityKind,
+    AuditVerdict,
     DirectionStatus,
     DisputeStatus,
     FrictionKind,
@@ -1576,6 +1577,17 @@ class AvgrsService:
             admin_direction_ids=admin_ids,
         )
 
+    def get_my_reputation(self, actor: Actor) -> JsonObject:
+        """`GET /api/v1/me/reputation` — Caller's current reputation balance."""
+        self.authorize_observability(actor)
+        sponsor = actor.effective_actor_id
+        rep = (
+            self._state_store.get_actor_reputation(sponsor)
+            if isinstance(self._state_store, SqliteStateStore)
+            else None
+        )
+        return {"sponsor_actor_id": sponsor, "rep": rep}
+
     def list_external_refs_directory(
         self,
         actor: Actor,
@@ -1706,3 +1718,67 @@ class AvgrsService:
         if seconds < 0 or not math.isfinite(seconds):
             raise _invalid("Clock advance must be finite and non-negative")
         return TestClockAdvanceResult(self._clock.advance(seconds), float(seconds))
+
+    def set_test_reputation(
+        self,
+        *,
+        sponsor_actor_id: str,
+        rep: float,
+        created_at: float | None = None,
+    ) -> JsonObject:
+        """`POST /api/v1/_test/reputation` — Dev/test-only reputation seed hook."""
+        if not self._enable_test_clock:
+            raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Clock disabled")
+        if not isinstance(self._state_store, SqliteStateStore):
+            raise ServiceError(
+                code=ApiErrorCode.NOT_FOUND, message="Reputation store unavailable"
+            )
+        if isinstance(rep, bool) or not math.isfinite(rep) or rep < 0:
+            raise _invalid("Reputation must be finite and non-negative")
+        now = self._clock.now()
+        ts = now if created_at is None else float(created_at)
+        if isinstance(created_at, bool) or not math.isfinite(ts):
+            raise _invalid("created_at must be finite")
+        self._state_store.set_actor_reputation(
+            sponsor_actor_id, rep=float(rep), created_at=ts, now=now
+        )
+        with self._state_store.transaction(write=False):
+            row = self._state_store._db.execute(
+                "SELECT created_at FROM actor_reputation WHERE sponsor_actor_id=?",
+                (sponsor_actor_id,),
+            ).fetchone()
+        return {
+            "sponsor_actor_id": sponsor_actor_id,
+            "rep": float(rep),
+            "created_at": float(row[0]) if row is not None else ts,
+        }
+
+    def register_test_canary(
+        self,
+        *,
+        direction_id: str,
+        payload: JsonObject,
+        expected_verdict: str,
+    ) -> JsonObject:
+        """`POST /api/v1/_test/canaries` — Dev/test-only canary registration hook."""
+        if not self._enable_test_clock:
+            raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Clock disabled")
+        if not isinstance(self._state_store, SqliteStateStore):
+            raise ServiceError(
+                code=ApiErrorCode.NOT_FOUND, message="Canary store unavailable"
+            )
+        try:
+            verdict = AuditVerdict(expected_verdict)
+        except ValueError as exc:
+            raise _invalid("Invalid expected_verdict") from exc
+        canary_id = self._state_store.register_canary_item(
+            direction_id=direction_id,
+            payload=payload,
+            expected_verdict=verdict,
+            now=self._clock.now(),
+        )
+        return {
+            "canary_id": canary_id,
+            "direction_id": direction_id,
+            "expected_verdict": verdict.value,
+        }

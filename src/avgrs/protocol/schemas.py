@@ -2024,6 +2024,59 @@ _V02_COMPONENTS = {
         "payload",
     ),
     "BlindedNodeResponse": _closed_object(_BLIND_NODE_FIELDS, *_BLIND_NODE_FIELDS),
+    "ReputationResponse": _closed_object(
+        {
+            "sponsor_actor_id": _ONBOARDING_TEXT,
+            "rep": {"type": ["number", "null"], "minimum": 0},
+        },
+        "sponsor_actor_id",
+        "rep",
+    ),
+    "TestReputationRequest": _closed_object(
+        {
+            "sponsor_actor_id": _ONBOARDING_TEXT,
+            "rep": {"type": "number", "minimum": 0},
+            "created_at": {"type": "number"},
+        },
+        "sponsor_actor_id",
+        "rep",
+    ),
+    "TestReputationResponse": _closed_object(
+        {
+            "sponsor_actor_id": _ONBOARDING_TEXT,
+            "rep": {"type": "number", "minimum": 0},
+            "created_at": {"type": "number"},
+        },
+        "sponsor_actor_id",
+        "rep",
+        "created_at",
+    ),
+    "TestCanaryRequest": _closed_object(
+        {
+            "direction_id": _ONBOARDING_TEXT,
+            "payload": {"type": "object"},
+            "expected_verdict": {
+                "type": "string",
+                "enum": [v.value for v in AuditVerdict],
+            },
+        },
+        "direction_id",
+        "payload",
+        "expected_verdict",
+    ),
+    "TestCanaryResponse": _closed_object(
+        {
+            "canary_id": _ONBOARDING_TEXT,
+            "direction_id": _ONBOARDING_TEXT,
+            "expected_verdict": {
+                "type": "string",
+                "enum": [v.value for v in AuditVerdict],
+            },
+        },
+        "canary_id",
+        "direction_id",
+        "expected_verdict",
+    ),
 }
 
 
@@ -3009,6 +3062,17 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
     ),
     EndpointSchemaSpec(
         method="GET",
+        path=f"{API_PREFIX}/me/reputation",
+        operation_id="getMyReputation",
+        tag="Observability",
+        summary="Return the authenticated caller's current reputation balance.",
+        success_statuses=(200,),
+        response_schema="ReputationResponse",
+        error_codes=_COMMON_AUTH_ERRORS,
+        auth_required=True,
+    ),
+    EndpointSchemaSpec(
+        method="GET",
         path=f"{API_PREFIX}/activity",
         operation_id="listActivity",
         tag="Observability",
@@ -3140,6 +3204,45 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
         error_codes=(
             ApiErrorCode.NOT_FOUND,
             ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+        ),
+        auth_required=False,
+        dev_only=True,
+    ),
+    EndpointSchemaSpec(
+        method="POST",
+        path=f"{API_PREFIX}/_test/reputation",
+        operation_id="setTestReputation",
+        tag="TestClock",
+        summary=(
+            "Dev/test-only reputation seeding for cutoff and tier-gate testing "
+            "(mounted ONLY when --test-clock is enabled; returns 404 in production)."
+        ),
+        request_schema="TestReputationRequest",
+        success_statuses=(200,),
+        response_schema="TestReputationResponse",
+        error_codes=(
+            ApiErrorCode.NOT_FOUND,
+            ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+        ),
+        auth_required=False,
+        dev_only=True,
+    ),
+    EndpointSchemaSpec(
+        method="POST",
+        path=f"{API_PREFIX}/_test/canaries",
+        operation_id="registerTestCanary",
+        tag="TestClock",
+        summary=(
+            "Dev/test-only canary item registration for blinded-review testing "
+            "(mounted ONLY when --test-clock is enabled; returns 404 in production)."
+        ),
+        request_schema="TestCanaryRequest",
+        success_statuses=(201,),
+        response_schema="TestCanaryResponse",
+        error_codes=(
+            ApiErrorCode.NOT_FOUND,
+            ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+            ApiErrorCode.INVALID_POLICY,
         ),
         auth_required=False,
         dev_only=True,

@@ -2833,6 +2833,62 @@
         ]
       }
     },
+    "/api/v1/me/reputation": {
+      "get": {
+        "operationId": "getMyReputation",
+        "summary": "Return the authenticated caller's current reputation balance.",
+        "tags": [
+          "Observability"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReputationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "operationId": "listActivity",
@@ -3202,6 +3258,110 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TestClockAdvanceRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/_test/reputation": {
+      "post": {
+        "operationId": "setTestReputation",
+        "summary": "Dev/test-only reputation seeding for cutoff and tier-gate testing (mounted ONLY when --test-clock is enabled; returns 404 in production).",
+        "tags": [
+          "TestClock"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestReputationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "x-avgrs-dev-only": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestReputationRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/_test/canaries": {
+      "post": {
+        "operationId": "registerTestCanary",
+        "summary": "Dev/test-only canary item registration for blinded-review testing (mounted ONLY when --test-clock is enabled; returns 404 in production).",
+        "tags": [
+          "TestClock"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestCanaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED, INVALID_POLICY).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "x-avgrs-dev-only": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestCanaryRequest"
               }
             }
           }
@@ -7605,6 +7765,127 @@
           "metrics",
           "disputes",
           "stage_deadline"
+        ]
+      },
+      "ReputationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sponsor_actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rep": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "sponsor_actor_id",
+          "rep"
+        ]
+      },
+      "TestReputationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sponsor_actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rep": {
+            "type": "number",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sponsor_actor_id",
+          "rep"
+        ]
+      },
+      "TestReputationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sponsor_actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rep": {
+            "type": "number",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sponsor_actor_id",
+          "rep",
+          "created_at"
+        ]
+      },
+      "TestCanaryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "direction_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "payload": {
+            "type": "object"
+          },
+          "expected_verdict": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL"
+            ]
+          }
+        },
+        "required": [
+          "direction_id",
+          "payload",
+          "expected_verdict"
+        ]
+      },
+      "TestCanaryResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "canary_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "expected_verdict": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL"
+            ]
+          }
+        },
+        "required": [
+          "canary_id",
+          "direction_id",
+          "expected_verdict"
         ]
       }
     }

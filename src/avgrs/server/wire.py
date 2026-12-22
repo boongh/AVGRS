@@ -300,6 +300,7 @@ _METHODS = {
     "listDisputes": "list_disputes",
     "getDispute": "get_dispute",
     "getMe": "get_me",
+    "getMyReputation": "get_my_reputation",
     "createInvite": "create_invite",
     "mintToken": "mint_token",
     "listTokens": "list_tokens",
@@ -361,6 +362,10 @@ def dispatch(
                 idempotency_key=key,
             )
         )
+    if op == "setTestReputation":
+        return _record(service.set_test_reputation(**body))
+    if op == "registerTestCanary":
+        return _record(service.register_test_canary(**body))
 
     if op == "acceptInvite":
         return service.accept_invite(**body, idempotency_key=key, client_id=client_id)
