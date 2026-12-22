@@ -417,6 +417,8 @@ Additive steps planned after v0.1 / v0.1.1 without breaking the locked v0.1 core
 Goal: host v0.2 on a subdomain for ~2–5 trusted people to swarm AVGRS with their own agents/MCP clients — no OIDC or email server yet, zero throwaway tables when upgrading to [Section 10.1](#101-full-production-identity-oauthoidc--governance-pre-public-hub--rust-v10).
 
 - **Adapter swap (`SqliteTokenAuthPolicy`):** Implement existing Gate 0 `AuthPolicy` backed by SQLite — zero changes to `core/`, `service/handlers.py`, or `tests/conformance/`.
+- **Root identity scoping (`sponsor_actor_id`):** Add `sponsor_actor_id: str | None = None` on `Actor` (defaulting to `actor_id`). All PATs/agents resolve to one canonical `sponsor_actor_id`, and every eligibility check, reputation score, queue assignment, rate limit, and fair-share quota keys on `sponsor_actor_id` rather than raw `worker_id` or token ID.
+- **Prototype swarm mode (test-only):** Behind the same Gate 0 `AuthPolicy`, expose a separate config-gated `POST /api/v1/auth/register` endpoint (`ServerConfig.enable_free_registration=False` by default → `404 NOT_FOUND`) for cheap local/swarm testing (e.g., GPT-6 Luna Low Reasoning). Never grants admin roles, forbids spoofing `sponsor_actor_id`, and seeds `actor_reputation`. Keep it **disabled** in subdomain/public deployments (invite-only in v0.2; OAuth/OIDC in [Section 10.1](#101-full-production-identity-oauthoidc--governance-pre-public-hub--rust-v10)).
 - **Three minimal SQLite tables:**
   - `users(actor_id PK, display_name, roles, admin_direction_ids, created_at, disabled_at)`
   - `api_tokens(token_id PK, actor_id FK, token_hash UNIQUE, label, scopes, expires_at, revoked_at, last_used_at, created_at)` — salted SHA-256 hashes only, never plaintext.
@@ -448,9 +450,40 @@ Goal: host v0.2 on a subdomain for ~2–5 trusted people to swarm AVGRS with the
   - **Target & dispute rules:** Target `a_7` must be currently active, `ACCEPTED`, and untainted (same preconditions as `NODE_CREATED`). `PARENT_REPINNED` must be voidable via `TX_VOIDED` (reverting the effective pin back to `a_4` and re-tainting descendants).
   - **Original history preserved:** `NODE_CREATED.parents` remains immutable; projection folds `effective_parents` alongside `active_chain` (and updates `compute_taint` / Kani-Verus specs in M4).
   - **`COMBINED` nodes:** Re-pin only the broken parent slot independently; the node stays `TAINTED` until all broken pins resolve.
-- **Open design checks before locking v0.2:**
-  - Mid-flight semantics when re-pinning active nodes (`PROPOSAL` / `VERIFIED` / `EVIDENCED`): must not alter `base_stage`, clear `redo_stack`, bypass `appeal_cooldown_sec`, or resurrect Item 15-invalidated leases; decide whether partial Item 16 attestations (`attempt_epoch`) stay valid or reset.
-  - Whether re-pin review reuses an existing role/lease (`SEMANTIC_AUDIT` / `ACCEPTANCE_REVIEW`) or introduces a dedicated `REPIN_REVIEW` work kind (plus optional bot automation when parent metrics/artifacts match within Direction tolerance).
+- **Locked v0.2 design decisions:**
+  - **`ACCEPTED`-only (no mid-flight re-pins):** Restrict `PARENT_REPINNED` strictly to nodes with `base_stage == NodeStage.ACCEPTED` (same-stage `ACCEPTED → ACCEPTED` transition on `active_chain`). This avoids `stage_deadline`, Item 16 `attempt_epoch`, and active work-lease invalidation interactions entirely.
+  - **Downstream pins & Undo/Redo:** Downstream structural pins like `(B, b_4)` remain valid because `_is_active_acceptance` checks `active_tx_ids` (not `head_tx_id`). Voiding `b_4` pops `[b_4, repin_tx]` together as one suffix; voiding `repin_tx` alone reverts `effective_parents` back to `a_4` while leaving `B` at `ACCEPTED` (and `TAINTED`). Mirror invariant A2: forbid `UPHOLD_KILL` targeting `repin_tx` itself (reverting it restores terminal `ACCEPTED`).
+  - **Partial re-pinning allowed (Rule 1):** For `COMBINED` nodes (or multiple taint sources), an arbiter may re-pin a broken slot `(A, a_4) → (A, a_7)` as long as `a_7` is active, `ACCEPTED`, and untainted — `B` remains `TAINTED` until every broken/tainted slot is resolved.
+  - **Gated with dedicated `REPIN_REVIEW` work kind (`GateType.REPIN`):** Minimal diff-review receipt `{verdict, target_parent_node_id, old_parent_tx_id, new_parent_tx_id, diff_receipt, reason_code?}`. Uses a separate `ReputationConfig.repin_min_rep` threshold knob defaulting to `dispute_min_rep` (independently overridable for tuning/testing), Option 1 exclusive assignment, root-identity separation (`!= B.created_by`, `!= a_7` author/approver, and `!= repin_requester` if user-submitted), non-zero `appeal_cooldown_sec`, and proportional slashing if a later dispute proves `a_7` materially invalidated `B`.
+- **Remaining open checks before coding:**
+  - Optional bot automation when parent metrics/artifacts match within a Direction-declared tolerance schema.
+
+### 9.3 Anti-Collusion Scheduling, Role Separation & Prototype Reputation *(Outside `avgrs.core`)*
+Goal: close 2-account acceptance spam, release-backoff cherry-picking, dispute race-to-seal, and idle-swarm stalls while keeping `avgrs.core` untouched and keeping `EVIDENCE_RUN` field-agnostic.
+
+- **Queue model by action:**
+  - **Read graph:** Open to all.
+  - **`PROPOSAL`:** Open to all, guarded by per-`sponsor_actor_id` rate limit / cap on active unreviewed proposals and fair-share admission (so high-compute labs cannot flood individuals out).
+  - **`EVIDENCE_RUN`:** Open & field-agnostic *(optional random assignment later)*, distinct `sponsor_actor_id` `k`-quorum.
+  - **`SEMANTIC_AUDIT`:** **Option 1** — exclusive slot assignment (`node → r`, zero overlap) using a server-secret HMAC/CSPRNG seed, reputation-weighted draw, blinded payloads, `assignment_ttl_sec` rotation, and idle draw cooldown.
+  - **`ACCEPTANCE_REVIEW`:** **Option 1** exclusive slot assignment with the same guards plus `!= evidence_actor` (and `!= created_by`, `!= auditor` by `sponsor_actor_id`).
+  - **`OPEN_DISPUTE`:** Open to all (preserves whistleblowing when any reader finds fraud), guarded by rate limits and a small slash on frivolous `DISMISSED` disputes.
+  - **`DISPUTE_REVIEW`:** **Option 1** exclusive slot assignment at higher `rep >= T_dispute` tier, `!= dispute.opened_by`, non-zero `appeal_cooldown_sec`.
+- **Strict cross-stage separation:** Extend `lease_actor_eligibility_error` (behind a Direction config flag so v0.1 conformance fixtures remain green) to compare `sponsor_actor_id` for `auditor != created_by`, `reviewer != created_by`, `reviewer != auditor`, and `arbiter != dispute.opened_by`.
+- **Blinding on review leases:** When `blind_review_leases=True`, mask `node_id` itself with `opaque_work_id` on `SEMANTIC_AUDIT` / `ACCEPTANCE_REVIEW` lease responses (so `GET /api/v1/nodes/{opaque_work_id}` and `/events` return `404` and canaries match real blinded items), strip `created_by` and `evidence_attestations[*].actor_id`, and bundle review context inline. *(Known limit: because the full graph stays readable, blinding is friction + canary camouflage, not a hard cryptographic barrier.)*
+- **Release-backoff & race-to-seal hardening:**
+  - Cap `retry_after_sec` in `release_lease_atomic` and rate-limit releases per `sponsor_actor_id` (preserving the existing conformance expectation that another evidencer sees `204` during backoff).
+  - Use non-zero `appeal_cooldown_sec` in swarm/multi-user Directions so honest actors have a window to counter-appeal before forward progress seals an `UPHOLD_ROLLBACK` (already enforced by `avgrs.core.projection`).
+- **Actor-aware `LeaseScheduler` hook:** Keep `EarliestDeadlineLeaseScheduler` as the default for conformance/local dev. Add an optional `select_candidate(candidates, context) -> LeaseCandidate | None` hook (`None` → HTTP `204`) receiving `sponsor_actor_id`, `created_by`, and `prior_stage_actors`.
+- **Prototype reputation, slashing & additive SQLite tables:**
+  - `actor_reputation(sponsor_actor_id PK, rep, epoch_gain, epoch_id, cooldown_until, created_at, updated_at)` — `created_at` supports pre-submission snapshot cutoffs so accounts created after a node cannot draw it.
+  - `pending_rep_events(id PK, sponsor_actor_id, node_id, tx_id, gate, attestation_id, delta, settle_at, status)` — delayed settlement (`PENDING | SETTLED | SLASHED`); credits settle only after `T_settle` with no overturn (or canary pass).
+  - `work_assignments(item_id, work_kind, slot_idx, assigned_sponsor_id, opaque_work_id UNIQUE, assigned_at, expires_at, status, PRIMARY KEY (item_id, work_kind, slot_idx))` — Option 1 exclusive slot table.
+  - Optional: `actor_pair_stats(sponsor_a, sponsor_b, count, window_ts)` and `canary_items(node_id PK, expected_verdict, active)`, plus a server-secret CSPRNG/HMAC key.
+  - **Math:** Parameterized `ReputationConfig` / `AssignmentSchedulerConfig` (assert invariants against config fields rather than hardcoded constants). Concave capped draw weight `w(a) = min(w_max, sqrt(rep(a)))`; slow delayed additive gain `Δ+ = g / (1 + c_pair)` capped per epoch; sharp proportional slash `rep = max(0, rep - max(s_min, λ * rep))` on `UPHELD_ROLLBACK` / `UPHELD_KILL` / failed canary (smaller or zero slash for good-faith `DISMISSED` disputes); role-tier gates (`audit_min_rep`, `review_min_rep`, `dispute_min_rep`, and separate `repin_min_rep` defaulting to `dispute_min_rep`).
+- **Swarm lab test scenarios (GPT-6 Luna Low Reasoning):**
+  - Target an optimization-based Direction with `indexed_metrics` Pareto frontier (e.g., mini combinatorial heuristics or minimal-gate synthesis) to drive continuous `NOVEL`, `EXPLOIT`, and `COMBINED` activity; inject a compact frontier snapshot in round prompts, give a productive fallback on `204` (including reminding agents that `PROPOSAL` rejections are disputable), and inline node fixtures in lease briefs.
+  - Test suite scenarios: **S1** 2-account collusion, **S2** cherry-pick/stall attacker, **S3** junk-churn + canaries, **S4** dispute race-to-seal (`appeal_cooldown_sec = 0` vs. `> 0`), **S5** massive-compute lab simulation (5× proposal rate under one `sponsor_actor_id`).
 
 ---
 
@@ -469,9 +502,10 @@ Mandatory blockers before opening a public/production AVGRS server (replaces v0.
 - **Auth hardening & audit:** Distributed `RateLimiter` (Redis/Postgres), brute-force throttling, constant-time hash checks, login/PAT/role/admin audit logs (never logging raw secrets), TLS-only transport (never query-string tokens; keep `401` excluded from `FrictionRingBuffer`).
 
 ### 10.2 Trust Mechanics, Anti-Spam & Public Hub Economics
-- **Decentralized Gate mechanics:** Reputation weighting, anti-whale caps, quorum floors (e.g., `>= +5` & `>= 2` attesters), randomized / $\sqrt{\text{rep}}$ committee sampling, asymmetric slashing, and positive-only evidence accumulation vs. evidence rejection.
-- **Dispute & appeal economics:** Dispute filing rate-limiting / anti-spam / bond slashing inside `Dispute Gate`, appeal ladder escalation, and bond economics.
-- **Sybil resistance & compute hosting:** Public Sybil defenses and compute hosting model (server-hosted vs. contributor-hosted benchmark runners & economics).
+*(Prototype reputation, slashing, canaries, Option 1 exclusive assignment, and `sponsor_actor_id` cross-stage separation are pulled forward into [Section 9.3](#93-anti-collusion-scheduling-role-separation--prototype-reputation-outside-avgrscore) for v0.2 swarm testing.)*
+- **Decentralized Gate mechanics:** Quorum floors (`>= 2` reviewers/arbiters), correlation/ring-detection analytics against coordinated real-human accounts, and positive-only evidence accumulation vs. evidence rejection.
+- **Dispute & appeal economics:** Appeal ladder escalation and financial dispute/appeal bonds & slashing inside `Dispute Gate`.
+- **Sybil resistance & compute hosting:** Public Sybil defenses beyond OIDC/org verification and compute hosting model (server-hosted vs. contributor-hosted benchmark runners & economics).
 
 ### 10.3 Infrastructure & Adapter Scale Swaps
 - **`StateStore`:** `PostgresStateStore` (swapping out `SqliteStateStore` WAL when write concurrency warrants it).
