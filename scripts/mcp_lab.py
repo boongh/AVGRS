@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 import random
 import re
@@ -14,6 +15,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Iterator
+from dataclasses import fields
 from itertools import accumulate
 from ntpath import isreserved
 from pathlib import Path
@@ -23,8 +25,26 @@ import httpx
 import uvicorn
 from starlette.middleware.cors import CORSMiddleware
 
-from avgrs.server import ServerConfig, create_app
-from avgrs.service import Actor, ActorRole
+from avgrs.server import AsgiApplication, ServerConfig, create_app
+from avgrs.service import (
+    Actor,
+    ActorRole,
+    AssignedLeaseScheduler,
+    AssignmentSchedulerConfig,
+    AvgrsService,
+    BearerTokenAuthPolicy,
+    BroadcasterEventSink,
+    GateRegistry,
+    InMemoryRateLimiter,
+    LocalFsBlobStore,
+    QuorumEvidenceGate,
+    ReputationConfig,
+    ReviewerLeaseAcceptanceGate,
+    SingleArbiterDisputeGate,
+    SingleAuditorSemanticGate,
+    SqliteStateStore,
+    SystemClock,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests.conformance._http import make_direction_payload  # noqa: E402
@@ -36,6 +56,8 @@ ORIGIN = "http://127.0.0.1:5173"
 ACTORS = ("auditor", "evidencer-1", "reviewer", "evidencer-2")
 ARRAY_RESEARCHER = "evidencer-3"
 ADVERSARY = "evidencer-2"
+EXCLUSIVE_PROFILE = "exclusive"
+EXCLUSIVE_INITIAL_REP = 30.0
 ROLES = {"AUDITOR", "CONTRIBUTOR", "EVIDENCER", "REVIEWER"}
 ARRAY_ROLES = ROLES | {"DISPUTE_ARBITER"}
 VALIDATION_WORK = {"SEMANTIC_AUDIT", "EVIDENCE_RUN", "ACCEPTANCE_REVIEW"}
@@ -182,8 +204,55 @@ def lab_actor_tokens(
     return actors
 
 
+def lab_app(
+    config: ServerConfig,
+    actor_tokens: dict[str, Actor],
+    *,
+    initial_reputation: dict[str, float] | None = None,
+) -> AsgiApplication:
+    if initial_reputation is None:
+        return create_app(config=config, actor_tokens=actor_tokens)
+
+    # Use the production assignment scheduler with the lab's existing identities.
+    # Only researchers enter the draw. The organizer and observer have no review roles.
+    store = SqliteStateStore(config.db_path)
+    clock = SystemClock()
+    service = AvgrsService(
+        state_store=store,
+        blob_store=LocalFsBlobStore(config.blob_root, clock=clock),
+        auth_policy=BearerTokenAuthPolicy(
+            tokens=actor_tokens, rate_limiter=InMemoryRateLimiter()
+        ),
+        gates=GateRegistry(
+            SingleAuditorSemanticGate(),
+            QuorumEvidenceGate(),
+            ReviewerLeaseAcceptanceGate(),
+            SingleArbiterDisputeGate(),
+        ),
+        clock=clock,
+        lease_scheduler=AssignedLeaseScheduler(
+            config=config.scheduler_config,
+            rep_config=config.reputation_config,
+            server_secret=config.assignment_secret or secrets.token_bytes(32),
+        ),
+        event_sink=BroadcasterEventSink(),
+        auto_approve_directions=config.auto_approve_directions,
+    )
+    with store.transaction():
+        now = clock.now()
+        for actor_id, rep in initial_reputation.items():
+            if store.get_actor_reputation(actor_id) is None:
+                store.set_actor_reputation(actor_id, rep=rep, created_at=now, now=now)
+    return create_app(service, config=config)
+
+
 def prepare(
-    url: str, tokens: dict[str, str], organizer: str, direction: str = SORTING
+    url: str,
+    tokens: dict[str, str],
+    organizer: str,
+    direction: str = SORTING,
+    *,
+    strict_role_separation: bool = False,
 ) -> None:
     roles = ARRAY_ROLES if direction == ARRAYS else ROLES
     with httpx.Client(base_url=url, trust_env=False) as client:
@@ -213,7 +282,10 @@ def prepare(
             print(actor, sorted(me["roles"]), flush=True)
         existing = client.get(f"/api/v1/directions/{direction}")
         if existing.status_code != 404:
-            print("Resuming", direction, existing.raise_for_status().json()["status"])
+            saved = existing.raise_for_status().json()
+            if saved.get("strict_role_separation", False) != strict_role_separation:
+                raise RuntimeError(f"Existing {direction} has a different role policy")
+            print("Resuming", direction, saved["status"])
             return
         # Seed with a separate organizer so no researcher owns the direction.
         client.headers["Authorization"] = "Bearer " + organizer
@@ -248,6 +320,7 @@ def prepare(
                 ),
             },
         )
+        body["strict_role_separation"] = strict_role_separation
         response = client.post(
             "/api/v1/directions",
             headers={"Idempotency-Key": "setup" if not arrays else "setup-array"},
@@ -1461,6 +1534,23 @@ def experiment(name: str) -> Path:
     return path
 
 
+def nonnegative_number(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("Use a finite non-negative number") from error
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError("Use a finite non-negative number")
+    return number
+
+
+def agent_reputation(value: str) -> tuple[str, float]:
+    actor, separator, reputation = value.partition("=")
+    if not separator or actor not in (*ACTORS, ARRAY_RESEARCHER):
+        raise argparse.ArgumentTypeError("Use ACTOR=REP, e.g. reviewer=40")
+    return actor, nonnegative_number(reputation)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command")
@@ -1471,6 +1561,61 @@ def main() -> None:
         choices=(SORTING, ARRAYS),
         default=SORTING,
         help="research direction (default: sorting-lab)",
+    )
+    queue = serve.add_argument_group(
+        "exclusive queue", argument_default=argparse.SUPPRESS
+    )
+    queue.add_argument(
+        "--exclusive-queue",
+        action="store_true",
+        help="use strict role separation and exclusive reviews in NAME/exclusive",
+    )
+    queue.add_argument(
+        "--assignment-ttl-sec",
+        type=nonnegative_number,
+        help="unclaimed reservation TTL (60)",
+    )
+    queue.add_argument(
+        "--idle-cooldown-sec",
+        type=nonnegative_number,
+        help="cooldown after a missed reservation (120)",
+    )
+    queue.add_argument(
+        "--max-active-proposals-per-sponsor",
+        type=int,
+        help="active proposal cap per researcher (20)",
+    )
+    queue.add_argument(
+        "--initial-rep",
+        type=nonnegative_number,
+        help=f"starting reputation for new researchers ({EXCLUSIVE_INITIAL_REP:g})",
+    )
+    queue.add_argument(
+        "--agent-rep",
+        action="append",
+        metavar="ACTOR=REP",
+        type=agent_reputation,
+        help="override starting reputation for a new researcher, repeatable",
+    )
+    queue.add_argument(
+        "--audit-min-rep",
+        type=nonnegative_number,
+        help="minimum reputation for audits (5)",
+    )
+    queue.add_argument(
+        "--review-min-rep",
+        type=nonnegative_number,
+        help="minimum reputation for acceptance reviews (up to 15 by default)",
+    )
+    queue.add_argument(
+        "--dispute-min-rep",
+        type=nonnegative_number,
+        help="minimum reputation for dispute reviews (30)",
+    )
+    queue.add_argument(
+        "--w-max",
+        type=nonnegative_number,
+        help="cap on square-root reputation draw weight (10)",
     )
     commands.add_parser("list", help="show saved labs")
     mode = parser.add_mutually_exclusive_group()
@@ -1489,19 +1634,51 @@ def main() -> None:
     if args.command and (args.check or args.codex_check or args.run):
         parser.error("Disposable flags cannot be combined with named commands")
     if args.command == "list":
-        for db in sorted(LABS.glob("*/avgrs.sqlite3")):
-            print(db.parent.name)
+        for root in sorted(LABS.glob("*/")):
+            if any(
+                (path / "avgrs.sqlite3").is_file()
+                for path in (root, root / EXCLUSIVE_PROFILE)
+            ):
+                print(root.name)
         return
     named = args.command == "serve"
     if not (named or args.check or args.codex_check or args.run):
         parser.error("Choose serve NAME, list, --check, --codex-check or --run")
     direction = args.direction if named else SORTING
     actors = (*ACTORS, ARRAY_RESEARCHER) if direction == ARRAYS else ACTORS
+    exclusive = getattr(args, "exclusive_queue", False)
+    scheduler_options = {
+        key.name: vars(args)[key.name]
+        for key in fields(AssignmentSchedulerConfig)
+        if key.name in vars(args)
+    }
+    reputation_options = {
+        key.name: vars(args)[key.name]
+        for key in fields(ReputationConfig)
+        if key.name in vars(args)
+    }
+    agent_reps = dict(getattr(args, "agent_rep", []))
+    if not exclusive and (scheduler_options or reputation_options or agent_reps):
+        serve.error("Queue settings require --exclusive-queue")
+    if scheduler_options.get("assignment_ttl_sec") == 0:
+        serve.error("--assignment-ttl-sec must be positive")
+    if scheduler_options.get("max_active_proposals_per_sponsor", 1) < 1:
+        serve.error("--max-active-proposals-per-sponsor must be positive")
+    if reputation_options.get("w_max") == 0:
+        serve.error("--w-max must be positive")
+    if agent_reps.keys() - set(actors):
+        serve.error("--agent-rep must name an actor in the selected direction")
+    scheduler_config = AssignmentSchedulerConfig(**scheduler_options)
+    if exclusive:
+        reputation_options.setdefault("initial_rep", EXCLUSIVE_INITIAL_REP)
+    reputation_config = ReputationConfig(**reputation_options)
     tokens = {actor: secrets.token_urlsafe(32) for actor in actors}
     organizer = secrets.token_urlsafe(32)
     observer = secrets.token_urlsafe(32) if named else None
     with TemporaryDirectory(prefix="avgrs-lab-") as directory, socket.socket() as sock:
         root = args.name if named else Path(directory)
+        if exclusive:
+            root = root / EXCLUSIVE_PROFILE
         try:
             sock.bind(("127.0.0.1", 18080 if named else 0))
         except OSError as error:
@@ -1510,14 +1687,24 @@ def main() -> None:
             root.mkdir(parents=True, exist_ok=True)
             print("Experiment:", root)
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
-        app = create_app(
-            config=ServerConfig(
+        app = lab_app(
+            ServerConfig(
                 db_path=str(root / "avgrs.sqlite3") if named else ":memory:",
                 blob_root=str(root / "blobs"),
                 enable_mcp=True,
                 auto_approve_directions=True,
+                scheduler_config=scheduler_config,
+                reputation_config=reputation_config,
+                assignment_secret=os.environ.get("AVGRS_ASSIGNMENT_SECRET", "").encode()
+                or None,
             ),
-            actor_tokens=lab_actor_tokens(tokens, organizer, observer, direction),
+            lab_actor_tokens(tokens, organizer, observer, direction),
+            initial_reputation={
+                actor: agent_reps.get(actor, reputation_config.initial_rep)
+                for actor in actors
+            }
+            if exclusive
+            else None,
         )
         if named:
             # The Observatory's fetch-based SSE client sends Cache-Control.
@@ -1544,7 +1731,7 @@ def main() -> None:
                 time.sleep(0.05)
             else:
                 raise RuntimeError("Lab startup failed")
-            prepare(url, tokens, organizer, direction)
+            prepare(url, tokens, organizer, direction, strict_role_separation=exclusive)
             if observer is not None:
                 console(root, url, tokens, observer, direction)
             elif args.codex_check:

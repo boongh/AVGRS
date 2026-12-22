@@ -561,3 +561,73 @@ def test_researcher_can_open_and_peer_can_resolve_historical_dispute(
     assert records[key]["resolved_by"] == peer
     assert records[key]["status"] == "UPHELD_ROLLBACK"
     assert records[key]["resolution_tx_ids"] == result["tx_ids"]
+
+
+def test_exclusive_lab_reserves_audit_for_an_eligible_peer(tmp_path: Path) -> None:
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    reps = {"auditor": 30, "reviewer": 40, "evidencer-1": 20, "evidencer-2": 4}
+    tokens = {actor: f"token-{actor}" for actor in reps}
+    organizer = "organizer"
+    config = lab.ServerConfig(
+        db_path=str(tmp_path / "avgrs.sqlite3"),
+        blob_root=str(tmp_path / "blobs"),
+        enable_mcp=True,
+        auto_approve_directions=True,
+    )
+    actor_tokens = lab.lab_actor_tokens(tokens, organizer, None, lab.ARRAYS)
+    lab.lab_app(config, actor_tokens, initial_reputation=reps)
+    app = lab.lab_app(config, actor_tokens, initial_reputation={**reps, "reviewer": 0})
+
+    def auth(actor: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {tokens[actor]}"}
+
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        with patch.object(lab, "httpx", Mock(Client=lambda **_: nullcontext(client))):
+            lab.prepare(
+                str(client.base_url),
+                tokens,
+                organizer,
+                lab.ARRAYS,
+                strict_role_separation=True,
+            )
+        direction = client.get(
+            f"/api/v1/directions/{lab.ARRAYS}", headers=auth("auditor")
+        )
+        assert direction.raise_for_status().json()["strict_role_separation"] is True
+        node = (
+            client.post(
+                f"/api/v1/directions/{lab.ARRAYS}/nodes",
+                headers=auth("auditor"),
+                json={
+                    "lineage_kind": "NOVEL",
+                    "parents": [],
+                    "input_artifacts": [],
+                    "payload": {"claim": "[[]]", "steps": ["sort"], "inputs": [[]]},
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+
+        def claim(actor: str):
+            return client.post(
+                "/api/v1/leases/claim",
+                headers=auth(actor),
+                json={
+                    "direction_ids": [lab.ARRAYS],
+                    "work_kind": "SEMANTIC_AUDIT",
+                    "worker_id": actor,
+                },
+            )
+
+        with patch.object(
+            lab.AssignedLeaseScheduler, "draw_sponsor", return_value="reviewer"
+        ) as draw:
+            assert claim("evidencer-1").status_code == 204
+            assert claim("auditor").status_code == 204
+            assert (
+                claim("reviewer").raise_for_status().json()["node_id"]
+                == node["node_id"]
+            )
+        draw.assert_called_once()
+        assert draw.call_args.args[-1] == {"reviewer": 40, "evidencer-1": 20}
