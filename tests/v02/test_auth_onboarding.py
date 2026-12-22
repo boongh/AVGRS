@@ -443,3 +443,131 @@ class TestFreeRegistrationPrototypeEndpoint:
             assert row == ("swarm-bot-1",)
         finally:
             conn.close()
+
+
+class TestSecretMintingIdempotencyAttenuationAndBootstrap:
+    def test_secret_minting_endpoints_reject_idempotency_replay_and_never_store_secrets(
+        self, tmp_path: Path
+    ):
+        client, db_path = _make_auth_app(tmp_path, enable_free_registration=True)
+        admin_h = _auth_header("avgrs-bootstrap-admin-token")
+
+        # 1. POST /api/v1/admin/invites
+        inv_headers = {**admin_h, "Idempotency-Key": "inv-key-1"}
+        inv_body = {
+            "label": "secret-inv",
+            "roles": ["CONTRIBUTOR", "AUDITOR"],
+            "expires_in_sec": 3600,
+        }
+        r1 = client.post("/api/v1/admin/invites", headers=inv_headers, json=inv_body)
+        assert r1.status_code == 201, r1.text
+        invite_code = r1.json()["invite_code"]
+        r1_retry = client.post(
+            "/api/v1/admin/invites", headers=inv_headers, json=inv_body
+        )
+        assert r1_retry.status_code == 409
+
+        # 2. POST /api/v1/invites/accept
+        acc_headers = {"Idempotency-Key": "acc-key-1"}
+        acc_body = {"invite_code": invite_code, "username": "alice"}
+        r2 = client.post("/api/v1/invites/accept", headers=acc_headers, json=acc_body)
+        assert r2.status_code == 201, r2.text
+        alice_pat = r2.json()["token"]
+        r2_retry = client.post(
+            "/api/v1/invites/accept", headers=acc_headers, json=acc_body
+        )
+        assert r2_retry.status_code == 409
+
+        # 3. POST /api/v1/auth/register
+        reg_headers = {"Idempotency-Key": "reg-key-1"}
+        reg_body = {"actor_id": "swarm-idemp-1"}
+        r3 = client.post("/api/v1/auth/register", headers=reg_headers, json=reg_body)
+        assert r3.status_code == 201, r3.text
+        reg_pat = r3.json()["token"]
+        r3_retry = client.post(
+            "/api/v1/auth/register", headers=reg_headers, json=reg_body
+        )
+        assert r3_retry.status_code == 409
+
+        # 4. POST /api/v1/me/tokens
+        mint_headers = {**_auth_header(alice_pat), "Idempotency-Key": "mint-key-1"}
+        mint_body = {"label": "alice-agent"}
+        r4 = client.post("/api/v1/me/tokens", headers=mint_headers, json=mint_body)
+        assert r4.status_code == 201, r4.text
+        mint_pat = r4.json()["token"]
+        r4_retry = client.post(
+            "/api/v1/me/tokens", headers=mint_headers, json=mint_body
+        )
+        assert r4_retry.status_code == 409
+
+        # Plaintext secrets & invite_code must NEVER appear in idempotency.
+        conn = sqlite3.connect(str(db_path))
+        try:
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='idempotency'"
+            ).fetchone()
+            if has_table:
+                dump = repr(conn.execute("SELECT * FROM idempotency").fetchall())
+                for secret in (invite_code, alice_pat, reg_pat, mint_pat):
+                    assert secret not in dump
+        finally:
+            conn.close()
+
+    def test_pat_scope_attenuation_and_no_silent_admin_inheritance(
+        self, tmp_path: Path
+    ):
+        policy, clock, _ = _make_auth_policy(tmp_path)
+        admin, _ = policy.bootstrap_admin(actor_id="owner", display_name="Owner")
+
+        # Narrow PAT minted by an admin must NOT inherit admin privileges.
+        _, narrow_admin_pat = policy.mint_token(
+            actor=admin,
+            label="readonly-admin-pat",
+            scopes=frozenset(
+                {AuthAction.READ_DIRECTION, AuthAction.READ_OBSERVABILITY}
+            ),
+        )
+        narrow_admin = policy.authenticate(f"Bearer {narrow_admin_pat}")
+        with pytest.raises(ServiceError) as exc_info:
+            policy.authorize(narrow_admin, AuthAction.ADMIN_DIRECTION, now=clock.now())
+        assert exc_info.value.code is ApiErrorCode.FORBIDDEN
+
+        # Cannot mint a broader or unscoped PAT from a narrow PAT.
+        with pytest.raises(ServiceError) as exc_info:
+            policy.mint_token(
+                actor=narrow_admin,
+                label="escalate-unscoped",
+                scopes=None,
+            )
+        assert exc_info.value.code is ApiErrorCode.FORBIDDEN
+
+        with pytest.raises(ServiceError) as exc_info:
+            policy.mint_token(
+                actor=narrow_admin,
+                label="escalate-broader",
+                scopes=frozenset({AuthAction.SUBMIT_PROPOSAL}),
+            )
+        assert exc_info.value.code is ApiErrorCode.FORBIDDEN
+
+        # Sibling token revocation from a narrow PAT without explicit scope is denied.
+        sibling_meta, _ = policy.mint_token(
+            actor=admin,
+            label="sibling",
+            scopes=frozenset({AuthAction.READ_DIRECTION}),
+        )
+        with pytest.raises(ServiceError) as exc_info:
+            policy.revoke_token(actor=narrow_admin, token_id=sibling_meta.token_id)
+        assert exc_info.value.code is ApiErrorCode.FORBIDDEN
+
+    def test_bootstrapped_owner_starts_at_dispute_and_repin_tier(self, tmp_path: Path):
+        from avgrs.service import ReputationConfig
+
+        rep_cfg = ReputationConfig()
+        _, db_path = _make_auth_app(tmp_path, enable_free_registration=False)
+        conn = sqlite3.connect(str(db_path))
+        try:
+            row = conn.execute("SELECT MAX(rep) FROM actor_reputation").fetchone()
+            assert row is not None and row[0] is not None
+            assert row[0] >= max(rep_cfg.dispute_min_rep, rep_cfg.repin_min_rep)
+        finally:
+            conn.close()

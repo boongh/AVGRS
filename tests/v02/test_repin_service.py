@@ -568,3 +568,338 @@ class TestRepinReviewContractAndKnob:
             svc.get_node(actors["admin"], b_id).projected.cooldown_until
             == clock.now() + 30.0
         )
+        repin_slashes = store._db.execute(
+            "SELECT kind, actual_slashed FROM rep_ledger "
+            "WHERE sponsor_actor_id='repin-arbiter' AND kind='SLASH'"
+        ).fetchall()
+        assert len(repin_slashes) == 1
+        assert math.isclose(repin_slashes[0][1], expected_slash, rel_tol=1e-6)
+
+
+class TestRepinRequestLifecycleAndRaces:
+    def test_repin_http_endpoints_dedup_expiry_and_denied_on_fail(self, tmp_path: Path):
+        from starlette.testclient import TestClient
+
+        from avgrs.server.app import create_app
+
+        actors = _make_actors()
+        actors["contrib-only"] = Actor(
+            "contrib-only", frozenset({ActorRole.CONTRIBUTOR})
+        )
+        svc, store, clock, rep_cfg = _make_service(
+            tmp_path, actors, use_assigned_scheduler=False
+        )
+        _seed_all_rep(
+            store, actors, rep=rep_cfg.repin_min_rep + 10, created_at=clock.now() - 10
+        )
+        d = svc.create_direction(
+            actors["admin"], _dir_payload("dir-repin-http", appeal_cooldown_sec=30.0)
+        )
+        a_id, a_old = _advance_to_accepted(
+            svc,
+            d.direction_id,
+            proposer=actors["proposer-a"],
+            auditor=actors["auditor-a"],
+            evidencer=actors["evid-a"],
+            reviewer=actors["rev-a"],
+            claim="a-http",
+        )
+        b_id, _ = _advance_to_accepted(
+            svc,
+            d.direction_id,
+            proposer=actors["proposer-b"],
+            auditor=actors["auditor-b"],
+            evidencer=actors["evid-b"],
+            reviewer=actors["rev-b"],
+            lineage_kind=LineageKind.EXPLOIT,
+            parents=(PinnedParent(a_id, a_old),),
+            claim="b-http",
+        )
+        a_new = _replace_parent_acceptance(
+            svc,
+            clock,
+            d.direction_id,
+            a_id,
+            a_old,
+            opener=actors["requester"],
+            admin=actors["admin"],
+            evidencer=actors["evid-a"],
+            reviewer=actors["rev-a"],
+            cooldown_sec=30.0,
+        )
+
+        client = TestClient(create_app(service=svc, enable_test_clock=True))
+        req_body = {
+            "parent_node_id": a_id,
+            "old_parent_tx_id": a_old,
+            "new_parent_tx_id": a_new,
+            "rationale": "Candidate replacement.",
+        }
+        # CONTRIBUTOR-only caller can request re-pin over HTTP.
+        r1 = client.post(
+            f"/api/v1/nodes/{b_id}/repins",
+            headers={"Authorization": "Bearer tok-contrib-only"},
+            json=req_body,
+        )
+        assert r1.status_code == 201, r1.text
+        repin_req_id = r1.json()["repin_id"]
+        assert r1.json()["status"] == "OPEN"
+
+        # Duplicate OPEN tuple returns 409.
+        r_dup = client.post(
+            f"/api/v1/nodes/{b_id}/repins",
+            headers={"Authorization": "Bearer tok-requester"},
+            json=req_body,
+        )
+        assert r_dup.status_code == 409
+
+        # GET lists the request from `repin_requests`.
+        lst = client.get(
+            f"/api/v1/nodes/{b_id}/repins",
+            headers={"Authorization": "Bearer tok-contrib-only"},
+        )
+        assert lst.status_code == 200
+        assert [item["repin_id"] for item in lst.json()["items"]] == [repin_req_id]
+
+        # FAIL verdict records DENIED without modifying B's effective_parents.
+        lr = svc.claim_lease(
+            actors["repin-arbiter"],
+            work_kind=WorkKind.REPIN_REVIEW,
+            worker_id="ra-fail",
+            direction_ids=[d.direction_id],
+        )
+        assert lr is not None
+        svc.submit_lease(
+            actors["repin-arbiter"],
+            lr.lease.lease_id,
+            claim_token=lr.lease.claim_token,
+            idempotency_key="repin-deny",
+            payload={
+                "verdict": AuditVerdict.FAIL.value,
+                "reason_code": "MATERIAL_CHANGE",
+                "target_parent_node_id": a_id,
+                "old_parent_tx_id": a_old,
+                "new_parent_tx_id": a_new,
+                "diff_receipt": {"metrics_compatible": False},
+            },
+        )
+        after_fail = client.get(
+            f"/api/v1/nodes/{b_id}/repins",
+            headers={"Authorization": "Bearer tok-contrib-only"},
+        ).json()["items"][0]
+        assert after_fail["status"] == "DENIED"
+        assert svc.get_node(actors["admin"], b_id).taint.tainted is True
+
+        # Re-open and let TTL expire -> derived EXPIRED status.
+        r2 = client.post(
+            f"/api/v1/nodes/{b_id}/repins",
+            headers={"Authorization": "Bearer tok-contrib-only"},
+            json=req_body,
+        )
+        assert r2.status_code == 201
+        clock.advance(d.config.dispute_ttl + 10.0)
+        exp_item = client.get(
+            f"/api/v1/nodes/{b_id}/repins",
+            headers={"Authorization": "Bearer tok-contrib-only"},
+        ).json()["items"]
+        assert any(item["status"] == "EXPIRED" for item in exp_item)
+
+    def test_repin_invalidation_races_target_tainted_or_child_shifted(
+        self, tmp_path: Path
+    ):
+        actors = _make_actors()
+        svc, store, clock, rep_cfg = _make_service(
+            tmp_path, actors, use_assigned_scheduler=False
+        )
+        _seed_all_rep(
+            store, actors, rep=rep_cfg.repin_min_rep + 10, created_at=clock.now() - 10
+        )
+        d = svc.create_direction(
+            actors["admin"], _dir_payload("dir-repin-race", appeal_cooldown_sec=30.0)
+        )
+        a_id, a_old = _advance_to_accepted(
+            svc,
+            d.direction_id,
+            proposer=actors["proposer-a"],
+            auditor=actors["auditor-a"],
+            evidencer=actors["evid-a"],
+            reviewer=actors["rev-a"],
+            claim="a-race",
+        )
+        b_id, b_tx = _advance_to_accepted(
+            svc,
+            d.direction_id,
+            proposer=actors["proposer-b"],
+            auditor=actors["auditor-b"],
+            evidencer=actors["evid-b"],
+            reviewer=actors["rev-b"],
+            lineage_kind=LineageKind.EXPLOIT,
+            parents=(PinnedParent(a_id, a_old),),
+            claim="b-race",
+        )
+        a_new = _replace_parent_acceptance(
+            svc,
+            clock,
+            d.direction_id,
+            a_id,
+            a_old,
+            opener=actors["requester"],
+            admin=actors["admin"],
+            evidencer=actors["evid-a"],
+            reviewer=actors["rev-a"],
+            cooldown_sec=30.0,
+        )
+
+        # Race 1: a_7 is rolled back mid-review -> submit returns 409 STAGE_INVALIDATED
+        # and marks the repin request SUPERSEDED.
+        req1 = svc.request_repin(
+            actors["requester"],
+            b_id,
+            parent_node_id=a_id,
+            old_parent_tx_id=a_old,
+            new_parent_tx_id=a_new,
+            rationale="Race 1.",
+        )
+        lr1 = svc.claim_lease(
+            actors["repin-arbiter"],
+            work_kind=WorkKind.REPIN_REVIEW,
+            worker_id="ra-r1",
+            direction_ids=[d.direction_id],
+        )
+        assert lr1 is not None
+        svc.open_dispute(
+            actors["requester"],
+            a_id,
+            target_tx_id=a_new,
+            reason_code="ROLLBACK_A7",
+            rationale="Invalidate target mid-review.",
+        )
+        ld = svc.claim_lease(
+            actors["admin"],
+            work_kind=WorkKind.DISPUTE_REVIEW,
+            worker_id="adm-r1",
+            direction_ids=[d.direction_id],
+        )
+        assert ld is not None
+        svc.submit_lease(
+            actors["admin"],
+            ld.lease.lease_id,
+            claim_token=ld.lease.claim_token,
+            idempotency_key="race-undo-a7",
+            payload={
+                "verdict": DisputeVerdict.UPHOLD_ROLLBACK.value,
+                "reason_code": "ROLLBACK_A7",
+                "adjudication_receipt": {"ok": True},
+            },
+        )
+        with pytest.raises(ServiceError) as exc_info:
+            svc.submit_lease(
+                actors["repin-arbiter"],
+                lr1.lease.lease_id,
+                claim_token=lr1.lease.claim_token,
+                idempotency_key="race-submit-1",
+                payload={
+                    "verdict": AuditVerdict.PASS.value,
+                    "target_parent_node_id": a_id,
+                    "old_parent_tx_id": a_old,
+                    "new_parent_tx_id": a_new,
+                    "diff_receipt": {"metrics_compatible": True},
+                },
+            )
+        assert exc_info.value.code is ApiErrorCode.STAGE_INVALIDATED
+        (st1,) = store._db.execute(
+            "SELECT status FROM repin_requests WHERE id=?", (req1.repin_id,)
+        ).fetchone()
+        assert st1 == "SUPERSEDED"
+
+        # Race 2: restore a_7, open fresh re-pin, roll back B mid-review ->
+        # submit returns 409 STAGE_INVALIDATED and marks request SUPERSEDED.
+        clock.advance(31.0)
+        lr_a = svc.claim_lease(
+            actors["rev-a"],
+            work_kind=WorkKind.ACCEPTANCE_REVIEW,
+            worker_id="rev-a2",
+            direction_ids=[d.direction_id],
+        )
+        assert lr_a is not None
+        a_new2 = svc.submit_lease(
+            actors["rev-a"],
+            lr_a.lease.lease_id,
+            claim_token=lr_a.lease.claim_token,
+            idempotency_key="race-reaccept-a",
+            payload={
+                "verdict": AuditVerdict.PASS.value,
+                "review_receipt": {"ok": True},
+            },
+        ).tx_ids[0]
+        req2 = svc.request_repin(
+            actors["requester"],
+            b_id,
+            parent_node_id=a_id,
+            old_parent_tx_id=a_old,
+            new_parent_tx_id=a_new2,
+            rationale="Race 2.",
+        )
+        # Competing duplicate OPEN request with same tuple rejected with 409.
+        with pytest.raises(ServiceError) as dup_exc:
+            svc.request_repin(
+                actors["requester"],
+                b_id,
+                parent_node_id=a_id,
+                old_parent_tx_id=a_old,
+                new_parent_tx_id=a_new2,
+                rationale="Dup.",
+            )
+        assert dup_exc.value.status_code == 409
+
+        lr2 = svc.claim_lease(
+            actors["repin-arbiter"],
+            work_kind=WorkKind.REPIN_REVIEW,
+            worker_id="ra-r2",
+            direction_ids=[d.direction_id],
+        )
+        assert lr2 is not None
+        svc.open_dispute(
+            actors["requester"],
+            b_id,
+            target_tx_id=b_tx,
+            reason_code="ROLLBACK_B",
+            rationale="Shift child B mid-review.",
+        )
+        ld2 = svc.claim_lease(
+            actors["admin"],
+            work_kind=WorkKind.DISPUTE_REVIEW,
+            worker_id="adm-r2",
+            direction_ids=[d.direction_id],
+        )
+        assert ld2 is not None
+        svc.submit_lease(
+            actors["admin"],
+            ld2.lease.lease_id,
+            claim_token=ld2.lease.claim_token,
+            idempotency_key="race-undo-b",
+            payload={
+                "verdict": DisputeVerdict.UPHOLD_ROLLBACK.value,
+                "reason_code": "ROLLBACK_B",
+                "adjudication_receipt": {"ok": True},
+            },
+        )
+        with pytest.raises(ServiceError) as exc2:
+            svc.submit_lease(
+                actors["repin-arbiter"],
+                lr2.lease.lease_id,
+                claim_token=lr2.lease.claim_token,
+                idempotency_key="race-submit-2",
+                payload={
+                    "verdict": AuditVerdict.PASS.value,
+                    "target_parent_node_id": a_id,
+                    "old_parent_tx_id": a_old,
+                    "new_parent_tx_id": a_new2,
+                    "diff_receipt": {"metrics_compatible": True},
+                },
+            )
+        assert exc2.value.code is ApiErrorCode.STAGE_INVALIDATED
+        (st2,) = store._db.execute(
+            "SELECT status FROM repin_requests WHERE id=?", (req2.repin_id,)
+        ).fetchone()
+        assert st2 == "SUPERSEDED"

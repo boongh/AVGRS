@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import pytest
 from starlette.testclient import TestClient
 
 from avgrs.core.types import GateType, LineageKind, NodeStage
@@ -48,6 +49,7 @@ from avgrs.service import (
     QuorumEvidenceGate,
     ReputationConfig,
     ReviewerLeaseAcceptanceGate,
+    ServiceError,
     SingleArbiterDisputeGate,
     SingleAuditorSemanticGate,
     SqliteStateStore,
@@ -777,6 +779,127 @@ class TestBlindedReviewLeasesAndCanaryCamouflage:
         ).fetchone()
         assert c_row == (AuditVerdict.FAIL.value, 1)
 
+        # Claim the seeded canary over HTTP and assert identical blinded shape/keys
+        # and 404 on direct node/events lookups.
+        canary_resp = None
+        canary_actor = None
+        for i in range(2, 6):
+            r = client.post(
+                "/api/v1/leases/claim",
+                headers={"Authorization": f"Bearer tok-actor-{i}"},
+                json={
+                    "work_kind": "SEMANTIC_AUDIT",
+                    "worker_id": f"wc-{i}",
+                    "direction_ids": [d.direction_id],
+                },
+            )
+            if r.status_code == 200:
+                canary_resp = r.json()
+                canary_actor = f"actor-{i}"
+                break
+        assert canary_resp is not None and canary_actor is not None
+        assert set(canary_resp.keys()) == set(claimed_resp.keys())
+        canary_masked_id = canary_resp["node_id"]
+        assert canary_masked_id != canary_id
+        assert canary_resp.get("created_by") in (None, "")
+        assert (
+            client.get(
+                f"/api/v1/nodes/{canary_masked_id}",
+                headers={"Authorization": f"Bearer tok-{canary_actor}"},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.get(
+                f"/api/v1/nodes/{canary_masked_id}/events",
+                headers={"Authorization": f"Bearer tok-{canary_actor}"},
+            ).status_code
+            == 404
+        )
+
+    def test_acceptance_review_blinding_masks_node_and_strips_evidence_actors(
+        self, tmp_path: Path
+    ):
+        actors = _default_actors(5)
+        svc, store, clock, rep_cfg, _ = _make_v02_service(
+            tmp_path, actors, use_assigned_scheduler=False
+        )
+        _seed_reputation(
+            store,
+            [f"actor-{i}" for i in range(1, 6)],
+            rep=rep_cfg.dispute_min_rep,
+            created_at=clock.now() - 10,
+        )
+        d = svc.create_direction(
+            actors["admin"],
+            _dir_payload("dir-blind-acc", blind_review_leases=True),
+        )
+        node = _create_node(svc, actors["actor-1"], d.direction_id, "blind-acc-claim")
+        real_node_id = node.projected.node_id
+
+        la = svc.claim_lease(
+            actors["actor-2"],
+            work_kind=WorkKind.SEMANTIC_AUDIT,
+            worker_id="wa",
+            direction_ids=[d.direction_id],
+        )
+        assert la is not None
+        svc.submit_lease(
+            actors["actor-2"],
+            la.lease.lease_id,
+            claim_token=la.lease.claim_token,
+            idempotency_key="blind-acc-aud",
+            payload=_audit_payload(AuditVerdict.PASS),
+        )
+        le = svc.claim_lease(
+            actors["actor-3"],
+            work_kind=WorkKind.EVIDENCE_RUN,
+            worker_id="we",
+            direction_ids=[d.direction_id],
+        )
+        assert le is not None
+        svc.submit_lease(
+            actors["actor-3"],
+            le.lease.lease_id,
+            claim_token=le.lease.claim_token,
+            idempotency_key="blind-acc-ev",
+            payload={"evidence_payload": {"score": 0.9}},
+        )
+
+        client = TestClient(create_app(service=svc, enable_test_clock=True))
+        r = client.post(
+            "/api/v1/leases/claim",
+            headers={"Authorization": "Bearer tok-actor-4"},
+            json={
+                "work_kind": "ACCEPTANCE_REVIEW",
+                "worker_id": "wr",
+                "direction_ids": [d.direction_id],
+            },
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        masked_id = body["node_id"]
+        assert masked_id != real_node_id
+        assert body.get("created_by") in (None, "")
+        assert body["payload"] == {"claim": "blind-acc-claim"}
+        assert "evidence_attestations" not in body or all(
+            not att.get("actor_id") for att in body["evidence_attestations"]
+        )
+        assert (
+            client.get(
+                f"/api/v1/nodes/{masked_id}",
+                headers={"Authorization": "Bearer tok-actor-4"},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.get(
+                f"/api/v1/nodes/{masked_id}/events",
+                headers={"Authorization": "Bearer tok-actor-4"},
+            ).status_code
+            == 404
+        )
+
 
 class TestReleaseBackoffFairShareAndDisputeOpen:
     def test_release_backoff_is_capped_and_still_hides_item_during_cap(
@@ -889,6 +1012,205 @@ class TestReleaseBackoffFairShareAndDisputeOpen:
         )
         assert dispute.opened_by == whistleblower.actor_id
 
+    def test_contributor_only_actor_at_zero_rep_can_open_dispute(self, tmp_path: Path):
+        actors = {
+            **_default_actors(2),
+            "reader": Actor("reader", frozenset({ActorRole.CONTRIBUTOR})),
+        }
+        svc, store, clock, rep_cfg, _ = _make_v02_service(
+            tmp_path, actors, use_assigned_scheduler=False
+        )
+        _seed_reputation(
+            store,
+            ["actor-1", "actor-2"],
+            rep=rep_cfg.dispute_min_rep,
+            created_at=clock.now() - 10,
+        )
+        store.set_actor_reputation(
+            "reader", rep=0.0, created_at=clock.now() - 10, now=clock.now() - 10
+        )
+        d = svc.create_direction(actors["admin"], _dir_payload("dir-zero-whistle"))
+        node = _create_node(svc, actors["actor-1"], d.direction_id, "bad")
+        aud = svc.claim_lease(
+            actors["actor-2"],
+            work_kind=WorkKind.SEMANTIC_AUDIT,
+            worker_id="w2",
+            direction_ids=[d.direction_id],
+        )
+        assert aud is not None
+        aud_res = svc.submit_lease(
+            actors["actor-2"],
+            aud.lease.lease_id,
+            claim_token=aud.lease.claim_token,
+            idempotency_key="zw-aud",
+            payload=_audit_payload(AuditVerdict.PASS),
+        )
+        dispute = svc.open_dispute(
+            actors["reader"],
+            node.projected.node_id,
+            target_tx_id=aud_res.tx_ids[0],
+            reason_code="ZERO_REP_FLAG",
+            rationale="Contributor with rep=0 spotted a real flaw.",
+        )
+        assert dispute.opened_by == "reader"
+
+    def test_fair_share_proposal_admission_cap_returns_429(self, tmp_path: Path):
+        actors = _default_actors(2)
+        sched_cfg = AssignmentSchedulerConfig(max_active_proposals_per_sponsor=2)
+        svc, store, clock, rep_cfg, _ = _make_v02_service(
+            tmp_path, actors, scheduler_config=sched_cfg
+        )
+        _seed_reputation(
+            store,
+            ["actor-1", "actor-2"],
+            rep=rep_cfg.dispute_min_rep,
+            created_at=clock.now() - 10,
+        )
+        d = svc.create_direction(actors["admin"], _dir_payload("dir-prop-cap"))
+        _create_node(svc, actors["actor-1"], d.direction_id, "p1")
+        _create_node(svc, actors["actor-1"], d.direction_id, "p2")
+
+        with pytest.raises(ServiceError) as exc_info:
+            _create_node(svc, actors["actor-1"], d.direction_id, "p3")
+        assert exc_info.value.status_code == 429
+        assert exc_info.value.code is ApiErrorCode.RATE_LIMITED
+
+        # Separate sponsor is unaffected by actor-1's proposal cap.
+        other = _create_node(svc, actors["actor-2"], d.direction_id, "other-p1")
+        assert other.projected.effective_stage is NodeStage.PROPOSAL
+
+    def test_exhausted_eligibility_pool_fails_closed_no_silent_relaxation(
+        self, tmp_path: Path
+    ):
+        # Single sponsor actor: with strict_role_separation=True, creator cannot
+        # audit their own node — pool is exhausted and MUST fail closed (None/204).
+        actors = {
+            "admin": Actor("admin", frozenset({ActorRole.SYSTEM_ADMIN})),
+            "solo": Actor("solo", ARBITERS),
+            "solo-bot": Actor("solo-bot", ARBITERS, sponsor_actor_id="solo"),
+        }
+        svc, store, clock, rep_cfg, _ = _make_v02_service(tmp_path, actors)
+        _seed_reputation(
+            store,
+            ["solo", "admin"],
+            rep=rep_cfg.dispute_min_rep,
+            created_at=clock.now() - 10,
+        )
+        d = svc.create_direction(
+            actors["admin"],
+            _dir_payload("dir-fail-closed", strict_role_separation=True),
+        )
+        _create_node(svc, actors["solo"], d.direction_id, "only-node")
+        assert (
+            svc.claim_lease(
+                actors["solo"],
+                work_kind=WorkKind.SEMANTIC_AUDIT,
+                worker_id="w-solo",
+                direction_ids=[d.direction_id],
+            )
+            is None
+        )
+        assert (
+            svc.claim_lease(
+                actors["solo-bot"],
+                work_kind=WorkKind.SEMANTIC_AUDIT,
+                worker_id="w-bot",
+                direction_ids=[d.direction_id],
+            )
+            is None
+        )
+        # Admin may claim solo's node, but must NOT claim its own admin-node.
+        adm_node = _create_node(svc, actors["admin"], d.direction_id, "admin-node")
+        first_adm = svc.claim_lease(
+            actors["admin"],
+            work_kind=WorkKind.SEMANTIC_AUDIT,
+            worker_id="w-adm",
+            direction_ids=[d.direction_id],
+        )
+        if first_adm is not None:
+            assert first_adm.node.projected.node_id != adm_node.projected.node_id
+        assert (
+            svc.claim_lease(
+                actors["admin"],
+                work_kind=WorkKind.SEMANTIC_AUDIT,
+                worker_id="w-adm-2",
+                direction_ids=[d.direction_id],
+            )
+            is None
+        )
+
+    def test_assignment_ttl_vs_lease_until_precedence_and_renew_extension(
+        self, tmp_path: Path
+    ):
+        actors = _default_actors(3)
+        sched_cfg = AssignmentSchedulerConfig(
+            assignment_ttl_sec=60.0, idle_cooldown_sec=30.0
+        )
+        svc, store, clock, rep_cfg, _ = _make_v02_service(
+            tmp_path, actors, scheduler_config=sched_cfg
+        )
+        _seed_reputation(
+            store,
+            ["actor-1", "actor-2", "actor-3"],
+            rep=rep_cfg.dispute_min_rep,
+            created_at=clock.now() - 10,
+        )
+        d = svc.create_direction(actors["admin"], _dir_payload("dir-prec"))
+        _create_node(svc, actors["actor-1"], d.direction_id, "prec-node")
+
+        hits = _claim_until_hit(
+            svc,
+            [actors["actor-2"], actors["actor-3"]],
+            WorkKind.SEMANTIC_AUDIT,
+            d.direction_id,
+        )
+        assert len(hits) == 1
+        holder, claim = hits[0]
+        other = actors["actor-3"] if holder.actor_id == "actor-2" else actors["actor-2"]
+
+        # Once claimed, renewing the lease extends work_assignments.expires_at
+        # (capped at stage_deadline), so lease.lease_until dominates.
+        clock.advance(40.0)
+        renewed = svc.renew_lease(
+            holder,
+            claim.lease.lease_id,
+            claim_token=claim.lease.claim_token,
+            extend_sec=180.0,
+        )
+        (assigned_until,) = store._db.execute(
+            "SELECT expires_at FROM work_assignments WHERE item_id=? AND work_kind=?",
+            (claim.node.projected.node_id, WorkKind.SEMANTIC_AUDIT),
+        ).fetchone()
+        assert math.isclose(assigned_until, renewed.lease_until, rel_tol=1e-6)
+        assert assigned_until <= claim.lease.stage_deadline
+
+        # Past original assignment_ttl_sec (60s), other actor still cannot steal it.
+        clock.advance(30.0)
+        assert (
+            svc.claim_lease(
+                other,
+                work_kind=WorkKind.SEMANTIC_AUDIT,
+                worker_id="w-steal",
+                direction_ids=[d.direction_id],
+            )
+            is None
+        )
+
+        # Past renewed lease_until, late submit fails.
+        clock.advance(renewed.lease_until - clock.now() + 1.0)
+        with pytest.raises(ServiceError) as exc_info:
+            svc.submit_lease(
+                holder,
+                claim.lease.lease_id,
+                claim_token=claim.lease.claim_token,
+                idempotency_key="late-submit",
+                payload=_audit_payload(AuditVerdict.PASS),
+            )
+        assert exc_info.value.code in {
+            ApiErrorCode.LEASE_EXPIRED,
+            ApiErrorCode.STAGE_INVALIDATED,
+        }
+
 
 class TestReputationSettlementSlashingAndRoleTiers:
     def test_delayed_settlement_epoch_cap_and_pair_diminishing_returns(
@@ -926,13 +1248,13 @@ class TestReputationSettlementSlashingAndRoleTiers:
             idempotency_key="rep-a1",
             payload=_audit_payload(AuditVerdict.PASS),
         )
-        # Rep does NOT jump immediately on submit; a PENDING event is recorded.
+        # Rep does NOT jump immediately on submit; a CREDIT_PENDING row is appended.
         assert store.get_actor_reputation("actor-2") == rep_cfg.initial_rep
         pending = store._db.execute(
-            "SELECT status, delta FROM pending_rep_events WHERE sponsor_actor_id=?",
+            "SELECT kind, delta FROM rep_ledger WHERE sponsor_actor_id=?",
             ("actor-2",),
         ).fetchall()
-        assert len(pending) == 1 and pending[0][0] == "PENDING"
+        assert len(pending) == 1 and pending[0][0] == "CREDIT_PENDING"
         first_delta = pending[0][1]
 
         # Repeat interaction with same creator yields smaller delta (1 / (1 + c_pair)).
@@ -953,17 +1275,26 @@ class TestReputationSettlementSlashingAndRoleTiers:
         deltas = [
             row[0]
             for row in store._db.execute(
-                "SELECT delta FROM pending_rep_events "
-                "WHERE sponsor_actor_id=? ORDER BY rowid",
+                "SELECT delta FROM rep_ledger "
+                "WHERE sponsor_actor_id=? AND kind='CREDIT_PENDING' ORDER BY rowid",
                 ("actor-2",),
             )
         ]
         assert deltas[1] < first_delta
 
-        # Advancing past settle_window_sec settles credits, capped by epoch_gain_cap.
+        # Advancing past settle_window_sec flushes CREDIT_PENDING -> CREDIT_SETTLED
+        # lazily and updates actor_reputation cache capped by epoch_gain_cap.
         clock.advance(rep_cfg.settle_window_sec + 1.0)
         settled = store.settle_pending_reputation(now=clock.now())
         assert settled >= 1
+        settled_kinds = {
+            row[0]
+            for row in store._db.execute(
+                "SELECT kind FROM rep_ledger WHERE sponsor_actor_id=?",
+                ("actor-2",),
+            )
+        }
+        assert {"CREDIT_PENDING", "CREDIT_SETTLED"} <= settled_kinds
         final_rep = store.get_actor_reputation("actor-2")
         assert (
             rep_cfg.initial_rep
@@ -971,6 +1302,114 @@ class TestReputationSettlementSlashingAndRoleTiers:
             <= rep_cfg.initial_rep + rep_cfg.epoch_gain_cap
         )
         assert n1.projected.node_id
+
+    def test_lazy_flush_holds_settlement_during_open_dispute_and_epoch_resets(
+        self, tmp_path: Path
+    ):
+        actors = _default_actors(4)
+        rep_cfg = ReputationConfig(
+            initial_rep=20.0,
+            settle_window_sec=60.0,
+            base_rep_gain=4.0,
+            epoch_gain_cap=5.0,
+            epoch_duration_sec=300.0,
+        )
+        svc, store, clock, _, _ = _make_v02_service(
+            tmp_path, actors, rep_config=rep_cfg, use_assigned_scheduler=False
+        )
+        _seed_reputation(
+            store,
+            ["actor-1", "actor-2", "actor-3", "actor-4"],
+            rep=rep_cfg.initial_rep,
+            created_at=clock.now() - 10,
+        )
+        d = svc.create_direction(actors["admin"], _dir_payload("dir-hold"))
+        n1 = _create_node(svc, actors["actor-1"], d.direction_id, "h1")
+        la = svc.claim_lease(
+            actors["actor-2"],
+            work_kind=WorkKind.SEMANTIC_AUDIT,
+            worker_id="w2",
+            direction_ids=[d.direction_id],
+        )
+        aud_res = svc.submit_lease(
+            actors["actor-2"],
+            la.lease.lease_id,
+            claim_token=la.lease.claim_token,
+            idempotency_key="hold-a1",
+            payload=_audit_payload(AuditVerdict.PASS),
+        )
+        # Open dispute holds settlement even after settle_window_sec elapses.
+        svc.open_dispute(
+            actors["actor-3"],
+            n1.projected.node_id,
+            target_tx_id=aud_res.tx_ids[0],
+            reason_code="HOLD_TEST",
+            rationale="Check hold.",
+        )
+        clock.advance(rep_cfg.settle_window_sec + 10.0)
+        assert store.settle_pending_reputation(now=clock.now()) == 0
+        assert store.get_actor_reputation("actor-2") == rep_cfg.initial_rep
+
+        # Pure read path stays lock-free (does not append CREDIT_SETTLED).
+        settled_rows = store._db.execute(
+            "SELECT COUNT(*) FROM rep_ledger WHERE kind='CREDIT_SETTLED'"
+        ).fetchone()[0]
+        assert settled_rows == 0
+
+        # Tumbling epoch boundary floor(now / epoch_duration_sec) resets epoch_gain.
+        clock.advance(rep_cfg.epoch_duration_sec + 10.0)
+        expected_epoch = int(clock.now() // rep_cfg.epoch_duration_sec)
+        _create_node(svc, actors["actor-1"], d.direction_id, "h2")
+        la2 = svc.claim_lease(
+            actors["actor-2"],
+            work_kind=WorkKind.SEMANTIC_AUDIT,
+            worker_id="w2-e2",
+            direction_ids=[d.direction_id],
+        )
+        assert la2 is not None
+        (stored_epoch,) = store._db.execute(
+            "SELECT epoch_id FROM actor_reputation WHERE sponsor_actor_id=?",
+            ("actor-2",),
+        ).fetchone()
+        assert stored_epoch == expected_epoch
+
+    def test_canary_onboarding_ladder_from_zero_rep_for_public_hub(
+        self, tmp_path: Path
+    ):
+        actors = _default_actors(2)
+        rep_cfg = ReputationConfig(
+            initial_rep=0.0,
+            audit_min_rep=5.0,
+            review_min_rep=15.0,
+            dispute_min_rep=30.0,
+        )
+        svc, store, clock, _, _ = _make_v02_service(
+            tmp_path, actors, rep_config=rep_cfg
+        )
+        _seed_reputation(store, ["actor-1"], rep=0.0, created_at=clock.now() - 10)
+        # New rep=0 actor can earn CANARY_CREDIT to graduate, or take CANARY_SLASH.
+        store.record_canary_verdict(
+            sponsor_actor_id="actor-1",
+            passed_canary=True,
+            gate=GateType.SEMANTIC,
+            now=clock.now(),
+        )
+        assert store.get_actor_reputation("actor-1") > 0.0
+        store.record_canary_verdict(
+            sponsor_actor_id="actor-1",
+            passed_canary=False,
+            gate=GateType.SEMANTIC,
+            now=clock.now(),
+        )
+        kinds = {
+            row[0]
+            for row in store._db.execute(
+                "SELECT kind FROM rep_ledger WHERE sponsor_actor_id=?",
+                ("actor-1",),
+            )
+        }
+        assert {"CANARY_CREDIT", "CANARY_SLASH"} <= kinds
+        assert svc.test_clock_enabled is True
 
     def test_role_tier_gates_block_low_rep_actors(self, tmp_path: Path):
         actors = _default_actors(4)
@@ -1107,7 +1546,8 @@ class TestAdversarialSwarmScenariosS1ToS5:
                 "adjudication_receipt": {"checked": True},
             },
         )
-        # Rubber-stamping reviewer slashed sharply, pending credit marked SLASHED.
+        # Rubber-stamping reviewer slashed sharply; rep_ledger records SLASH with
+        # actual_slashed and never settles the overturned tx's CREDIT_PENDING.
         rev_rep_after = store.get_actor_reputation("actor-4")
         expected_rev_slash = max(
             rep_cfg.min_slash, 35.0 * rep_cfg.acceptance_slash_lambda
@@ -1115,11 +1555,15 @@ class TestAdversarialSwarmScenariosS1ToS5:
         assert math.isclose(
             rev_rep_after, max(0.0, 35.0 - expected_rev_slash), rel_tol=1e-6
         )
-        rev_status = store._db.execute(
-            "SELECT status FROM pending_rep_events WHERE sponsor_actor_id=?",
+        rev_rows = store._db.execute(
+            "SELECT kind, actual_slashed FROM rep_ledger WHERE sponsor_actor_id=?",
             ("actor-4",),
-        ).fetchone()
-        assert rev_status == ("SLASHED",)
+        ).fetchall()
+        rev_kinds = [r[0] for r in rev_rows]
+        assert "SLASH" in rev_kinds
+        assert "CREDIT_SETTLED" not in rev_kinds
+        slash_amt = next(r[1] for r in rev_rows if r[0] == "SLASH")
+        assert math.isclose(slash_amt, expected_rev_slash, rel_tol=1e-6)
         assert disp.dispute_id
 
         # S3: Canary bad verdict slashes junk-churner immediately below review_min_rep.
@@ -1130,6 +1574,139 @@ class TestAdversarialSwarmScenariosS1ToS5:
             now=clock.now(),
         )
         assert store.get_actor_reputation("actor-4") < rep_cfg.review_min_rep
+
+    def test_counter_appeal_redo_restores_actual_slashed_without_minting_rep(
+        self, tmp_path: Path
+    ):
+        actors = _default_actors(5)
+        rep_cfg = ReputationConfig(
+            initial_rep=5.0,
+            acceptance_slash_lambda=0.9,
+            min_slash=20.0,  # Exceeds actor-4's rep=5.0 to test 0.0 floor accuracy.
+            dispute_min_rep=5.0,
+        )
+        svc, store, clock, _, _ = _make_v02_service(
+            tmp_path, actors, rep_config=rep_cfg, use_assigned_scheduler=False
+        )
+        _seed_reputation(
+            store,
+            [f"actor-{i}" for i in range(1, 6)],
+            rep=5.0,
+            created_at=clock.now() - 10,
+        )
+        d = svc.create_direction(
+            actors["admin"],
+            _dir_payload(
+                "dir-restore", strict_role_separation=True, appeal_cooldown_sec=30.0
+            ),
+        )
+        node = _create_node(svc, actors["actor-1"], d.direction_id, "restore-node")
+        la = svc.claim_lease(
+            actors["actor-2"],
+            work_kind=WorkKind.SEMANTIC_AUDIT,
+            worker_id="w2",
+            direction_ids=[d.direction_id],
+        )
+        svc.submit_lease(
+            actors["actor-2"],
+            la.lease.lease_id,
+            claim_token=la.lease.claim_token,
+            idempotency_key="rst-a",
+            payload=_audit_payload(AuditVerdict.PASS),
+        )
+        le = svc.claim_lease(
+            actors["actor-3"],
+            work_kind=WorkKind.EVIDENCE_RUN,
+            worker_id="w3",
+            direction_ids=[d.direction_id],
+        )
+        svc.submit_lease(
+            actors["actor-3"],
+            le.lease.lease_id,
+            claim_token=le.lease.claim_token,
+            idempotency_key="rst-e",
+            payload={"evidence_payload": {"score": 1.0}},
+        )
+        lr = svc.claim_lease(
+            actors["actor-4"],
+            work_kind=WorkKind.ACCEPTANCE_REVIEW,
+            worker_id="w4",
+            direction_ids=[d.direction_id],
+        )
+        rev_res = svc.submit_lease(
+            actors["actor-4"],
+            lr.lease.lease_id,
+            claim_token=lr.lease.claim_token,
+            idempotency_key="rst-r",
+            payload=_review_payload(AuditVerdict.PASS),
+        )
+        # First dispute overturns acceptance -> floored at 0.0, actual_slashed == 5.0.
+        svc.open_dispute(
+            actors["actor-5"],
+            node.projected.node_id,
+            target_tx_id=rev_res.tx_ids[0],
+            reason_code="WRONG_UNDO",
+            rationale="Contesting.",
+        )
+        ld1 = svc.claim_lease(
+            actors["admin"],
+            work_kind=WorkKind.DISPUTE_REVIEW,
+            worker_id="adm",
+            direction_ids=[d.direction_id],
+        )
+        undo_res = svc.submit_lease(
+            actors["admin"],
+            ld1.lease.lease_id,
+            claim_token=ld1.lease.claim_token,
+            idempotency_key="rst-undo",
+            payload={
+                "verdict": DisputeVerdict.UPHOLD_ROLLBACK.value,
+                "reason_code": "WRONG_UNDO",
+                "adjudication_receipt": {"checked": True},
+            },
+        )
+        assert store.get_actor_reputation("actor-4") == 0.0
+
+        # Counter-appeal Redo restores ONLY actual_slashed (5.0), never minting 20.0.
+        svc.open_dispute(
+            actors["actor-5"],
+            node.projected.node_id,
+            target_tx_id=undo_res.tx_ids[0],
+            reason_code="REINSTATE",
+            rationale="Original acceptance was valid.",
+        )
+        ld2 = svc.claim_lease(
+            actors["admin"],
+            work_kind=WorkKind.DISPUTE_REVIEW,
+            worker_id="adm2",
+            direction_ids=[d.direction_id],
+        )
+        svc.submit_lease(
+            actors["admin"],
+            ld2.lease.lease_id,
+            claim_token=ld2.lease.claim_token,
+            idempotency_key="rst-redo",
+            payload={
+                "verdict": DisputeVerdict.UPHOLD_ROLLBACK.value,
+                "reason_code": "REINSTATE",
+                "adjudication_receipt": {"checked": True},
+            },
+        )
+        assert math.isclose(store.get_actor_reputation("actor-4"), 5.0, rel_tol=1e-6)
+        ledger_rows = store._db.execute(
+            "SELECT kind, actual_slashed FROM rep_ledger "
+            "WHERE sponsor_actor_id='actor-4' ORDER BY rowid"
+        ).fetchall()
+        assert [r[0] for r in ledger_rows if r[0] in {"SLASH", "RESTORE"}] == [
+            "SLASH",
+            "RESTORE",
+        ]
+        # Double-slash guard: at most one active SLASH per (attestation_id, tx_id).
+        active_slashes = store._db.execute(
+            "SELECT COUNT(*) FROM rep_ledger "
+            "WHERE sponsor_actor_id='actor-4' AND kind='SLASH'"
+        ).fetchone()[0]
+        assert active_slashes == 1
 
     def test_dismissed_dispute_distinguishes_good_faith_vs_frivolous_slash(
         self, tmp_path: Path
@@ -1167,7 +1744,7 @@ class TestAdversarialSwarmScenariosS1ToS5:
             idempotency_key="dis-aud",
             payload=_audit_payload(AuditVerdict.PASS),
         )
-        # Good-faith dismissed dispute incurs zero slash.
+        # Good-faith dismissed dispute (frivolous omitted -> defaults False) = 0 slash.
         svc.open_dispute(
             actors["actor-3"],
             node.projected.node_id,
@@ -1189,7 +1766,6 @@ class TestAdversarialSwarmScenariosS1ToS5:
             payload={
                 "verdict": DisputeVerdict.DISMISS.value,
                 "reason_code": "GOOD_FAITH_DISMISS",
-                "frivolous": False,
                 "adjudication_receipt": {"checked": True},
             },
         )
@@ -1224,6 +1800,13 @@ class TestAdversarialSwarmScenariosS1ToS5:
         actor4_rep = store.get_actor_reputation("actor-4")
         assert 0.0 < actor4_rep < 30.0
         assert (30.0 - actor4_rep) < (30.0 * rep_cfg.acceptance_slash_lambda)
+        f_kinds = [
+            row[0]
+            for row in store._db.execute(
+                "SELECT kind FROM rep_ledger WHERE sponsor_actor_id='actor-4'"
+            )
+        ]
+        assert "FRIVOLOUS_DISPUTE_SLASH" in f_kinds
 
     def test_s4_appeal_cooldown_blocks_race_to_seal_after_rollback(
         self, tmp_path: Path
