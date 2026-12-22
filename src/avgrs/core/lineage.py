@@ -38,7 +38,7 @@ def _walk_pins(
     seen = set(roots)
     while pending:
         child_id = pending.popleft()
-        for pin in projections[child_id].parents:
+        for pin in projections[child_id].effective_parents:
             yield child_id, pin
             parent_id = pin.parent_node_id
             if parent_id not in seen and parent_id in projections:
@@ -54,7 +54,7 @@ def compute_taint(
 
     Rules:
     - If `node_id` is not in `projections`, raise `CoreError(INVALID_LINEAGE)`.
-    - Walk only structural `parents` (`PinnedParent`) recursively with cycle guard
+    - Walk effective structural pins (`PinnedParent`) recursively with cycle guard
       (visited set). Never traverse informational edges.
     - A structural pin `(parent_node_id, parent_tx_id)` on `child_id` is valid iff:
       1. `parent_node_id` exists in `projections`,

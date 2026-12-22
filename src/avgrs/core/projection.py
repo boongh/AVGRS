@@ -20,9 +20,11 @@ from .types import (
     NodeEvent,
     NodeRejectedEvent,
     NodeStage,
+    ParentRepinnedEvent,
     ProjectedNode,
     StageAdvancedEvent,
     TxVoidedEvent,
+    _effective_parents,
 )
 
 _EVENT_KINDS = {
@@ -30,6 +32,7 @@ _EVENT_KINDS = {
     StageAdvancedEvent: EventKind.STAGE_ADVANCED,
     NodeRejectedEvent: EventKind.NODE_REJECTED,
     TxVoidedEvent: EventKind.TX_VOIDED,
+    ParentRepinnedEvent: EventKind.PARENT_REPINNED,
 }
 _ADVANCES = {
     (NodeStage.PROPOSAL, NodeStage.VERIFIED, GateType.SEMANTIC),
@@ -120,7 +123,7 @@ def _validate_log(
             if cd is not None and (not _finite(cd) or cd < 0):
                 raise CoreError(invalid, "Invalid cooldown snapshot")
             ttl = event.restored_stage_ttl_sec
-        elif isinstance(event, NodeRejectedEvent):
+        elif isinstance(event, (NodeRejectedEvent, ParentRepinnedEvent)):
             continue
         else:
             ttl = event.stage_ttl_sec
@@ -131,7 +134,7 @@ def _validate_log(
     return created
 
 
-type _Transition = StageAdvancedEvent | NodeRejectedEvent
+type _Transition = StageAdvancedEvent | NodeRejectedEvent | ParentRepinnedEvent
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,14 +171,21 @@ class _History:
             return NodeStage.PROPOSAL
         if isinstance(head, NodeRejectedEvent):
             return NodeStage.REJECTED
+        if isinstance(head, ParentRepinnedEvent):
+            return NodeStage.ACCEPTED
         return head.to_stage
 
     def forward(self, event: _Transition) -> None:
         if isinstance(event, StageAdvancedEvent):
             valid = (event.from_stage, event.to_stage, event.gate) in _ADVANCES
+            source_stage = event.from_stage
+        elif isinstance(event, ParentRepinnedEvent):
+            valid = event.gate == GateType.REPIN
+            source_stage = NodeStage.ACCEPTED
         else:
             valid = (event.from_stage, event.gate) in _REJECTIONS
-        if not valid or event.from_stage != self.stage:
+            source_stage = event.from_stage
+        if not valid or source_stage != self.stage:
             raise CoreError(CoreErrorCode.INVALID_TRANSITION, "Invalid gate or stage")
         cooldown = self.cooldown
         if (
@@ -184,6 +194,20 @@ class _History:
             and event.gate != GateType.DISPUTE
         ):
             raise CoreError(CoreErrorCode.APPEAL_COOLDOWN_ACTIVE, "Appeal pending")
+
+        if isinstance(event, ParentRepinnedEvent):
+            created = self.active[0]
+            assert isinstance(created, NodeCreatedEvent)
+            if (
+                not event.new_parent_tx_id.strip()
+                or event.new_parent_tx_id == event.old_parent_tx_id
+                or not any(
+                    pin.parent_node_id == event.parent_node_id
+                    and pin.parent_tx_id == event.old_parent_tx_id
+                    for pin in _effective_parents(created.parents, self.active)
+                )
+            ):
+                raise CoreError(CoreErrorCode.INVALID_LINEAGE, "Invalid parent re-pin")
 
         self.active += (event,)
         self.pending.clear()
@@ -265,7 +289,10 @@ def project(
          `base_stage in ACTIVE_STAGES`, `stage_deadline is not None`, and
          `now >= stage_deadline`; otherwise `effective_stage == base_stage`.
 
-    3. **Forward Transitions (`StageAdvancedEvent`, `NodeRejectedEvent`):**
+    3. **Forward Transitions (`StageAdvancedEvent`, `NodeRejectedEvent`,
+       `ParentRepinnedEvent`):**
+       - `ParentRepinnedEvent` requires `ACCEPTED` and `GateType.REPIN`, and
+         replaces the current transaction pin of one existing parent slot.
        - Allowed `StageAdvancedEvent` triples `(from_stage, to_stage, gate)`:
          - `(PROPOSAL, VERIFIED, SEMANTIC)`
          - `(VERIFIED, EVIDENCED, EVIDENCE)`

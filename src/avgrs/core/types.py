@@ -32,12 +32,13 @@ TERMINAL_STAGES: frozenset[NodeStage] = frozenset(
 
 
 class GateType(StrEnum):
-    """Four black-box judgment gates."""
+    """Black-box judgment gates."""
 
     SEMANTIC = "SEMANTIC"
     EVIDENCE = "EVIDENCE"
     ACCEPTANCE = "ACCEPTANCE"
     DISPUTE = "DISPUTE"
+    REPIN = "REPIN"
 
 
 class LineageKind(StrEnum):
@@ -58,12 +59,13 @@ class InformationalRelation(StrEnum):
 
 
 class EventKind(StrEnum):
-    """Minimal 4-event append-only node transition log kinds."""
+    """Append-only node transition log kinds."""
 
     NODE_CREATED = "NODE_CREATED"
     STAGE_ADVANCED = "STAGE_ADVANCED"
     NODE_REJECTED = "NODE_REJECTED"
     TX_VOIDED = "TX_VOIDED"
+    PARENT_REPINNED = "PARENT_REPINNED"
 
 
 class MetricOrder(StrEnum):
@@ -208,9 +210,45 @@ class TxVoidedEvent:
     kind: EventKind = EventKind.TX_VOIDED
 
 
+@dataclass(frozen=True, slots=True)
+class ParentRepinnedEvent:
+    """Replace one acceptance pin on an accepted child after diff review."""
+
+    seq: int
+    tx_id: str
+    timestamp: float
+    actor_id: str
+    parent_node_id: str
+    old_parent_tx_id: str
+    new_parent_tx_id: str
+    gate: GateType
+    gate_receipt_hash: str
+    kind: EventKind = EventKind.PARENT_REPINNED
+
+
 type NodeEvent = (
-    NodeCreatedEvent | StageAdvancedEvent | NodeRejectedEvent | TxVoidedEvent
+    NodeCreatedEvent
+    | StageAdvancedEvent
+    | NodeRejectedEvent
+    | TxVoidedEvent
+    | ParentRepinnedEvent
 )
+
+
+def _effective_parents(
+    parents: tuple[PinnedParent, ...], active_chain: tuple[NodeEvent, ...]
+) -> tuple[PinnedParent, ...]:
+    replacements = {
+        event.parent_node_id: event.new_parent_tx_id
+        for event in active_chain
+        if isinstance(event, ParentRepinnedEvent)
+    }
+    return tuple(
+        PinnedParent(
+            pin.parent_node_id, replacements.get(pin.parent_node_id, pin.parent_tx_id)
+        )
+        for pin in parents
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +270,11 @@ class ProjectedNode:
     total_voids: int
     cooldown_until: float | None
     stage_deadline: float | None
+
+    @property
+    def effective_parents(self) -> tuple[PinnedParent, ...]:
+        """Return the original slots with their active transaction pins folded in."""
+        return _effective_parents(self.parents, self.active_chain)
 
 
 @dataclass(frozen=True, slots=True)
