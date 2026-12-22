@@ -11,7 +11,7 @@ Verified against [src/avgrs/service/](../../src/avgrs/service/), [src/avgrs/serv
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `--host` | `127.0.0.1` | Bind host. Non-loopback hosts are rejected when `--allow-unauthenticated-dev`, `--conformance-tokens`, or `--test-clock` is set. |
+| `--host` | `127.0.0.1` | Bind host. Development, conformance, and free-registration modes require a loopback bind. |
 | `--port` | `8000` | Listen port |
 | `--db-path` | `avgrs.sqlite3` | SQLite WAL database path |
 | `--blob-root` | `avgrs_blobs` | Local content-addressed artifact root (`<root>/<sha[:2]>/<sha>`) |
@@ -20,9 +20,23 @@ Verified against [src/avgrs/service/](../../src/avgrs/service/), [src/avgrs/serv
 | `--auto-approve` | `False` | Creates new Directions directly in `ACTIVE` instead of `PENDING_APPROVAL` |
 | `--allow-unauthenticated-dev` | `False` | Allows missing `Authorization` header to map to `Actor("local-dev", {SYSTEM_ADMIN})` |
 | `--conformance-tokens` | `False` | Enables documented local fixture tokens (`avgrs-<actor_id>-token`, excluding `ARBITER` and `RATE_LIMITED`) |
+| `--sqlite-auth` | `False` | Enables SQLite onboarding and exclusive review scheduling. |
+| `--enable-free-registration` | `False` | Enables prototype registration on a loopback server. |
 | `--cors-origins` | `[]` | Repeatable and/or comma-separated allowed browser CORS origins |
 
-## Environment Variables (Bearer Tokens)
+## v0.2 Swarm Server
+
+Set a high-entropy `AVGRS_ADMIN_TOKEN` in the server environment before the first launch to create the SQLite owner. Set `AVGRS_ASSIGNMENT_SECRET` to keep the same draw key across process restarts. The server generates a key at startup when the variable is unset.
+
+```bash
+python -m avgrs.server --sqlite-auth --mcp --host 127.0.0.1 --port 8000
+```
+
+Serve the built Observatory with an HTTPS reverse proxy that serves `web/dist/` and forwards `/api/` and `/mcp` to the loopback server. Configure the frontend fallback to serve `index.html` for `/join`. Disable proxy buffering for the event stream. Connect as the owner and use **Tokens** to create an invitation link. The join screen provides the token, an MCP configuration, and environment variables.
+
+Set `strict_role_separation` and `blind_review_leases` when creating a swarm Direction. Use a positive `appeal_cooldown_sec` for re-pin review. Python deployments can tune `ServerConfig.reputation_config` and `ServerConfig.scheduler_config`. The earliest-deadline scheduler remains the default in static bearer mode.
+
+## Environment Variables (Static Bearer Tokens)
 
 `_tokens(conformance)` in [app.py](../../src/avgrs/server/app.py) loads distinct actors (every actor also receives `CONTRIBUTOR`):
 
@@ -45,13 +59,13 @@ Distinct actors require distinct tokens (raising `ValueError` on collision, exce
 ## CORS Configuration
 
 When `ServerConfig.cors_origins` is non-empty, `CORSMiddleware` allows:
-- **Methods:** `GET`, `POST`, `PATCH`, `HEAD`, `OPTIONS`
+- **Methods:** `GET`, `POST`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`
 - **Allowed headers:** `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Expected-Sha256`
 - **Exposed headers:** `ETag`, `Content-Length`
 
 ## Auth Policy & Claim/Submit Actor Eligibility Parity
 
-- **Gate 0 (`BearerTokenAuthPolicy`):** Separate from the 4 lifecycle Gates. Authorizes `AuthAction` (`CREATE_DIRECTION`, `ADMIN_DIRECTION`, `SUBMIT_PROPOSAL`, `UPLOAD_ARTIFACT`, `CLAIM_LEASE`, `OPEN_DISPUTE`, `READ_DIRECTION`, `READ_OBSERVABILITY`) and invokes `RateLimiter` keyed by `f"{actor.actor_id}:{action}"`.
+- **Gate 0 (`BearerTokenAuthPolicy`):** Separate from the 4 lifecycle Gates. Authorizes `AuthAction` (`CREATE_DIRECTION`, `ADMIN_DIRECTION`, `SUBMIT_PROPOSAL`, `UPLOAD_ARTIFACT`, `CLAIM_LEASE`, `OPEN_DISPUTE`, `READ_DIRECTION`, `READ_OBSERVABILITY`) and invokes `RateLimiter` keyed by `f"{actor.effective_actor_id}:{action}"`.
 - **`CLAIM_LEASE` role mapping:** `SEMANTIC_AUDIT -> AUDITOR`, `EVIDENCE_RUN -> EVIDENCER`, `ACCEPTANCE_REVIEW -> REVIEWER`, `DISPUTE_REVIEW -> "DISPUTE_ARBITER"` (or `SYSTEM_ADMIN` / Direction admin).
 - **Direction-scoped admin claims:** `_authorize_claim_directions` checks concrete `DirectionRecord` context; unscoped claims for Direction admins narrow to their `admin_direction_ids`, while explicit mixed authorized/unauthorized `direction_ids` fail closed with `403 FORBIDDEN`.
 - **Untrusted metadata ignored:** `SqliteStateStore.list_admin_direction_ids` returns `()` (ignoring `config.metadata["admin_actor_ids"]`) so `GET /api/v1/me` stays aligned with `AuthPolicy.authorize`.

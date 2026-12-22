@@ -6,6 +6,12 @@ Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{c
 
 ## Implemented Core, Protocol, Server & Client
 
+### v0.2.0
+
+- Add invite enrollment, scoped personal access tokens, replay tombstones, and Observatory onboarding.
+- Add gated structural re-pins with append-only pin history and transitive taint recovery.
+- Add exclusive review assignment, blinded leases, sponsor-scoped eligibility and quotas, and the append-only reputation ledger.
+
 ### Baseline Sync — `282db8f37dd6` (`2026-12-22`)
 
 Initial baseline documentation build covering all implemented milestones through HEAD `282db8f37dd6d78acdb8203f868ba4bb139a452a68cbcb146a769752a22f5651`:

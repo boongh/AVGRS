@@ -3,8 +3,8 @@
 Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol/schemas.py), [src/avgrs/protocol/errors.py](../../src/avgrs/protocol/errors.py), and [src/avgrs/protocol/openapi.json](../../src/avgrs/protocol/openapi.json).
 
 - **OpenAPI:** `3.1.0` (`jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema`)
-- **Versions:** `PROTOCOL_VERSION = "0.1.0"`, `SCHEMA_VERSION = "0.1.0"`
-- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **35** endpoints in `ENDPOINT_SPECS`.
+- **Versions:** `PROTOCOL_VERSION = "0.2.0"`, `SCHEMA_VERSION = "0.2.0"`
+- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **43** endpoints in `ENDPOINT_SPECS`.
 - **Constants:** `API_PREFIX = "/api/v1"`, `MAX_ARTIFACT_BYTES = 104_857_600` (100 MiB), `DEFAULT_PAGE_LIMIT = 50`, `MAX_PAGE_LIMIT = 200`, `SHA256_PATTERN = ^[0-9a-f]{64}$`, `DIRECTION_ID_PATTERN = ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`.
 
 ## Canonical HTTP Headers
@@ -19,10 +19,31 @@ Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol
 | `ETag` | Response | Quoted SHA-256 digest (`"<sha256>"`) on `HEAD`/`GET /artifacts/{sha256}`. |
 | `Cache-Control` | Response | `immutable` on `HEAD`/`GET /artifacts/{sha256}`; `no-cache` on `GET /events/stream`. |
 
-## Endpoint Reference (35 Endpoints)
+## Endpoint Reference (43 Endpoints)
 
 Auth legend: **Public** (`auth_required=False`), **Bearer** (`auth_required=True`), **Cond.** (public when `uri` query param is present, Bearer when omitted).
 Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency_required=True`), `—` (none).
+
+### Onboarding and structural re-pins
+
+Paths in this table are relative to `/api/v1`.
+
+| Method | Path | Auth | Status | Request | Response |
+| --- | --- | --- | --- | --- | --- |
+| `POST` | `/admin/invites` | System admin | `201` | `CreateInviteRequest` | `InviteResponse` |
+| `POST` | `/invites/accept` | Public | `201` | `AcceptInviteRequest` | `OnboardedUserResponse` |
+| `POST` | `/auth/register` | Public, config-gated | `201` | `RegisterUserRequest` | `OnboardedUserResponse` |
+| `POST` | `/me/tokens` | Bearer | `201` | `MintTokenRequest` | `MintTokenResponse` |
+| `GET` | `/me/tokens` | Bearer | `200` | — | `TokenListResponse` |
+| `DELETE` | `/me/tokens/{token_id}` | Bearer | `204` | — | — |
+| `POST` | `/nodes/{node_id}/repins` | Contributor | `201` | `RepinRequest` | `RepinResponse` |
+| `GET` | `/nodes/{node_id}/repins` | Bearer | `200` | — | `RepinListResponse` |
+
+Secret-minting routes send `Cache-Control: no-store`. An optional `Idempotency-Key` records a tombstone atomically with issuance. Reusing the key returns `409 IDEMPOTENCY_CONFLICT`. Accepting an already-consumed invite also returns `409`.
+
+A `REPIN_REVIEW` claim includes the request in `repin`. Submit a `RepinReviewSubmission` with the three request identifiers and a diff receipt. Approval appends `PARENT_REPINNED`. A negative verdict records `DENIED`. A stale lease returns `409 STAGE_INVALIDATED` and the request becomes `SUPERSEDED`. Node responses include `effective_parents` when the active pins differ from the historical `parents`.
+
+Blinded review claims include their review payload inline and use an opaque identifier for `node_id`. Use the returned `lease_id` and `claim_token` for renew, release, and submit.
 
 ### Directions
 

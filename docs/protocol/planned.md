@@ -1,10 +1,8 @@
-# Planned / Upcoming Specifications (Unimplemented)
-
-> **Status:** Everything in this document is **planned and NOT yet implemented** in `src/avgrs/`. Do not treat these endpoints, tables, events, or config fields as live protocol behavior. Items move to the main reference docs only after landing in `src/avgrs/`.
+# v0.2 Extensions and Backlog
 
 Primary sources: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) (§9–§10) and the locked TDD contract suite in [tests/v02/](../../tests/v02/) ([tests/v02/README.md](../../tests/v02/README.md)).
 
-## v0.2 Planned Extensions (§9.1–§9.3)
+## v0.2 Extensions (§9.1–§9.3)
 
 ### 1. Multi-User Auth & Agent Onboarding (§9.1)
 
@@ -46,7 +44,7 @@ Locked tests: [tests/v02/test_scheduler_and_reputation.py](../../tests/v02/test_
 - **Blinding (`blind_review_leases=True`):** Masks `node_id` to `opaque_work_id` on `SEMANTIC_AUDIT` / `ACCEPTANCE_REVIEW` lease responses, strips `created_by` and `evidence_attestations[*].actor_id`, bundles review payload inline, returns `404` on `GET /api/v1/nodes/{opaque_work_id}` and `/events`, and makes seeded canaries indistinguishable from real blinded items.
 - **Strict role separation (`strict_role_separation`):** Enforces cross-stage `sponsor_actor_id` separation (`auditor != created_by`, `reviewer != created_by / evidence / auditor`, `arbiter != opened_by`, `repin_arbiter != B.created_by / a_7 actors / requester`).
 - **Release-backoff cap (`max_release_backoff_sec`):** Caps `retry_after_sec` while preserving v0.1 conformance.
-- **Reputation & slashing tables:** `actor_reputation`, `pending_rep_events` (`PENDING | SETTLED | SLASHED`), `work_assignments`, plus optional `actor_pair_stats` and `canary_items`. Concave draw weight `min(w_max, sqrt(rep))`, delayed settlement, pair diminishing returns, epoch gain cap, sharp proportional slash on overturns/canaries (zero on good-faith `DISMISSED`, small on frivolous `DISMISSED`), role-tier gates (`audit_min_rep`, `review_min_rep`, `dispute_min_rep`, `repin_min_rep`), fair-share proposal admission, and scenarios **S1–S5**.
+- **Reputation & slashing tables:** `actor_reputation`, append-only `rep_ledger`, `work_assignments`, plus optional `actor_pair_stats` and `canary_items`. Concave draw weight `min(w_max, sqrt(rep))`, delayed settlement, pair diminishing returns, epoch gain cap, sharp proportional slash on overturns/canaries (zero on good-faith `DISMISSED`, small on frivolous `DISMISSED`), role-tier gates (`audit_min_rep`, `review_min_rep`, `dispute_min_rep`, `repin_min_rep`), fair-share proposal admission, and scenarios **S1–S5**.
 
 ## Post-v0.2 Backlog (§10)
 
@@ -63,6 +61,5 @@ Locked tests: [tests/v02/test_scheduler_and_reputation.py](../../tests/v02/test_
 .venv/bin/ruff check tests/v02
 .venv/bin/ruff format --check tests/v02
 
-# Expected to fail until v0.2 implementation lands (no skip/xfail markers)
-.venv/bin/pytest tests/v02/
+.venv/bin/python -m pytest tests/v02/
 ```
