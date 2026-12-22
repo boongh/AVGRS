@@ -50,6 +50,35 @@ against the frozen `/api/v1/*` protocol (`AVGRS-Client-Server-Architecture-Plan.
   Item 20 `--test-clock` contract (`GET /api/v1/_test/clock`, `advance(0)` no-op,
   `404` production guard on both routes, and optional HTTP-only restart persistence
   via `AVGRS_RESTART_CMD`).
+- `test_v02_onboarding.py` *(optional v0.2 Tier 1 profile)* — Invite/PAT lifecycle,
+  free-registration prod `404` guard (`POST /api/v1/auth/register`) plus test-hook
+  prod `404` guards (`POST /api/v1/_test/reputation`, `POST /api/v1/_test/canaries`),
+  enabled signup & anti-spoofing, unkeyed invite reuse `409`, secret-minting
+  idempotency tombstones (`409`, including restart persistence via
+  `AVGRS_V02_RESTART_CMD`), owner vs. invitee bootstrap reputation, and strict PAT
+  scope attenuation.
+- `test_v02_repins.py` *(optional v0.2 Tier 1 profile)* — `POST`/`GET`
+  `/api/v1/nodes/{node_id}/repins`, dedup & concurrent duplicate `409`, `DENIED` on
+  `FAIL`, derived `EXPIRED`, descendant self-healing (`effective_parents` vs.
+  immutable `parents`), mirror invariant A2 (`UPHOLD_KILL` `409 INVALID_TRANSITION`
+  on `repin_tx`), `UPHOLD_ROLLBACK` slash & cooldown, mid-review invalidation races
+  (`409 STAGE_INVALIDATED` + `SUPERSEDED`), and cross-sponsor separation.
+- `test_v02_scheduling.py` *(optional v0.2 Tier 1 profile)* — Blinding `404`s on
+  `SEMANTIC_AUDIT` and `ACCEPTANCE_REVIEW`, zero nodes / 10 actors (`204` + proposal
+  allowed), exclusive slot assignment (`200` vs. `204`), `work_kind` queue
+  independence, capped release backoff, read-only non-`CONTRIBUTOR` `rep=0`
+  `OPEN_DISPUTE`, sponsor-level `429` proposal admission cap, exhausted-pool
+  fail-closed `204`, `lease_until` precedence + renew, `S4` cooldown, and `S5`
+  fair-share dequeue ordering.
+- `test_v02_reputation.py` *(optional v0.2 Tier 2 profile)* — Uses
+  `GET /api/v1/me/reputation` and `--test-clock`-gated `POST /api/v1/_test/reputation`
+  / `POST /api/v1/_test/canaries` (without exposing internal SQL tables): snapshot
+  cutoffs (`node.created_at`, `dispute.opened_at`, `repin.created_at`), `repin_min_rep`
+  & role-tier gates, canary onboarding ladder from `rep=0` + blinded canary
+  shape/`404` (`AVGRS_V02_CANARY_BASE_URL`), delayed settlement + pair diminishing
+  returns + epoch reset + dispute hold/`DISMISS` release, pending-credit Undo/Redo
+  observable behavior, lazy flush on claim/slash, `S1`/`S3` slashing, `RESTORE` floor
+  + double-slash net balance behavior, and good-faith vs. frivolous `DISMISS`.
 
 ## Environment Configuration
 
@@ -67,9 +96,28 @@ against the frozen `/api/v1/*` protocol (`AVGRS-Client-Server-Architecture-Plan.
 | `AVGRS_DISPUTER_TOKEN` | `avgrs-disputer-token` | Authenticated contributor opening disputes (`POST /nodes/{id}/disputes`) |
 | `AVGRS_UNPRIVILEGED_TOKEN` | `avgrs-unprivileged-token` | Authenticated non-admin actor (`403 FORBIDDEN` on admin/arbiter routes; allowed to upload artifacts for `429 RATE_LIMITED`) |
 | `AVGRS_INVALID_TOKEN` | `avgrs-invalid-token` | Invalid bearer token (`401 UNAUTHORIZED`) |
-| `AVGRS_PROD_BASE_URL` | *(unset; skips guard test)* | Optional production server URL (started **without** `--test-clock`) to assert `404 NOT_FOUND` on `GET /api/v1/_test/clock` and `POST /api/v1/_test/clock/advance` |
+| `AVGRS_PROD_BASE_URL` | *(unset; skips guard test)* | Optional production server URL (started **without** `--test-clock` and with `enable_free_registration=False`) to assert `404 NOT_FOUND` on `GET /api/v1/_test/clock`, `POST /api/v1/_test/clock/advance`, `POST /api/v1/_test/reputation`, `POST /api/v1/_test/canaries`, and `POST /api/v1/auth/register` |
 | `AVGRS_RESTART_CMD` | *(unset; skips restart test)* | Optional shell command that restarts the target server against the **same** database, blob root, and persisted logical clock for Item 20 restart-persistence testing |
 | `AVGRS_RESTART_TIMEOUT_SEC` | `30.0` | Maximum seconds to poll `GET /api/v1/health` after `AVGRS_RESTART_CMD` completes |
+| `AVGRS_V02_BASE_URL` | *(unset; skips v0.2 Tier 1/2 suite)* | Optional v0.2 **swarm profile** server URL (see profile config below) |
+| `AVGRS_V02_ADMIN_TOKEN` | `avgrs-v02-admin-token` | Bootstrapped `SYSTEM_ADMIN` owner token for `AVGRS_V02_BASE_URL` |
+| `AVGRS_V02_RESTART_CMD` | *(unset; skips v0.2 restart test)* | Optional shell command restarting `AVGRS_V02_BASE_URL` against the same DB/blob root/clock to test secret-minting idempotency tombstone persistence |
+| `AVGRS_V02_CANARY_BASE_URL` | *(unset; skips `rep=0` canary test)* | Optional v0.2 **public-hub canary profile** server URL (`initial_rep=0.0`) |
+| `AVGRS_V02_CANARY_ADMIN_TOKEN` | `avgrs-v02-canary-admin-token` | Bootstrapped `SYSTEM_ADMIN` owner token for `AVGRS_V02_CANARY_BASE_URL` |
+
+### Optional v0.2 Server Config Profiles
+The v0.2 black-box conformance tests skip gracefully when their profile URL env var
+is unset so the locked v0.1 conformance suite continues to run unmodified.
+1. **Swarm profile (`AVGRS_V02_BASE_URL`):** `use_sqlite_auth=True`,
+   `enable_free_registration=True`, `enable_test_clock=True`,
+   `auto_approve_directions=True`, `bootstrap_admin_token=AVGRS_V02_ADMIN_TOKEN`,
+   `ReputationConfig(initial_rep=15.0, audit_min_rep=5.0, review_min_rep=15.0, dispute_min_rep=20.0, repin_min_rep=40.0, base_rep_gain=4.0, settle_window_sec=60.0, epoch_duration_sec=300.0, epoch_gain_cap=5.0, semantic_slash_lambda=0.15, acceptance_slash_lambda=0.45, min_slash=2.0, frivolous_dispute_slash=0.05)`,
+   `AssignmentSchedulerConfig(assignment_ttl_sec=60.0, idle_cooldown_sec=120.0, max_release_backoff_sec=30.0, max_active_proposals_per_sponsor=2)`.
+2. **Public-hub canary profile (`AVGRS_V02_CANARY_BASE_URL`):** same as swarm profile
+   except `ReputationConfig(initial_rep=0.0, audit_min_rep=5.0, review_min_rep=15.0, dispute_min_rep=30.0)`.
+3. **Production guard profile (`AVGRS_PROD_BASE_URL`):** `enable_test_clock=False`,
+   `enable_free_registration=False` (verifies `404 NOT_FOUND` on all `/_test/*`
+   routes and `/auth/register`).
 
 ### Target Server Requirements
 Start the target server (Python M2-I or Rust v1.0 built with `--features test-clock`)
