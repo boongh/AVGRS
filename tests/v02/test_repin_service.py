@@ -19,6 +19,8 @@ Locked v0.2 contracts tested here:
 from __future__ import annotations
 
 import math
+import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -169,6 +171,22 @@ def _seed_all_rep(
 ) -> None:
     for aid in {a.effective_actor_id for a in actors.values()}:
         store.set_actor_reputation(aid, rep=rep, created_at=created_at, now=created_at)
+
+
+def _reconcile_actor_rep(store: SqliteStateStore, sponsor_actor_id: str) -> float:
+    """Replay `rep_ledger` in order and return the reconciled reputation balance."""
+    total = 0.0
+    rows = store._db.execute(
+        "SELECT kind, delta, actual_slashed FROM rep_ledger "
+        "WHERE sponsor_actor_id=? ORDER BY id",
+        (sponsor_actor_id,),
+    ).fetchall()
+    for kind, delta, actual_slashed in rows:
+        if kind in {"INIT", "CREDIT_SETTLED", "CANARY_CREDIT", "RESTORE"}:
+            total += float(delta)
+        elif kind in {"SLASH", "FRIVOLOUS_DISPUTE_SLASH", "CANARY_SLASH"}:
+            total -= float(actual_slashed)
+    return total
 
 
 def _advance_to_accepted(
@@ -479,7 +497,7 @@ class TestRepinReviewContractAndKnob:
         assert svc.get_node(actors["admin"], b_id).taint.tainted is True
         assert svc.get_node(actors["admin"], c_id).taint.tainted is True
 
-        svc.request_repin(
+        req = svc.request_repin(
             actors["requester"],
             b_id,
             parent_node_id=a_id,
@@ -494,21 +512,89 @@ class TestRepinReviewContractAndKnob:
             direction_ids=[d.direction_id],
         )
         assert lr is not None
+        approval_payload = {
+            "verdict": AuditVerdict.PASS.value,
+            "target_parent_node_id": a_id,
+            "old_parent_tx_id": a_old,
+            "new_parent_tx_id": a_new,
+            "diff_receipt": {"metrics_compatible": True},
+        }
+        # Forced failure mid-commit must roll back event, request, lease, and ledger.
+        store._db.execute(
+            "CREATE TRIGGER fail_repin_ledger "
+            "BEFORE INSERT ON rep_ledger "
+            "WHEN NEW.kind = 'CREDIT_PENDING' "
+            "BEGIN SELECT RAISE(ABORT, 'forced failure'); END"
+        )
+        try:
+            with pytest.raises((sqlite3.IntegrityError, ServiceError)):
+                svc.submit_lease(
+                    actors["repin-arbiter"],
+                    lr.lease.lease_id,
+                    claim_token=lr.lease.claim_token,
+                    idempotency_key="repin-pass-fail",
+                    payload=approval_payload,
+                )
+        finally:
+            store._db.execute("DROP TRIGGER IF EXISTS fail_repin_ledger")
+
+        assert (
+            store._db.execute(
+                "SELECT status FROM repin_requests WHERE id=?", (req.repin_id,)
+            ).fetchone()[0]
+            == "OPEN"
+        )
+        assert (
+            store._db.execute(
+                "SELECT completed FROM leases WHERE id=?", (lr.lease.lease_id,)
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            store._db.execute(
+                "SELECT COUNT(*) FROM rep_ledger "
+                "WHERE sponsor_actor_id='repin-arbiter' AND kind='CREDIT_PENDING'"
+            ).fetchone()[0]
+            == 0
+        )
+        assert svc.get_node(actors["admin"], b_id).projected.effective_parents == (
+            PinnedParent(a_id, a_old),
+        )
+
+        # Clean retry succeeds atomically across event, request, lease, and ledger.
         repin_res = svc.submit_lease(
             actors["repin-arbiter"],
             lr.lease.lease_id,
             claim_token=lr.lease.claim_token,
             idempotency_key="repin-pass",
-            payload={
-                "verdict": AuditVerdict.PASS.value,
-                "target_parent_node_id": a_id,
-                "old_parent_tx_id": a_old,
-                "new_parent_tx_id": a_new,
-                "diff_receipt": {"metrics_compatible": True},
-            },
+            payload=approval_payload,
         )
         repin_tx = repin_res.tx_ids[0]
         assert repin_res.effective_stage is NodeStage.ACCEPTED
+        assert (
+            store._db.execute(
+                "SELECT status FROM repin_requests WHERE id=?", (req.repin_id,)
+            ).fetchone()[0]
+            == "APPROVED"
+        )
+        assert (
+            store._db.execute(
+                "SELECT completed FROM leases WHERE id=?", (lr.lease.lease_id,)
+            ).fetchone()[0]
+            == 1
+        )
+        assert (
+            store._db.execute(
+                "SELECT COUNT(*) FROM rep_ledger "
+                "WHERE sponsor_actor_id='repin-arbiter' AND kind='CREDIT_PENDING'"
+            ).fetchone()[0]
+            == 1
+        )
+        assert math.isclose(
+            _reconcile_actor_rep(store, "repin-arbiter"),
+            store.get_actor_reputation("repin-arbiter"),
+            rel_tol=1e-6,
+        )
 
         # B and C self-heal with zero writes to C.
         b_view = svc.get_node(actors["admin"], b_id)
@@ -574,6 +660,9 @@ class TestRepinReviewContractAndKnob:
         ).fetchall()
         assert len(repin_slashes) == 1
         assert math.isclose(repin_slashes[0][1], expected_slash, rel_tol=1e-6)
+        assert math.isclose(
+            _reconcile_actor_rep(store, "repin-arbiter"), arbiter_rep, rel_tol=1e-6
+        )
 
 
 class TestRepinRequestLifecycleAndRaces:
@@ -832,25 +921,42 @@ class TestRepinRequestLifecycleAndRaces:
                 "review_receipt": {"ok": True},
             },
         ).tx_ids[0]
-        req2 = svc.request_repin(
-            actors["requester"],
-            b_id,
-            parent_node_id=a_id,
-            old_parent_tx_id=a_old,
-            new_parent_tx_id=a_new2,
-            rationale="Race 2.",
-        )
-        # Competing duplicate OPEN request with same tuple rejected with 409.
-        with pytest.raises(ServiceError) as dup_exc:
-            svc.request_repin(
-                actors["requester"],
-                b_id,
-                parent_node_id=a_id,
-                old_parent_tx_id=a_old,
-                new_parent_tx_id=a_new2,
-                rationale="Dup.",
-            )
-        assert dup_exc.value.status_code == 409
+        # Concurrent duplicate OPEN requests race on the same tuple:
+        # exactly one succeeds and the loser fails with 409.
+        barrier = threading.Barrier(2)
+        successes = []
+        errors: list[Exception] = []
+
+        def _submit_dup(idx: int) -> None:
+            barrier.wait()
+            try:
+                res = svc.request_repin(
+                    actors["requester"],
+                    b_id,
+                    parent_node_id=a_id,
+                    old_parent_tx_id=a_old,
+                    new_parent_tx_id=a_new2,
+                    rationale=f"Concurrent race {idx}.",
+                )
+                successes.append(res)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        t1 = threading.Thread(target=_submit_dup, args=(1,))
+        t2 = threading.Thread(target=_submit_dup, args=(2,))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+        assert len(successes) == 1
+        assert len(errors) == 1
+        assert isinstance(errors[0], ServiceError)
+        assert errors[0].status_code == 409
+        req2 = successes[0]
+        open_count = store._db.execute(
+            "SELECT COUNT(*) FROM repin_requests WHERE status='OPEN'"
+        ).fetchone()[0]
+        assert open_count == 1
 
         lr2 = svc.claim_lease(
             actors["repin-arbiter"],

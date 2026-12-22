@@ -317,12 +317,12 @@ class TestInviteAndPatHttpEndpoints:
         assert acc_body["actor_id"] == "alice-lab"
         assert alice_pat.startswith("avgrs_pat_")
 
-        # Reusing the same invite fails.
+        # Reusing the same invite returns 409.
         reuse_resp = client.post(
             "/api/v1/invites/accept",
             json={"invite_code": invite_code, "username": "Alice Clone"},
         )
-        assert reuse_resp.status_code in {400, 404, 409}
+        assert reuse_resp.status_code == 409
 
         # Non-admin cannot mint invites.
         alice_h = _auth_header(alice_pat)
@@ -462,10 +462,6 @@ class TestSecretMintingIdempotencyAttenuationAndBootstrap:
         r1 = client.post("/api/v1/admin/invites", headers=inv_headers, json=inv_body)
         assert r1.status_code == 201, r1.text
         invite_code = r1.json()["invite_code"]
-        r1_retry = client.post(
-            "/api/v1/admin/invites", headers=inv_headers, json=inv_body
-        )
-        assert r1_retry.status_code == 409
 
         # 2. POST /api/v1/invites/accept
         acc_headers = {"Idempotency-Key": "acc-key-1"}
@@ -473,10 +469,6 @@ class TestSecretMintingIdempotencyAttenuationAndBootstrap:
         r2 = client.post("/api/v1/invites/accept", headers=acc_headers, json=acc_body)
         assert r2.status_code == 201, r2.text
         alice_pat = r2.json()["token"]
-        r2_retry = client.post(
-            "/api/v1/invites/accept", headers=acc_headers, json=acc_body
-        )
-        assert r2_retry.status_code == 409
 
         # 3. POST /api/v1/auth/register
         reg_headers = {"Idempotency-Key": "reg-key-1"}
@@ -484,10 +476,6 @@ class TestSecretMintingIdempotencyAttenuationAndBootstrap:
         r3 = client.post("/api/v1/auth/register", headers=reg_headers, json=reg_body)
         assert r3.status_code == 201, r3.text
         reg_pat = r3.json()["token"]
-        r3_retry = client.post(
-            "/api/v1/auth/register", headers=reg_headers, json=reg_body
-        )
-        assert r3_retry.status_code == 409
 
         # 4. POST /api/v1/me/tokens
         mint_headers = {**_auth_header(alice_pat), "Idempotency-Key": "mint-key-1"}
@@ -495,23 +483,51 @@ class TestSecretMintingIdempotencyAttenuationAndBootstrap:
         r4 = client.post("/api/v1/me/tokens", headers=mint_headers, json=mint_body)
         assert r4.status_code == 201, r4.text
         mint_pat = r4.json()["token"]
-        r4_retry = client.post(
-            "/api/v1/me/tokens", headers=mint_headers, json=mint_body
-        )
-        assert r4_retry.status_code == 409
 
-        # Plaintext secrets & invite_code must NEVER appear in idempotency.
+        # Non-secret tombstones must be persisted unconditionally in `idempotency`,
+        # and plaintext secrets / invite_code must NEVER appear there.
         conn = sqlite3.connect(str(db_path))
         try:
-            has_table = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='idempotency'"
-            ).fetchone()
-            if has_table:
-                dump = repr(conn.execute("SELECT * FROM idempotency").fetchall())
-                for secret in (invite_code, alice_pat, reg_pat, mint_pat):
-                    assert secret not in dump
+            rows = conn.execute("SELECT key, data FROM idempotency").fetchall()
+            stored_keys = {row[0] for row in rows}
+            assert {
+                "inv-key-1",
+                "acc-key-1",
+                "reg-key-1",
+                "mint-key-1",
+            } <= stored_keys
+            dump = repr(rows)
+            for secret in (invite_code, alice_pat, reg_pat, mint_pat):
+                assert secret not in dump
         finally:
             conn.close()
+
+        # Recreate a fresh app against the same SQLite DB; all 4 retries return 409.
+        restarted, _ = _make_auth_app(tmp_path, enable_free_registration=True)
+        assert (
+            restarted.post(
+                "/api/v1/admin/invites", headers=inv_headers, json=inv_body
+            ).status_code
+            == 409
+        )
+        assert (
+            restarted.post(
+                "/api/v1/invites/accept", headers=acc_headers, json=acc_body
+            ).status_code
+            == 409
+        )
+        assert (
+            restarted.post(
+                "/api/v1/auth/register", headers=reg_headers, json=reg_body
+            ).status_code
+            == 409
+        )
+        assert (
+            restarted.post(
+                "/api/v1/me/tokens", headers=mint_headers, json=mint_body
+            ).status_code
+            == 409
+        )
 
     def test_pat_scope_attenuation_and_no_silent_admin_inheritance(
         self, tmp_path: Path
@@ -563,11 +579,37 @@ class TestSecretMintingIdempotencyAttenuationAndBootstrap:
         from avgrs.service import ReputationConfig
 
         rep_cfg = ReputationConfig()
-        _, db_path = _make_auth_app(tmp_path, enable_free_registration=False)
+        client, db_path = _make_auth_app(tmp_path, enable_free_registration=False)
+        admin_h = _auth_header("avgrs-bootstrap-admin-token")
+        owner_id = client.get("/api/v1/me", headers=admin_h).json()["actor_id"]
+
+        inv_code = client.post(
+            "/api/v1/admin/invites",
+            headers=admin_h,
+            json={
+                "label": "ordinary-alice",
+                "roles": ["CONTRIBUTOR", "AUDITOR", "EVIDENCER", "REVIEWER"],
+                "expires_in_sec": 3600,
+            },
+        ).json()["invite_code"]
+        alice_id = client.post(
+            "/api/v1/invites/accept",
+            json={"invite_code": inv_code, "username": "alice"},
+        ).json()["actor_id"]
+
         conn = sqlite3.connect(str(db_path))
         try:
-            row = conn.execute("SELECT MAX(rep) FROM actor_reputation").fetchone()
-            assert row is not None and row[0] is not None
-            assert row[0] >= max(rep_cfg.dispute_min_rep, rep_cfg.repin_min_rep)
+            owner_row = conn.execute(
+                "SELECT rep FROM actor_reputation WHERE sponsor_actor_id=?",
+                (owner_id,),
+            ).fetchone()
+            alice_row = conn.execute(
+                "SELECT rep FROM actor_reputation WHERE sponsor_actor_id=?",
+                (alice_id,),
+            ).fetchone()
+            assert owner_row is not None
+            assert owner_row[0] >= max(rep_cfg.dispute_min_rep, rep_cfg.repin_min_rep)
+            assert alice_row is not None
+            assert alice_row[0] == rep_cfg.initial_rep
         finally:
             conn.close()

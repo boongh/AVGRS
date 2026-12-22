@@ -75,6 +75,8 @@ def _parent_replaced_log(
     node_id: str,
     direction_id: str = "dir_a",
     prefix: str = "a",
+    *,
+    appeal_cooldown_sec: float = 0.0,
 ) -> tuple[list, str, str]:
     """Create parent `A` at `a_4`, undone to EVIDENCED, re-accepted at `a_7`."""
     base = make_accepted_log(node_id, direction_id=direction_id, prefix=prefix)
@@ -82,24 +84,17 @@ def _parent_replaced_log(
     void = make_void(
         5, f"{prefix}_5", 50.0, target_tx_id=old_tx, reason_code="BAD_EVID"
     )
-    re_evidence = make_advance(
-        6,
-        f"{prefix}_6",
-        60.0,
-        NodeStage.VERIFIED,
-        NodeStage.EVIDENCED,
-        GateType.EVIDENCE,
-    )
     new_tx = f"{prefix}_7"
+    re_accept_ts = 50.0 + max(10.0, appeal_cooldown_sec + 1.0)
     re_accept = make_advance(
-        7,
+        6,
         new_tx,
-        70.0,
+        re_accept_ts,
         NodeStage.EVIDENCED,
         NodeStage.ACCEPTED,
         GateType.ACCEPTANCE,
     )
-    return [*base, void, re_evidence, re_accept], old_tx, new_tx
+    return [*base, void, re_accept], old_tx, new_tx
 
 
 class TestParentRepinnedProjection:
@@ -152,7 +147,7 @@ class TestParentRepinnedProjection:
             lineage_kind=LineageKind.EXPLOIT,
             parents=(PinnedParent("b", "b_4"),),
             prefix="c",
-            base_ts=45.0,
+            t0=45.0,
         )
 
         # Before re-pin: B and transitive descendant C are TAINTED.
@@ -200,7 +195,7 @@ class TestParentRepinnedProjection:
     def test_repin_rejected_for_non_accepted_stages(self, stage):
         policy = make_policy("dir_a")
         created = make_created(
-            "b",
+            node_id="b",
             direction_id="dir_a",
             lineage_kind=LineageKind.EXPLOIT,
             parents=(PinnedParent("a", "a_4"),),
@@ -332,7 +327,7 @@ class TestParentRepinnedProjection:
             lineage_kind=LineageKind.EXPLOIT,
             parents=(PinnedParent("b", "b_4"),),
             prefix="c",
-            base_ts=45.0,
+            t0=45.0,
         )
 
         # Re-pin only a1 first: allowed, but B and C stay TAINTED due to a2.
@@ -368,7 +363,9 @@ class TestParentRepinnedProjection:
 
     def test_void_and_redo_repin_tx_reverts_and_restores_effective_parent(self):
         policy = make_policy("dir_a", appeal_cooldown_sec=30.0)
-        a_log, a_old, a_new = _parent_replaced_log("a", prefix="a")
+        a_log, a_old, a_new = _parent_replaced_log(
+            "a", prefix="a", appeal_cooldown_sec=30.0
+        )
         b_log = make_accepted_log(
             "b",
             direction_id="dir_a",
@@ -382,9 +379,9 @@ class TestParentRepinnedProjection:
             lineage_kind=LineageKind.EXPLOIT,
             parents=(PinnedParent("b", "b_4"),),
             prefix="c",
-            base_ts=45.0,
+            t0=45.0,
         )
-        repin = _make_repin(5, "b_5", 80.0, "a", a_old, a_new)
+        repin = _make_repin(5, "b_5", 85.0, "a", a_old, a_new)
         void_repin = make_void(
             6, "b_6", 90.0, target_tx_id="b_5", reason_code="BAD_REPIN"
         )
