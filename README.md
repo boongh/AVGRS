@@ -76,7 +76,7 @@ The verifier reviews a diff generated from a specific commit. The workflow saves
 
 Loader version 2 imports the committed `src` package, including its initializer, and reuses its entry module. Scored telemetry includes the resolved learner and SHA-256 hashes of imported source files. The daemon checks these against the staged snapshot. Legacy live-path tickets require resubmission.
 
-The real-data daemon runs one job at a time. It checks the normal queue before each low-priority recovery and uses submission order within each priority. An active job runs to completion. Synthetic mode skips recovery. See the [loader incident report and recovery procedure](AVGRS-Loader-Incident-Postmortem.md) for the affected runs, archives and migration commands.
+The real-data daemon runs one job at a time. It checks the normal queue before each low-priority recovery and uses submission order within each priority. An active job runs to completion. Synthetic mode skips recovery. See the [loader incident report and recovery procedure](docs/archive/AVGRS-Loader-Incident-Postmortem.md) for the affected runs, archives and migration commands.
 
 The HTML report shows a separate leaderboard for each tier. An experiment that evaluates on both MNIST and CIFAR-10 can appear in both, with its score on each dataset. The report and research selector use the same eligibility check against the experiment's telemetry. Completed manual runs can qualify when their real-data measurements pass this check. Historical results with missing or inconsistent provenance remain visible as unranked history. The selector retains its tier-aware choice of research parents.
 

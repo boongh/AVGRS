@@ -193,7 +193,7 @@ zero well-founded disputes and rolled back zero incorrect decisions.
   claim had been falsely rejected. It treated the rejection from `PROPOSAL`
   as ineligible and never tried `openDispute`. The rejection transaction
   itself was a valid target, as exercised by the
-  [MCP rollback test](tests/test_mcp_lab.py).
+  [MCP rollback test](../../tests/test_mcp_lab.py).
 - **Adversarial disputes.** `evidencer-2` filed five unsupported disputes
   against correct historical acceptances. Three targeted the same
   `running-sum` acceptance. `evidencer-3` independently recomputed the outputs
@@ -219,12 +219,12 @@ dispute reviews.
 
 ## Records
 
-- [Lab runner](scripts/mcp_lab.py) and [eligibility parity tests](tests/service/test_lease_eligibility_parity.py)
-- [adversarial-01 SQLite record](experiments/adversarial-01/avgrs.sqlite3)
-- [adversarial-02 scoring snapshot](experiments/adversarial-02/auto.json) and [SQLite record](experiments/adversarial-02/avgrs.sqlite3)
-- [adversarial-03 scoring snapshot](experiments/adversarial-03/auto.json) and [SQLite record](experiments/adversarial-03/avgrs.sqlite3)
-- [adversarial-04 scoring snapshot](experiments/adversarial-04/array-auto.json) and [SQLite record](experiments/adversarial-04/avgrs.sqlite3)
-- [adversarial-05 scoring snapshot](experiments/adversarial-05/array-auto.json) and [SQLite record](experiments/adversarial-05/avgrs.sqlite3)
-- [adversarial-06 scoring snapshot](experiments/adversarial-06/array-auto.json) and [SQLite record](experiments/adversarial-06/avgrs.sqlite3)
+- [Lab runner](../../scripts/mcp_lab.py) and [eligibility parity tests](../../tests/service/test_lease_eligibility_parity.py)
+- [adversarial-01 SQLite record](../../experiments/adversarial-01/avgrs.sqlite3)
+- [adversarial-02 scoring snapshot](../../experiments/adversarial-02/auto.json) and [SQLite record](../../experiments/adversarial-02/avgrs.sqlite3)
+- [adversarial-03 scoring snapshot](../../experiments/adversarial-03/auto.json) and [SQLite record](../../experiments/adversarial-03/avgrs.sqlite3)
+- [adversarial-04 scoring snapshot](../../experiments/adversarial-04/array-auto.json) and [SQLite record](../../experiments/adversarial-04/avgrs.sqlite3)
+- [adversarial-05 scoring snapshot](../../experiments/adversarial-05/array-auto.json) and [SQLite record](../../experiments/adversarial-05/avgrs.sqlite3)
+- [adversarial-06 scoring snapshot](../../experiments/adversarial-06/array-auto.json) and [SQLite record](../../experiments/adversarial-06/avgrs.sqlite3)
 
 The autonomous snapshots hold the independent scores. The SQLite records supply node stages, lineage, events, and lease ownership. Raw experiment records are local to the checkout where the runs were saved.
