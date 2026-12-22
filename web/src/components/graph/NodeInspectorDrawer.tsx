@@ -57,6 +57,9 @@ function describeEvent(ev: NodeEvent): string {
   if (ev.kind === 'NODE_REJECTED') {
     return `Rejected from ${ev.from_stage} via ${ev.gate} (${ev.reason_code})`;
   }
+  if (ev.kind === 'PARENT_REPINNED') {
+    return `Re-pinned ${shortId(ev.parent_node_id, 14)} from ${shortId(ev.old_parent_tx_id, 14)} to ${shortId(ev.new_parent_tx_id, 14)}`;
+  }
   return `Voided ${shortId(ev.target_tx_id, 14)} (${ev.reason_code})`;
 }
 
@@ -662,7 +665,7 @@ export function NodeInspectorDrawer({
                       </span>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {detail.parents.map((p) => (
+                        {(detail.effective_parents ?? detail.parents).map((p) => (
                           <div
                             key={`${p.parent_node_id}-${p.parent_tx_id}`}
                             style={{ display: 'flex', alignItems: 'center', gap: 8 }}

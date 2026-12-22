@@ -35,6 +35,7 @@ const WORK_KINDS: readonly WorkKind[] = [
   'EVIDENCE_RUN',
   'ACCEPTANCE_REVIEW',
   'DISPUTE_REVIEW',
+  'REPIN_REVIEW',
 ];
 
 const LEASE_STATUSES: readonly { value: LeaseStatus | ''; label: string }[] = [

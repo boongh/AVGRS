@@ -32,7 +32,7 @@ def _export(nodes: dict[str, NodeView], include_info: bool) -> dict:
                 created_at=view.created_at,
             )
         )
-        for pin in p.parents:
+        for pin in p.effective_parents:
             if pin.parent_node_id in nodes:
                 structural.append(
                     dict(

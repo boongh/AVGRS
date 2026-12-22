@@ -1,0 +1,89 @@
+.join-screen {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.join-panel {
+  width: min(100%, 540px);
+  min-width: 0;
+}
+
+.join-panel h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.credential-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.credential-stack p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.credential-stack > .btn {
+  justify-self: start;
+}
+
+.credential-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.credential-form .field {
+  flex: 1 1 200px;
+  max-width: 360px;
+}
+
+.credential-value {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.credential-value-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.credential-value-heading .field-label {
+  text-transform: capitalize;
+}
+
+.credential-value pre {
+  overflow-x: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  user-select: text;
+}
+
+.credential-issued {
+  display: grid;
+  gap: 8px;
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 12px;
+}
+
+.credential-issued > .btn {
+  justify-self: start;
+}
+
+.credential-stack .credential-error {
+  color: var(--danger-fg);
+}

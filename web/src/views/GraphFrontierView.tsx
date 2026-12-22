@@ -20,6 +20,7 @@ function eventLabel(ev: NodeEvent): string {
   if (ev.kind === 'NODE_CREATED') return ev.lineage_kind;
   if (ev.kind === 'STAGE_ADVANCED') return `${ev.from_stage} to ${ev.to_stage}`;
   if (ev.kind === 'NODE_REJECTED') return ev.reason_code;
+  if (ev.kind === 'PARENT_REPINNED') return 'Parent re-pinned';
   return `void ${ev.reason_code}`;
 }
 

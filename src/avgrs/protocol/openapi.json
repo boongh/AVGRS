@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "AVGRS REST API",
-    "version": "0.1.0",
-    "description": "Field-agnostic AVGRS v0.1 REST wire contract shared across the Python server, client SDK, HTTP black-box conformance suite, and future Rust v1.0 implementation."
+    "version": "0.2.0",
+    "description": "Field-agnostic AVGRS REST wire contract shared across the Python server, client SDK, HTTP black-box conformance suite, and future Rust v1.0 implementation."
   },
   "servers": [
     {
@@ -1980,7 +1980,8 @@
                 "SEMANTIC_AUDIT",
                 "EVIDENCE_RUN",
                 "ACCEPTANCE_REVIEW",
-                "DISPUTE_REVIEW"
+                "DISPUTE_REVIEW",
+                "REPIN_REVIEW"
               ]
             }
           },
@@ -3206,6 +3207,757 @@
           }
         }
       }
+    },
+    "/api/v1/admin/invites": {
+      "post": {
+        "operationId": "createInvite",
+        "summary": "Mint a one-time invitation.",
+        "tags": [
+          "Onboarding"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Records a non-secret tombstone alongside secret issuance. Reusing the key returns 409.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInviteRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invites/accept": {
+      "post": {
+        "operationId": "acceptInvite",
+        "summary": "Accept an invitation and return a personal access token once.",
+        "tags": [
+          "Onboarding"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardedUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Records a non-secret tombstone alongside secret issuance. Reusing the key returns 409.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInviteRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "registerUser",
+        "summary": "Create an account when prototype registration is enabled.",
+        "tags": [
+          "Onboarding"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardedUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Records a non-secret tombstone alongside secret issuance. Reusing the key returns 409.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterUserRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/tokens": {
+      "post": {
+        "operationId": "mintToken",
+        "summary": "Mint a personal access token and return its secret once.",
+        "tags": [
+          "Onboarding"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MintTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (IDEMPOTENCY_CONFLICT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Records a non-secret tombstone alongside secret issuance. Reusing the key returns 409.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MintTokenRequest"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listTokens",
+        "summary": "List personal access token metadata.",
+        "tags": [
+          "Onboarding"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/tokens/{token_id}": {
+      "delete": {
+        "operationId": "revokeToken",
+        "summary": "Immediately revoke a personal access token.",
+        "tags": [
+          "Onboarding"
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful response (204)."
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "description": "Token identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/nodes/{node_id}/repins": {
+      "post": {
+        "operationId": "requestRepin",
+        "summary": "Request review of a replacement structural acceptance pin.",
+        "tags": [
+          "Re-pins"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response (201).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepinResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED, INVALID_POLICY).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (IDEMPOTENCY_CONFLICT, PARENT_NOT_ACCEPTED, PARENT_TAINTED, STAGE_INVALIDATED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "description": "Child node identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Transactional idempotency key scoped to (actor_id, endpoint, key). Caches only committed 2xx responses inside the same StateStore write transaction (never 4xx/5xx); authentication and actor-scoped idempotency lookup precede lifecycle, lease, stage, cooldown, and taint checks.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepinRequest"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listRepins",
+        "summary": "List structural re-pin requests.",
+        "tags": [
+          "Re-pins"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepinListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "description": "Child node identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -4086,6 +4838,9 @@
           },
           {
             "$ref": "#/components/schemas/TxVoidedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ParentRepinnedEvent"
           }
         ],
         "discriminator": {
@@ -4094,7 +4849,8 @@
             "NODE_CREATED": "#/components/schemas/NodeCreatedEvent",
             "STAGE_ADVANCED": "#/components/schemas/StageAdvancedEvent",
             "NODE_REJECTED": "#/components/schemas/NodeRejectedEvent",
-            "TX_VOIDED": "#/components/schemas/TxVoidedEvent"
+            "TX_VOIDED": "#/components/schemas/TxVoidedEvent",
+            "PARENT_REPINNED": "#/components/schemas/ParentRepinnedEvent"
           }
         }
       },
@@ -4196,6 +4952,14 @@
             "default": 2
           },
           "allow_self_attestation": {
+            "type": "boolean",
+            "default": false
+          },
+          "strict_role_separation": {
+            "type": "boolean",
+            "default": false
+          },
+          "blind_review_leases": {
             "type": "boolean",
             "default": false
           },
@@ -4379,6 +5143,12 @@
           "allow_self_attestation": {
             "type": "boolean"
           },
+          "strict_role_separation": {
+            "type": "boolean"
+          },
+          "blind_review_leases": {
+            "type": "boolean"
+          },
           "metadata": {
             "type": "object",
             "additionalProperties": true
@@ -4499,6 +5269,12 @@
             ]
           },
           "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedParent"
+            }
+          },
+          "effective_parents": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PinnedParent"
@@ -4768,6 +5544,12 @@
             ]
           },
           "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedParent"
+            }
+          },
+          "effective_parents": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PinnedParent"
@@ -5142,7 +5924,8 @@
               "SEMANTIC_AUDIT",
               "EVIDENCE_RUN",
               "ACCEPTANCE_REVIEW",
-              "DISPUTE_REVIEW"
+              "DISPUTE_REVIEW",
+              "REPIN_REVIEW"
             ]
           },
           "worker_id": {
@@ -5214,7 +5997,8 @@
               "SEMANTIC_AUDIT",
               "EVIDENCE_RUN",
               "ACCEPTANCE_REVIEW",
-              "DISPUTE_REVIEW"
+              "DISPUTE_REVIEW",
+              "REPIN_REVIEW"
             ]
           },
           "direction_id": {
@@ -5239,7 +6023,23 @@
             "type": "number"
           },
           "node": {
-            "$ref": "#/components/schemas/NodeDetailResponse"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NodeDetailResponse"
+              },
+              {
+                "$ref": "#/components/schemas/BlindedNodeResponse"
+              }
+            ]
+          },
+          "opaque_work_id": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          },
+          "repin": {
+            "$ref": "#/components/schemas/RepinResponse"
           },
           "artifacts": {
             "type": "array",
@@ -5436,6 +6236,10 @@
           "adjudication_receipt": {
             "type": "object",
             "additionalProperties": true
+          },
+          "frivolous": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -5452,6 +6256,12 @@
           },
           {
             "$ref": "#/components/schemas/DisputeReviewSubmission"
+          },
+          {
+            "$ref": "#/components/schemas/RepinReviewSubmission"
+          },
+          {
+            "$ref": "#/components/schemas/InlineReviewSubmission"
           }
         ]
       },
@@ -5838,7 +6648,8 @@
               "SEMANTIC_AUDIT",
               "EVIDENCE_RUN",
               "ACCEPTANCE_REVIEW",
-              "DISPUTE_REVIEW"
+              "DISPUTE_REVIEW",
+              "REPIN_REVIEW"
             ]
           },
           "direction_id": {
@@ -6202,6 +7013,599 @@
             "additionalProperties": true
           }
         }
+      },
+      "ParentRepinnedEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "PARENT_REPINNED"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "old_parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new_parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gate": {
+            "type": "string",
+            "const": "REPIN"
+          },
+          "gate_receipt_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "kind",
+          "seq",
+          "tx_id",
+          "timestamp",
+          "actor_id",
+          "parent_node_id",
+          "old_parent_tx_id",
+          "new_parent_tx_id",
+          "gate",
+          "gate_receipt_hash"
+        ]
+      },
+      "CreateInviteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "expires_in_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "existing_actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "label",
+          "roles",
+          "expires_in_sec"
+        ]
+      },
+      "InviteResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "invite_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "invite_code"
+        ]
+      },
+      "AcceptInviteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "invite_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "invite_code",
+          "username"
+        ]
+      },
+      "RegisterUserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "actor_id"
+        ]
+      },
+      "MintTokenRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "uniqueItems": true
+          },
+          "expires_in_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "label"
+        ]
+      },
+      "OnboardedUserResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "actor_id",
+          "token"
+        ]
+      },
+      "MintTokenResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "token_id",
+          "actor_id",
+          "token"
+        ]
+      },
+      "TokenMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "uniqueItems": true
+          },
+          "created_at": {
+            "type": "number"
+          },
+          "expires_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "last_used_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "token_id",
+          "actor_id",
+          "label",
+          "scopes",
+          "created_at",
+          "expires_at",
+          "revoked_at",
+          "last_used_at"
+        ]
+      },
+      "TokenListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenMetadata"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "RepinRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parent_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "old_parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new_parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "parent_node_id",
+          "old_parent_tx_id",
+          "new_parent_tx_id",
+          "rationale"
+        ]
+      },
+      "RepinResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parent_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "old_parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new_parent_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repin_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "child_head_tx_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "requested_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "number"
+          },
+          "expires_at": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "APPROVED",
+              "DENIED",
+              "EXPIRED",
+              "SUPERSEDED"
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "resolved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution_tx_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "parent_node_id",
+          "old_parent_tx_id",
+          "new_parent_tx_id",
+          "repin_id",
+          "node_id",
+          "direction_id",
+          "child_head_tx_id",
+          "requested_by",
+          "rationale",
+          "created_at",
+          "expires_at",
+          "status",
+          "resolved_at",
+          "resolved_by",
+          "resolution_tx_id",
+          "reason_code"
+        ]
+      },
+      "RepinListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepinResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "RepinReviewSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL"
+            ]
+          },
+          "target_parent_node_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "old_parent_tx_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "new_parent_tx_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "diff_receipt": {
+            "type": "object"
+          },
+          "reason_code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_token",
+          "verdict",
+          "target_parent_node_id",
+          "old_parent_tx_id",
+          "new_parent_tx_id",
+          "diff_receipt"
+        ]
+      },
+      "InlineReviewSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "PASS",
+                  "FAIL"
+                ]
+              },
+              "reason_code": {
+                "type": "string"
+              },
+              "rubric_receipt": {
+                "type": "object"
+              },
+              "review_receipt": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          }
+        },
+        "required": [
+          "claim_token",
+          "payload"
+        ]
+      },
+      "BlindedNodeResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "direction_id": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          },
+          "input_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "output_artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactRef"
+            }
+          },
+          "evidence_attestations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "disputes": {
+            "$ref": "#/components/schemas/DisputesSummary"
+          },
+          "stage_deadline": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "node_id",
+          "direction_id",
+          "payload",
+          "input_artifacts",
+          "output_artifacts",
+          "evidence_attestations",
+          "metrics",
+          "disputes",
+          "stage_deadline"
+        ]
       }
     }
   }

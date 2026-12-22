@@ -285,12 +285,14 @@ interface ProjectedAtTime {
   headTxId: string;
   activeTxIds: Set<string>;
   seenTxIds: Set<string>;
+  effectivePins: Map<string, string>;
 }
 
 function stageOfEvent(ev: NodeEvent): BaseNodeStage {
   if (ev.kind === 'NODE_CREATED') return 'PROPOSAL';
   if (ev.kind === 'NODE_REJECTED') return 'REJECTED';
   if (ev.kind === 'STAGE_ADVANCED') return ev.to_stage;
+  if (ev.kind === 'PARENT_REPINNED') return 'ACCEPTED';
   return 'PROPOSAL';
 }
 
@@ -323,6 +325,7 @@ function projectNodeLogAtTime(
       headTxId: '',
       activeTxIds: new Set(),
       seenTxIds: new Set(),
+      effectivePins: new Map(),
     };
   }
 
@@ -353,7 +356,7 @@ function projectNodeLogAtTime(
         const ttl = ev.stage_ttl_sec ?? defaultTtlForStage(ev.to_stage, direction);
         stageDeadline = ttl !== null ? ev.timestamp + ttl : null;
       }
-    } else if (ev.kind === 'NODE_REJECTED') {
+    } else if (ev.kind === 'NODE_REJECTED' || ev.kind === 'PARENT_REPINNED') {
       active = [...active, ev];
       pending.length = 0;
       lastRedo = null;
@@ -400,6 +403,15 @@ function projectNodeLogAtTime(
       ? 'EXPIRED'
       : baseStage;
 
+  const effectivePins = new Map(
+    firstEv.kind === 'NODE_CREATED'
+      ? firstEv.parents.map((pin) => [pin.parent_node_id, pin.parent_tx_id] as const)
+      : [],
+  );
+  for (const ev of active) {
+    if (ev.kind === 'PARENT_REPINNED') effectivePins.set(ev.parent_node_id, ev.new_parent_tx_id);
+  }
+
   return {
     exists: true,
     baseStage,
@@ -407,6 +419,7 @@ function projectNodeLogAtTime(
     headTxId: head.tx_id,
     activeTxIds: new Set(active.map((ev) => ev.tx_id)),
     seenTxIds,
+    effectivePins,
   };
 }
 
@@ -455,11 +468,12 @@ export function replayGraphAtTime(
       continue;
     }
     const parentProj = projections.get(edge.parent_node_id);
-    const pinValid = parentProj
-      ? parentProj.activeTxIds.has(edge.parent_tx_id)
-      : edge.pin_valid;
+    const childProj = projections.get(edge.child_node_id);
+    const pinTxId = childProj?.effectivePins.get(edge.parent_node_id) ?? edge.parent_tx_id;
+    const pinValid = parentProj ? parentProj.activeTxIds.has(pinTxId) : edge.pin_valid;
     structuralEdges.push({
       ...edge,
+      parent_tx_id: pinTxId,
       pin_valid: pinValid,
     });
     if (!pinValid) {

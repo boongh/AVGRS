@@ -31,8 +31,8 @@ from avgrs.protocol.errors import (
     http_status_for_error,
 )
 
-PROTOCOL_VERSION: str = "0.1.0"
-SCHEMA_VERSION: str = "0.1.0"
+PROTOCOL_VERSION: str = "0.2.0"
+SCHEMA_VERSION: str = "0.2.0"
 API_PREFIX: str = "/api/v1"
 MAX_ARTIFACT_BYTES: int = 100 * 1024 * 1024  # 100 MiB (104,857,600 bytes)
 DEFAULT_PAGE_LIMIT: int = 50
@@ -67,6 +67,15 @@ class WorkKind(StrEnum):
     EVIDENCE_RUN = "EVIDENCE_RUN"
     ACCEPTANCE_REVIEW = "ACCEPTANCE_REVIEW"
     DISPUTE_REVIEW = "DISPUTE_REVIEW"
+    REPIN_REVIEW = "REPIN_REVIEW"
+
+
+class RepinStatus(StrEnum):
+    OPEN = "OPEN"
+    APPROVED = "APPROVED"
+    DENIED = "DENIED"
+    EXPIRED = "EXPIRED"
+    SUPERSEDED = "SUPERSEDED"
 
 
 class DisputeStatus(StrEnum):
@@ -170,6 +179,8 @@ IMMUTABLE_DIRECTION_FIELDS: frozenset[str] = frozenset(
         "max_structural_parents",
         "max_void_depth",
         "allow_self_attestation",
+        "strict_role_separation",
+        "blind_review_leases",
     }
 )
 
@@ -518,7 +529,7 @@ EVIDENCE_ATTESTATION_SCHEMA: JsonSchema = {
 }
 
 # ---------------------------------------------------------------------------
-# NodeEvent discriminated union schemas (4 minimal event kinds)
+# NodeEvent discriminated union schemas
 # ---------------------------------------------------------------------------
 
 NODE_CREATED_EVENT_SCHEMA: JsonSchema = {
@@ -675,12 +686,33 @@ TX_VOIDED_EVENT_SCHEMA: JsonSchema = {
     },
 }
 
+PARENT_REPINNED_PROPERTIES: dict[str, JsonSchema] = {
+    "kind": {"type": "string", "const": EventKind.PARENT_REPINNED.value},
+    "seq": {"type": "integer", "minimum": 2},
+    "tx_id": {"type": "string", "minLength": 1},
+    "timestamp": {"type": "number"},
+    "actor_id": {"type": "string", "minLength": 1},
+    "parent_node_id": {"type": "string", "minLength": 1},
+    "old_parent_tx_id": {"type": "string", "minLength": 1},
+    "new_parent_tx_id": {"type": "string", "minLength": 1},
+    "gate": {"type": "string", "const": GateType.REPIN.value},
+    "gate_receipt_hash": {"type": "string", "pattern": SHA256_PATTERN},
+}
+
+PARENT_REPINNED_EVENT_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": PARENT_REPINNED_PROPERTIES,
+    "required": list(PARENT_REPINNED_PROPERTIES),
+}
+
 NODE_EVENT_SCHEMA: JsonSchema = {
     "oneOf": [
         _ref("NodeCreatedEvent"),
         _ref("StageAdvancedEvent"),
         _ref("NodeRejectedEvent"),
         _ref("TxVoidedEvent"),
+        _ref("ParentRepinnedEvent"),
     ],
     "discriminator": {
         "propertyName": "kind",
@@ -689,6 +721,7 @@ NODE_EVENT_SCHEMA: JsonSchema = {
             EventKind.STAGE_ADVANCED.value: "#/components/schemas/StageAdvancedEvent",
             EventKind.NODE_REJECTED.value: "#/components/schemas/NodeRejectedEvent",
             EventKind.TX_VOIDED.value: "#/components/schemas/TxVoidedEvent",
+            EventKind.PARENT_REPINNED.value: "#/components/schemas/ParentRepinnedEvent",
         },
     },
 }
@@ -740,6 +773,8 @@ CREATE_DIRECTION_REQUEST_SCHEMA: JsonSchema = {
         "required_evidence_count": {"type": "integer", "minimum": 1, "default": 1},
         "max_structural_parents": {"type": "integer", "minimum": 2, "default": 2},
         "allow_self_attestation": {"type": "boolean", "default": False},
+        "strict_role_separation": {"type": "boolean", "default": False},
+        "blind_review_leases": {"type": "boolean", "default": False},
         "metadata": {
             "type": "object",
             "additionalProperties": True,
@@ -846,6 +881,8 @@ DIRECTION_RESPONSE_SCHEMA: JsonSchema = {
         "required_evidence_count": {"type": "integer", "minimum": 1},
         "max_structural_parents": {"type": "integer", "minimum": 2},
         "allow_self_attestation": {"type": "boolean"},
+        "strict_role_separation": {"type": "boolean"},
+        "blind_review_leases": {"type": "boolean"},
         "metadata": {"type": "object", "additionalProperties": True},
     },
 }
@@ -927,6 +964,7 @@ NODE_SUMMARY_SCHEMA: JsonSchema = {
             "enum": [k.value for k in LineageKind],
         },
         "parents": {"type": "array", "items": _ref("PinnedParent")},
+        "effective_parents": {"type": "array", "items": _ref("PinnedParent")},
         "payload_hash": {"type": "string", "pattern": SHA256_PATTERN},
         "base_stage": {
             "type": "string",
@@ -1072,6 +1110,7 @@ NODE_DETAIL_RESPONSE_SCHEMA: JsonSchema = {
             "enum": [k.value for k in LineageKind],
         },
         "parents": {"type": "array", "items": _ref("PinnedParent")},
+        "effective_parents": {"type": "array", "items": _ref("PinnedParent")},
         "payload": {"type": "object", "additionalProperties": True},
         "payload_hash": {"type": "string", "pattern": SHA256_PATTERN},
         "input_artifacts": {"type": "array", "items": _ref("ArtifactRef")},
@@ -1301,7 +1340,10 @@ LEASE_CLAIM_RESPONSE_SCHEMA: JsonSchema = {
         "dispute_id": {"type": ["string", "null"]},
         "pinned_tx_id": {"type": "string", "minLength": 1},
         "lease_until": {"type": "number"},
-        "node": _ref("NodeDetailResponse"),
+        "node": {"oneOf": [_ref("NodeDetailResponse"), _ref("BlindedNodeResponse")]},
+        "opaque_work_id": {"type": "string"},
+        "payload": {"type": "object"},
+        "repin": _ref("RepinResponse"),
         "artifacts": {"type": "array", "items": _ref("ArtifactRef")},
         "disputes": _ref("DisputesSummary"),
         "dispute": {
@@ -1394,6 +1436,7 @@ DISPUTE_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
         },
         "reason_code": {"type": "string", "minLength": 1},
         "adjudication_receipt": {"type": "object", "additionalProperties": True},
+        "frivolous": {"type": "boolean", "default": False},
     },
 }
 
@@ -1403,6 +1446,8 @@ LEASE_SUBMIT_REQUEST_SCHEMA: JsonSchema = {
         _ref("EvidenceRunSubmission"),
         _ref("AcceptanceReviewSubmission"),
         _ref("DisputeReviewSubmission"),
+        _ref("RepinReviewSubmission"),
+        _ref("InlineReviewSubmission"),
     ],
 }
 
@@ -1811,6 +1856,177 @@ DOMAIN_NOTIFICATION_SCHEMA: JsonSchema = {
 # Frozen registry of all named component schemas
 # ---------------------------------------------------------------------------
 
+
+def _closed_object(properties: dict[str, JsonSchema], *required: str) -> JsonSchema:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": properties,
+        "required": list(required),
+    }
+
+
+_ONBOARDING_TEXT = {"type": "string", "minLength": 1, "maxLength": 200}
+_SCOPE_LIST = {
+    "type": ["array", "null"],
+    "items": _ONBOARDING_TEXT,
+    "uniqueItems": True,
+}
+_EXPIRATION = {"type": "number", "exclusiveMinimum": 0}
+_REPIN_FIELDS = {
+    key: PARENT_REPINNED_PROPERTIES[key]
+    for key in ("parent_node_id", "old_parent_tx_id", "new_parent_tx_id")
+}
+_TOKEN_METADATA_FIELDS = {
+    "token_id": _ONBOARDING_TEXT,
+    "actor_id": _ONBOARDING_TEXT,
+    "label": _ONBOARDING_TEXT,
+    "scopes": _SCOPE_LIST,
+    "created_at": {"type": "number"},
+    **dict.fromkeys(
+        ("expires_at", "revoked_at", "last_used_at"), {"type": ["number", "null"]}
+    ),
+}
+_REPIN_RESPONSE_FIELDS = {
+    **_REPIN_FIELDS,
+    **dict.fromkeys(
+        ("repin_id", "node_id", "direction_id", "child_head_tx_id", "requested_by"),
+        _ONBOARDING_TEXT,
+    ),
+    "rationale": {"type": "string"},
+    "created_at": {"type": "number"},
+    "expires_at": {"type": "number"},
+    "status": {"type": "string", "enum": [status.value for status in RepinStatus]},
+    "resolved_at": {"type": ["number", "null"]},
+    **dict.fromkeys(
+        ("resolved_by", "resolution_tx_id", "reason_code"), {"type": ["string", "null"]}
+    ),
+}
+_BLIND_NODE_FIELDS = {
+    "node_id": {"type": "string"},
+    "direction_id": {"type": "string"},
+    "payload": {"type": "object"},
+    "input_artifacts": {"type": "array", "items": _ref("ArtifactRef")},
+    "output_artifacts": {"type": "array", "items": _ref("ArtifactRef")},
+    "evidence_attestations": {"type": "array", "items": {"type": "object"}},
+    "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
+    "disputes": _ref("DisputesSummary"),
+    "stage_deadline": {"type": ["number", "null"]},
+}
+
+_V02_COMPONENTS = {
+    "ParentRepinnedEvent": PARENT_REPINNED_EVENT_SCHEMA,
+    "CreateInviteRequest": _closed_object(
+        {
+            "label": _ONBOARDING_TEXT,
+            "roles": {"type": "array", "items": _ONBOARDING_TEXT},
+            "expires_in_sec": _EXPIRATION,
+            "existing_actor_id": _ONBOARDING_TEXT,
+        },
+        "label",
+        "roles",
+        "expires_in_sec",
+    ),
+    "InviteResponse": _closed_object({"invite_code": _ONBOARDING_TEXT}, "invite_code"),
+    "AcceptInviteRequest": _closed_object(
+        {
+            "invite_code": _ONBOARDING_TEXT,
+            "username": _ONBOARDING_TEXT,
+        },
+        "invite_code",
+        "username",
+    ),
+    "RegisterUserRequest": _closed_object({"actor_id": _ONBOARDING_TEXT}, "actor_id"),
+    "MintTokenRequest": _closed_object(
+        {
+            "label": _ONBOARDING_TEXT,
+            "scopes": _SCOPE_LIST,
+            "expires_in_sec": _EXPIRATION,
+        },
+        "label",
+    ),
+    "OnboardedUserResponse": _closed_object(
+        {
+            "actor_id": _ONBOARDING_TEXT,
+            "token": _ONBOARDING_TEXT,
+        },
+        "actor_id",
+        "token",
+    ),
+    "MintTokenResponse": _closed_object(
+        {
+            "token_id": _ONBOARDING_TEXT,
+            "actor_id": _ONBOARDING_TEXT,
+            "token": _ONBOARDING_TEXT,
+        },
+        "token_id",
+        "actor_id",
+        "token",
+    ),
+    "TokenMetadata": _closed_object(_TOKEN_METADATA_FIELDS, *_TOKEN_METADATA_FIELDS),
+    "TokenListResponse": _closed_object(
+        {
+            "items": {"type": "array", "items": _ref("TokenMetadata")},
+        },
+        "items",
+    ),
+    "RepinRequest": _closed_object(
+        {
+            **_REPIN_FIELDS,
+            "rationale": {"type": "string", "minLength": 1},
+        },
+        *_REPIN_FIELDS,
+        "rationale",
+    ),
+    "RepinResponse": _closed_object(_REPIN_RESPONSE_FIELDS, *_REPIN_RESPONSE_FIELDS),
+    "RepinListResponse": _closed_object(
+        {
+            "items": {"type": "array", "items": _ref("RepinResponse")},
+            "next_cursor": {"type": ["string", "null"]},
+        },
+        "items",
+        "next_cursor",
+    ),
+    "RepinReviewSubmission": _closed_object(
+        {
+            "claim_token": _ONBOARDING_TEXT,
+            "verdict": {"type": "string", "enum": [v.value for v in AuditVerdict]},
+            "target_parent_node_id": _ONBOARDING_TEXT,
+            "old_parent_tx_id": _ONBOARDING_TEXT,
+            "new_parent_tx_id": _ONBOARDING_TEXT,
+            "diff_receipt": {"type": "object"},
+            "reason_code": {"type": "string"},
+        },
+        "claim_token",
+        "verdict",
+        "target_parent_node_id",
+        "old_parent_tx_id",
+        "new_parent_tx_id",
+        "diff_receipt",
+    ),
+    "InlineReviewSubmission": _closed_object(
+        {
+            "claim_token": _ONBOARDING_TEXT,
+            "payload": _closed_object(
+                {
+                    "verdict": {
+                        "type": "string",
+                        "enum": [v.value for v in AuditVerdict],
+                    },
+                    "reason_code": {"type": "string"},
+                    "rubric_receipt": {"type": "object"},
+                    "review_receipt": {"type": "object"},
+                },
+                "verdict",
+            ),
+        },
+        "claim_token",
+        "payload",
+    ),
+    "BlindedNodeResponse": _closed_object(_BLIND_NODE_FIELDS, *_BLIND_NODE_FIELDS),
+}
+
+
 COMPONENT_SCHEMAS: Mapping[str, JsonSchema] = MappingProxyType(
     {
         "ErrorBody": ERROR_BODY_SCHEMA,
@@ -1886,6 +2102,7 @@ COMPONENT_SCHEMAS: Mapping[str, JsonSchema] = MappingProxyType(
         "ActorListResponse": ACTOR_LIST_RESPONSE_SCHEMA,
         "FrictionEvent": FRICTION_EVENT_SCHEMA,
         "DomainNotification": DOMAIN_NOTIFICATION_SCHEMA,
+        **_V02_COMPONENTS,
     }
 )
 
@@ -1964,6 +2181,113 @@ _COMMON_AUTH_ERRORS: tuple[ApiErrorCode, ...] = (
     ApiErrorCode.UNAUTHORIZED,
     ApiErrorCode.FORBIDDEN,
     ApiErrorCode.RATE_LIMITED,
+)
+
+_V02_WRITE_ERRORS = (
+    *_COMMON_AUTH_ERRORS,
+    ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+    ApiErrorCode.IDEMPOTENCY_CONFLICT,
+    ApiErrorCode.NOT_FOUND,
+)
+_V02_ENDPOINTS = (
+    EndpointSchemaSpec(
+        "POST",
+        f"{API_PREFIX}/admin/invites",
+        "createInvite",
+        "Onboarding",
+        "Mint a one-time invitation.",
+        request_schema="CreateInviteRequest",
+        success_statuses=(201,),
+        response_schema="InviteResponse",
+        supports_idempotency=True,
+        error_codes=_V02_WRITE_ERRORS,
+    ),
+    EndpointSchemaSpec(
+        "POST",
+        f"{API_PREFIX}/invites/accept",
+        "acceptInvite",
+        "Onboarding",
+        "Accept an invitation and return a personal access token once.",
+        request_schema="AcceptInviteRequest",
+        success_statuses=(201,),
+        response_schema="OnboardedUserResponse",
+        auth_required=False,
+        supports_idempotency=True,
+        error_codes=_V02_WRITE_ERRORS,
+    ),
+    EndpointSchemaSpec(
+        "POST",
+        f"{API_PREFIX}/auth/register",
+        "registerUser",
+        "Onboarding",
+        "Create an account when prototype registration is enabled.",
+        request_schema="RegisterUserRequest",
+        success_statuses=(201,),
+        response_schema="OnboardedUserResponse",
+        auth_required=False,
+        supports_idempotency=True,
+        error_codes=_V02_WRITE_ERRORS,
+    ),
+    EndpointSchemaSpec(
+        "POST",
+        f"{API_PREFIX}/me/tokens",
+        "mintToken",
+        "Onboarding",
+        "Mint a personal access token and return its secret once.",
+        request_schema="MintTokenRequest",
+        success_statuses=(201,),
+        response_schema="MintTokenResponse",
+        supports_idempotency=True,
+        error_codes=_V02_WRITE_ERRORS,
+    ),
+    EndpointSchemaSpec(
+        "GET",
+        f"{API_PREFIX}/me/tokens",
+        "listTokens",
+        "Onboarding",
+        "List personal access token metadata.",
+        response_schema="TokenListResponse",
+        error_codes=(*_COMMON_AUTH_ERRORS, ApiErrorCode.NOT_FOUND),
+    ),
+    EndpointSchemaSpec(
+        "DELETE",
+        f"{API_PREFIX}/me/tokens/{{token_id}}",
+        "revokeToken",
+        "Onboarding",
+        "Immediately revoke a personal access token.",
+        success_statuses=(204,),
+        path_params=(("token_id", "Token identifier."),),
+        error_codes=(*_COMMON_AUTH_ERRORS, ApiErrorCode.NOT_FOUND),
+    ),
+    EndpointSchemaSpec(
+        "POST",
+        f"{API_PREFIX}/nodes/{{node_id}}/repins",
+        "requestRepin",
+        "Re-pins",
+        "Request review of a replacement structural acceptance pin.",
+        request_schema="RepinRequest",
+        success_statuses=(201,),
+        response_schema="RepinResponse",
+        supports_idempotency=True,
+        path_params=(("node_id", "Child node identifier."),),
+        error_codes=(
+            *_V02_WRITE_ERRORS,
+            ApiErrorCode.PARENT_NOT_ACCEPTED,
+            ApiErrorCode.PARENT_TAINTED,
+            ApiErrorCode.STAGE_INVALIDATED,
+            ApiErrorCode.INVALID_POLICY,
+        ),
+    ),
+    EndpointSchemaSpec(
+        "GET",
+        f"{API_PREFIX}/nodes/{{node_id}}/repins",
+        "listRepins",
+        "Re-pins",
+        "List structural re-pin requests.",
+        response_schema="RepinListResponse",
+        path_params=(("node_id", "Child node identifier."),),
+        error_codes=(*_COMMON_AUTH_ERRORS, ApiErrorCode.NOT_FOUND),
+    ),
 )
 
 ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
@@ -2820,6 +3144,7 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
         auth_required=False,
         dev_only=True,
     ),
+    *_V02_ENDPOINTS,
 )
 
 ENDPOINT_SCHEMAS: Mapping[tuple[str, str], EndpointSchemaSpec] = MappingProxyType(
@@ -2860,18 +3185,21 @@ def _build_operation(spec: EndpointSchemaSpec) -> dict[str, JsonValue]:
             }
         )
     if spec.supports_idempotency:
+        description = (
+            "Records a non-secret tombstone alongside secret issuance. "
+            "Reusing the key returns 409."
+            if spec.tag == "Onboarding"
+            else "Transactional idempotency key scoped to (actor_id, endpoint, key). "
+            "Caches only committed 2xx responses inside the same StateStore write "
+            "transaction (never 4xx/5xx); authentication and actor-scoped idempotency "
+            "lookup precede lifecycle, lease, stage, cooldown, and taint checks."
+        )
         parameters.append(
             {
                 "name": HEADER_IDEMPOTENCY_KEY,
                 "in": "header",
                 "required": spec.idempotency_required,
-                "description": (
-                    "Transactional idempotency key scoped to (actor_id, endpoint, "
-                    "key). Caches only committed 2xx responses inside the same "
-                    "StateStore write transaction (never 4xx/5xx); authentication "
-                    "and actor-scoped idempotency lookup precede lifecycle, lease, "
-                    "stage, cooldown, and taint checks."
-                ),
+                "description": description,
                 "schema": {"type": "string", "minLength": 1},
             }
         )
@@ -2888,7 +3216,7 @@ def _build_operation(spec: EndpointSchemaSpec) -> dict[str, JsonValue]:
         }
         if headers_obj:
             resp_obj["headers"] = headers_obj
-        if status_code not in spec.empty_response_statuses:
+        if status_code != 204 and status_code not in spec.empty_response_statuses:
             if spec.response_schema is not None:
                 resp_obj["content"] = {
                     spec.response_content_type: {
@@ -3008,7 +3336,7 @@ def build_openapi_spec() -> dict[str, JsonValue]:
             "title": "AVGRS REST API",
             "version": PROTOCOL_VERSION,
             "description": (
-                "Field-agnostic AVGRS v0.1 REST wire contract shared across "
+                "Field-agnostic AVGRS REST wire contract shared across "
                 "the Python server, client SDK, HTTP black-box conformance "
                 "suite, and future Rust v1.0 implementation."
             ),

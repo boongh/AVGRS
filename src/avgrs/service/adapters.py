@@ -33,6 +33,7 @@ from avgrs.core import (
     DirectionPolicy,
     NodeCreatedEvent,
     NodeRejectedEvent,
+    ParentRepinnedEvent,
     StageAdvancedEvent,
     TxVoidedEvent,
     compute_taint,
@@ -64,6 +65,7 @@ from avgrs.protocol.schemas import (
     MAX_ARTIFACT_BYTES,
     MAX_PAGE_LIMIT,
     ActivityKind,
+    AuditVerdict,
     DirectionEventKind,
     DirectionStatus,
     DisputeStatus,
@@ -71,10 +73,17 @@ from avgrs.protocol.schemas import (
     LeaseStatus,
     LineageDirection,
     MetricAggregation,
+    RepinStatus,
     WorkKind,
 )
 
 from .graph import GraphQueries
+from .reputation import REPUTATION_SCHEMA, SqliteReputation
+from .scheduling import (
+    AssignedLeaseScheduler,
+    AssignmentSchedulerConfig,
+    LeaseClaimContext,
+)
 
 STAGE_ADVANCING_WORK_KINDS: frozenset[WorkKind] = frozenset(
     {
@@ -93,6 +102,10 @@ def lease_actor_eligibility_error(
     prior_attestations: Sequence[StageAttestation],
     attempt_epoch: int | None = None,
     pinned_tx_id: str | None = None,
+    sponsor_actor_id: str | None = None,
+    created_by: str | None = None,
+    opened_by: str | None = None,
+    target_actors: frozenset[str] = frozenset(),
 ) -> tuple[Code, str] | None:
     """Single pure actor-eligibility predicate shared by claim, Gates, and `_attest`.
 
@@ -101,23 +114,43 @@ def lease_actor_eligibility_error(
       for the active `(attempt_epoch, pinned_tx_id)`.
     - `ACCEPTANCE_REVIEW`: when `allow_self_attestation` is `False`, excludes actors
       who contributed any `EVIDENCE` attestation on the current `EVIDENCED` transition.
-    - Future stage role-separation policies (`created_by`, `opened_by`) plug in here.
+    - Strict review separation compares the effective sponsor across stages.
     """
+    sponsor = sponsor_actor_id or actor_id
+    strict = direction.config.strict_role_separation
+    if strict:
+        excluded = {
+            WorkKind.SEMANTIC_AUDIT: {created_by},
+            WorkKind.ACCEPTANCE_REVIEW: {created_by}
+            | {
+                att.sponsor_actor_id or att.actor_id
+                for att in prior_attestations
+                if att.gate == GateType.SEMANTIC
+            },
+            WorkKind.DISPUTE_REVIEW: {opened_by},
+            WorkKind.REPIN_REVIEW: {created_by, opened_by} | target_actors,
+        }.get(work_kind, set())
+        if sponsor in excluded:
+            return (
+                Code.SELF_ATTESTATION_FORBIDDEN,
+                "Review requires an independent sponsor",
+            )
     if work_kind is WorkKind.EVIDENCE_RUN:
         for att in prior_attestations:
             if (
                 att.gate == GateType.EVIDENCE
                 and (attempt_epoch is None or att.attempt_epoch == attempt_epoch)
                 and (pinned_tx_id is None or att.pinned_tx_id == pinned_tx_id)
-                and att.actor_id == actor_id
+                and (att.sponsor_actor_id or att.actor_id) == sponsor
             ):
                 return (
                     Code.SELF_ATTESTATION_FORBIDDEN,
                     "Duplicate evidence contributor",
                 )
     elif work_kind is WorkKind.ACCEPTANCE_REVIEW:
-        if not direction.config.allow_self_attestation and any(
-            att.gate == GateType.EVIDENCE and att.actor_id == actor_id
+        if (strict or not direction.config.allow_self_attestation) and any(
+            att.gate == GateType.EVIDENCE
+            and (att.sponsor_actor_id or att.actor_id) == sponsor
             for att in prior_attestations
         ):
             return (
@@ -167,6 +200,8 @@ class OperationalConfig:
     max_structural_parents: int = 2
     allow_self_attestation: bool = False
     metadata: JsonObject = field(default_factory=dict)
+    strict_role_separation: bool = False
+    blind_review_leases: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,6 +319,26 @@ class DisputeRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class RepinRequest:
+    repin_id: str
+    direction_id: str
+    node_id: str
+    parent_node_id: str
+    old_parent_tx_id: str
+    new_parent_tx_id: str
+    child_head_tx_id: str
+    requested_by: str
+    rationale: str
+    created_at: float
+    expires_at: float
+    status: RepinStatus = RepinStatus.OPEN
+    resolved_at: float | None = None
+    resolved_by: str | None = None
+    resolution_tx_id: str | None = None
+    reason_code: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class LeaseRecord:
     """Active or historical pull-based lease pinned to a node's `pinned_tx_id`.
 
@@ -312,6 +367,7 @@ class LeaseRecord:
     stage_deadline: float | None
     dispute_id: str | None = None
     invalidated_at: float | None = None
+    opaque_work_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -357,6 +413,7 @@ class StageAttestation:
     receipt: JsonObject | None = None
     receipt_hash: str = ""
     attempt_epoch: int = 1
+    sponsor_actor_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -599,6 +656,7 @@ class LeaseSubmissionContext:
     dispute: DisputeRecord | None = None
     next_seq: int = 2
     attempt_epoch: int = 1
+    repin: RepinRequest | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1847,7 +1905,7 @@ def _read[**P, T](f: Callable[P, T]) -> Callable[P, T]:
     return call
 
 
-class SqliteStateStore(GraphQueries):
+class SqliteStateStore(GraphQueries, SqliteReputation):
     """v0.1 SQLite WAL `StateStore` with transactional `IdempotencyStore`."""
 
     def __init__(self, db_path: str) -> None:
@@ -1913,7 +1971,24 @@ class SqliteStateStore(GraphQueries):
           ON direction_events(direction_id,seq);
         CREATE INDEX IF NOT EXISTS by_direction_events_ts
           ON direction_events(timestamp,id);
+        CREATE TABLE IF NOT EXISTS repin_requests(
+          id TEXT PRIMARY KEY, node TEXT NOT NULL REFERENCES nodes(id),
+          parent TEXT NOT NULL REFERENCES nodes(id), status TEXT NOT NULL,
+          expires REAL NOT NULL, data TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS repin_by_node ON repin_requests(node,status,expires);
+        CREATE INDEX IF NOT EXISTS repin_by_parent
+          ON repin_requests(parent,status,expires);
+        CREATE TABLE IF NOT EXISTS work_assignments(
+          item_id TEXT, work_kind TEXT, slot_idx INTEGER, assigned_sponsor_id TEXT,
+          opaque_work_id TEXT UNIQUE NOT NULL, assigned_at REAL NOT NULL,
+          expires_at REAL NOT NULL, status TEXT NOT NULL,
+          PRIMARY KEY(item_id,work_kind,slot_idx));
+        CREATE TABLE IF NOT EXISTS canary_items(
+          node_id TEXT PRIMARY KEY REFERENCES nodes(id), expected_verdict TEXT NOT NULL,
+          active INTEGER NOT NULL);
         """)
+        self._db.executescript(REPUTATION_SCHEMA)
+        self.scheduler_config: AssignmentSchedulerConfig | None = None
 
     @contextmanager
     def transaction(self, *, write: bool = True) -> Iterator[None]:
@@ -2001,15 +2076,24 @@ class SqliteStateStore(GraphQueries):
         return self
 
     def _projections(
-        self, now: float, direction_id: str | None = None
+        self,
+        now: float,
+        direction_id: str | None = None,
+        *,
+        include_canaries: bool = False,
     ) -> dict[str, ProjectedNode]:
         # Materialized on every append by replaying the immutable log. Expiry
         # alone depends on the read timestamp and must never write an event.
         sql = "SELECT id,projection FROM nodes"
+        predicates = []
         args = ()
         if direction_id is not None:
-            sql += " WHERE direction=?"
+            predicates.append("direction=?")
             args = (direction_id,)
+        if not include_canaries:
+            predicates.append("id NOT IN (SELECT node_id FROM canary_items)")
+        if predicates:
+            sql += " WHERE " + " AND ".join(predicates)
         result = {}
         for nid, data in self._db.execute(sql + " ORDER BY rowid", args):
             node = _load(data)
@@ -2138,9 +2222,15 @@ class SqliteStateStore(GraphQueries):
 
     @_read
     def _nodes(
-        self, now: float, direction_id: str | None = None
+        self,
+        now: float,
+        direction_id: str | None = None,
+        *,
+        include_canaries: bool = False,
     ) -> dict[str, NodeView]:
-        projections = self._projections(now, direction_id)
+        projections = self._projections(
+            now, direction_id, include_canaries=include_canaries
+        )
         directions = {
             d: self._direction(d)
             for d in {p.direction_id for p in projections.values()}
@@ -2155,6 +2245,18 @@ class SqliteStateStore(GraphQueries):
         if node is None:
             _fail(Code.NOT_FOUND, "Unknown node")
         return node
+
+    def check_proposal_capacity(self, sponsor: str, now: float) -> None:
+        """Apply the proposal cap to all of a sponsor's active unreviewed nodes."""
+        cap = self.scheduler_config.max_active_proposals_per_sponsor
+        count = sum(
+            node.base_stage == NodeStage.PROPOSAL
+            and node.stage_deadline > now
+            and node.active_chain[0].actor_id == sponsor
+            for node in self._projections(now).values()
+        )
+        if count >= cap:
+            _fail(Code.RATE_LIMITED, "Too many active proposals for this sponsor")
 
     @_atomic
     def create_direction_atomic(
@@ -2387,14 +2489,20 @@ class SqliteStateStore(GraphQueries):
         if row is None:
             return None
         nodes = self._projections(now, row[0])
-        return self._view(nodes[node_id], nodes, self._direction(row[0]), now)
+        return (
+            self._view(nodes[node_id], nodes, self._direction(row[0]), now)
+            if node_id in nodes
+            else None
+        )
 
     @_read
     def get_node_events(self, node_id: str) -> tuple[NodeEvent, ...]:
         events = tuple(
             _load(data)
             for (data,) in self._db.execute(
-                "SELECT data FROM events WHERE node=? ORDER BY seq", (node_id,)
+                "SELECT data FROM events WHERE node=? "
+                "AND node NOT IN (SELECT node_id FROM canary_items) ORDER BY seq",
+                (node_id,),
             )
         )
         if not events:
@@ -2585,7 +2693,13 @@ class SqliteStateStore(GraphQueries):
             dispute = self.get_dispute(lease.dispute_id, now=now)
             if dispute.status == DisputeStatus.SUPERSEDED:
                 _fail(Code.STAGE_INVALIDATED, "Dispute superseded")
-        elif submit:
+        elif lease.work_kind == WorkKind.REPIN_REVIEW:
+            repin = self._one(
+                "SELECT data FROM repin_requests WHERE id=?", lease.item_id
+            )
+            if repin is None or repin.status != RepinStatus.OPEN:
+                _fail(Code.STAGE_INVALIDATED, "Re-pin request closed")
+        elif submit and self._canary(lease.node_id) is None:
             p = self._node(lease.node_id, now).projected
             if (
                 p.head_tx_id == lease.pinned_tx_id
@@ -2601,6 +2715,121 @@ class SqliteStateStore(GraphQueries):
 
     def _complete(self, lease_id: str) -> None:
         self._db.execute("UPDATE leases SET completed=1 WHERE id=?", (lease_id,))
+        self._db.execute(
+            "UPDATE work_assignments SET status='COMPLETED' "
+            "WHERE (item_id,work_kind)=(SELECT item,kind FROM leases WHERE id=?)",
+            (lease_id,),
+        )
+
+    def _open_reputation_dispute_targets(self, now: float) -> set[str]:
+        return {
+            _load(data).target_tx_id
+            for (data,) in self._db.execute(
+                "SELECT data FROM disputes WHERE status='OPEN' AND expires>?",
+                (now,),
+            )
+        }
+
+    def _attestation_for_tx(self, tx_id: str) -> StageAttestation | None:
+        return self._one(
+            "SELECT data FROM stage_attestations WHERE tx=? LIMIT 1", tx_id
+        )
+
+    def _review_eligibility(
+        self,
+        v: NodeView,
+        direction: DirectionRecord,
+        kind: WorkKind,
+        sponsor: str,
+        work: DisputeRecord | RepinRequest | None,
+        now: float,
+    ) -> tuple[Code, str] | None:
+        prior = v.evidence_attestations
+        if (
+            direction.config.strict_role_separation
+            and kind == WorkKind.ACCEPTANCE_REVIEW
+        ):
+            prior += tuple(
+                att
+                for event in v.projected.active_chain
+                if isinstance(event, StageAdvancedEvent)
+                and event.gate == GateType.SEMANTIC
+                and (att := self._attestation_for_tx(event.tx_id)) is not None
+            )
+        target_actors = frozenset()
+        opened_by = work.opened_by if isinstance(work, DisputeRecord) else None
+        if isinstance(work, RepinRequest):
+            opened_by = work.requested_by
+            parent = self._node(work.parent_node_id, now)
+            approver = next(
+                event.actor_id
+                for event in parent.projected.active_chain
+                if event.tx_id == work.new_parent_tx_id
+            )
+            target_actors = frozenset({parent.created_by, approver})
+        return lease_actor_eligibility_error(
+            work_kind=kind,
+            actor_id=sponsor,
+            direction=direction,
+            prior_attestations=prior,
+            attempt_epoch=v.attempt_epoch,
+            pinned_tx_id=v.projected.head_tx_id,
+            created_by=v.created_by,
+            opened_by=opened_by,
+            target_actors=target_actors,
+        )
+
+    def _reserve_review(
+        self,
+        candidate: LeaseCandidate,
+        scheduler: AssignedLeaseScheduler,
+        eligible: Mapping[str, float],
+        now: float,
+    ) -> tuple[str, str] | None:
+        key = (candidate.item_id, candidate.work_kind)
+        cooling = {
+            row[0]
+            for row in self._db.execute(
+                "SELECT sponsor_actor_id FROM actor_reputation WHERE cooldown_until>?",
+                (now,),
+            )
+        }
+        available = {
+            sponsor: rep for sponsor, rep in eligible.items() if sponsor not in cooling
+        }
+        prior = self._db.execute(
+            "SELECT assigned_sponsor_id,opaque_work_id,expires_at,status "
+            "FROM work_assignments WHERE item_id=? AND work_kind=? AND slot_idx=0",
+            key,
+        ).fetchone()
+        if (
+            prior
+            and prior[3] == "ASSIGNED"
+            and prior[2] > now
+            and prior[0] in available
+        ):
+            return prior[0], prior[1]
+        if prior and prior[3] == "ASSIGNED" and prior[2] <= now:
+            self._db.execute(
+                "UPDATE actor_reputation SET cooldown_until=max(cooldown_until,?) "
+                "WHERE sponsor_actor_id=?",
+                (now + scheduler.config.idle_cooldown_sec, prior[0]),
+            )
+            available.pop(prior[0], None)
+            self._db.execute(
+                "UPDATE work_assignments SET status='EXPIRED' WHERE item_id=? "
+                "AND work_kind=? AND slot_idx=0",
+                key,
+            )
+        sponsor = scheduler.draw_sponsor(*key, now, available)
+        if sponsor is None:
+            return None
+        opaque = secrets.token_hex(16)
+        self._db.execute(
+            "INSERT OR REPLACE INTO work_assignments VALUES(?,?,0,?,?,?,?,'ASSIGNED')",
+            (*key, sponsor, opaque, now, now + scheduler.config.assignment_ttl_sec),
+        )
+        return sponsor, opaque
 
     @_atomic
     def claim_lease_atomic(
@@ -2616,96 +2845,221 @@ class SqliteStateStore(GraphQueries):
         now: float,
         scheduler: LeaseScheduler,
         idempotency: IdempotencyKeyContext | None = None,
-    ) -> tuple[LeaseRecord, NodeView, DisputeRecord | None] | None:
+        eligible_sponsors: Mapping[str, frozenset[str] | None] | None = None,
+    ) -> tuple[LeaseRecord, NodeView, DisputeRecord | RepinRequest | None] | None:
         stage = {
             WorkKind.SEMANTIC_AUDIT: NodeStage.PROPOSAL,
             WorkKind.EVIDENCE_RUN: NodeStage.VERIFIED,
             WorkKind.ACCEPTANCE_REVIEW: NodeStage.EVIDENCED,
         }.get(work_kind)
+        self._settle_reputation(now)
+        cfg = self.reputation_config
+        assigned = (
+            isinstance(scheduler, AssignedLeaseScheduler)
+            and work_kind != WorkKind.EVIDENCE_RUN
+        )
+        reputations = (
+            {
+                sponsor: (rep, created_at)
+                for sponsor, rep, created_at in self._db.execute(
+                    "SELECT sponsor_actor_id,rep,created_at FROM actor_reputation "
+                    "WHERE cooldown_until<=?",
+                    (now,),
+                )
+            }
+            if cfg is not None
+            else {}
+        )
         records = {}
+        pools = {}
         candidates = []
         directions = direction_ids or [
             row[0] for row in self._db.execute("SELECT id FROM directions")
         ]
         for direction_id in directions:
             d = self.get_direction(direction_id)
-            if (
-                d is None
-                or runner_types
-                and d.execution_profile.runner_type not in runner_types
+            if d is None or (
+                runner_types and d.execution_profile.runner_type not in runner_types
             ):
                 continue
-            views = self._nodes(now, direction_id)
-            if stage is None:
+            views = self._nodes(now, direction_id, include_canaries=True)
+            if work_kind == WorkKind.DISPUTE_REVIEW:
                 work = [
-                    (views[disp.node_id], disp)
-                    for disp in self._open_disputes(now, direction_id)
+                    (views[r.node_id], r)
+                    for r in self._open_disputes(now, direction_id)
+                ]
+            elif work_kind == WorkKind.REPIN_REVIEW:
+                work = [
+                    (views[r.node_id], r) for r in self._open_repins(now, direction_id)
                 ]
             else:
-                # Stable EDF/FIFO sort preserves this order on exact timestamp
-                # ties. Prefer the latest insertion for simultaneous stage work.
                 work = [
                     (v, None)
-                    for v in reversed(views.values())
+                    for v in (views.values() if assigned else reversed(views.values()))
                     if v.projected.effective_stage == stage
                 ]
-            for v, dispute in work:
+            for v, review in work:
                 p = v.projected
-                if p.effective_stage == NodeStage.EXPIRED:
-                    continue
-                if not dispute and (
-                    v.taint.tainted
-                    or (exclude_disputed and v.disputes.open_count)
-                    or p.cooldown_until is not None
-                    and p.cooldown_until > now
-                    or lease_actor_eligibility_error(
-                        work_kind=work_kind,
-                        actor_id=actor_id,
-                        direction=d,
-                        prior_attestations=v.evidence_attestations,
-                        attempt_epoch=v.attempt_epoch,
-                        pinned_tx_id=p.head_tx_id,
-                    )
-                    is not None
+                canary = self._canary(p.node_id)
+                if canary and (
+                    not d.config.blind_review_leases
+                    or work_kind != WorkKind.SEMANTIC_AUDIT
+                    or not canary[1]
                 ):
                     continue
-                item = dispute.dispute_id if dispute else p.node_id
-                deadline = dispute.expires_at if dispute else p.stage_deadline
-                created = dispute.opened_at if dispute else v.created_at
+                if p.effective_stage == NodeStage.EXPIRED or (
+                    review is None
+                    and (
+                        v.taint.tainted
+                        or (exclude_disputed and v.disputes.open_count)
+                        or p.cooldown_until is not None
+                        and p.cooldown_until > now
+                    )
+                ):
+                    continue
+                if (
+                    isinstance(review, RepinRequest)
+                    and p.cooldown_until is not None
+                    and p.cooldown_until > now
+                ):
+                    continue
+                if isinstance(review, DisputeRecord):
+                    item, deadline, created = (
+                        review.dispute_id,
+                        review.expires_at,
+                        review.opened_at,
+                    )
+                elif isinstance(review, RepinRequest):
+                    item, deadline, created = (
+                        review.repin_id,
+                        review.expires_at,
+                        review.created_at,
+                    )
+                else:
+                    item, deadline, created = p.node_id, p.stage_deadline, v.created_at
                 if self._db.execute(
                     "SELECT 1 FROM availability WHERE item=? AND kind=? AND ts>?",
                     (item, work_kind, now),
                 ).fetchone():
                     continue
-                actors = {
+                active = {
                     a
                     for (a,) in self._db.execute(
-                        "SELECT actor FROM leases WHERE item=? AND "
-                        "completed=0 AND invalidated IS NULL AND until>?",
-                        (item, now),
+                        "SELECT actor FROM leases WHERE item=? AND kind=? "
+                        "AND completed=0 AND invalidated IS NULL AND until>?",
+                        (item, work_kind, now),
                     )
                 }
-                if actor_id in actors or len(actors) >= (
-                    1 if dispute else v.max_concurrent_leases
+                if actor_id in active or len(active) >= (
+                    1 if assigned or review or canary else v.max_concurrent_leases
                 ):
                     continue
-                candidates.append(
-                    LeaseCandidate(
-                        item,
-                        p.node_id,
-                        direction_id,
-                        work_kind,
-                        deadline,
-                        created,
-                        len(actors),
-                        v.disputes.open_count,
-                    )
+                candidate = LeaseCandidate(
+                    item,
+                    p.node_id,
+                    direction_id,
+                    work_kind,
+                    deadline,
+                    created,
+                    len(active),
+                    v.disputes.open_count,
                 )
-                records[item] = (v, dispute, d)
+                if cfg is not None and work_kind != WorkKind.EVIDENCE_RUN:
+                    minimum = 0.0 if canary else cfg.minimum(work_kind)
+                    pool = {
+                        sponsor: rep
+                        for sponsor, (rep, joined) in reputations.items()
+                        if rep >= minimum
+                        and (not assigned or joined <= created)
+                        and (
+                            eligible_sponsors is None
+                            or (
+                                sponsor in eligible_sponsors
+                                and (
+                                    eligible_sponsors[sponsor] is None
+                                    or direction_id in eligible_sponsors[sponsor]
+                                )
+                            )
+                        )
+                        and not self._review_eligibility(
+                            v, d, work_kind, sponsor, review, now
+                        )
+                    }
+                    if assigned:
+                        if not pool:
+                            continue
+                        pools[item] = pool
+                    elif actor_id not in pool and (
+                        work_kind == WorkKind.REPIN_REVIEW or actor_id in reputations
+                    ):
+                        continue
+                if not assigned and self._review_eligibility(
+                    v, d, work_kind, actor_id, review, now
+                ):
+                    continue
+                candidates.append(candidate)
+                records[item] = (v, review, d)
         if not candidates:
             return None
-        chosen = scheduler.order_candidates(candidates, now=now)[0]
-        view, dispute, d = records[chosen.item_id]
+        owners = {v.projected.node_id: v.created_by for v, _, _ in records.values()}
+        prior_actors = {
+            v.projected.node_id: frozenset(
+                [a.sponsor_actor_id or a.actor_id for a in v.evidence_attestations]
+                + [
+                    e.actor_id
+                    for e in v.projected.active_chain
+                    if isinstance(e, StageAdvancedEvent)
+                ]
+            )
+            for v, _, _ in records.values()
+        }
+        context = LeaseClaimContext(
+            actor_id, actor_id, work_kind, now, owners, prior_actors
+        )
+        opaque = None
+        if assigned:
+            # Preserve FIFO within each sponsor's share while allowing other
+            # sponsors' queues to move when a reservation is unclaimed.
+            searched: set[str] = set()
+            while candidates:
+                chosen = scheduler.select_candidate(candidates, context)
+                if chosen is None:
+                    return None
+                owner = owners[chosen.node_id]
+                reservation = self._reserve_review(
+                    chosen, scheduler, pools[chosen.item_id], now
+                )
+                if reservation is not None and reservation[0] == actor_id:
+                    opaque = reservation[1]
+                    self._db.execute(
+                        "UPDATE work_assignments SET status='CLAIMED' "
+                        "WHERE item_id=? AND work_kind=?",
+                        (chosen.item_id, work_kind),
+                    )
+                    break
+                searched.add(owner)
+                candidates = [
+                    c for c in candidates if owners[c.node_id] not in searched
+                ]
+            else:
+                return None
+        elif work_kind == WorkKind.EVIDENCE_RUN and isinstance(
+            scheduler, AssignedLeaseScheduler
+        ):
+            chosen = EarliestDeadlineLeaseScheduler().order_candidates(
+                candidates, now=now
+            )[0]
+        elif selector := getattr(scheduler, "select_candidate", None):
+            chosen = selector(candidates, context)
+            if chosen is None:
+                return None
+        else:
+            chosen = scheduler.order_candidates(candidates, now=now)[0]
+        view, review, d = records[chosen.item_id]
+        blinded = d.config.blind_review_leases and work_kind in {
+            WorkKind.SEMANTIC_AUDIT,
+            WorkKind.ACCEPTANCE_REVIEW,
+        }
         ttl = min(requested_ttl_sec or d.config.max_lease_ttl, d.config.max_lease_ttl)
         lease = LeaseRecord(
             secrets.token_hex(16),
@@ -2713,14 +3067,17 @@ class SqliteStateStore(GraphQueries):
             d.direction_id,
             chosen.item_id,
             chosen.node_id,
-            dispute.target_tx_id if dispute else view.projected.head_tx_id,
+            review.target_tx_id
+            if isinstance(review, DisputeRecord)
+            else view.projected.head_tx_id,
             actor_id,
             worker_id,
             secrets.token_urlsafe(32),
             now,
             min(now + ttl, chosen.stage_deadline),
             chosen.stage_deadline,
-            dispute.dispute_id if dispute else None,
+            review.dispute_id if isinstance(review, DisputeRecord) else None,
+            opaque_work_id=(opaque or secrets.token_hex(16)) if blinded else None,
         )
         self._db.execute(
             "INSERT INTO leases(id,node,item,kind,actor,until,data) "
@@ -2735,9 +3092,9 @@ class SqliteStateStore(GraphQueries):
                 _dump(lease),
             ),
         )
-        if not dispute:
+        if review is None:
             view = replace(view, active_lease_count=view.active_lease_count + 1)
-        return lease, view, dispute
+        return lease, view, review
 
     @_atomic
     def renew_lease_atomic(
@@ -2759,6 +3116,10 @@ class SqliteStateStore(GraphQueries):
             "UPDATE leases SET until=?,data=? WHERE id=?",
             (until, _dump(lease), lease_id),
         )
+        self._db.execute(
+            "UPDATE work_assignments SET expires_at=? WHERE item_id=? AND work_kind=?",
+            (until, lease.item_id, lease.work_kind),
+        )
         return lease
 
     @_atomic
@@ -2772,8 +3133,15 @@ class SqliteStateStore(GraphQueries):
         now: float,
     ) -> LeaseReleaseResult:
         lease = self._lease(lease_id, claim_token, now)
-        available = now + (retry_after_sec or 0.0)
+        backoff = retry_after_sec or 0.0
+        if self.scheduler_config is not None:
+            backoff = min(backoff, self.scheduler_config.max_release_backoff_sec)
+        available = now + backoff
         self._complete(lease_id)
+        self._db.execute(
+            "DELETE FROM work_assignments WHERE item_id=? AND work_kind=?",
+            (lease.item_id, lease.work_kind),
+        )
         self._db.execute(
             "INSERT OR REPLACE INTO availability VALUES(?,?,?)",
             (lease.item_id, lease.work_kind, available),
@@ -2790,19 +3158,36 @@ class SqliteStateStore(GraphQueries):
     ) -> LeaseSubmissionContext:
         lease = self._lease(lease_id, claim_token, now, submit=True)
         d = self._direction(lease.direction_id)
-        view = self._node(lease.node_id, now)
+        if self._canary(lease.node_id):
+            view = self._nodes(now, lease.direction_id, include_canaries=True)[
+                lease.node_id
+            ]
+        else:
+            view = self._node(lease.node_id, now)
         dispute = None
+        repin = None
         if lease.dispute_id is not None:
             dispute = self.get_dispute(lease.dispute_id, now=now)
             if dispute.status != DisputeStatus.OPEN:
                 _fail(Code.STAGE_INVALIDATED, "Dispute closed")
+        elif lease.work_kind == WorkKind.REPIN_REVIEW:
+            repin = self._one(
+                "SELECT data FROM repin_requests WHERE id=?", lease.item_id
+            )
         elif view.taint.tainted or view.projected.head_tx_id != lease.pinned_tx_id:
             _fail(Code.STAGE_INVALIDATED, "Stage changed")
         seq = self._db.execute(
             "SELECT max(seq)+1 FROM events WHERE node=?", (lease.node_id,)
         ).fetchone()[0]
         return LeaseSubmissionContext(
-            lease, d, view, view.evidence_attestations, dispute, seq, view.attempt_epoch
+            lease,
+            d,
+            view,
+            view.evidence_attestations,
+            dispute,
+            seq,
+            view.attempt_epoch,
+            repin,
         )
 
     def _attest(
@@ -2819,13 +3204,13 @@ class SqliteStateStore(GraphQueries):
             or attestation.attempt_epoch != ctx.attempt_epoch
         ):
             _fail(Code.STAGE_INVALIDATED, "Invalid attestation context")
-        if err := lease_actor_eligibility_error(
-            work_kind=lease.work_kind,
-            actor_id=attestation.actor_id,
-            direction=ctx.direction,
-            prior_attestations=ctx.prior_stage_attestations,
-            attempt_epoch=ctx.attempt_epoch,
-            pinned_tx_id=lease.pinned_tx_id,
+        if err := self._review_eligibility(
+            ctx.node_view,
+            ctx.direction,
+            lease.work_kind,
+            lease.actor_id,
+            ctx.repin or ctx.dispute,
+            attestation.submitted_at,
         ):
             _fail(err[0], err[1])
         self._db.execute(
@@ -2890,6 +3275,25 @@ class SqliteStateStore(GraphQueries):
         direction = ctx.direction
         tx_ids = tuple(e.tx_id for e in events)
         self._complete(lease_id)
+        if canary := self._canary(nid):
+            if attestation is None or not canary[1]:
+                _fail(Code.STAGE_INVALIDATED, "Review is no longer available")
+            self.record_canary_verdict(
+                sponsor_actor_id=ctx.lease.actor_id,
+                passed_canary=attestation.payload.get("verdict") == canary[0],
+                gate=attestation.gate,
+                node_id=nid,
+                now=now,
+            )
+            self._db.execute("UPDATE canary_items SET active=0 WHERE node_id=?", (nid,))
+            stage = (
+                events[-1].to_stage
+                if isinstance(events[-1], StageAdvancedEvent)
+                else NodeStage.REJECTED
+            )
+            return GateCommitResult(
+                tx_ids, stage, attestation_id=attestation.attestation_id
+            )
         if attestation is not None:
             self._attest(ctx, attestation, tx_ids[0] if tx_ids else dispute_id)
         if dispute_id is not None:
@@ -2903,6 +3307,8 @@ class SqliteStateStore(GraphQueries):
                     resolution_reason_code=resolution_reason_code,
                 )
             )
+        if dispute_resolution == DisputeStatus.DISMISSED:
+            self._reputation_dismiss(ctx.dispute, attestation, now)
         if events:
             cap = direction.config.max_voids_per_node
             rollover = any(isinstance(e, TxVoidedEvent) for e in events)
@@ -2915,6 +3321,7 @@ class SqliteStateStore(GraphQueries):
             )
             node = project(log, policy, now)
             if rollover:
+                self._reputation_overturn(ctx.node_view.projected, node, now)
                 # Release backoff belongs to the prior attempt. Preserve independent
                 # dispute retries and descendant backoff during ancestor quarantine.
                 self._db.execute(
@@ -2926,6 +3333,18 @@ class SqliteStateStore(GraphQueries):
                 "UPDATE nodes SET projection=?,stage=?,deadline=? WHERE id=?",
                 (_dump(node), node.base_stage, node.stage_deadline, nid),
             )
+            if (
+                isinstance(events[0], StageAdvancedEvent)
+                and attestation is not None
+                and events[0].gate in {GateType.SEMANTIC, GateType.ACCEPTANCE}
+            ):
+                self._credit_pending(
+                    ctx.lease.actor_id,
+                    ctx.node_view.created_by,
+                    tx_ids[0],
+                    attestation,
+                    now,
+                )
             if accepted_informational_edges:
                 self._edges(accepted_informational_edges, self._projections(now))
             if (
@@ -2948,6 +3367,7 @@ class SqliteStateStore(GraphQueries):
                 and ctx.node_view.projected.base_stage == NodeStage.ACCEPTED,
             )
             self._supersede(node, now, exhausted=node.total_voids >= cap)
+            self._supersede_repins(nid, now)
         return GateCommitResult(
             tx_ids,
             node.effective_stage,
@@ -2966,9 +3386,324 @@ class SqliteStateStore(GraphQueries):
             )
             UPDATE leases SET invalidated=?
             WHERE node IN (SELECT id FROM affected) AND completed=0
-              AND kind!='DISPUTE_REVIEW' AND invalidated IS NULL AND until>?""",
+              AND kind NOT IN ('DISPUTE_REVIEW','REPIN_REVIEW')
+              AND invalidated IS NULL AND until>?""",
             (node_id, descendants, now, now),
         )
+
+    def _save_repin(self, request: RepinRequest) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO repin_requests VALUES(?,?,?,?,?,?)",
+            (
+                request.repin_id,
+                request.node_id,
+                request.parent_node_id,
+                request.status,
+                request.expires_at,
+                _dump(request),
+            ),
+        )
+
+    def _repin_target_error(self, request: RepinRequest, now: float) -> Code | None:
+        child = self._node(request.node_id, now)
+        parent = self.get_node(request.parent_node_id, now=now)
+        pin = PinnedParent(request.parent_node_id, request.old_parent_tx_id)
+        if (
+            child.projected.base_stage != NodeStage.ACCEPTED
+            or child.projected.head_tx_id != request.child_head_tx_id
+            or pin not in child.projected.effective_parents
+        ):
+            return Code.STAGE_INVALIDATED
+        if (
+            parent is None
+            or parent.projected.direction_id != request.direction_id
+            or parent.projected.base_stage != NodeStage.ACCEPTED
+            or not any(
+                isinstance(event, StageAdvancedEvent)
+                and event.to_stage == NodeStage.ACCEPTED
+                and event.tx_id == request.new_parent_tx_id
+                for event in parent.projected.active_chain
+            )
+            or request.old_parent_tx_id in parent.projected.active_tx_ids
+        ):
+            return Code.PARENT_NOT_ACCEPTED
+        return Code.PARENT_TAINTED if parent.taint.tainted else None
+
+    @_atomic
+    def request_repin_atomic(
+        self,
+        *,
+        node_id: str,
+        parent_node_id: str,
+        old_parent_tx_id: str,
+        new_parent_tx_id: str,
+        requested_by: str,
+        rationale: str,
+        now: float,
+    ) -> RepinRequest:
+        child = self._node(node_id, now)
+        direction = self._direction(child.projected.direction_id)
+        if direction.config.appeal_cooldown_sec <= 0:
+            _fail(Code.INVALID_POLICY, "Re-pinning requires a non-zero appeal window")
+        request = RepinRequest(
+            secrets.token_hex(16),
+            direction.direction_id,
+            node_id,
+            parent_node_id,
+            old_parent_tx_id,
+            new_parent_tx_id,
+            child.projected.head_tx_id,
+            requested_by,
+            rationale,
+            now,
+            now + direction.config.dispute_ttl,
+        )
+        if error := self._repin_target_error(request, now):
+            _fail(error, "Child or replacement acceptance is unavailable")
+        for existing in self.list_repins(node_id, now=now).items:
+            if (
+                existing.status == RepinStatus.OPEN
+                and existing.parent_node_id == parent_node_id
+                and existing.old_parent_tx_id == old_parent_tx_id
+                and existing.new_parent_tx_id == new_parent_tx_id
+            ):
+                _fail(Code.IDEMPOTENCY_CONFLICT, "An identical re-pin is already open")
+        self._save_repin(request)
+        return request
+
+    @_read
+    def list_repins(self, node_id: str, *, now: float) -> CursorPage[RepinRequest]:
+        self._node(node_id, now)
+        requests = tuple(
+            replace(r, status=RepinStatus.EXPIRED)
+            if r.status == RepinStatus.OPEN and now >= r.expires_at
+            else r
+            for (data,) in self._db.execute(
+                "SELECT data FROM repin_requests WHERE node=? ORDER BY rowid",
+                (node_id,),
+            )
+            for r in (_load(data),)
+        )
+        return CursorPage(requests, None)
+
+    def _open_repins(self, now: float, direction_id: str) -> Iterator[RepinRequest]:
+        for (data,) in self._db.execute(
+            """SELECT data FROM repin_requests WHERE status='OPEN' AND expires>?
+               AND node IN (SELECT id FROM nodes WHERE direction=?) ORDER BY rowid""",
+            (now, direction_id),
+        ):
+            request = _load(data)
+            if self._repin_target_error(request, now) is None:
+                yield request
+
+    def _supersede_repins(self, node_id: str, now: float) -> None:
+        # A changed ancestor can taint the replacement parent even while its own
+        # acceptance stays active. Preserve the stale result across later redos.
+        rows = self._db.execute(
+            """WITH RECURSIVE affected(id) AS (
+                   SELECT ? UNION SELECT child FROM pins
+                   JOIN affected ON parent=affected.id
+               ) SELECT data FROM repin_requests WHERE status='OPEN' AND expires>?
+               AND (node=? OR parent IN (SELECT id FROM affected))""",
+            (node_id, now, node_id),
+        ).fetchall()
+        for (data,) in rows:
+            request = _load(data)
+            if self._repin_target_error(request, now):
+                self._save_repin(
+                    replace(request, status=RepinStatus.SUPERSEDED, resolved_at=now)
+                )
+
+    @_atomic
+    def commit_repin_atomic(
+        self,
+        *,
+        lease_id: str,
+        claim_token: str,
+        payload: JsonObject,
+        now: float,
+    ) -> GateCommitResult:
+        from .gates import digest
+
+        ctx = self.load_lease_submission_context(
+            lease_id=lease_id, claim_token=claim_token, now=now
+        )
+        request = ctx.repin
+        if request is None or self._repin_target_error(request, now):
+            _fail(Code.STAGE_INVALIDATED, "Re-pin request is stale")
+        if ctx.direction.config.appeal_cooldown_sec <= 0:
+            _fail(Code.INVALID_POLICY, "Re-pinning requires a non-zero appeal window")
+        node = ctx.node_view.projected
+        if node.cooldown_until is not None and now < node.cooldown_until:
+            _fail(Code.APPEAL_COOLDOWN_ACTIVE, "Appeal cooldown active")
+        verdict = payload.get("verdict")
+        reason = payload.get("reason_code")
+        receipt = payload.get("diff_receipt")
+        if (
+            verdict not in (AuditVerdict.PASS, AuditVerdict.FAIL)
+            or not isinstance(receipt, dict)
+            or (reason is not None and not isinstance(reason, str))
+            or payload.get("target_parent_node_id") != request.parent_node_id
+            or payload.get("old_parent_tx_id") != request.old_parent_tx_id
+            or payload.get("new_parent_tx_id") != request.new_parent_tx_id
+        ):
+            _fail(Code.SCHEMA_VALIDATION_FAILED, "Invalid re-pin receipt")
+        lease = ctx.lease
+        att = StageAttestation(
+            attestation_id="att_" + lease_id,
+            node_id=lease.node_id,
+            direction_id=lease.direction_id,
+            pinned_tx_id=lease.pinned_tx_id,
+            gate=GateType.REPIN,
+            actor_id=lease.actor_id,
+            lease_id=lease_id,
+            submitted_at=now,
+            payload=payload,
+            receipt=receipt,
+            receipt_hash=digest(receipt),
+            attempt_epoch=ctx.attempt_epoch,
+        )
+        approved = verdict == AuditVerdict.PASS
+        tx_id = secrets.token_hex(16) if approved else None
+        if tx_id is not None:
+            event = ParentRepinnedEvent(
+                ctx.next_seq,
+                tx_id,
+                now,
+                lease.actor_id,
+                request.parent_node_id,
+                request.old_parent_tx_id,
+                request.new_parent_tx_id,
+                GateType.REPIN,
+                att.receipt_hash,
+            )
+            policy = replace(
+                ctx.direction.policy(),
+                max_voids_per_node=max(
+                    ctx.direction.config.max_voids_per_node,
+                    node.total_voids,
+                ),
+            )
+            node = project((*self.get_node_events(node.node_id), event), policy, now)
+            self._events(node.node_id, (event,))
+            self._db.execute(
+                "UPDATE nodes SET projection=? WHERE id=?", (_dump(node), node.node_id)
+            )
+            self._credit_pending(
+                lease.actor_id, ctx.node_view.created_by, tx_id, att, now
+            )
+        self._attest(ctx, att, tx_id or request.repin_id)
+        self._save_repin(
+            replace(
+                request,
+                status=RepinStatus.APPROVED if approved else RepinStatus.DENIED,
+                resolved_at=now,
+                resolved_by=lease.actor_id,
+                resolution_tx_id=tx_id,
+                reason_code=reason,
+            )
+        )
+        self._complete(lease_id)
+        if approved:
+            self._supersede_repins(node.node_id, now)
+        return GateCommitResult(
+            (tx_id,) if tx_id else (),
+            node.effective_stage,
+            attestation_id=att.attestation_id,
+        )
+
+    def _canary(self, node_id: str) -> tuple[str, int] | None:
+        return self._db.execute(
+            "SELECT expected_verdict,active FROM canary_items WHERE node_id=?",
+            (node_id,),
+        ).fetchone()
+
+    @_atomic
+    def register_canary_item(
+        self,
+        *,
+        direction_id: str,
+        payload: JsonObject,
+        expected_verdict: AuditVerdict,
+        now: float,
+    ) -> str:
+        from .gates import digest, valid_payload
+
+        direction = self._direction(direction_id)
+        if not direction.config.blind_review_leases:
+            _fail(Code.INVALID_POLICY, "Canaries require blinded review leases")
+        if not valid_payload(direction.hypothesis_schema, payload):
+            _fail(Code.SCHEMA_VALIDATION_FAILED, "Invalid canary hypothesis")
+        nid = secrets.token_hex(16)
+        self.create_node_atomic(
+            node_id=nid,
+            tx_id=secrets.token_hex(16),
+            direction_id=direction_id,
+            actor_id="canary",
+            now=now,
+            lineage_kind=LineageKind.NOVEL,
+            parents=(),
+            payload=payload,
+            payload_hash=digest(payload),
+            input_artifacts=(),
+            informational_edges=(),
+            external_refs=(),
+        )
+        self._db.execute(
+            "INSERT INTO canary_items VALUES(?,?,1)", (nid, expected_verdict)
+        )
+        return nid
+
+    @_atomic
+    def record_canary_verdict(
+        self,
+        *,
+        sponsor_actor_id: str,
+        passed_canary: bool,
+        gate: GateType,
+        now: float,
+        node_id: str | None = None,
+    ) -> None:
+        cfg = self.reputation_config
+        rep = self.get_actor_reputation(sponsor_actor_id)
+        if cfg is None or rep is None:
+            return
+        if passed_canary:
+            self._reset_rep_epoch(now)
+            (gain,) = self._db.execute(
+                "SELECT epoch_gain FROM actor_reputation WHERE sponsor_actor_id=?",
+                (sponsor_actor_id,),
+            ).fetchone()
+            delta = min(cfg.base_rep_gain, max(0.0, cfg.epoch_gain_cap - gain))
+            self._ledger(
+                sponsor_actor_id,
+                "CANARY_CREDIT",
+                now,
+                node_id=node_id,
+                gate=gate,
+                delta=delta,
+                apply=True,
+            )
+            self._db.execute(
+                "UPDATE actor_reputation SET epoch_gain=epoch_gain+? "
+                "WHERE sponsor_actor_id=?",
+                (delta, sponsor_actor_id),
+            )
+        else:
+            self._settle_reputation(now)
+            ratio = (
+                cfg.semantic_slash_lambda
+                if gate == GateType.SEMANTIC
+                else cfg.acceptance_slash_lambda
+            )
+            self._slash(
+                sponsor_actor_id,
+                "CANARY_SLASH",
+                max(cfg.min_slash, ratio * rep),
+                now,
+                node_id=node_id,
+                gate=gate,
+            )
 
     def _save_dispute(self, d: DisputeRecord) -> None:
         self._db.execute(
@@ -3128,9 +3863,9 @@ class SqliteStateStore(GraphQueries):
             lease_id=lease.lease_id,
             work_kind=lease.work_kind,
             direction_id=lease.direction_id,
-            node_id=lease.node_id,
+            node_id=lease.opaque_work_id or lease.node_id,
             dispute_id=lease.dispute_id,
-            pinned_tx_id=lease.pinned_tx_id,
+            pinned_tx_id=lease.opaque_work_id or lease.pinned_tx_id,
             actor_id=lease.actor_id,
             worker_id=lease.worker_id,
             claimed_at=lease.claimed_at,
@@ -3275,6 +4010,8 @@ class SqliteStateStore(GraphQueries):
             )
         if isinstance(event, TxVoidedEvent):
             return f"Tx {event.target_tx_id} voided on {node_id} ({event.reason_code})"
+        if isinstance(event, ParentRepinnedEvent):
+            return f"Node {node_id} re-pinned parent {event.parent_node_id}"
         return f"Event on {node_id}"
 
     @_read
@@ -3312,12 +4049,15 @@ class SqliteStateStore(GraphQueries):
             if direction_id is None:
                 ev_rows = self._db.execute(
                     "SELECT e.node, n.direction, e.data "
-                    "FROM events e JOIN nodes n ON n.id=e.node"
+                    "FROM events e JOIN nodes n ON n.id=e.node "
+                    "WHERE e.node NOT IN (SELECT node_id FROM canary_items)"
                 )
             else:
                 ev_rows = self._db.execute(
                     "SELECT e.node, n.direction, e.data "
-                    "FROM events e JOIN nodes n ON n.id=e.node WHERE n.direction=?",
+                    "FROM events e JOIN nodes n ON n.id=e.node "
+                    "WHERE n.direction=? "
+                    "AND e.node NOT IN (SELECT node_id FROM canary_items)",
                     (direction_id,),
                 )
             for nid, did, raw in ev_rows:
@@ -3587,11 +4327,15 @@ class SqliteStateStore(GraphQueries):
             return acc
 
         if direction_id is None:
-            ev_rows = self._db.execute("SELECT data FROM events")
+            ev_rows = self._db.execute(
+                "SELECT data FROM events "
+                "WHERE node NOT IN (SELECT node_id FROM canary_items)"
+            )
         else:
             ev_rows = self._db.execute(
                 "SELECT e.data FROM events e JOIN nodes n ON n.id=e.node "
-                "WHERE n.direction=?",
+                "WHERE n.direction=? "
+                "AND e.node NOT IN (SELECT node_id FROM canary_items)",
                 (direction_id,),
             )
         for (raw,) in ev_rows:

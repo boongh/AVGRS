@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { AuthModal } from './components/AuthModal';
+import { JoinView } from './views/JoinView';
 import { Shell } from './components/Shell';
 import { ConnectionProvider, useConnection } from './state/connection';
 
@@ -28,6 +29,10 @@ const ActivityAuditView = lazy(() =>
   import('./views/ActivityAuditView').then((m) => ({
     default: m.ActivityAuditView,
   })),
+);
+
+const TokensView = lazy(() =>
+  import('./views/TokensView').then((m) => ({ default: m.TokensView })),
 );
 
 function ViewRouter() {
@@ -72,11 +77,15 @@ function ViewRouter() {
       {activeView === 'disputes' ? <DisputesView /> : null}
       {activeView === 'external-refs' ? <ExternalRefsView /> : null}
       {activeView === 'activity' ? <ActivityAuditView /> : null}
+      {activeView === 'tokens' ? <TokensView /> : null}
     </Suspense>
   );
 }
 
 export function App() {
+  if (window.location.pathname === '/join') {
+    return <ConnectionProvider><JoinView /></ConnectionProvider>;
+  }
   return (
     <ConnectionProvider>
       <Shell>

@@ -29,6 +29,7 @@ const NAV_ITEMS: readonly NavEntry[] = [
   { id: 'disputes', label: 'Dispute pool', section: 'Operations', icon: Scale },
   { id: 'external-refs', label: 'External refs', section: 'Operations', icon: BookMarked },
   { id: 'activity', label: 'Activity & audit', section: 'Operations', icon: Activity },
+  { id: 'tokens', label: 'Tokens', section: 'Operations', icon: KeyRound },
 ] as const;
 
 const VIEW_TITLES: Record<AppViewId, string> = {
@@ -38,6 +39,7 @@ const VIEW_TITLES: Record<AppViewId, string> = {
   disputes: 'Dispute pool',
   'external-refs': 'External refs',
   activity: 'Activity & audit',
+  tokens: 'Tokens',
 };
 
 function BrandGlyph() {

@@ -22,7 +22,8 @@ export type AppViewId =
   | 'leases'
   | 'disputes'
   | 'external-refs'
-  | 'activity';
+  | 'activity'
+  | 'tokens';
 
 export interface DevTokenPreset {
   label: string;
@@ -65,7 +66,9 @@ export const DEV_TOKEN_PRESETS: readonly DevTokenPreset[] = [
 
 const SESSION_BASE_URL_KEY = 'avgrs.observatory.baseUrl';
 const SESSION_TOKEN_KEY = 'avgrs.observatory.token';
-const DEFAULT_BASE_URL = 'http://127.0.0.1:8000';
+const DEFAULT_BASE_URL = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  ? 'http://127.0.0.1:8000'
+  : window.location.origin;
 
 function readSession(key: string, fallback: string): string {
   try {
@@ -335,6 +338,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
+    if (window.location.pathname === '/join') return;
     const savedUrl = readSession(SESSION_BASE_URL_KEY, DEFAULT_BASE_URL);
     const savedToken = readSession(SESSION_TOKEN_KEY, '');
     void bootstrap(savedUrl, savedToken).then((ok) => {

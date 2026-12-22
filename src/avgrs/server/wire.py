@@ -130,6 +130,8 @@ def _node(view: NodeView, *, detail: bool) -> dict:
         created_by=view.created_by,
         created_at=view.created_at,
     )
+    if p.effective_parents != p.parents:
+        node["effective_parents"] = [asdict(parent) for parent in p.effective_parents]
     if detail:
         node.update(
             payload=view.payload,
@@ -224,20 +226,49 @@ def _record(result: object, *, detail: bool = True) -> object:
         artifacts = node["input_artifacts"] + node["output_artifacts"]
         if result.dispute:
             artifacts.extend(asdict(ref) for ref in result.dispute.evidence_artifacts)
-        return dict(
+        if lease.opaque_work_id is not None:
+            node = {
+                key: node[key]
+                for key in (
+                    "direction_id",
+                    "payload",
+                    "input_artifacts",
+                    "output_artifacts",
+                    "metrics",
+                    "disputes",
+                    "stage_deadline",
+                )
+            }
+            node["node_id"] = lease.opaque_work_id
+            node["evidence_attestations"] = [
+                {
+                    "evidence_payload": att.payload["evidence_payload"],
+                    "output_artifacts": [asdict(ref) for ref in att.artifact_refs],
+                    "receipt": att.receipt,
+                }
+                for att in result.node.evidence_attestations
+            ]
+        response = dict(
             lease_id=lease.lease_id,
             claim_token=lease.claim_token,
             work_kind=lease.work_kind,
             direction_id=lease.direction_id,
-            node_id=lease.node_id,
+            node_id=lease.opaque_work_id or lease.node_id,
             dispute_id=lease.dispute_id,
-            pinned_tx_id=lease.pinned_tx_id,
+            pinned_tx_id=lease.opaque_work_id or lease.pinned_tx_id,
             lease_until=lease.lease_until,
             node=node,
             artifacts=artifacts,
             disputes=node["disputes"],
             dispute=_record(result.dispute),
         )
+        if lease.opaque_work_id is not None:
+            response.update(
+                opaque_work_id=lease.opaque_work_id, payload=node["payload"]
+            )
+        if result.repin is not None:
+            response["repin"] = _record(result.repin)
+        return response
     return asdict(result) if is_dataclass(result) else result
 
 
@@ -269,6 +300,12 @@ _METHODS = {
     "listDisputes": "list_disputes",
     "getDispute": "get_dispute",
     "getMe": "get_me",
+    "createInvite": "create_invite",
+    "mintToken": "mint_token",
+    "listTokens": "list_tokens",
+    "revokeToken": "revoke_token",
+    "requestRepin": "request_repin",
+    "listRepins": "list_repins",
     "listActivity": "list_activity",
     "listActors": "list_actors",
 }
@@ -296,6 +333,8 @@ def dispatch(
     query: dict,
     body: dict,
     key: str | None,
+    *,
+    client_id: str = "local",
 ) -> object:
     """Validate the same transport input and call the same facade for REST and MCP."""
     op = spec.operation_id
@@ -323,6 +362,10 @@ def dispatch(
             )
         )
 
+    if op == "acceptInvite":
+        return service.accept_invite(**body, idempotency_key=key, client_id=client_id)
+    if op == "registerUser":
+        return service.register_user(**body, idempotency_key=key, client_id=client_id)
     kwargs = {**path, **_query(spec, query)}
     if op == "lookupExternalRef":
         if "uri" in kwargs:
@@ -371,7 +414,7 @@ def dispatch(
                 ArtifactRef(**r) for r in payload.pop("output_artifacts", [])
             ),
             informational_edges=_edges(payload.pop("informational_edges", [])),
-            payload=payload,
+            payload=payload.get("payload", payload),
         )
     elif op == "openDispute":
         kwargs.update(body)
@@ -393,6 +436,6 @@ def dispatch(
         return dict(
             lease_id=result.lease_id,
             lease_until=result.lease_until,
-            pinned_tx_id=result.pinned_tx_id,
+            pinned_tx_id=result.opaque_work_id or result.pinned_tx_id,
         )
     return _record(result)

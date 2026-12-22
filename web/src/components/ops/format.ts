@@ -112,6 +112,7 @@ const WORK_KIND_LABELS: Record<WorkKind, string> = {
   EVIDENCE_RUN: 'Evidence run',
   ACCEPTANCE_REVIEW: 'Acceptance review',
   DISPUTE_REVIEW: 'Dispute review',
+  REPIN_REVIEW: 'Re-pin review',
 };
 
 export function formatWorkKind(kind: WorkKind): string {
@@ -119,7 +120,7 @@ export function formatWorkKind(kind: WorkKind): string {
 }
 
 export function isStageAdvancingWorkKind(kind: WorkKind): boolean {
-  return kind !== 'DISPUTE_REVIEW';
+  return kind !== 'DISPUTE_REVIEW' && kind !== 'REPIN_REVIEW';
 }
 
 const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {

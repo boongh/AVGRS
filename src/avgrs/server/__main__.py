@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Sequence
 
 from .app import ServerConfig, create_app
@@ -31,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--test-clock", action="store_true")
     parser.add_argument("--mcp", action="store_true")
     parser.add_argument("--auto-approve", action="store_true")
+    parser.add_argument("--sqlite-auth", action="store_true")
+    parser.add_argument("--enable-free-registration", action="store_true")
     parser.add_argument("--allow-unauthenticated-dev", action="store_true")
     parser.add_argument(
         "--conformance-tokens",
@@ -53,7 +56,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.host not in {"localhost", "127.0.0.1", "::1"} and (
-        args.allow_unauthenticated_dev or args.conformance_tokens or args.test_clock
+        args.allow_unauthenticated_dev
+        or args.conformance_tokens
+        or args.test_clock
+        or args.enable_free_registration
     ):
         parser.error("Use a loopback host for development and test modes")
     config = ServerConfig(
@@ -61,6 +67,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         blob_root=args.blob_root,
         enable_test_clock=args.test_clock,
         enable_mcp=args.mcp,
+        use_sqlite_auth=args.sqlite_auth,
+        enable_free_registration=args.enable_free_registration,
+        assignment_secret=os.environ.get("AVGRS_ASSIGNMENT_SECRET", "").encode()
+        or None,
         auto_approve_directions=args.auto_approve,
         allow_unauthenticated_dev=args.allow_unauthenticated_dev,
         conformance_tokens=args.conformance_tokens,

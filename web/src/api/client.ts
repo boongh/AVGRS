@@ -71,6 +71,22 @@ export class ApiError extends Error {
   }
 }
 
+export interface PersonalToken {
+  token_id: string;
+  actor_id: string;
+  label: string;
+  scopes: string[] | null;
+  expires_at: number | null;
+  revoked_at: number | null;
+  last_used_at: number | null;
+  created_at: number;
+}
+
+export interface MintedToken {
+  actor_id: string;
+  token: string;
+}
+
 export interface RequestOptions {
   idempotencyKey?: string;
   signal?: AbortSignal;
@@ -167,7 +183,7 @@ export class AvgrsApiClient {
       throw await this.parseError(response);
     }
 
-    return (await response.json()) as T;
+    return response.status === 204 ? (undefined as T) : (await response.json()) as T;
   }
 
   // ---- System & Auth ----
@@ -178,6 +194,35 @@ export class AvgrsApiClient {
 
   async getMe(signal?: AbortSignal): Promise<MeResponse> {
     return this.requestJson<MeResponse>('GET', '/api/v1/me', undefined, { signal });
+  }
+
+  acceptInvite(inviteCode: string, username: string): Promise<MintedToken> {
+    return this.requestJson('POST', '/api/v1/invites/accept', {
+      invite_code: inviteCode,
+      username,
+    }, { idempotencyKey: generateIdempotencyKey('join') });
+  }
+
+  listTokens(signal?: AbortSignal): Promise<{ items: PersonalToken[] }> {
+    return this.requestJson('GET', '/api/v1/me/tokens', undefined, { signal });
+  }
+
+  mintToken(label: string, scopes?: string[]): Promise<MintedToken & { token_id: string }> {
+    return this.requestJson('POST', '/api/v1/me/tokens', { label, scopes }, {
+      idempotencyKey: generateIdempotencyKey('token'),
+    });
+  }
+
+  revokeToken(tokenId: string): Promise<void> {
+    return this.requestJson('DELETE', `/api/v1/me/tokens/${encodeURIComponent(tokenId)}`);
+  }
+
+  createInvite(label: string, roles: string[], expiresInSec: number): Promise<{ invite_code: string }> {
+    return this.requestJson('POST', '/api/v1/admin/invites', {
+      label,
+      roles,
+      expires_in_sec: expiresInSec,
+    }, { idempotencyKey: generateIdempotencyKey('invite') });
   }
 
   // ---- Dev Test Clock ----

@@ -87,9 +87,16 @@ from avgrs.service.adapters import (
     NodeView,
     OperationalConfig,
     OperationalConfigPatch,
+    RepinRequest,
+    SqliteStateStore,
     StateStore,
 )
-from avgrs.service.auth import Actor, AuthAction, AuthPolicy
+from avgrs.service.auth import (
+    Actor,
+    AuthAction,
+    AuthPolicy,
+    SqliteTokenAuthPolicy,
+)
 from avgrs.service.gates import (
     GateInput,
     GateOutcome,
@@ -98,6 +105,12 @@ from avgrs.service.gates import (
     digest,
     slot_error,
     valid_payload,
+)
+
+from .scheduling import (
+    AssignedLeaseScheduler,
+    AssignmentSchedulerConfig,
+    ReputationConfig,
 )
 
 
@@ -159,6 +172,7 @@ class ClaimLeaseResult:
     lease: LeaseRecord
     node: NodeView
     dispute: DisputeRecord | None = None
+    repin: RepinRequest | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +241,12 @@ def _write(method: Callable) -> Callable:
     """
     sig = inspect.signature(method)
     name = method.__name__
+    secret_mint = name in {
+        "create_invite",
+        "accept_invite",
+        "register_user",
+        "mint_token",
+    }
     resource = next(
         (k for k in ("direction_id", "node_id", "lease_id") if k in sig.parameters),
         None,
@@ -239,17 +259,21 @@ def _write(method: Callable) -> Callable:
         request = bound.arguments
         key = request.get("idempotency_key")
         actor = request.get("actor")
-        actor_id = actor.actor_id if actor else "anonymous"
+        actor_id = actor.effective_actor_id if actor else "anonymous"
         endpoint = f"{name}/{request[resource]}" if resource else name
         if name == "submit_lease" and not (key and key.strip()):
             raise _invalid("Idempotency-Key is required")
-        store = self._state_store
+        store = (
+            self._token_policy().store
+            if secret_mint or name == "revoke_token"
+            else self._state_store
+        )
         with ExitStack() as stack:
             if key:
                 data = {
                     k: v
                     for k, v in request.items()
-                    if k not in ("self", "actor", "idempotency_key")
+                    if k not in ("self", "actor", "idempotency_key", "client_id")
                 }
                 if "stream" in data:
                     spool = stack.enter_context(TemporaryFile())
@@ -277,10 +301,10 @@ def _write(method: Callable) -> Callable:
                             actor_id=actor_id, endpoint=endpoint, key=key
                         )
                         if old is not None:
-                            if old.request_hash != fingerprint:
+                            if secret_mint or old.request_hash != fingerprint:
                                 raise ServiceError(
                                     code=ApiErrorCode.IDEMPOTENCY_CONFLICT,
-                                    message="Key already used for a different request",
+                                    message="Idempotency key already used",
                                 )
                             return adapters.decode(old.response_body)
                     if resource == "lease_id":
@@ -290,11 +314,13 @@ def _write(method: Callable) -> Callable:
                     if key:
                         status = (
                             201
-                            if name
+                            if secret_mint
+                            or name
                             in {
                                 "create_direction",
                                 "create_node",
                                 "open_dispute",
+                                "request_repin",
                                 "upload_artifact",
                             }
                             else 200
@@ -306,13 +332,13 @@ def _write(method: Callable) -> Callable:
                                 key,
                                 fingerprint,
                                 204 if result is None else status,
-                                adapters.encode(result),
+                                None if secret_mint else adapters.encode(result),
                                 now,
                             )
                         )
             except CoreError as exc:
                 raise ServiceError.from_core_error(exc) from exc
-        if result is not None and name != "extract_subgraph":
+        if result is not None and not secret_mint and name != "extract_subgraph":
             direction_id = request.get("direction_id")
             node_id = request.get("node_id")
             if direction_id is None:
@@ -326,7 +352,7 @@ def _write(method: Callable) -> Callable:
                 if hasattr(result, "node_id"):
                     node_id = result.node_id
                 elif hasattr(result, "lease"):
-                    node_id = result.lease.node_id
+                    node_id = result.lease.opaque_work_id or result.lease.node_id
                 elif hasattr(result, "projected"):
                     node_id = result.projected.node_id
             try:
@@ -457,6 +483,8 @@ class AvgrsService:
         enable_test_clock: bool = False,
         protocol_version: str = PROTOCOL_VERSION,
         schema_version: str = SCHEMA_VERSION,
+        reputation_config: ReputationConfig | None = None,
+        scheduler_config: AssignmentSchedulerConfig | None = None,
     ) -> None:
         self._state_store = state_store
         self._blob_store = blob_store
@@ -473,6 +501,20 @@ class AvgrsService:
         self._enable_test_clock = enable_test_clock
         self._protocol_version = protocol_version
         self._schema_version = schema_version
+        self._reputation_config = reputation_config or (
+            lease_scheduler.rep_config
+            if isinstance(lease_scheduler, AssignedLeaseScheduler)
+            else None
+        )
+        self._scheduler_config = scheduler_config or (
+            lease_scheduler.config
+            if isinstance(lease_scheduler, AssignedLeaseScheduler)
+            else None
+        )
+        self._release_limiter = adapters.InMemoryRateLimiter()
+        if isinstance(state_store, SqliteStateStore):
+            state_store.reputation_config = self._reputation_config
+            state_store.scheduler_config = self._scheduler_config
 
     @property
     def auth_policy(self) -> AuthPolicy:
@@ -597,8 +639,11 @@ class AvgrsService:
         """`POST /api/v1/directions` — Register a new Research Direction."""
         now = self._clock.now()
         self._auth_policy.authorize(actor, AuthAction.CREATE_DIRECTION, now=now)
-        return self._state_store.create_direction_atomic(
-            _direction(payload, actor.actor_id, now, self._auto_approve_directions)
+        store = self._state_store
+        return store.create_direction_atomic(
+            _direction(
+                payload, actor.effective_actor_id, now, self._auto_approve_directions
+            )
         )
 
     def list_directions(
@@ -781,6 +826,10 @@ class AvgrsService:
             direction.execution_profile.input_slots, input_artifacts
         ):
             raise ServiceError(code=error, message="Invalid proposal artifacts")
+        if self._scheduler_config is not None and isinstance(
+            self._state_store, SqliteStateStore
+        ):
+            self._state_store.check_proposal_capacity(actor.effective_actor_id, now)
         node_id, tx_id = uuid4().hex, uuid4().hex
         edges = tuple(
             replace(e, source_node_id=node_id, source_tx_id=tx_id)
@@ -791,7 +840,7 @@ class AvgrsService:
             node_id=node_id,
             tx_id=tx_id,
             direction_id=direction_id,
-            actor_id=actor.actor_id,
+            actor_id=actor.effective_actor_id,
             now=now,
             lineage_kind=lineage_kind,
             parents=tuple(parents),
@@ -1051,8 +1100,13 @@ class AvgrsService:
         effective_direction_ids = self._authorize_claim_directions(
             actor, work_kind, direction_ids, now
         )
+        options = {}
+        if isinstance(self._state_store, SqliteStateStore) and hasattr(
+            self._auth_policy, "lease_sponsors"
+        ):
+            options["eligible_sponsors"] = self._auth_policy.lease_sponsors(work_kind)
         result = self._state_store.claim_lease_atomic(
-            actor_id=actor.actor_id,
+            actor_id=actor.effective_actor_id,
             worker_id=worker_id,
             work_kind=work_kind,
             direction_ids=effective_direction_ids,
@@ -1061,8 +1115,17 @@ class AvgrsService:
             requested_ttl_sec=requested_ttl_sec,
             now=now,
             scheduler=self._lease_scheduler,
+            **options,
         )
-        return ClaimLeaseResult(*result) if result else None
+        if result is None:
+            return None
+        lease, node, review = result
+        return ClaimLeaseResult(
+            lease,
+            node,
+            review if isinstance(review, DisputeRecord) else None,
+            review if isinstance(review, RepinRequest) else None,
+        )
 
     @_write
     def renew_lease(
@@ -1142,6 +1205,23 @@ class AvgrsService:
             work_kind=lease.work_kind,
             now=now,
         )
+        if lease.work_kind == WorkKind.REPIN_REVIEW:
+            if not isinstance(store, SqliteStateStore):
+                raise ServiceError(
+                    code=ApiErrorCode.NOT_FOUND, message="Re-pin support unavailable"
+                )
+            result = store.commit_repin_atomic(
+                lease_id=lease_id,
+                claim_token=claim_token,
+                payload=payload,
+                now=now,
+            )
+            return SubmitLeaseResult(
+                GateSubmitOutcome.COMMIT,
+                result.tx_ids,
+                result.effective_stage,
+                attestation_id=result.attestation_id,
+            )
         gate_type = {
             WorkKind.SEMANTIC_AUDIT: GateType.SEMANTIC,
             WorkKind.EVIDENCE_RUN: GateType.EVIDENCE,
@@ -1151,7 +1231,7 @@ class AvgrsService:
         self._check_refs(artifact_refs)
         submission = GateSubmission(
             lease_id,
-            actor.actor_id,
+            actor.effective_actor_id,
             lease.pinned_tx_id,
             payload,
             tuple(artifact_refs),
@@ -1232,6 +1312,17 @@ class AvgrsService:
         can surrender held leases cleanly instead of stranding slots until expiry.
         """
         now = self._clock.now()
+        if self._scheduler_config is not None:
+            decision = self._release_limiter.check_and_consume(
+                key=actor.effective_actor_id,
+                now=now,
+            )
+            if not decision.allowed:
+                raise ServiceError(
+                    code=ApiErrorCode.RATE_LIMITED,
+                    message="Lease release rate exceeded",
+                    details={"retry_after_sec": decision.reset_after_sec},
+                )
         result = self._state_store.release_lease_atomic(
             lease_id=lease_id,
             claim_token=claim_token,
@@ -1251,10 +1342,150 @@ class AvgrsService:
             direction_id=summary.direction_id if summary is not None else None,
             node_id=summary.node_id if summary is not None else None,
             lease_id=lease_id,
-            retry_after_sec=retry_after_sec,
+            retry_after_sec=result.available_at - now,
             timestamp=now,
         )
         return result
+
+    def _token_policy(self) -> SqliteTokenAuthPolicy:
+        if not isinstance(self._auth_policy, SqliteTokenAuthPolicy):
+            raise ServiceError(
+                code=ApiErrorCode.NOT_FOUND, message="Token onboarding unavailable"
+            )
+        return self._auth_policy
+
+    @_write
+    def create_invite(
+        self,
+        actor: Actor,
+        *,
+        label: str,
+        roles: Sequence[str],
+        expires_in_sec: float,
+        existing_actor_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        code = self._token_policy().create_invite(
+            created_by=actor,
+            label=label,
+            roles=frozenset(roles),
+            expires_at=self._clock.now() + expires_in_sec,
+            existing_actor_id=existing_actor_id,
+        )
+        return {"invite_code": code}
+
+    @_write
+    def accept_invite(
+        self,
+        *,
+        invite_code: str,
+        username: str,
+        client_id: str = "local",
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        actor, token = self._token_policy().accept_invite(
+            invite_code=invite_code,
+            username=username,
+            client_id=client_id,
+        )
+        return {"actor_id": actor.actor_id, "token": token}
+
+    @_write
+    def register_user(
+        self,
+        *,
+        actor_id: str,
+        client_id: str = "local",
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        actor, token = self._token_policy().register(actor_id, client_id=client_id)
+        return {"actor_id": actor.actor_id, "token": token}
+
+    @_write
+    def mint_token(
+        self,
+        actor: Actor,
+        *,
+        label: str,
+        scopes: Sequence[str] | None = None,
+        expires_in_sec: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        metadata, token = self._token_policy().mint_token(
+            actor=actor,
+            label=label,
+            scopes=frozenset(scopes) if scopes is not None else None,
+            expires_at=self._clock.now() + expires_in_sec
+            if expires_in_sec is not None
+            else None,
+        )
+        return {
+            "actor_id": metadata.actor_id,
+            "token_id": metadata.token_id,
+            "token": token,
+        }
+
+    def list_tokens(self, actor: Actor) -> JsonObject:
+        return {
+            "items": [
+                adapters._to_json(item)
+                for item in self._token_policy().list_tokens(actor=actor)
+            ]
+        }
+
+    @_write
+    def revoke_token(self, actor: Actor, token_id: str) -> None:
+        self._token_policy().revoke_token(actor=actor, token_id=token_id)
+
+    @property
+    def free_registration_enabled(self) -> bool:
+        return (
+            isinstance(self._auth_policy, SqliteTokenAuthPolicy)
+            and self._auth_policy.enable_free_registration
+        )
+
+    @_write
+    def request_repin(
+        self,
+        actor: Actor,
+        node_id: str,
+        *,
+        parent_node_id: str,
+        old_parent_tx_id: str,
+        new_parent_tx_id: str,
+        rationale: str,
+        idempotency_key: str | None = None,
+    ) -> RepinRequest:
+        store = self._state_store
+        if not isinstance(store, SqliteStateStore):
+            raise ServiceError(
+                code=ApiErrorCode.NOT_FOUND, message="Re-pin support unavailable"
+            )
+        now = self._clock.now()
+        view = self.get_node(actor, node_id)
+        self._auth_policy.authorize(
+            actor,
+            AuthAction.REQUEST_REPIN,
+            direction=self.get_direction(actor, view.projected.direction_id),
+            now=now,
+        )
+        return store.request_repin_atomic(
+            node_id=node_id,
+            parent_node_id=parent_node_id,
+            old_parent_tx_id=old_parent_tx_id,
+            new_parent_tx_id=new_parent_tx_id,
+            requested_by=actor.effective_actor_id,
+            rationale=rationale,
+            now=now,
+        )
+
+    def list_repins(self, actor: Actor, node_id: str) -> CursorPage[RepinRequest]:
+        self.get_node(actor, node_id)
+        if not isinstance(self._state_store, SqliteStateStore):
+            raise ServiceError(
+                code=ApiErrorCode.NOT_FOUND, message="Re-pin support unavailable"
+            )
+        return self._state_store.list_repins(node_id, now=self._clock.now())
 
     # -- Dispute Pool & System (Stage 5.2) -----------------------------------------
 
@@ -1283,7 +1514,7 @@ class AvgrsService:
             dispute_id=uuid4().hex,
             node_id=node_id,
             target_tx_id=target_tx_id,
-            actor_id=actor.actor_id,
+            actor_id=actor.effective_actor_id,
             reason_code=reason_code,
             rationale=rationale,
             evidence_artifacts=tuple(evidence_artifacts),

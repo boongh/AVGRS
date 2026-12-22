@@ -532,6 +532,7 @@ class SingleArbiterDisputeGate:
             or verdict not in tuple(DisputeVerdict)
             or not reason
             or not isinstance(s.payload.get("adjudication_receipt"), dict)
+            or not isinstance(s.payload.get("frivolous", False), bool)
         ):
             return _deny("Invalid dispute decision")
         att = _attest(g, self.gate_type, "adjudication_receipt")

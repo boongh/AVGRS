@@ -190,6 +190,8 @@ class DirectionSpec:
     max_structural_parents: int = 2
     allow_self_attestation: bool = False
     metadata: Mapping[str, JsonValue] = field(default_factory=_empty_json_map)
+    strict_role_separation: bool = False
+    blind_review_leases: bool = False
 
     def __post_init__(self) -> None:
         criteria = dict(self.acceptance_criteria)
@@ -271,6 +273,10 @@ class DirectionSpec:
         }
         if self.direction_id is not None:
             payload["direction_id"] = self.direction_id
+        if self.strict_role_separation:
+            payload["strict_role_separation"] = True
+        if self.blind_review_leases:
+            payload["blind_review_leases"] = True
         return payload
 
 
@@ -336,11 +342,14 @@ class WorkItem:
     artifacts: tuple[ArtifactRef, ...] = ()
     disputes: DisputesSummary = field(default_factory=DisputesSummary)
     dispute: Mapping[str, JsonValue] | None = None
+    repin: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "node", MappingProxyType(dict(self.node)))
         if self.dispute is not None:
             object.__setattr__(self, "dispute", MappingProxyType(dict(self.dispute)))
+        if self.repin is not None:
+            object.__setattr__(self, "repin", MappingProxyType(dict(self.repin)))
 
     @property
     def lease_id(self) -> str:
@@ -1089,6 +1098,7 @@ class AvgrsClient:
                 summary["open_count"], tuple(summary["contested_tx_ids"])
             ),
             dispute=result.get("dispute"),
+            repin=result.get("repin"),
         )
 
     def renew_lease(
@@ -1275,6 +1285,36 @@ class AvgrsClient:
         )
 
     # ---- Disputes ----
+
+    def request_repin(
+        self,
+        node_id: str,
+        *,
+        parent_node_id: str,
+        old_parent_tx_id: str,
+        new_parent_tx_id: str,
+        rationale: str,
+        idempotency_key: str | None = None,
+    ) -> Mapping[str, JsonValue]:
+        """Request review of a replacement acceptance for one structural pin."""
+        return MappingProxyType(
+            self._json(
+                "POST",
+                f"/nodes/{_segment(node_id)}/repins",
+                {
+                    "parent_node_id": parent_node_id,
+                    "old_parent_tx_id": old_parent_tx_id,
+                    "new_parent_tx_id": new_parent_tx_id,
+                    "rationale": rationale,
+                },
+                idempotency_key,
+            )
+        )
+
+    def list_repins(self, node_id: str) -> tuple[Mapping[str, JsonValue], ...]:
+        """List a node's structural re-pin requests, including resolved requests."""
+        result = self._json("GET", f"/nodes/{_segment(node_id)}/repins")
+        return tuple(MappingProxyType(item) for item in result["items"])
 
     def open_dispute(
         self,

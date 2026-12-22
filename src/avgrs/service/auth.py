@@ -7,15 +7,30 @@ boundary so auth and anti-spam concerns never leak into `avgrs.core` or
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+import re
+import secrets
+import sqlite3
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from time import time
-from typing import Protocol, runtime_checkable
+from typing import Never, Protocol, runtime_checkable
 
 from avgrs.core.types import JsonObject
 from avgrs.protocol.errors import ApiErrorCode
-from avgrs.service.adapters import DirectionRecord, RateLimiter, WorkKind
+from avgrs.service.adapters import (
+    Clock,
+    DirectionRecord,
+    InMemoryRateLimiter,
+    RateLimiter,
+    SqliteStateStore,
+    WorkKind,
+)
+
+from .scheduling import ReputationConfig
 
 
 class ActorRole(StrEnum):
@@ -41,6 +56,9 @@ class AuthAction(StrEnum):
     OPEN_DISPUTE = "OPEN_DISPUTE"
     READ_DIRECTION = "READ_DIRECTION"
     READ_OBSERVABILITY = "READ_OBSERVABILITY"
+    REQUEST_REPIN = "REQUEST_REPIN"
+    MANAGE_TOKENS = "MANAGE_TOKENS"
+    CREATE_INVITE = "CREATE_INVITE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +70,14 @@ class Actor:
     admin_direction_ids: frozenset[str] = field(default_factory=frozenset)
     is_authenticated: bool = True
     metadata: JsonObject = field(default_factory=dict)
+    sponsor_actor_id: str | None = None
+    scopes: frozenset[str] | None = None
+    token_id: str | None = None
+
+    @property
+    def effective_actor_id(self) -> str:
+        """Canonical owner of every credential and sponsored worker identity."""
+        return self.sponsor_actor_id or self.actor_id
 
     def has_role(self, role: ActorRole | str) -> bool:
         """Return `True` if this actor holds `role`."""
@@ -135,6 +161,29 @@ class BearerTokenAuthPolicy:
             code=ApiErrorCode.UNAUTHORIZED, message="Invalid bearer token"
         )
 
+    def _lease_actors(self) -> tuple[Actor, ...]:
+        return tuple(self._tokens.values())
+
+    def lease_sponsors(self, work_kind: WorkKind) -> dict[str, frozenset[str] | None]:
+        """Return sponsors with a credential that can claim this kind of work."""
+        sponsors: dict[str, frozenset[str] | None] = {}
+        for actor in self._lease_actors():
+            if not actor.is_authenticated or (
+                actor.scopes is not None and AuthAction.CLAIM_LEASE not in actor.scopes
+            ):
+                continue
+            sponsor = actor.effective_actor_id
+            if actor.has_role(_WORKER_ROLES[work_kind]) or (
+                actor.has_role(ActorRole.SYSTEM_ADMIN)
+                and work_kind in {WorkKind.DISPUTE_REVIEW, WorkKind.REPIN_REVIEW}
+            ):
+                sponsors[sponsor] = None
+            elif sponsor not in sponsors or sponsors[sponsor] is not None:
+                sponsors[sponsor] = (
+                    sponsors.get(sponsor) or frozenset()
+                ) | actor.admin_direction_ids
+        return sponsors
+
     def authorize(
         self,
         actor: Actor,
@@ -149,31 +198,37 @@ class BearerTokenAuthPolicy:
 
         if not actor.is_authenticated and not self._allow_open_dev:
             raise ServiceError(code=ApiErrorCode.UNAUTHORIZED, message="Login required")
+        if actor.scopes is not None and action not in actor.scopes:
+            raise ServiceError(
+                code=ApiErrorCode.FORBIDDEN, message="Token scope denied"
+            )
 
         admin = actor.has_role(ActorRole.SYSTEM_ADMIN) or (
             direction is not None and actor.is_admin_for(direction.direction_id)
         )
         allowed = admin
-        if action in {AuthAction.READ_OBSERVABILITY, AuthAction.READ_DIRECTION}:
+        if action in {
+            AuthAction.READ_OBSERVABILITY,
+            AuthAction.READ_DIRECTION,
+            AuthAction.OPEN_DISPUTE,
+            AuthAction.MANAGE_TOKENS,
+        }:
             # When direction is supplied, future per-Direction visibility hooks here.
             allowed = actor.is_authenticated or self._allow_open_dev
         elif action == AuthAction.CLAIM_LEASE:
-            role = {
-                WorkKind.SEMANTIC_AUDIT: ActorRole.AUDITOR,
-                WorkKind.EVIDENCE_RUN: ActorRole.EVIDENCER,
-                WorkKind.ACCEPTANCE_REVIEW: ActorRole.REVIEWER,
-                WorkKind.DISPUTE_REVIEW: "DISPUTE_ARBITER",
-            }.get(work_kind)
+            role = _WORKER_ROLES.get(work_kind)
             allowed |= role is not None and actor.has_role(role)
         elif action == AuthAction.UPLOAD_ARTIFACT:
             allowed |= actor.is_authenticated
+        elif action == AuthAction.CREATE_INVITE:
+            allowed = actor.has_role(ActorRole.SYSTEM_ADMIN)
         elif action != AuthAction.ADMIN_DIRECTION:
             allowed |= actor.has_role(ActorRole.CONTRIBUTOR)
         if not allowed:
             raise ServiceError(code=ApiErrorCode.FORBIDDEN, message=f"Denied {action}")
         if self._rate_limiter is not None:
             decision = self._rate_limiter.check_and_consume(
-                key=f"{actor.actor_id}:{action}",
+                key=f"{actor.effective_actor_id}:{action}",
                 now=time() if now is None else now,
             )
             if not decision.allowed:
@@ -182,3 +237,451 @@ class BearerTokenAuthPolicy:
                     message="Rate limit exceeded",
                     details={"retry_after_sec": decision.reset_after_sec},
                 )
+
+
+_WORKER_ROLES = {
+    WorkKind.SEMANTIC_AUDIT: ActorRole.AUDITOR,
+    WorkKind.EVIDENCE_RUN: ActorRole.EVIDENCER,
+    WorkKind.ACCEPTANCE_REVIEW: ActorRole.REVIEWER,
+    WorkKind.DISPUTE_REVIEW: "DISPUTE_ARBITER",
+    WorkKind.REPIN_REVIEW: "DISPUTE_ARBITER",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TokenMetadata:
+    """Public metadata for one personal access token."""
+
+    token_id: str
+    actor_id: str
+    label: str
+    scopes: tuple[str, ...] | None
+    expires_at: float | None
+    revoked_at: float | None
+    last_used_at: float | None
+    created_at: float
+
+
+class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
+    """SQLite Gate 0 with scoped PATs and single-use invitation codes."""
+
+    def __init__(
+        self,
+        *,
+        db_path: str | None = None,
+        clock: Clock,
+        rate_limiter: RateLimiter | None = None,
+        enable_free_registration: bool = False,
+        state_store: SqliteStateStore | None = None,
+        reputation_config: ReputationConfig | None = None,
+    ) -> None:
+        super().__init__(rate_limiter=rate_limiter or InMemoryRateLimiter())
+        if state_store is None:
+            if db_path is None:
+                raise ValueError("SQLite authentication requires a database")
+            state_store = SqliteStateStore(db_path)
+        self.store = state_store
+        self._clock = clock
+        self.enable_free_registration = enable_free_registration
+        self._rep_config = reputation_config or ReputationConfig()
+        self._db = self.store._db
+        with self.store._lock:
+            self._db.executescript("""
+                CREATE TABLE IF NOT EXISTS users(
+                  actor_id TEXT PRIMARY KEY, display_name TEXT NOT NULL,
+                  roles TEXT NOT NULL, admin_direction_ids TEXT NOT NULL,
+                  created_at REAL NOT NULL, disabled_at REAL);
+                CREATE TABLE IF NOT EXISTS api_tokens(
+                  token_id TEXT PRIMARY KEY, actor_id TEXT REFERENCES users(actor_id),
+                  token_hash TEXT UNIQUE NOT NULL, label TEXT NOT NULL, scopes TEXT,
+                  expires_at REAL, revoked_at REAL, last_used_at REAL,
+                  created_at REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS invites(
+                  invite_hash TEXT PRIMARY KEY, label TEXT NOT NULL,
+                  roles TEXT NOT NULL,
+                  existing_actor_id TEXT REFERENCES users(actor_id),
+                  expires_at REAL NOT NULL, used_at REAL);
+                CREATE INDEX IF NOT EXISTS api_tokens_by_actor
+                  ON api_tokens(actor_id);
+            """)
+
+    @staticmethod
+    def _error(code: ApiErrorCode, message: str) -> Never:
+        from .handlers import ServiceError
+
+        raise ServiceError(code=code, message=message)
+
+    @staticmethod
+    def _secret_hash(salt: str, secret: str) -> str:
+        return hashlib.sha256(f"{salt}:{secret}".encode()).hexdigest()
+
+    @classmethod
+    def _matches_token(cls, stored: str, raw: str) -> bool:
+        salt, _, digest = stored.partition("$")
+        return secrets.compare_digest(digest, cls._secret_hash(salt, raw))
+
+    @staticmethod
+    def _slug(raw: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", raw.strip().lower()).strip("-")
+
+    def _create_user(
+        self,
+        actor_id: str,
+        display_name: str,
+        roles: frozenset[str],
+        now: float,
+    ) -> Actor:
+        if not actor_id or len(actor_id) > 100 or len(display_name) > 200:
+            self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid username")
+        try:
+            self._db.execute(
+                "INSERT INTO users VALUES(?,?,?,?,?,NULL)",
+                (actor_id, display_name, json.dumps(sorted(roles)), "[]", now),
+            )
+        except sqlite3.IntegrityError:
+            self._error(ApiErrorCode.IDEMPOTENCY_CONFLICT, "Username is already taken")
+        cfg = self._rep_config
+        rep = (
+            max(cfg.initial_rep, cfg.dispute_min_rep, cfg.repin_min_rep)
+            if ActorRole.SYSTEM_ADMIN in roles
+            else cfg.initial_rep
+        )
+        self.store.set_actor_reputation(actor_id, rep=rep, created_at=now, now=now)
+        return Actor(actor_id, roles)
+
+    def _user(self, actor_id: str) -> Actor | None:
+        row = self._db.execute(
+            "SELECT roles,admin_direction_ids FROM users WHERE actor_id=? "
+            "AND disabled_at IS NULL",
+            (actor_id,),
+        ).fetchone()
+        return (
+            Actor(
+                actor_id, frozenset(json.loads(row[0])), frozenset(json.loads(row[1]))
+            )
+            if row
+            else None
+        )
+
+    def _lease_actors(self) -> tuple[Actor, ...]:
+        with self.store.transaction(write=False):
+            rows = self._db.execute(
+                "SELECT DISTINCT actor_id,scopes FROM api_tokens "
+                "WHERE revoked_at IS NULL "
+                "AND (expires_at IS NULL OR expires_at>?)",
+                (self._clock.now(),),
+            ).fetchall()
+            actors = []
+            for actor_id, raw_scopes in rows:
+                actor = self._user(actor_id)
+                if actor is None:
+                    continue
+                if raw_scopes is not None:
+                    actor = replace(
+                        actor,
+                        scopes=frozenset(json.loads(raw_scopes)),
+                        roles=actor.roles
+                        - {ActorRole.SYSTEM_ADMIN, ActorRole.DIRECTION_ADMIN},
+                        admin_direction_ids=frozenset(),
+                    )
+                actors.append(actor)
+            return tuple(actors)
+
+    def bootstrap_admin(
+        self,
+        *,
+        actor_id: str = "owner",
+        display_name: str = "Owner",
+        token: str | None = None,
+    ) -> tuple[Actor, str]:
+        now = self._clock.now()
+        with self.store.transaction():
+            if token is not None:
+                existing = self._db.execute(
+                    "SELECT actor_id,token_hash FROM api_tokens "
+                    "WHERE token_id='bootstrap'"
+                ).fetchone()
+                if existing:
+                    if existing[0] != actor_id or not self._matches_token(
+                        existing[1], token
+                    ):
+                        raise ValueError(
+                            "Bootstrap credential differs from the stored owner"
+                        )
+                    return Actor(actor_id, frozenset({ActorRole.SYSTEM_ADMIN})), token
+            actor = self._create_user(
+                actor_id,
+                display_name,
+                frozenset({ActorRole.SYSTEM_ADMIN}),
+                now,
+            )
+            _, raw = self._mint(
+                actor_id,
+                "Bootstrap owner",
+                None,
+                None,
+                now,
+                bootstrap=token,
+            )
+            return actor, raw
+
+    def _mint(
+        self,
+        actor_id: str,
+        label: str,
+        scopes: frozenset[str] | None,
+        expires_at: float | None,
+        now: float,
+        *,
+        bootstrap: str | None = None,
+    ) -> tuple[TokenMetadata, str]:
+        token_id = "bootstrap" if bootstrap is not None else secrets.token_hex(16)
+        raw = (
+            bootstrap
+            if bootstrap is not None
+            else (f"avgrs_pat_{token_id}.{secrets.token_urlsafe(32)}")
+        )
+        scope_list = tuple(sorted(scopes)) if scopes is not None else None
+        salt = secrets.token_hex(16)
+        self._db.execute(
+            "INSERT INTO api_tokens VALUES(?,?,?,?,?,?,NULL,NULL,?)",
+            (
+                token_id,
+                actor_id,
+                f"{salt}${self._secret_hash(salt, raw)}",
+                label,
+                json.dumps(scope_list) if scope_list is not None else None,
+                expires_at,
+                now,
+            ),
+        )
+        return TokenMetadata(
+            token_id,
+            actor_id,
+            label,
+            scope_list,
+            expires_at,
+            None,
+            None,
+            now,
+        ), raw
+
+    def authenticate(self, authorization_header: str | None) -> Actor:
+        scheme, _, raw = (authorization_header or "").partition(" ")
+        if scheme.lower() != "bearer" or not raw:
+            self._error(ApiErrorCode.UNAUTHORIZED, "Invalid bearer token")
+        selector, separator, _ = raw.removeprefix("avgrs_pat_").partition(".")
+        token_id = (
+            selector if raw.startswith("avgrs_pat_") and separator else "bootstrap"
+        )
+        now = self._clock.now()
+        with self.store.transaction():
+            row = self._db.execute(
+                """SELECT actor_id,token_hash,scopes FROM api_tokens WHERE token_id=?
+                   AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)""",
+                (token_id, now),
+            ).fetchone()
+            if row is None or not self._matches_token(row[1], raw):
+                self._error(ApiErrorCode.UNAUTHORIZED, "Invalid bearer token")
+            actor = self._user(row[0])
+            if actor is None:
+                self._error(ApiErrorCode.UNAUTHORIZED, "Invalid bearer token")
+            self._db.execute(
+                "UPDATE api_tokens SET last_used_at=? WHERE token_id=?",
+                (now, token_id),
+            )
+            scopes = frozenset(json.loads(row[2])) if row[2] is not None else None
+            if scopes is not None:
+                actor = replace(
+                    actor,
+                    roles=actor.roles
+                    - {
+                        ActorRole.SYSTEM_ADMIN,
+                        ActorRole.DIRECTION_ADMIN,
+                    },
+                    admin_direction_ids=frozenset(),
+                )
+            return replace(actor, scopes=scopes, token_id=token_id)
+
+    def _expiration(self, expires_at: float | None, now: float) -> None:
+        if expires_at is not None and (
+            not math.isfinite(expires_at) or expires_at <= now
+        ):
+            self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid expiration")
+
+    def create_invite(
+        self,
+        *,
+        created_by: Actor,
+        label: str,
+        roles: frozenset[str],
+        expires_at: float,
+        existing_actor_id: str | None = None,
+    ) -> str:
+        now = self._clock.now()
+        self.authorize(created_by, AuthAction.CREATE_INVITE, now=now)
+        self._expiration(expires_at, now)
+        if roles - ({r.value for r in ActorRole} | {"DISPUTE_ARBITER"}):
+            self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown invite role")
+        code = f"{secrets.token_hex(16)}.{secrets.token_urlsafe(32)}"
+        with self.store.transaction():
+            if existing_actor_id is not None and self._user(existing_actor_id) is None:
+                self._error(ApiErrorCode.NOT_FOUND, "Unknown active account")
+            self._db.execute(
+                "INSERT INTO invites VALUES(?,?,?,?,?,NULL)",
+                (
+                    self._secret_hash(code.partition(".")[0], code),
+                    label,
+                    json.dumps(sorted(roles)),
+                    existing_actor_id,
+                    expires_at,
+                ),
+            )
+        return code
+
+    def _limit_public(self, action: str, client_id: str, now: float) -> None:
+        if not self._rate_limiter.check_and_consume(
+            key=f"{action}:{client_id}",
+            now=now,
+        ).allowed:
+            self._error(ApiErrorCode.RATE_LIMITED, "Rate limit exceeded")
+
+    def accept_invite(
+        self,
+        *,
+        invite_code: str,
+        username: str,
+        client_id: str = "local",
+    ) -> tuple[Actor, str]:
+        now = self._clock.now()
+        self._limit_public("accept_invite", client_id, now)
+        digest = self._secret_hash(invite_code.partition(".")[0], invite_code)
+        with self.store.transaction():
+            row = self._db.execute(
+                "SELECT roles,existing_actor_id,expires_at,used_at FROM invites "
+                "WHERE invite_hash=?",
+                (digest,),
+            ).fetchone()
+            if row is None or row[2] <= now:
+                self._error(ApiErrorCode.NOT_FOUND, "Invite is unavailable")
+            if row[3] is not None:
+                self._error(ApiErrorCode.IDEMPOTENCY_CONFLICT, "Invite already used")
+            if row[1] is None:
+                actor = self._create_user(
+                    self._slug(username),
+                    username,
+                    frozenset(json.loads(row[0])),
+                    now,
+                )
+            else:
+                actor = self._user(row[1])
+                if actor is None:
+                    self._error(ApiErrorCode.NOT_FOUND, "Account is unavailable")
+            _, token = self._mint(actor.actor_id, "Invited", None, None, now)
+            self._db.execute(
+                "UPDATE invites SET used_at=? WHERE invite_hash=?",
+                (now, digest),
+            )
+            return actor, token
+
+    def register(self, actor_id: str, *, client_id: str = "local") -> tuple[Actor, str]:
+        if not self.enable_free_registration:
+            self._error(ApiErrorCode.NOT_FOUND, "Registration unavailable")
+        now = self._clock.now()
+        self._limit_public("register", client_id, now)
+        roles = frozenset(
+            {
+                ActorRole.CONTRIBUTOR,
+                ActorRole.AUDITOR,
+                ActorRole.EVIDENCER,
+                ActorRole.REVIEWER,
+            }
+        )
+        with self.store.transaction():
+            actor = self._create_user(self._slug(actor_id), actor_id, roles, now)
+            _, token = self._mint(actor.actor_id, "Registration", None, None, now)
+            return actor, token
+
+    def mint_token(
+        self,
+        *,
+        actor: Actor,
+        label: str,
+        scopes: frozenset[str] | None = None,
+        expires_at: float | None = None,
+    ) -> tuple[TokenMetadata, str]:
+        now = self._clock.now()
+        if not actor.is_authenticated or (
+            actor.scopes is not None
+            and (
+                scopes is None
+                or not scopes <= actor.scopes
+                or AuthAction.MANAGE_TOKENS not in actor.scopes
+            )
+        ):
+            self._error(ApiErrorCode.FORBIDDEN, "Cannot delegate these token scopes")
+        self.authorize(actor, AuthAction.MANAGE_TOKENS, now=now)
+        if scopes is not None and scopes - {a.value for a in AuthAction}:
+            self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown token scope")
+        self._expiration(expires_at, now)
+        with self.store.transaction():
+            if self._user(actor.actor_id) is None:
+                self._error(ApiErrorCode.UNAUTHORIZED, "Account is unavailable")
+            if actor.token_id is not None:
+                row = self._db.execute(
+                    "SELECT expires_at,revoked_at FROM api_tokens WHERE token_id=?",
+                    (actor.token_id,),
+                ).fetchone()
+                if (
+                    not row
+                    or row[1] is not None
+                    or (row[0] is not None and row[0] <= now)
+                ):
+                    self._error(ApiErrorCode.UNAUTHORIZED, "Token is unavailable")
+                if row[0] is not None:
+                    expires_at = (
+                        min(expires_at, row[0]) if expires_at is not None else row[0]
+                    )
+            return self._mint(actor.actor_id, label, scopes, expires_at, now)
+
+    def list_tokens(self, *, actor: Actor) -> tuple[TokenMetadata, ...]:
+        self.authorize(actor, AuthAction.MANAGE_TOKENS, now=self._clock.now())
+        with self.store.transaction(write=False):
+            rows = self._db.execute(
+                "SELECT token_id,actor_id,label,scopes,expires_at,revoked_at,"
+                "last_used_at,created_at FROM api_tokens "
+                "WHERE actor_id=? ORDER BY rowid",
+                (actor.actor_id,),
+            )
+            return tuple(
+                TokenMetadata(
+                    row[0],
+                    row[1],
+                    row[2],
+                    tuple(json.loads(row[3])) if row[3] is not None else None,
+                    *row[4:],
+                )
+                for row in rows
+            )
+
+    def revoke_token(self, *, actor: Actor, token_id: str) -> None:
+        now = self._clock.now()
+        if token_id != actor.token_id:
+            self.authorize(actor, AuthAction.MANAGE_TOKENS, now=now)
+        with self.store.transaction():
+            result = self._db.execute(
+                "UPDATE api_tokens SET revoked_at=coalesce(revoked_at,?) "
+                "WHERE actor_id=? AND token_id=?",
+                (now, actor.actor_id, token_id),
+            )
+            if not result.rowcount:
+                self._error(ApiErrorCode.NOT_FOUND, "Unknown token")
+
+    def disable_user(self, *, actor: Actor, target_actor_id: str) -> None:
+        now = self._clock.now()
+        self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
+        with self.store.transaction():
+            self._db.execute(
+                "UPDATE users SET disabled_at=coalesce(disabled_at,?) WHERE actor_id=?",
+                (now, target_actor_id),
+            )

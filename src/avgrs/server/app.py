@@ -11,6 +11,7 @@ import json
 import math
 import os
 import queue
+import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
@@ -31,6 +32,8 @@ from avgrs.service import (
     RECORDED_FRICTION_STATUS_CODES,
     Actor,
     ActorRole,
+    AssignedLeaseScheduler,
+    AssignmentSchedulerConfig,
     BearerTokenAuthPolicy,
     BroadcasterEventSink,
     BroadcastEvent,
@@ -41,11 +44,13 @@ from avgrs.service import (
     InMemoryRateLimiter,
     LocalFsBlobStore,
     QuorumEvidenceGate,
+    ReputationConfig,
     ReviewerLeaseAcceptanceGate,
     ServiceError,
     SingleArbiterDisputeGate,
     SingleAuditorSemanticGate,
     SqliteStateStore,
+    SqliteTokenAuthPolicy,
     SystemClock,
     TestClock,
 )
@@ -96,6 +101,12 @@ class ServerConfig:
     conformance_tokens: bool = False
     cors_origins: tuple[str, ...] = ()
     sse_keepalive_sec: float = 15.0
+    use_sqlite_auth: bool = False
+    bootstrap_admin_token: str | None = None
+    enable_free_registration: bool = False
+    reputation_config: ReputationConfig = ReputationConfig()
+    scheduler_config: AssignmentSchedulerConfig = AssignmentSchedulerConfig()
+    assignment_secret: bytes | None = None
 
 
 def _tokens(conformance: bool) -> dict[str, Actor]:
@@ -138,14 +149,34 @@ def _service(
 ) -> AvgrsService:
     store = SqliteStateStore(cfg.db_path)
     clock = TestClock(state_store=store) if test_clock else SystemClock()
+    limiter = InMemoryRateLimiter()
+    if cfg.use_sqlite_auth or cfg.enable_free_registration:
+        auth = SqliteTokenAuthPolicy(
+            state_store=store,
+            clock=clock,
+            rate_limiter=limiter,
+            enable_free_registration=cfg.enable_free_registration,
+            reputation_config=cfg.reputation_config,
+        )
+        token = cfg.bootstrap_admin_token or os.environ.get("AVGRS_ADMIN_TOKEN")
+        if token is not None:
+            auth.bootstrap_admin(token=token)
+        scheduler = AssignedLeaseScheduler(
+            config=cfg.scheduler_config,
+            rep_config=cfg.reputation_config,
+            server_secret=cfg.assignment_secret or secrets.token_bytes(32),
+        )
+    else:
+        auth = BearerTokenAuthPolicy(
+            tokens=actor_tokens,
+            rate_limiter=limiter,
+            allow_open_dev=cfg.allow_unauthenticated_dev,
+        )
+        scheduler = EarliestDeadlineLeaseScheduler()
     return AvgrsService(
         state_store=store,
         blob_store=LocalFsBlobStore(cfg.blob_root, clock=clock),
-        auth_policy=BearerTokenAuthPolicy(
-            tokens=actor_tokens,
-            rate_limiter=InMemoryRateLimiter(),
-            allow_open_dev=cfg.allow_unauthenticated_dev,
-        ),
+        auth_policy=auth,
         gates=GateRegistry(
             SingleAuditorSemanticGate(),
             QuorumEvidenceGate(),
@@ -153,7 +184,7 @@ def _service(
             SingleArbiterDisputeGate(),
         ),
         clock=clock,
-        lease_scheduler=EarliestDeadlineLeaseScheduler(),
+        lease_scheduler=scheduler,
         event_sink=event_sink if event_sink is not None else BroadcasterEventSink(),
         friction_buffer=friction_buffer
         if friction_buffer is not None
@@ -391,7 +422,16 @@ def _endpoint(service: AvgrsService, spec: EndpointSchemaSpec) -> Callable:
             dict(request.query_params),
             body,
             key,
+            client_id=request.client.host if request.client else "unknown",
         )
+        if spec.tag == "Onboarding":
+            if result is None:
+                return Response(status_code=spec.success_statuses[0])
+            return JSONResponse(
+                result,
+                status_code=spec.success_statuses[0],
+                headers={"Cache-Control": "no-store"},
+            )
         if result is None and spec.empty_response_statuses:
             return Response(status_code=spec.empty_response_statuses[0])
         return JSONResponse(result, status_code=spec.success_statuses[0])
@@ -465,7 +505,7 @@ def create_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(cfg.cors_origins),
-            allow_methods=["GET", "POST", "PATCH", "HEAD", "OPTIONS"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"],
             allow_headers=[
                 "Authorization",
                 "Content-Type",
@@ -478,7 +518,10 @@ def create_app(
     app.state.test_clock = test_clock
     document = build_openapi_spec()
     for spec in ENDPOINT_SPECS:
-        if spec.dev_only and not test_clock:
+        if (spec.dev_only and not test_clock) or (
+            spec.operation_id == "registerUser"
+            and not service.free_registration_enabled
+        ):
             document["paths"].pop(spec.path, None)
             continue
         handler = (
@@ -548,7 +591,7 @@ def mount_mcp(
     endpoints = {
         spec.operation_id: spec
         for spec in ENDPOINT_SPECS
-        if spec.tag != "Artifacts"
+        if spec.tag not in {"Artifacts", "Onboarding"}
         and spec.response_content_type != "text/event-stream"
         and (not spec.dev_only or getattr(app.state, "test_clock", False))
     }

@@ -51,6 +51,7 @@ from .adapters import (
     OperationalConfigPatch,
     RateLimitDecision,
     RateLimiter,
+    RepinRequest,
     SqliteStateStore,
     StageAttestation,
     StateStore,
@@ -65,6 +66,7 @@ from .auth import (
     AuthAction,
     AuthPolicy,
     BearerTokenAuthPolicy,
+    SqliteTokenAuthPolicy,
 )
 from .gates import (
     AcceptanceGate,
@@ -97,6 +99,13 @@ from .handlers import (
     TestClockAdvanceResult,
     TestClockStatus,
 )
+from .scheduling import (
+    AssignedLeaseScheduler,
+    AssignmentSchedulerConfig,
+    LeaseClaimContext,
+    ReputationConfig,
+    compute_draw_weight,
+)
 
 __all__ = [
     "AcceptanceGate",
@@ -107,6 +116,8 @@ __all__ = [
     "ActorRole",
     "ActorSummary",
     "ArtifactSlotSpec",
+    "AssignedLeaseScheduler",
+    "AssignmentSchedulerConfig",
     "AuditVerdict",
     "AuthAction",
     "AuthPolicy",
@@ -152,6 +163,7 @@ __all__ = [
     "InMemoryRateLimiter",
     "InformationalEdgeRecord",
     "LeaseCandidate",
+    "LeaseClaimContext",
     "LeaseRecord",
     "LeaseReleaseResult",
     "LeaseScheduler",
@@ -171,6 +183,8 @@ __all__ = [
     "RECORDED_FRICTION_STATUS_CODES",
     "RateLimitDecision",
     "RateLimiter",
+    "RepinRequest",
+    "ReputationConfig",
     "ReviewerLeaseAcceptanceGate",
     "STAGE_ADVANCING_WORK_KINDS",
     "SemanticGate",
@@ -178,6 +192,7 @@ __all__ = [
     "SingleArbiterDisputeGate",
     "SingleAuditorSemanticGate",
     "SqliteStateStore",
+    "SqliteTokenAuthPolicy",
     "StageAttestation",
     "StateStore",
     "SubmitLeaseResult",
@@ -187,5 +202,6 @@ __all__ = [
     "TestClockStatus",
     "WorkKind",
     "aggregate_indexed_metrics",
+    "compute_draw_weight",
     "lease_actor_eligibility_error",
 ]

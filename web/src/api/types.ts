@@ -31,13 +31,14 @@ export type BaseNodeStage = Exclude<NodeStage, 'EXPIRED'>;
 
 export type LineageKind = 'NOVEL' | 'EXPLOIT' | 'COMBINED';
 
-export type GateType = 'SEMANTIC' | 'EVIDENCE' | 'ACCEPTANCE' | 'DISPUTE';
+export type GateType = 'SEMANTIC' | 'EVIDENCE' | 'ACCEPTANCE' | 'DISPUTE' | 'REPIN';
 
 export type EventKind =
   | 'NODE_CREATED'
   | 'STAGE_ADVANCED'
   | 'NODE_REJECTED'
-  | 'TX_VOIDED';
+  | 'TX_VOIDED'
+  | 'PARENT_REPINNED';
 
 export type InformationalRelation =
   | 'REVISES'
@@ -59,7 +60,8 @@ export type WorkKind =
   | 'SEMANTIC_AUDIT'
   | 'EVIDENCE_RUN'
   | 'ACCEPTANCE_REVIEW'
-  | 'DISPUTE_REVIEW';
+  | 'DISPUTE_REVIEW'
+  | 'REPIN_REVIEW';
 
 export type DisputeStatus =
   | 'OPEN'
@@ -319,11 +321,25 @@ export interface TxVoidedEvent {
   restored_stage_ttl_sec: number | null;
 }
 
+export interface ParentRepinnedEvent {
+  kind: 'PARENT_REPINNED';
+  seq: number;
+  tx_id: string;
+  timestamp: number;
+  actor_id: string;
+  parent_node_id: string;
+  old_parent_tx_id: string;
+  new_parent_tx_id: string;
+  gate: 'REPIN';
+  gate_receipt_hash: string;
+}
+
 export type NodeEvent =
   | NodeCreatedEvent
   | StageAdvancedEvent
   | NodeRejectedEvent
-  | TxVoidedEvent;
+  | TxVoidedEvent
+  | ParentRepinnedEvent;
 
 // ---------------------------------------------------------------------------
 // Directions
@@ -349,6 +365,8 @@ export interface CreateDirectionRequest {
   required_evidence_count?: number;
   max_structural_parents?: number;
   allow_self_attestation?: boolean;
+  strict_role_separation?: boolean;
+  blind_review_leases?: boolean;
   metadata?: JsonObject;
 }
 
@@ -396,6 +414,8 @@ export interface DirectionResponse {
   required_evidence_count: number;
   max_structural_parents: number;
   allow_self_attestation: boolean;
+  strict_role_separation?: boolean;
+  blind_review_leases?: boolean;
   metadata: JsonObject;
 }
 
@@ -424,6 +444,7 @@ export interface NodeSummary {
   direction_id: string;
   lineage_kind: LineageKind;
   parents: PinnedParent[];
+  effective_parents?: PinnedParent[];
   payload_hash: string;
   base_stage: BaseNodeStage;
   effective_stage: NodeStage;
@@ -469,6 +490,7 @@ export interface NodeDetailResponse {
   direction_id: string;
   lineage_kind: LineageKind;
   parents: PinnedParent[];
+  effective_parents?: PinnedParent[];
   payload: JsonObject;
   payload_hash: string;
   input_artifacts: ArtifactRef[];
