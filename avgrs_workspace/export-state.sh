@@ -4,7 +4,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORKSPACE_DIR="${AVGRS_WORKSPACE:-$SCRIPT_DIR/avgrs_workspace}"
+WORKSPACE_DIR="${AVGRS_WORKSPACE:-$SCRIPT_DIR}"
 CLEANUP_DIR=""
 
 cleanup() {
@@ -35,12 +35,12 @@ Export options:
       --include-html-cache Include state/artifacts/html_cache (skipped by default)
       --include-worktrees  Include worktrees/ alongside state/ (skipped by default)
       --dry-run            Show what would be exported and estimated size, then exit
-  -w, --workspace DIR      Override avgrs_workspace path (default: ./avgrs_workspace)
+  -w, --workspace DIR      Override avgrs_workspace path (default: script directory)
 
 Import options:
       --backup             Move existing state/ to state.bak.<timestamp> before restoring
       --force              Overwrite existing state/ (and bypass active-daemon guard)
-  -w, --workspace DIR      Override avgrs_workspace path (default: ./avgrs_workspace)
+  -w, --workspace DIR      Override avgrs_workspace path (default: script directory)
 
 Examples:
   ./export-state.sh export

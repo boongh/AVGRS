@@ -3,7 +3,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORKSPACE_DIR="${AVGRS_WORKSPACE:-$SCRIPT_DIR/avgrs_workspace}"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+WORKSPACE_DIR="${AVGRS_WORKSPACE:-$SCRIPT_DIR}"
 
 USE_COLOR=auto
 USE_PAGER=0
@@ -34,7 +35,7 @@ Options:
   -c, --compact        Ultra-brief one-line-per-entry-point cheat sheet
   -l, --live           Show only current live values from tools/config.yaml
   -p, --pager          Pipe output through $PAGER (default: less -R)
-  -w, --workspace DIR  Override avgrs_workspace path (default: ./avgrs_workspace)
+  -w, --workspace DIR  Override avgrs_workspace path (default: script directory)
       --no-color       Disable ANSI colors (also respects NO_COLOR / non-TTY)
   -h, --help           Show this help message
 
@@ -150,10 +151,10 @@ find_python() {
     echo "python3"
   elif command -v python >/dev/null 2>&1; then
     echo "python"
-  elif [[ -x "$SCRIPT_DIR/.venv/Scripts/python.exe" ]]; then
-    echo "$SCRIPT_DIR/.venv/Scripts/python.exe"
-  elif [[ -x "$SCRIPT_DIR/.venv/bin/python" ]]; then
-    echo "$SCRIPT_DIR/.venv/bin/python"
+  elif [[ -x "$REPO_ROOT/.venv/Scripts/python.exe" ]]; then
+    echo "$REPO_ROOT/.venv/Scripts/python.exe"
+  elif [[ -x "$REPO_ROOT/.venv/bin/python" ]]; then
+    echo "$REPO_ROOT/.venv/bin/python"
   else
     echo ""
   fi
@@ -259,7 +260,7 @@ section_compact() {
 
 section_overview() {
   hdr "AVGRS Entry Points Overview"
-  printf "  %sRepo root:%s %s\n" "${C_DIM}" "${C_RESET}" "$SCRIPT_DIR"
+  printf "  %sWorkspace:%s %s\n" "${C_DIM}" "${C_RESET}" "$WORKSPACE_DIR"
   printf "  %sConfig   :%s %s\n" "${C_DIM}" "${C_RESET}" "$CONFIG_FILE"
 
   subhdr "1. Research Batch Launchers (run inside avgrs_workspace/)"
