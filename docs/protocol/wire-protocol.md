@@ -4,7 +4,7 @@ Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol
 
 - **OpenAPI:** `3.1.0` (`jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema`)
 - **Versions:** `PROTOCOL_VERSION = "0.2.0"`, `SCHEMA_VERSION = "0.2.0"`
-- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **43** endpoints in `ENDPOINT_SPECS`.
+- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **46** endpoints in `ENDPOINT_SPECS`.
 - **Constants:** `API_PREFIX = "/api/v1"`, `MAX_ARTIFACT_BYTES = 104_857_600` (100 MiB), `DEFAULT_PAGE_LIMIT = 50`, `MAX_PAGE_LIMIT = 200`, `SHA256_PATTERN = ^[0-9a-f]{64}$`, `DIRECTION_ID_PATTERN = ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`.
 
 ## Canonical HTTP Headers
@@ -17,33 +17,30 @@ Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol
 | `Content-Type` | Both | Request media type (`application/json` or raw stream MIME type on artifacts); immutable stored MIME type on `HEAD`/`GET /artifacts/{sha256}`; `text/event-stream` on SSE. |
 | `Content-Length` | Response | Exact artifact byte size on `HEAD`/`GET /artifacts/{sha256}`. |
 | `ETag` | Response | Quoted SHA-256 digest (`"<sha256>"`) on `HEAD`/`GET /artifacts/{sha256}`. |
-| `Cache-Control` | Response | `immutable` on `HEAD`/`GET /artifacts/{sha256}`; `no-cache` on `GET /events/stream`. |
+| `Cache-Control` | Response | `immutable` on `HEAD`/`GET /artifacts/{sha256}`; `no-cache` on `GET /events/stream`; `no-store` on `Onboarding` JSON responses. |
 
-## Endpoint Reference (43 Endpoints)
+## Endpoint Reference (46 Endpoints)
 
 Auth legend: **Public** (`auth_required=False`), **Bearer** (`auth_required=True`), **Cond.** (public when `uri` query param is present, Bearer when omitted).
-Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency_required=True`), `—` (none).
+Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency_required=True`), **Tomb.** (secret-minting tombstone; always `409 IDEMPOTENCY_CONFLICT` on reuse), `—` (none).
 
-### Onboarding and structural re-pins
+### Onboarding & Structural Re-Pins (v0.2)
 
-Paths in this table are relative to `/api/v1`.
+| Method | Path | `operationId` | Auth | Idem | Status | Request | Response |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/admin/invites` | `createInvite` | Bearer (`SYSTEM_ADMIN`) | Tomb. | `201` | `CreateInviteRequest` | `InviteResponse` |
+| `POST` | `/api/v1/invites/accept` | `acceptInvite` | Public (rate-limited) | Tomb. | `201` | `AcceptInviteRequest` | `OnboardedUserResponse` |
+| `POST` | `/api/v1/auth/register` | `registerUser` | Public, config-gated | Tomb. | `201` | `RegisterUserRequest` | `OnboardedUserResponse` |
+| `POST` | `/api/v1/me/tokens` | `mintToken` | Bearer | Tomb. | `201` | `MintTokenRequest` | `MintTokenResponse` |
+| `GET` | `/api/v1/me/tokens` | `listTokens` | Bearer | — | `200` | — | `TokenListResponse` |
+| `DELETE` | `/api/v1/me/tokens/{token_id}` | `revokeToken` | Bearer | — | `204` | — | — |
+| `POST` | `/api/v1/nodes/{node_id}/repins` | `requestRepin` | Bearer (`REQUEST_REPIN`) | Opt | `201` | `RepinRequest` | `RepinResponse` |
+| `GET` | `/api/v1/nodes/{node_id}/repins` | `listRepins` | Bearer | — | `200` | — | `RepinListResponse` |
 
-| Method | Path | Auth | Status | Request | Response |
-| --- | --- | --- | --- | --- | --- |
-| `POST` | `/admin/invites` | System admin | `201` | `CreateInviteRequest` | `InviteResponse` |
-| `POST` | `/invites/accept` | Public | `201` | `AcceptInviteRequest` | `OnboardedUserResponse` |
-| `POST` | `/auth/register` | Public, config-gated | `201` | `RegisterUserRequest` | `OnboardedUserResponse` |
-| `POST` | `/me/tokens` | Bearer | `201` | `MintTokenRequest` | `MintTokenResponse` |
-| `GET` | `/me/tokens` | Bearer | `200` | — | `TokenListResponse` |
-| `DELETE` | `/me/tokens/{token_id}` | Bearer | `204` | — | — |
-| `POST` | `/nodes/{node_id}/repins` | Contributor | `201` | `RepinRequest` | `RepinResponse` |
-| `GET` | `/nodes/{node_id}/repins` | Bearer | `200` | — | `RepinListResponse` |
-
-Secret-minting routes send `Cache-Control: no-store`. An optional `Idempotency-Key` records a tombstone atomically with issuance. Reusing the key returns `409 IDEMPOTENCY_CONFLICT`. Accepting an already-consumed invite also returns `409`.
-
-A `REPIN_REVIEW` claim includes the request in `repin`. Submit a `RepinReviewSubmission` with the three request identifiers and a diff receipt. Approval appends `PARENT_REPINNED`. A negative verdict records `DENIED`. A stale lease returns `409 STAGE_INVALIDATED` and the request becomes `SUPERSEDED`. Node responses include `effective_parents` when the active pins differ from the historical `parents`.
-
-Blinded review claims include their review payload inline and use an opaque identifier for `node_id`. Use the returned `lease_id` and `claim_token` for renew, release, and submit.
+- All non-`204` `Onboarding` responses send `Cache-Control: no-store`. `POST /api/v1/auth/register` is omitted from the live OpenAPI schema and returns `404` when `ServerConfig.enable_free_registration=False`.
+- Secret-minting routes (`createInvite`, `acceptInvite`, `registerUser`, `mintToken`) store a non-secret tombstone (`response_body=None`) when an `Idempotency-Key` is provided; reusing that key always returns `409 IDEMPOTENCY_CONFLICT` (even across restarts). Accepting an already-consumed invite also returns `409`.
+- `REPIN_REVIEW` claims populate `repin` on `LeaseClaimResponse`. Submit `RepinReviewSubmission` (`claim_token`, `verdict`, `target_parent_node_id`, `old_parent_tx_id`, `new_parent_tx_id`, `diff_receipt`, optional `reason_code`). Approval appends `PARENT_REPINNED`; negative verdict records `DENIED`; stale target/head returns `409 STAGE_INVALIDATED` and marks the request `SUPERSEDED`. `NodeDetailResponse` includes `effective_parents` folded over active `PARENT_REPINNED` events.
+- Blinded review claims (`blind_review_leases=True`) replace `node_id` and `pinned_tx_id` with `opaque_work_id` and populate `node` with `BlindedNodeResponse`. Use the returned `lease_id` and `claim_token` for renew, release, and submit.
 
 ### Directions
 
@@ -58,7 +55,7 @@ Blinded review claims include their review payload inline and use an opaque iden
 | `PATCH` | `/api/v1/directions/{direction_id}/config` | `updateDirectionConfig` | Bearer | — | `200` | `UpdateDirectionConfigRequest` | `DirectionResponse` |
 
 **Direction field mutability:**
-- **Immutable (`IMMUTABLE_DIRECTION_FIELDS`, rejected with `400 IMMUTABLE_FIELD`):** `direction_id`, `title`, `hypothesis_schema`, `verification_rubric`, `execution_profile`, `acceptance_criteria`, `indexed_metrics`, `supersedes_direction_id`, `required_evidence_count`, `max_structural_parents`, `max_void_depth`, `allow_self_attestation`.
+- **Immutable (`IMMUTABLE_DIRECTION_FIELDS`, rejected with `400 IMMUTABLE_FIELD`):** `direction_id`, `title`, `hypothesis_schema`, `verification_rubric`, `execution_profile`, `acceptance_criteria`, `indexed_metrics`, `supersedes_direction_id`, `required_evidence_count`, `max_structural_parents`, `max_void_depth`, `allow_self_attestation`, `strict_role_separation`, `blind_review_leases`.
 - **Mutable (`MUTABLE_DIRECTION_CONFIG_FIELDS`, prospective only):** `stage_ttls`, `appeal_cooldown_sec`, `dispute_ttl`, `max_voids_per_node`, `max_concurrent_leases`, `max_lease_ttl`, `description`, `metadata`.
 - `acceptance_criteria.mode` is locked to `const: "REVIEWER_LEASE"`.
 
@@ -92,7 +89,7 @@ Blinded review claims include their review payload inline and use an opaque iden
 | `GET` | `/api/v1/leases` | `listLeases` | Bearer | — | `200` | `direction_id`, `work_kind`, `actor_id`, `status`, `cursor`, `limit` | `LeaseListResponse` (`claim_token` always redacted) |
 | `POST` | `/api/v1/leases/claim` | `claimLease` | Bearer | Opt | `200` / `204` | `LeaseClaimRequest` | `LeaseClaimResponse` (or empty `204`) |
 | `POST` | `/api/v1/leases/{lease_id}/renew` | `renewLease` | Bearer | — | `200` | `LeaseRenewRequest` | `LeaseRenewResponse` |
-| `POST` | `/api/v1/leases/{lease_id}/submit` | `submitLease` | Bearer | **Req** | `200` | `LeaseSubmitRequest` (`oneOf`: `SemanticAuditSubmission`, `EvidenceRunSubmission`, `AcceptanceReviewSubmission`, `DisputeReviewSubmission`) | `LeaseSubmitResponse` |
+| `POST` | `/api/v1/leases/{lease_id}/submit` | `submitLease` | Bearer | **Req** | `200` | `LeaseSubmitRequest` (`oneOf`: `SemanticAuditSubmission`, `EvidenceRunSubmission`, `AcceptanceReviewSubmission`, `DisputeReviewSubmission` [optional `frivolous: bool = false`], `RepinReviewSubmission`, `InlineReviewSubmission`) | `LeaseSubmitResponse` |
 | `POST` | `/api/v1/leases/{lease_id}/release` | `releaseLease` | Bearer | — | `200` | `LeaseReleaseRequest` | `LeaseReleaseResponse` |
 
 ### Disputes & System
@@ -104,16 +101,17 @@ Blinded review claims include their review payload inline and use an opaque iden
 | `GET` | `/api/v1/disputes/{dispute_id}` | `getDispute` | Public | — | `200` | — | `DisputeResponse` |
 | `GET` | `/api/v1/health` | `getHealth` | Public | — | `200` | — | `HealthResponse` |
 
-### Authenticated Observability & Audit (v0.1.1 Additive)
+### Authenticated Observability & Audit (v0.1.1 + v0.2)
 
 | Method | Path | `operationId` | Auth | Idem | Status | Query Params | Response |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `GET` | `/api/v1/me` | `getMe` | Bearer | — | `200` | — | `MeResponse` |
+| `GET` | `/api/v1/me/reputation` | `getMyReputation` | Bearer | — | `200` | — | `ReputationResponse` (`sponsor_actor_id`, nullable `rep`) |
 | `GET` | `/api/v1/activity` | `listActivity` | Bearer | — | `200` | `direction_id`, `actor_id`, `kinds` (CSV of `ActivityKind`), `since`, `order` (`desc`), `cursor`, `limit` | `ActivityListResponse` |
 | `GET` | `/api/v1/actors` | `listActors` | Bearer | — | `200` | `direction_id` | `ActorListResponse` |
 | `GET` | `/api/v1/events/stream` | `streamEvents` | Bearer | — | `200` | — | `text/event-stream` (`event: domain`, `event: friction`, `: keepalive`) |
 
-### Dev/Test-Only Deterministic Test Clock (`--test-clock` Hard Guard)
+### Dev/Test-Only Routes (`--test-clock` Hard Guard)
 
 Mounted **only** when `enable_test_clock=True` (`--test-clock` CLI flag); otherwise omitted from both the router (`404`) and the live OpenAPI schema. Marked `x-avgrs-dev-only: true` in `openapi.json`.
 
@@ -121,12 +119,15 @@ Mounted **only** when `enable_test_clock=True` (`--test-clock` CLI flag); otherw
 | --- | --- | --- | --- | --- | --- | --- |
 | `GET` | `/api/v1/_test/clock` | `getTestClock` | Public | `200` | — | `TestClockResponse` (`{"now": number}`) |
 | `POST` | `/api/v1/_test/clock/advance` | `advanceTestClock` | Public | `200` | `TestClockAdvanceRequest` (`seconds >= 0`; `0` is a no-op read) | `TestClockAdvanceResponse` (`{"now": number, "advanced_by": number}`) |
+| `POST` | `/api/v1/_test/reputation` | `setTestReputation` | Public | `200` | `TestReputationRequest` (`sponsor_actor_id`, `rep >= 0`, optional `created_at`) | `TestReputationResponse` (`sponsor_actor_id`, `rep`, `created_at`) |
+| `POST` | `/api/v1/_test/canaries` | `registerTestCanary` | Public | `201` | `TestCanaryRequest` (`direction_id`, `payload`, `expected_verdict`) | `TestCanaryResponse` (`canary_id`, `direction_id`, `expected_verdict`) |
 
 ## Key Protocol Enums
 
 - `DirectionStatus`: `PENDING_APPROVAL`, `ACTIVE`, `DENIED`, `ARCHIVED`
-- `WorkKind`: `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`
+- `WorkKind`: `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`, `REPIN_REVIEW`
 - `DisputeStatus`: `OPEN`, `DISMISSED`, `EXPIRED`, `SUPERSEDED`, `UPHELD_ROLLBACK`, `UPHELD_KILL`
+- `RepinStatus`: `OPEN`, `APPROVED`, `DENIED`, `EXPIRED`, `SUPERSEDED`
 - `GateSubmitOutcome`: `PENDING`, `COMMIT`
 - `AuditVerdict`: `PASS`, `FAIL`
 - `DisputeVerdict`: `DISMISS`, `UPHOLD_ROLLBACK`, `UPHOLD_KILL`
@@ -187,7 +188,7 @@ When `ServerConfig.enable_mcp=True` (`--mcp`), `mount_mcp` exposes a stateless S
 
 - Tool names equal OpenAPI `operationId`s.
 - Path and query params are top-level arguments; JSON request body is passed under `body`; `POST` tools accept `idempotency_key` (required on `submitLease`).
-- Raw-stream `Artifacts` endpoints and `text/event-stream` (`streamEvents`) stay HTTP-only.
-- `_test/clock` tools are mounted **only** when `app.state.test_clock` is `True`.
+- Raw-stream `Artifacts` endpoints, `Onboarding` endpoints, and `text/event-stream` (`streamEvents`) stay HTTP-only.
+- `dev_only=True` routes (`_test/clock*`, `_test/reputation`, `_test/canaries`) are mounted **only** when `app.state.test_clock` is `True`.
 - `lookupExternalRef` enforces auth when `uri` is omitted, matching REST.
 - Verified by [tests/server/test_mcp.py](../../tests/server/test_mcp.py).

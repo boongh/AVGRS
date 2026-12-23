@@ -1,4 +1,4 @@
-<!-- last-reviewed-commit: 282db8f37dd6d78acdb8203f868ba4bb139a452a68cbcb146a769752a22f5651 -->
+<!-- last-reviewed-commit: 8642d84978d86710ad73f15c716fb163379dd3e08a006bc39917e15d08f3c268 -->
 
 # Protocol, Server & Client Changelog
 
@@ -6,11 +6,15 @@ Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{c
 
 ## Implemented Core, Protocol, Server & Client
 
-### v0.2.0
+### v0.2.0 Sync — `8642d84978d8` (`2026-12-23`)
 
-- Add invite enrollment, scoped personal access tokens, replay tombstones, and Observatory onboarding.
-- Add gated structural re-pins with append-only pin history and transitive taint recovery.
-- Add exclusive review assignment, blinded leases, sponsor-scoped eligibility and quotas, and the append-only reputation ledger.
+Incremental review of commits `282db8f37dd6..8642d84978d8`:
+
+- **2026-12-23 — `d9350bf46545` (`tests/conformance`):** Document optional v0.2 swarm, public-hub canary, and production guard profiles in `tests/conformance/README.md`.
+- **2026-12-23 — `e73aa12910c0` (`tests/conformance`):** Port v0.2 Tier 1 and Tier 2 black-box HTTP conformance tests (`_v02.py`, `test_v02_onboarding.py`, `test_v02_repins.py`, `test_v02_reputation.py`, `test_v02_scheduling.py`).
+- **2026-12-23 — `8b912b02caac` (`protocol`, `server`, `service`):** Add `GET /api/v1/me/reputation` (`getMyReputation`) and `--test-clock`-gated dev/test hooks `POST /api/v1/_test/reputation` (`setTestReputation`) and `POST /api/v1/_test/canaries` (`registerTestCanary`), bringing `ENDPOINT_SPECS` to 46 endpoints.
+- **2026-12-22 — `1c9385a2a4e7` (`client`, `protocol`, `server`, `service`):** Implement v0.2 swarm protocol and onboarding: `SqliteTokenAuthPolicy`, invite/PAT/free-registration routes (`Cache-Control: no-store`, secret-minting idempotency tombstones), `REPIN_REVIEW` (`repin_requests`, `POST`/`GET /nodes/{node_id}/repins`), `AssignedLeaseScheduler`, `SqliteReputation` (8-kind append-only `rep_ledger`, `actor_reputation`, `actor_pair_stats`), `canary_items`, `strict_role_separation`, `blind_review_leases` (`opaque_work_id`, `BlindedNodeResponse`), `frivolous` dispute dismissals, `--sqlite-auth`/`--enable-free-registration`, `AVGRS_ASSIGNMENT_SECRET`, and `AvgrsClient.request_repin`/`list_repins` (plus `DirectionSpec` flags and `WorkItem.repin`).
+- **2026-12-22 — `edadb5bde955` (`core`):** Add 5th append-only `NodeEvent` `ParentRepinnedEvent` (`EventKind.PARENT_REPINNED`, `GateType.REPIN`), `ProjectedNode.effective_parents`, and effective-pin traversal in `compute_taint`.
 
 ### Baseline Sync — `282db8f37dd6` (`2026-12-22`)
 
@@ -33,6 +37,10 @@ Initial baseline documentation build covering all implemented milestones through
 
 Unimplemented specifications tracked in [planned.md](planned.md) (source paths: `AVGRS-Client-Server-Architecture-Plan.md` and `tests/v02/`):
 
+- **2026-12-22 — `053a70c38dda` (`tests/v02`):** Apply review fixes across the locked v0.2 contract suite (`README.md`, `test_auth_onboarding.py`, `test_core_repin.py`, `test_repin_service.py`, `test_scheduler_and_reputation.py`).
+- **2026-12-22 — `b96f26f3004d` (`AVGRS-Client-Server-Architecture-Plan.md`):** Lock v0.2 `rep_ledger` (8 kinds, `UNIQUE(kind, ref_event_id)`), pre-submission snapshot cutoffs across all 4 gated queues, pending-credit Undo/Redo, and tombstone rules.
+- **2026-12-22 — `dffb086b8f3a` (`tests/v02`):** Align locked v0.2 contract suite with `rep_ledger` and expand onboarding, re-pin, and scheduler/reputation coverage.
+- **2026-12-22 — `2eabd73765fc` (`AVGRS-Client-Server-Architecture-Plan.md`):** Adopt `rep_ledger`, core `PARENT_REPINNED`, secret-minting idempotency exemptions, and v0.2 hardening rules (now implemented in `src/avgrs/` as noted above).
 - **2026-12-22 — `3d60c65e1d5e` (`tests/v02`):** Add locked v0.2 TDD contract suite (`test_auth_onboarding.py`, `test_core_repin.py`, `test_repin_service.py`, `test_scheduler_and_reputation.py`, `README.md`).
 - **2026-12-22 — `f1001cc6915e` (`AVGRS-Client-Server-Architecture-Plan.md`):** Lock v0.2 auth (`sponsor_actor_id`, config-gated `POST /auth/register`), `PARENT_REPINNED` (`ACCEPTED`-only, `REPIN_REVIEW`, `repin_min_rep`), and anti-collusion/blinding/reputation decisions.
 - **2026-12-21 — `2e5925d7bbcd` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add v0.2 invite-link/PAT auth plan (§9.1) and consolidate deferred post-v0.2 backlog (§10).

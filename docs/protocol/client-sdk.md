@@ -20,21 +20,21 @@ Every module under `src/avgrs/client/` uses **100% Python stdlib** (`http.client
 
 ## Frozen DTOs ([http_client.py](../../src/avgrs/client/http_client.py))
 
-`ArtifactSlotSpec`, `ExecutionProfileSpec`, `DirectionMetricSpec` (subclasses `IndexedMetricSpec` with optional `MetricAggregation`), `DirectionSpec` (enforces `acceptance_criteria.mode == "REVIEWER_LEASE"`), `ArtifactMetadata` (with `.to_artifact_ref(slot)`), `ArtifactHead`, `DisputesSummary`, `LeaseHandle`, `WorkItem` (with `.artifact_by_slot(slot)`), `LeaseRenewResult`, `LeaseSubmitResult`, `LeaseReleaseResult`, `ProposalInformationalEdge`, `AcceptanceInformationalEdge`, `Page[T]`, `ExternalRefLookupResult`, `HealthStatus`.
+`ArtifactSlotSpec`, `ExecutionProfileSpec`, `DirectionMetricSpec` (subclasses `IndexedMetricSpec` with optional `MetricAggregation`), `DirectionSpec` (enforces `acceptance_criteria.mode == "REVIEWER_LEASE"`; includes `strict_role_separation: bool = False` and `blind_review_leases: bool = False`, serialized when `True`), `ArtifactMetadata` (with `.to_artifact_ref(slot)`), `ArtifactHead`, `DisputesSummary`, `LeaseHandle`, `WorkItem` (with `.artifact_by_slot(slot)` and optional `repin: Mapping[str, JsonValue] | None`), `LeaseRenewResult`, `LeaseSubmitResult`, `LeaseReleaseResult`, `ProposalInformationalEdge`, `AcceptanceInformationalEdge`, `Page[T]`, `ExternalRefLookupResult`, `HealthStatus`.
 
 ## `AvgrsClient` Endpoint Coverage
 
 `AvgrsClient` opens a fresh `HTTPConnection`/`HTTPSConnection` per request (avoiding shared socket state between runner and concurrent heartbeat threads, proxies, and redirects).
 
-It covers all **30 Stage 5.2 endpoints**:
+It covers **32 endpoints** (the 30 Stage 5.2 endpoints plus structural re-pins):
 - **System & Test Clock:** `health()`, `get_test_clock()`, `advance_test_clock(seconds)`
 - **Directions:** `create_direction`, `list_directions`, `get_direction`, `approve_direction`, `deny_direction`, `archive_direction`, `update_direction_config`
 - **Artifacts:** `upload_artifact` (raw streaming + local SHA-256 check), `head_artifact` (returns `exists=False` on `404`), `download_artifact` (streams into `SpooledTemporaryFile`, verifies SHA-256 before writing to `dest` or returning bytes)
 - **Nodes, Graph & Refs:** `create_node`, `list_nodes`, `get_frontier`, `get_graph`, `get_node`, `get_node_events`, `get_lineage`, `query_subgraph`, `list_edges`, `lookup_external_ref(uri=...)`
 - **Leases:** `claim_lease` (`None` on `204`), `renew_lease`, `submit_lease` (auto-generates UUIDv4 `Idempotency-Key` if omitted), typed helpers (`submit_semantic_audit`, `submit_evidence`, `submit_acceptance_review`, `submit_dispute_review`), `release_lease`
-- **Disputes:** `open_dispute`, `list_disputes`, `get_dispute`
+- **Disputes & Re-Pins:** `open_dispute`, `list_disputes`, `get_dispute`, `request_repin`, `list_repins`
 
-> **Gap note:** The 5 additive v0.1.1 observability endpoints (`GET /me`, `GET /leases`, `GET /activity`, `GET /actors`, `GET /events/stream`) and the authenticated directory-list mode of `GET /external-refs` (without `uri`) are defined in [wire-protocol.md](wire-protocol.md) but do not yet have wrapper methods on `AvgrsClient`.
+> **Gap note:** The 6 observability endpoints (`GET /me`, `GET /me/reputation`, `GET /leases`, `GET /activity`, `GET /actors`, `GET /events/stream`), the authenticated directory-list mode of `GET /external-refs` (without `uri`), the 6 `Onboarding` routes (`/admin/invites`, `/invites/accept`, `/auth/register`, `/me/tokens*`), and the 2 test-only reputation/canary hooks (`/_test/reputation`, `/_test/canaries`) are defined in [wire-protocol.md](wire-protocol.md) but do not yet have wrapper methods on `AvgrsClient`.
 
 ## `LeaseWorker` Runtime ([worker.py](../../src/avgrs/client/worker.py))
 
