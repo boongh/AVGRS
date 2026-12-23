@@ -2,7 +2,16 @@
 
 Primary sources: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) (§9–§10) and the locked TDD contract suite in [tests/v02/](../../tests/v02/) ([tests/v02/README.md](../../tests/v02/README.md)).
 
-> **Status update (`2026-12-23`):** The v0.2 (§9.1–§9.3) specifications below have been implemented in `src/avgrs/` and promoted into the main reference docs: [architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), and [client-sdk.md](client-sdk.md). Only the unimplemented **Post-v0.2 Backlog (§10)** remains planned.
+> **Status update (`2026-12-23`):** The v0.2 (§9.1–§9.3) specifications below have been implemented in `src/avgrs/` and promoted into the main reference docs: [architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), and [client-sdk.md](client-sdk.md). Active upcoming work is the **v0.3 Hardening Plan (§11)** below and the **Post-v0.2 Backlog (§10)**.
+
+## v0.3 Planned Hardening (§11 — Post-`adversarial-08`)
+
+Primary spec: [AVGRS-Client-Server-Architecture-Plan.md §11](../../AVGRS-Client-Server-Architecture-Plan.md#11-v03-hardening-plan-post-adversarial-08) (breaking changes across `0.n` accepted).
+
+- **§11.1 Role Separation & Escape Hatches:** Fold `DISPUTE_REVIEW` independence (all node contributors, `target_tx_id` signers, and targeted `TxVoidedEvent` signers) into `strict_role_separation`; add separate per-Direction `proposer_can_evidence` flag (default `False` under strict `BLIND_RANDOM`); keep `EvidenceGate` pure (`primary_score: 0` advances).
+- **§11.2 Reputation Settlement & Attribution:** Per-Direction `credit_settlement_mode` (`ON_TERMINAL` | `TIMER_WITH_CLAWBACK`), earn-time `epoch_gain_cap`, `rep_ledger` extensions (`CREDIT_VOIDED`, `CREDIT_CLAWBACK`, `BOUNTY_*`, `cause_tx_id`), `rejection_scope` + 2-party slash rule + Shadow Quorums, multi-signer/`EVIDENCED`/`NodeRejectedEvent` slashes, `BOUNTY_PENDING` `Redo` clawback, capped settlement holds, and `record_canary_verdict` settlement-before-read fix.
+- **§11.3 Dispute Spam Controls & Deterrence:** `1 OPEN` dispute per `(sponsor_actor_id, node_id)`, per-sponsor dismissal cooldown, required `dismissal_kind` (`GOOD_FAITH` | `FRIVOLOUS`), consecutive-dismissal backstop, escalating `FRIVOLOUS` slash, conditional `dispute_bond_rep` (exempting `rep=0` whistleblowers and `REJECTED` self-appeals), and frontier challenger metadata.
+- **§11.4 Pre-Terminal Blinding & Isolation:** Hide `ACTIVE_STAGES` across all REST endpoints and SSE when `blind_review_leases=True`, filter `canary_items` from lease/activity/actor lists, strip real `tx_ids` on blinded `submit_lease` responses and unprivileged SSE broadcasts, add optional `rejected_unseal_delay_sec` / `blind_redacted_pointers`, blind `opened_by` on `DISPUTE_REVIEW`, and randomize `case_id` in [mcp_lab.py](../../scripts/mcp_lab.py).
 
 ## Graduated to Main Reference Docs (v0.2, §9.1–§9.3)
 

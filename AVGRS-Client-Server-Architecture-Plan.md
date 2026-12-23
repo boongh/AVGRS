@@ -547,4 +547,65 @@ Mandatory blockers before opening a public/production AVGRS server (replaces v0.
   - *MCP-driven adversarial LLM swarm testing:* Run multi-agent swarms (Proposers, Auditors, Evidencers, Acceptance Reviewers, Dispute Arbiters) over MCP against the starter Lean 4 / chess-bot Direction to expose edge cases and gaming vectors before Public Hub trust mechanics are finalized.
   - *Artifact streaming memory:* Validate memory footprint under concurrent 100 MB uploads/downloads.
 
+---
+
+## 11. v0.3 Hardening Plan (Post-`adversarial-08`)
+
+Locked design decisions addressing the six weaknesses exposed in `adversarial-08` ([AVGRS-Swarm-Lab-Log.md](docs/archive/AVGRS-Swarm-Lab-Log.md), commit `db33320`). Breaking changes across `0.n` versions are accepted (pre-production beta, no external users).
+
+### 11.1 Role Separation & Escape Hatches
+- **Single `strict_role_separation` covers `DISPUTE_REVIEW`:** When `strict_role_separation=True`, exclude `{opened_by} ∪ {created_by} ∪ all SEMANTIC_AUDIT / EVIDENCE_RUN / ACCEPTANCE_REVIEW signers on the node ∪ all target_tx_id signers ∪ targeted TxVoidedEvent signer` from claiming or submitting `DISPUTE_REVIEW` (fetching **all** attestations for `target_tx_id`, not `LIMIT 1`, including historical signers when `target_tx_id` is in `redo_stack`). Enforce via the shared `lease_actor_eligibility_error` predicate (Invariant 6 claim/submit parity). Setting `strict_role_separation=False` remains the per-Direction escape hatch for small dev pools.
+- **Separate `proposer_can_evidence` flag (per Direction):** Default `False` when `strict_role_separation=True` and `EVIDENCE_RUN` is `BLIND_RANDOM`; explicitly `True` only when opted in (e.g., wet-lab `OPEN_PICK` paired with `required_acceptance_count >= 2`). Enforce `created_by` exclusion inside `lease_actor_eligibility_error` when `False`. Strip `evidence_attestations` from `EVIDENCE_RUN` claim responses when `required_evidence_count >= 2` so later evidencers cannot copy earlier outputs.
+- **Preserve Stage Isolation on `EvidenceGate`:** Keep valid-schema `primary_score: 0` runs advancing to `EVIDENCED` so negative empirical findings remain publishable and auditable; let `ACCEPTANCE_REVIEW` classify and reject them.
+
+### 11.2 Reputation Settlement Timing, Fault Attribution & Ledger Fixes
+- **Per-Direction `credit_settlement_mode`:**
+  - `"ON_TERMINAL"` *(default for fast compute Directions)*: hold `SEMANTIC_AUDIT` and `EVIDENCE_RUN` `CREDIT_PENDING` rows until `effective_stage in {ACCEPTED, REJECTED, EXPIRED}` (optionally `+ settle_window_sec` post-terminal). Guard `EXPIRED` payouts against junk farming.
+  - `"TIMER_WITH_CLAWBACK"` *(for multi-day/week ML or wet-lab Directions)*: settle at `settle_window_sec` to keep reviewers funded, then apply `CREDIT_CLAWBACK` (`min(rep, settled_delta)`) if faulted later.
+- **Earn-time epoch accounting:** Reserve/account `epoch_gain_cap` against the **work epoch** (`created_at`), not the settlement epoch (refunding on `CREDIT_VOIDED`), so bursts of resolved long-cycle nodes never collide and clip to `0`.
+- **`rep_ledger` extensions:** Add `CREDIT_VOIDED`, `CREDIT_CLAWBACK`, `BOUNTY_PENDING`, `BOUNTY_SETTLED`, `BOUNTY_VOIDED`, `BOUNTY_CLAWBACK`, plus `cause_tx_id`.
+- **Transition-scoped `rejection_scope` on `AcceptanceReviewSubmission`:**
+  - Values: `EMPIRICAL_FAILURE` *(default — zero slash on Auditor/Evidencer)* | `HYPOTHESIS_INVALID` | `EVIDENCE_INVALID` | `HYPOTHESIS_AND_EVIDENCE_INVALID` (avoid ambiguous `"FRAUD"`; escalate coordinated fraud to `DISPUTE_REVIEW`).
+  - Optional blinded `fault_attestation_indices` (positional indices, never exposing `actor_id`) for multi-evidencer (`k >= 2`) runs so honest co-evidencers are spared.
+- **Two-party anti-griefing gate:** A single Reviewer's faulted `FAIL` may only **hold/void `CREDIT_PENDING`** (reversible). Executing `CREDIT_CLAWBACK` + `SLASH` requires 2-party agreement (`required_acceptance_count >= 2` consensus, an auto-enqueued confirmation check disjoint from `{created_by, auditor, evidencer, reviewer_1}`, Shadow Quorum tiebreaker, or `DISPUTE_REVIEW`). If the confirmation pool is exhausted, fail safe to credit-void-only.
+- **Shadow Quorums on `SEMANTIC_AUDIT`:** Pair with `rejection_scope` (`shadow_overlap_rate` ~`0.15–0.20` in small swarms; ~`0.10–0.15` in larger deployments) to catch bad semantic `PASS`es and `FAIL`s even on nodes that expire or fail empirically.
+- **Multi-signer & missing slash paths:**
+  - Replace `_attestation_for_tx` (`LIMIT 1`) with `_attestations_for_tx(node_id, tx_id)` and stamp `tx` on `PENDING` `ACCEPTANCE` attestations at `ACCEPTED` commit.
+  - Cover `NodeStage.EVIDENCED` (`EVIDENCE_INVALID`) and `NodeRejectedEvent` (`SEMANTIC` / `ACCEPTANCE` / `DISPUTE` on `UPHOLD_ROLLBACK`) in `_reputation_overturn`.
+  - Restore `SLASH` / `CREDIT_CLAWBACK` whenever `tx_id in restored OR cause_tx_id in removed` (so rolling back a `HYPOTHESIS_INVALID` `tx_reject` restores the wrongly slashed Auditor's `tx_verified`).
+- **Dispute bounty `Redo` clawback:** Issue bounties as `BOUNTY_PENDING` pinned to `(void_tx_id, target_tx_id)`, settling after `settle_window_sec` while `void_tx_id` remains active and uncontested; emit `BOUNTY_VOIDED` / `BOUNTY_CLAWBACK` if `void_tx_id` is `Redo`'d. Enforce `epoch_gain_cap` and `bounty_fraction < 1.0`.
+- **Capped settlement holds:** Bound `_open_reputation_dispute_targets` by `max_settlement_hold_sec` (e.g., `dispute_ttl`), anchored to `settle_at` / the **first** dispute (not reset by subsequent spam disputes). Unresolved expired disputes release `CREDIT_PENDING`; `CREDIT_CLAWBACK` + `SLASH` remains the backstop for legitimate late overturns.
+- **Reputation replayability & canary slash ordering fix:**
+  - Preserve the exact replay guarantee from `rep_ledger` (excluding `CREDIT_PENDING`) → `actor_reputation.rep`. (The public node event log alone cannot recompute `rep` because of `INIT` seeds, mutable `actor_pair_stats`, clock/epoch/hold-dependent settlement, balance-dependent slash floors, hidden canaries, and in-place `cooldown_until`.)
+  - Fix `record_canary_verdict` (`src/avgrs/service/adapters.py:3668-3706`): call `_settle_reputation(now)` **before** reading `rep` so `CANARY_SLASH` computes `ratio * rep` against the post-settlement balance when credits mature on that call.
+
+### 11.3 Dispute Spam Controls & Deterrence
+- **Uniqueness cap:** At most **`1 OPEN` dispute per `(sponsor_actor_id, node_id)`** (reject duplicates with `409`). Note: this intentionally serializes disputes if a single sponsor wants to challenge two different transactions on the same node, which is simpler and strictly stronger against spam.
+- **Per-sponsor serial cooldown:** After a `DISMISSED` dispute on `(node_id, target_tx_id)`, cool down only that `(sponsor_actor_id, node_id, target_tx_id)` tuple (escalating on repeat dismissals, longer on `FRIVOLOUS`) — avoiding strawman-inoculation griefing against honest challengers.
+- **Required `dismissal_kind` on `DISMISS`:** Replace optional `frivolous: bool = False` with required `dismissal_kind: "GOOD_FAITH" | "FRIVOLOUS"` on `DISMISS` (and expose it in `AvgrsClient.submit_dispute_review`).
+- **Rolling consecutive-dismissal backstop:** Track consecutive `DISMISS`ed (non-`SUPERSEDED`/`EXPIRED`) disputes per sponsor within a window; after `N` consecutive dismissals — even `GOOD_FAITH` ones — trigger an escalating dispute-opening cooldown and/or activate conditional `dispute_bond_rep`.
+- **Escalating `FRIVOLOUS` slash:** Replace flat `0.05` with bond burn / `max(dispute_bond_rep, min_slash, frivolous_lambda * rep)` and exponential cooldown.
+- **Conditional `dispute_bond_rep` escrow:** Lock stake while `OPEN` (`available_rep = rep - locked_rep` for draw weight and tier minimums), refunding on `EXPIRED`, `SUPERSEDED`, and `GOOD_FAITH` `DISMISS`. Keep **`rep=0` read-only whistleblowers** and self-appeals of `REJECTED` exempt so unbonded reporting stays open.
+- **Frontier hygiene:** Surface `distinct_challenger_count` and dispute age on frontier entries.
+
+### 11.4 Pre-Terminal Blinding & Visibility Isolation
+- **Hide in-flight nodes (`ACTIVE_STAGES`) across all REST endpoints and SSE** for non-admin/non-owner callers whenever `blind_review_leases=True` (including `/nodes`, `/graph`, `/nodes/{id}`, `/events`, `/lineage`, `/graph/subgraph`, `/edges`, `/external-refs` lookup and directory `node_count`, `/actors`, `/activity`, `/leases`, `/disputes`, and per-subscriber-filtered SSE).
+- **Filter `canary_items` out of `leases`** in `list_leases`, `list_activity`, and `list_actors`.
+- **Redact owner's in-flight view:** Strip `actor_id` and `attestation_id` (`"att_" + lease_id`) while a node is in-flight.
+- **Blind `submit_lease` responses & notifications:** When `lease.opaque_work_id is not None`, omit real `tx_ids` (return `tx_ids: []` plus an opaque `submission_ref` / HMAC receipt; `Idempotency-Key` still replays the exact opaque receipt) and suppress real `node_id` / `tx_ids` in unprivileged `DomainNotification` broadcasts.
+- **Additional secrecy knobs:** Optional `rejected_unseal_delay_sec` (default `0` in dev/tests), Direction-level `blind_redacted_pointers` (RFC 6901 pointers stripped from blinded inline payloads), and blind `opened_by` on `DISPUTE_REVIEW` leases.
+- **Harness hygiene (`scripts/mcp_lab.py`):** Generate random opaque `case_id`s matching canary format and keep `(case_id -> round, author)` solely in the harness's private scorer state.
+
+### 11.5 Recommended Profile Defaults (v0.3)
+
+| Setting | Small swarms (`n ≈ 5`, e.g. `adversarial-08`) | Larger / wet-lab (`n >= 15`) |
+| --- | --- | --- |
+| `credit_settlement_mode` | `ON_TERMINAL` | `TIMER_WITH_CLAWBACK` (slow) / `ON_TERMINAL` (fast) |
+| `required_acceptance_count` | `1` + confirmation check on faulted `FAIL` | `2` (native 2-party agreement) |
+| `shadow_overlap_rate` | `0.15–0.20` on `SEMANTIC_AUDIT` | `0.10–0.15` on `SEMANTIC_AUDIT` & `ACCEPTANCE_REVIEW` |
+| `bounty_fraction` | `0.5` (with `Redo` clawback) or `0.0` (burn) | `< 1.0` with `BOUNTY_PENDING` + `Redo` clawback |
+| `strict_role_separation` | `True` (covers `DISPUTE_REVIEW`) | `True` (covers `DISPUTE_REVIEW`) |
+| `proposer_can_evidence` | `False` | `False` (`True` opt-in for `OPEN_PICK` wet-lab) |
+
+
 
