@@ -105,19 +105,38 @@ against the frozen `/api/v1/*` protocol (`AVGRS-Client-Server-Architecture-Plan.
 | `AVGRS_V02_CANARY_BASE_URL` | *(unset; skips `rep=0` canary test)* | Optional v0.2 **public-hub canary profile** server URL (`initial_rep=0.0`) |
 | `AVGRS_V02_CANARY_ADMIN_TOKEN` | `avgrs-v02-canary-admin-token` | Bootstrapped `SYSTEM_ADMIN` owner token for `AVGRS_V02_CANARY_BASE_URL` |
 
-### Optional v0.2 Server Config Profiles
-The v0.2 black-box conformance tests skip gracefully when their profile URL env var
-is unset so the locked v0.1 conformance suite continues to run unmodified.
-1. **Swarm profile (`AVGRS_V02_BASE_URL`):** `use_sqlite_auth=True`,
+### Optional server profiles for the v0.2 regression suite
+
+Each profile requires its corresponding URL. The v0.2.1 tests use the following
+swarm settings to isolate tier gates, settlement and dismissal penalties. The
+cooldown and dismissal settings are fixture choices where
+[§11](../../AVGRS-Client-Server-Architecture-Plan.md) leaves defaults open.
+
+1. **Swarm profile (`AVGRS_V02_BASE_URL`)** uses `use_sqlite_auth=True`,
    `enable_free_registration=True`, `enable_test_clock=True`,
-   `auto_approve_directions=True`, `bootstrap_admin_token=AVGRS_V02_ADMIN_TOKEN`,
-   `ReputationConfig(initial_rep=15.0, audit_min_rep=5.0, review_min_rep=15.0, dispute_min_rep=20.0, repin_min_rep=40.0, base_rep_gain=4.0, settle_window_sec=60.0, epoch_duration_sec=300.0, epoch_gain_cap=5.0, semantic_slash_lambda=0.15, acceptance_slash_lambda=0.45, min_slash=2.0, frivolous_dispute_slash=0.05)`,
-   `AssignmentSchedulerConfig(assignment_ttl_sec=60.0, idle_cooldown_sec=120.0, max_release_backoff_sec=30.0, max_active_proposals_per_sponsor=2)`.
-2. **Public-hub canary profile (`AVGRS_V02_CANARY_BASE_URL`):** same as swarm profile
-   except `ReputationConfig(initial_rep=0.0, audit_min_rep=5.0, review_min_rep=15.0, dispute_min_rep=30.0)`.
-3. **Production guard profile (`AVGRS_PROD_BASE_URL`):** `enable_test_clock=False`,
-   `enable_free_registration=False` (verifies `404 NOT_FOUND` on all `/_test/*`
-   routes and `/auth/register`).
+   `auto_approve_directions=True` and `bootstrap_admin_token=AVGRS_V02_ADMIN_TOKEN`.
+
+   ```python
+   reputation_config = ReputationConfig(
+       initial_rep=15.0, audit_min_rep=5.0, review_min_rep=15.0,
+       dispute_min_rep=20.0, repin_min_rep=40.0, base_rep_gain=4.0,
+       settle_window_sec=60.0, epoch_duration_sec=300.0, epoch_gain_cap=5.0,
+       semantic_slash_lambda=0.15, acceptance_slash_lambda=0.45,
+       min_slash=2.0, frivolous_lambda=0.1, rollback_slash_cooldown_sec=30.0,
+       bounty_fraction=0.0, dismissal_threshold=3, dispute_bond_rep=0.0,
+   )
+   scheduler_config = AssignmentSchedulerConfig(
+       assignment_ttl_sec=60.0, idle_cooldown_sec=120.0,
+       max_release_backoff_sec=30.0, max_active_proposals_per_sponsor=2,
+   )
+   ```
+
+2. **Public-hub canary profile (`AVGRS_V02_CANARY_BASE_URL`)** uses the same
+   server options with `AVGRS_V02_CANARY_ADMIN_TOKEN` and
+   `ReputationConfig(initial_rep=0.0, audit_min_rep=5.0, review_min_rep=15.0, dispute_min_rep=30.0)`.
+3. **Production guard profile (`AVGRS_PROD_BASE_URL`)** uses `enable_test_clock=False`
+   and `enable_free_registration=False` to verify `404 NOT_FOUND` on all
+   `/_test/*` routes and `/auth/register`.
 
 ### Target Server Requirements
 Start the target server (Python M2-I or Rust v1.0 built with `--features test-clock`)

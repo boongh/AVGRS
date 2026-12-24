@@ -1,6 +1,6 @@
-# Locked v0.2 Contract Test Suite (`tests/v02/`)
+# v0.2 regression tests under v0.2.1
 
-This suite defines the **locked TDD contract** (M3-T style, failing cleanly until implemented — no `skip`/`xfail` markers) for **v0.2 (§9.1–§9.3)** in [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md).
+These tests retain the §9 contracts except where §11 of the [architecture plan](../../AVGRS-Client-Server-Architecture-Plan.md) supersedes them. Run them alongside [the v0.2.1 suite](../v021/). Both suites use ordinary assertions without expected-failure markers.
 
 ## Locked Design Decisions
 - **§9.1 Auth & Onboarding (`test_auth_onboarding.py`):**
@@ -21,19 +21,19 @@ This suite defines the **locked TDD contract** (M3-T style, failing cleanly unti
   - Parameterized `ReputationConfig` and `AssignmentSchedulerConfig` (invariants asserted against config fields, not hardcoded magic constants); tumbling epochs `floor(now / epoch_duration_sec)` reset lazily on write.
   - Option 1 exclusive slot assignment (`AssignedLeaseScheduler.select_candidate(...) -> LeaseCandidate | None`), server-secret HMAC/CSPRNG seed, pre-submission snapshot cutoffs (`node.created_at` for `SEMANTIC_AUDIT`/`ACCEPTANCE_REVIEW`, `dispute.opened_at` for `DISPUTE_REVIEW`, `repin.created_at` for `REPIN_REVIEW`, including exhausted-pool `204` starvation for post-cutoff invitees), `assignment_ttl_sec` rotation of unclaimed `ASSIGNED` slots, idle draw cooldown, and per-`work_kind` queue independence.
   - Once claimed, `lease.lease_until` dominates `work_assignments.expires_at` (an unrenewed live `CLAIMED` lease never rotates past `assignment_ttl_sec`, and renewing extends `work_assignments.expires_at`, capped at `stage_deadline`); late submit returns `409 LEASE_EXPIRED` / `STAGE_INVALIDATED`.
-  - Exhausted eligibility pool **fails closed (`204`, wait)** — never silently relaxes `strict_role_separation` or grants a silent admin override.
+  - Exhausted eligibility pool **fails closed (`204`, wait)** — never silently relaxes `role_separation_mode` or grants a silent admin override.
   - Blinding (`blind_review_leases=True`): `node_id` is masked to `opaque_work_id` on both `SEMANTIC_AUDIT` and `ACCEPTANCE_REVIEW` lease responses, `created_by` and `evidence_attestations[*].actor_id` are stripped, review payload is bundled inline, `GET /api/v1/nodes/{opaque_work_id}` and `/events` return `404`, and seeded canaries return identical blinded response keys/shape over HTTP.
-  - `strict_role_separation` enforces cross-stage `sponsor_actor_id` separation (`auditor != created_by`, `reviewer != created_by/evidence/auditor`, `arbiter != opened_by`, `repin_arbiter != B.created_by / a_7 actors / requester`).
+  - The regression fixtures request `STRICT_NODE` explicitly. The API default is `NONE`. After rollback, the first fresh acceptance vote stays pending and a second independent vote is required. Re-pin fixtures register replacement sponsors before creating the parent so they satisfy the scheduler cutoff.
   - Release-backoff cap (`max_release_backoff_sec`) preserves v0.1 conformance (`evidencer-2` still sees `204` during capped backoff).
-  - Option B append-only `rep_ledger` (`INIT`, `CREDIT_PENDING`, `CREDIT_SETTLED`, `SLASH`, `RESTORE`, `CANARY_CREDIT`, `CANARY_SLASH`, `FRIVOLOUS_DISPUTE_SLASH` — 8 kinds, `UNIQUE(kind, ref_event_id)`) + materialized `actor_reputation` cache updated in the same SQL write transaction; ordered ledger replay equals `actor_reputation.rep`. Lazy flush of matured `CREDIT_PENDING` on write paths that read rep (`claim_lease`, `settle_pending_reputation`, and before slashing unrelated txs — holding settlement while an `OPEN` dispute targets that `tx_id`, releasing on `DISMISS`; pure reads stay lock-free). Original `settle_at` survives `Undo -> Redo`; overturning an already-settled credit writes `SLASH` only and `Redo` writes `RESTORE` only (never re-settles). `SLASH` records `actual_slashed` (post-`0.0` floor) so counter-appeal `Redo` appends `RESTORE` (via `ref_event_id`) without minting rep; at most one active (unrestored) `SLASH` per `(attestation_id, tx_id)`.
-  - Concave capped draw weight `min(w_max, sqrt(rep))`, pair diminishing returns, epoch gain cap, `frivolous: bool = False` on `DISMISS` (`False` → `0` slash, `True` → `FRIVOLOUS_DISPUTE_SLASH`), role-tier gates (`audit_min_rep`, `review_min_rep`, `dispute_min_rep`, `repin_min_rep`), cold-start bootstrap (swarm `initial_rep` in review tier; public hub `rep = 0` canary ladder claimed through `claim_lease`), fair-share proposal admission cap (`429`, keyed on `sponsor_actor_id`) + dequeue ordering, non-`CONTRIBUTOR` read-only `rep = 0` whistleblowing via `OPEN_DISPUTE` (relaxing Gate 0 `AuthPolicy.authorize` in `src/avgrs/service/auth.py:170-171`), and scenarios S1–S5.
+  - Replay of the append-only `rep_ledger` must equal `actor_reputation.rep`. Pending and void-only credit and bounty entries contribute zero. A settled credit is clawed back before calculating the slash. Redo restores the amounts actually taken without settling the original credit twice.
+  - Tests that need upstream credits to mature before the node reaches a terminal stage select `TIMER_WITH_CLAWBACK`. Other fixtures use `ON_TERMINAL`. The epoch cap applies when the work is earned.
+  - `DISMISS` requires `dismissal_kind`. A `GOOD_FAITH` dismissal costs zero. A `FRIVOLOUS` dismissal applies the configured penalty once, including any burned bond.
+  - Concave capped draw weight `min(w_max, sqrt(available_rep))`, pair diminishing returns, epoch gain cap, role-tier gates (`audit_min_rep`, `review_min_rep`, `dispute_min_rep`, `repin_min_rep`), cold-start bootstrap (swarm `initial_rep` in review tier; public hub `rep = 0` canary ladder claimed through `claim_lease`), fair-share proposal admission cap (`429`, keyed on `sponsor_actor_id`) + dequeue ordering, non-`CONTRIBUTOR` read-only `rep = 0` whistleblowing via `OPEN_DISPUTE` (relaxing Gate 0 `AuthPolicy.authorize` in `src/avgrs/service/auth.py:170-171`), and scenarios S1–S5.
 
-## Verification Commands
+## Verification commands
+
 ```bash
-# Lint & format check (passes now):
-.venv/bin/ruff check tests/v02
-.venv/bin/ruff format --check tests/v02
-
-# Run locked v0.2 suite (expected to fail until v0.2 implementation lands):
-.venv/bin/pytest tests/v02/
+.venv/bin/ruff check tests/v02 tests/v021
+.venv/bin/ruff format --check tests/v02 tests/v021
+.venv/bin/python -m pytest tests/v02 tests/v021
 ```
