@@ -126,6 +126,8 @@ class GraphQueries:
                     and (cross or e.source_direction_id == e.target_direction_id)
                 )
             for target in targets:
+                if target not in nodes:
+                    continue
                 if direction != LineageDirection.DESCENDANTS:
                     neighbors[nid].add(target)
                 if direction != LineageDirection.ANCESTORS:

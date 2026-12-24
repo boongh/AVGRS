@@ -413,6 +413,11 @@ class SingleAuditorSemanticGate:
 
     def evaluate(self, gate_input: GateInput) -> GateDecision:
         """Evaluate `AuditVerdict` (`PASS` | `FAIL`) and `rubric_receipt`."""
+        if {
+            "rejection_scope",
+            "fault_attestation_indices",
+        } & gate_input.incoming_submission.payload.keys():
+            return _deny("Fault fields require acceptance review")
         return _review(gate_input, self.gate_type, "rubric_receipt", NodeStage.VERIFIED)
 
 
@@ -506,7 +511,47 @@ class ReviewerLeaseAcceptanceGate:
             prior_attestations=contributors,
         ):
             return _deny(err[1], err[0])
+        payload = g.incoming_submission.payload
+        if (
+            payload.get("verdict") == "PASS"
+            and {"fault_attestation_indices", "rejection_scope"} & payload.keys()
+        ):
+            return _deny("Fault fields require a rejection")
+        if payload.get("rejection_scope", "EMPIRICAL_FAILURE") not in (
+            "EMPIRICAL_FAILURE",
+            "HYPOTHESIS_INVALID",
+            "EVIDENCE_INVALID",
+            "HYPOTHESIS_AND_EVIDENCE_INVALID",
+        ):
+            return _deny("Invalid rejection scope")
+        indices = payload.get("fault_attestation_indices", [])
+        if (
+            not isinstance(indices, list)
+            or any(
+                type(i) is not int or not 0 <= i < len(contributors) for i in indices
+            )
+            or len(set(indices)) != len(indices)
+        ):
+            return _deny("Invalid evidence indices")
         decision = _review(g, self.gate_type, "review_receipt", NodeStage.ACCEPTED)
+        required = (
+            2
+            if g.projected_node.total_voids
+            else g.direction.config.required_acceptance_count
+        )
+        votes = [
+            a
+            for a in g.prior_stage_attestations
+            if a.gate == GateType.ACCEPTANCE
+            and a.attempt_epoch == g.attempt_epoch
+            and a.pinned_tx_id == g.incoming_submission.pinned_tx_id
+        ]
+        if (
+            decision.attestation
+            and 1 + sum(a.payload["verdict"] == payload["verdict"] for a in votes)
+            < required
+        ):
+            return GateDecision(GateOutcome.PENDING, attestation=decision.attestation)
         if decision.events and isinstance(decision.events[0], StageAdvancedEvent):
             return replace(decision, extracted_metrics=_metrics(g, contributors))
         return decision
@@ -532,7 +577,12 @@ class SingleArbiterDisputeGate:
             or verdict not in tuple(DisputeVerdict)
             or not reason
             or not isinstance(s.payload.get("adjudication_receipt"), dict)
-            or not isinstance(s.payload.get("frivolous", False), bool)
+            or "frivolous" in s.payload
+            or (
+                s.payload.get("dismissal_kind") not in ("GOOD_FAITH", "FRIVOLOUS")
+                if verdict == DisputeVerdict.DISMISS
+                else "dismissal_kind" in s.payload
+            )
         ):
             return _deny("Invalid dispute decision")
         att = _attest(g, self.gate_type, "adjudication_receipt")

@@ -41,6 +41,7 @@ from avgrs.service import (
     OperationalConfigPatch,
     ServiceError,
 )
+from avgrs.service.visibility import reader
 
 if TYPE_CHECKING:
     from jsonschema import Draft202012Validator
@@ -109,7 +110,48 @@ def _query(spec: EndpointSchemaSpec, raw: dict) -> dict:
     return result
 
 
-def _node(view: NodeView, *, detail: bool) -> dict:
+def _redact_payload(payload: dict, pointers: tuple[str, ...]) -> object:
+    """Apply all RFC 6901 paths against the original array indices."""
+    paths = [
+        tuple(
+            part.replace("~1", "/").replace("~0", "~")
+            for part in pointer.split("/")[1:]
+        )
+        for pointer in pointers
+    ]
+
+    def visit(value: object, paths: list[tuple[str, ...]] | None) -> object:
+        if not paths:
+            return value
+        children = {}
+        for path in paths:
+            if not path:
+                return {}
+            children.setdefault(path[0], []).append(path[1:])
+        if isinstance(value, dict):
+            return {
+                k: visit(v, children.get(k))
+                for k, v in value.items()
+                if () not in children.get(k, ())
+            }
+        if isinstance(value, list):
+            return [
+                visit(v, children.get(str(i)))
+                for i, v in enumerate(value)
+                if () not in children.get(str(i), ())
+            ]
+        return value
+
+    return visit(payload, paths)
+
+
+def _redact_signers(records: list[dict]) -> None:
+    for record in records:
+        record.pop("actor_id", None)
+        record.pop("attestation_id", None)
+
+
+def _node(view: NodeView, *, detail: bool, frontier: bool = False) -> dict:
     p = view.projected
     node = dict(
         node_id=p.node_id,
@@ -121,7 +163,12 @@ def _node(view: NodeView, *, detail: bool) -> dict:
         effective_stage=p.effective_stage,
         head_tx_id=p.head_tx_id,
         tainted=view.taint.tainted,
-        disputes=asdict(view.disputes),
+        disputes=asdict(view.disputes)
+        if frontier
+        else dict(
+            open_count=view.disputes.open_count,
+            contested_tx_ids=view.disputes.contested_tx_ids,
+        ),
         active_lease_count=view.active_lease_count,
         max_concurrent_leases=view.max_concurrent_leases,
         stage_deadline=p.stage_deadline,
@@ -166,6 +213,9 @@ def _node(view: NodeView, *, detail: bool) -> dict:
             informational_edges=[asdict(e) for e in view.informational_edges],
             external_refs=view.external_refs,
         )
+        if p.node_id in reader.get().owned_private:
+            _redact_signers(node["active_chain"])
+            _redact_signers(node["evidence_attestations"])
     return node
 
 
@@ -337,6 +387,41 @@ def dispatch(
     *,
     client_id: str = "local",
 ) -> object:
+    if spec.method == "GET" or spec.operation_id == "querySubgraph":
+        with service.read_visibility(actor) as access:
+            if path.get("node_id") in access.hidden:
+                raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Unknown node")
+            result = _dispatch(
+                service, spec, actor, path, query, body, key, client_id=client_id
+            )
+            if (
+                spec.operation_id == "getNodeEvents"
+                and path["node_id"] in access.owned_private
+            ):
+                _redact_signers(result["events"])
+            if spec.operation_id in ("getDispute", "listDisputes"):
+                for dispute in result.get("items", [result]):
+                    if dispute["node_id"] in access.hidden:
+                        raise ServiceError(
+                            code=ApiErrorCode.NOT_FOUND, message="Unknown dispute"
+                        )
+                    if dispute["dispute_id"] in access.private_disputes:
+                        dispute.pop("opened_by", None)
+            return result
+    return _dispatch(service, spec, actor, path, query, body, key, client_id=client_id)
+
+
+def _dispatch(
+    service: AvgrsService,
+    spec: EndpointSchemaSpec,
+    actor: Actor,
+    path: dict,
+    query: dict,
+    body: dict,
+    key: str | None,
+    *,
+    client_id: str = "local",
+) -> object:
     """Validate the same transport input and call the same facade for REST and MCP."""
     op = spec.operation_id
     if spec.idempotency_required and not (key and key.strip()):
@@ -429,6 +514,46 @@ def dispatch(
     else:
         kwargs.update(body)
     result = getattr(service, _METHODS[op])(actor, **kwargs)
+    if isinstance(result, ClaimLeaseResult):
+        response = _record(result)
+        lease = result.lease
+        config = service.get_direction(actor, lease.direction_id).config
+        node = response["node"]
+        if lease.work_kind == WorkKind.EVIDENCE_RUN:
+            if config.required_evidence_count >= 2:
+                for field in ("output_artifacts", "metrics", "evidence_attestations"):
+                    node.pop(field, None)
+                response["artifacts"] = node["input_artifacts"]
+            if config.blind_review_leases:
+                response["node"] = node = {
+                    k: node[k]
+                    for k in (
+                        "direction_id",
+                        "payload",
+                        "input_artifacts",
+                        "stage_deadline",
+                    )
+                }
+        if lease.work_kind == WorkKind.EVIDENCE_RUN and config.blind_review_leases:
+            node["payload"] = _redact_payload(
+                node["payload"], config.blind_redacted_pointers
+            )
+        if lease.opaque_work_id is not None:
+            response["payload"] = node["payload"] = _redact_payload(
+                node["payload"], config.blind_redacted_pointers
+            )
+        if (
+            result.dispute
+            and not actor.is_admin_for(lease.direction_id)
+            and result.dispute.opened_by != actor.effective_actor_id
+        ):
+            response["dispute"].pop("opened_by", None)
+        return response
+    if op == "getDirectionFrontier":
+        return dict(
+            items=[_node(item, detail=False, frontier=True) for item in result.items],
+            next_cursor=result.next_cursor,
+        )
     if op == "listActors":
         return dict(items=[asdict(item) for item in result])
     if op == "getNodeEvents":

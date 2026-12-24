@@ -27,7 +27,10 @@ from enum import StrEnum
 from functools import cache, wraps
 from heapq import nsmallest
 from pathlib import Path
-from typing import Never, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Never, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from .auth import Actor
 
 from avgrs.core import (
     DirectionPolicy,
@@ -74,6 +77,7 @@ from avgrs.protocol.schemas import (
     LineageDirection,
     MetricAggregation,
     RepinStatus,
+    RoleSeparationMode,
     WorkKind,
 )
 
@@ -83,7 +87,9 @@ from .scheduling import (
     AssignedLeaseScheduler,
     AssignmentSchedulerConfig,
     LeaseClaimContext,
+    ReputationConfig,
 )
+from .visibility import Visibility, is_private, reader
 
 STAGE_ADVANCING_WORK_KINDS: frozenset[WorkKind] = frozenset(
     {
@@ -106,6 +112,7 @@ def lease_actor_eligibility_error(
     created_by: str | None = None,
     opened_by: str | None = None,
     target_actors: frozenset[str] = frozenset(),
+    overturned: frozenset[str] = frozenset(),
 ) -> tuple[Code, str] | None:
     """Single pure actor-eligibility predicate shared by claim, Gates, and `_attest`.
 
@@ -117,24 +124,43 @@ def lease_actor_eligibility_error(
     - Strict review separation compares the effective sponsor across stages.
     """
     sponsor = sponsor_actor_id or actor_id
-    strict = direction.config.strict_role_separation
-    if strict:
-        excluded = {
-            WorkKind.SEMANTIC_AUDIT: {created_by},
-            WorkKind.ACCEPTANCE_REVIEW: {created_by}
-            | {
-                att.sponsor_actor_id or att.actor_id
-                for att in prior_attestations
-                if att.gate == GateType.SEMANTIC
-            },
-            WorkKind.DISPUTE_REVIEW: {opened_by},
-            WorkKind.REPIN_REVIEW: {created_by, opened_by} | target_actors,
-        }.get(work_kind, set())
-        if sponsor in excluded:
-            return (
-                Code.SELF_ATTESTATION_FORBIDDEN,
-                "Review requires an independent sponsor",
-            )
+    mode = direction.config.role_separation_mode
+    roles = {
+        a.gate
+        for a in prior_attestations
+        if (a.sponsor_actor_id or a.actor_id) == sponsor
+    }
+    evidence = work_kind == WorkKind.EVIDENCE_RUN
+    blocked = sponsor in overturned or (
+        evidence
+        and sponsor == created_by
+        and not direction.config.proposer_can_evidence
+    )
+    if mode == RoleSeparationMode.STRICT_NODE or (
+        mode == RoleSeparationMode.DOER_CHECKER
+        and work_kind in {WorkKind.DISPUTE_REVIEW, WorkKind.REPIN_REVIEW}
+    ):
+        blocked |= (
+            bool(roles)
+            or sponsor in target_actors
+            or sponsor == opened_by
+            or (sponsor == created_by and not evidence)
+        )
+    elif mode == RoleSeparationMode.DOER_CHECKER:
+        if evidence:
+            blocked |= bool(roles & {GateType.SEMANTIC, GateType.ACCEPTANCE})
+        else:
+            blocked |= sponsor == created_by or GateType.EVIDENCE in roles
+    if work_kind == WorkKind.ACCEPTANCE_REVIEW and any(
+        a.gate == GateType.ACCEPTANCE
+        and a.attempt_epoch == attempt_epoch
+        and a.pinned_tx_id == pinned_tx_id
+        and (a.sponsor_actor_id or a.actor_id) == sponsor
+        for a in prior_attestations
+    ):
+        blocked = True
+    if blocked:
+        return Code.SELF_ATTESTATION_FORBIDDEN, "Work requires an independent sponsor"
     if work_kind is WorkKind.EVIDENCE_RUN:
         for att in prior_attestations:
             if (
@@ -148,7 +174,7 @@ def lease_actor_eligibility_error(
                     "Duplicate evidence contributor",
                 )
     elif work_kind is WorkKind.ACCEPTANCE_REVIEW:
-        if (strict or not direction.config.allow_self_attestation) and any(
+        if not direction.config.allow_self_attestation and any(
             att.gate == GateType.EVIDENCE
             and (att.sponsor_actor_id or att.actor_id) == sponsor
             for att in prior_attestations
@@ -200,8 +226,30 @@ class OperationalConfig:
     max_structural_parents: int = 2
     allow_self_attestation: bool = False
     metadata: JsonObject = field(default_factory=dict)
-    strict_role_separation: bool = False
+    role_separation_mode: RoleSeparationMode = RoleSeparationMode.NONE
+    proposer_can_evidence: bool | None = None
+    required_acceptance_count: int = 1
+    credit_settlement_mode: str = "ON_TERMINAL"
+    rejected_unseal_delay_sec: float = 0
+    blind_redacted_pointers: tuple[str, ...] = ()
     blind_review_leases: bool = False
+
+    def __post_init__(self) -> None:
+        if (
+            self.required_acceptance_count not in (1, 2)
+            or self.credit_settlement_mode not in ("ON_TERMINAL", "TIMER_WITH_CLAWBACK")
+            or self.rejected_unseal_delay_sec < 0
+        ):
+            raise ValueError("Invalid Direction policy")
+        mode = RoleSeparationMode(self.role_separation_mode)
+        object.__setattr__(self, "role_separation_mode", mode)
+        object.__setattr__(
+            self, "blind_redacted_pointers", tuple(self.blind_redacted_pointers)
+        )
+        if self.proposer_can_evidence is None:
+            object.__setattr__(
+                self, "proposer_can_evidence", mode == RoleSeparationMode.NONE
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,6 +343,8 @@ class DisputeSummary:
 
     open_count: int
     contested_tx_ids: tuple[str, ...] = ()
+    distinct_challenger_count: int = 0
+    oldest_dispute_age_sec: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1769,6 +1819,10 @@ def decode(value: JsonValue) -> object:
         return {"tuple": tuple, "frozenset": frozenset, "list": list}[tag](
             decode(v) for v in body
         )
+    if tag == "OperationalConfig" and "strict_role_separation" in body:
+        body["role_separation_mode"] = (
+            "STRICT_NODE" if body.pop("strict_role_separation") else "NONE"
+        )
     cls = _types()[tag]
     if issubclass(cls, StrEnum):
         return cls(body)
@@ -1988,6 +2042,10 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
           active INTEGER NOT NULL);
         """)
         self._db.executescript(REPUTATION_SCHEMA)
+        if "cause_tx_id" not in {
+            row[1] for row in self._db.execute("PRAGMA table_info(rep_ledger)")
+        }:
+            self._db.execute("ALTER TABLE rep_ledger ADD COLUMN cause_tx_id TEXT")
         self.scheduler_config: AssignmentSchedulerConfig | None = None
 
     @contextmanager
@@ -2074,6 +2132,68 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
     def idempotency(self) -> IdempotencyStore:
         """Return the SQLite transactional `IdempotencyStore`."""
         return self
+
+    @contextmanager
+    def read_visibility(self, actor: Actor, now: float) -> Iterator[Visibility]:
+        """Apply access checks before pagination, graph traversal and aggregation."""
+        with self.transaction(write=False):
+            hidden = {
+                row[0] for row in self._db.execute("SELECT node_id FROM canary_items")
+            }
+            owned = set()
+            for did, raw in self._db.execute("SELECT id,data FROM directions"):
+                if actor.is_admin_for(did):
+                    continue
+                cfg = _load(raw).config
+                if not (cfg.blind_review_leases or cfg.rejected_unseal_delay_sec):
+                    continue
+                for nid, raw_node in self._db.execute(
+                    """SELECT id,projection FROM nodes WHERE direction=?
+                       AND ((deadline IS NOT NULL AND deadline>?) OR
+                            (stage='REJECTED' AND ?>0))""",
+                    (did, now, cfg.rejected_unseal_delay_sec),
+                ):
+                    node = _load(raw_node)
+                    if is_private(node, cfg, now):
+                        owner = (
+                            actor.is_authenticated
+                            and actor.effective_actor_id
+                            == node.active_chain[0].actor_id
+                        )
+                        (owned if owner else hidden).add(nid)
+            private_disputes = set()
+            for (raw,) in self._db.execute(
+                """SELECT d.data FROM disputes d JOIN nodes n ON n.id=d.node
+                    WHERE d.status='OPEN' AND d.expires>?
+                    AND (n.deadline IS NULL OR n.deadline>?)""",
+                (now, now),
+            ):
+                dispute = _load(raw)
+                if (
+                    not actor.is_admin_for(dispute.direction_id)
+                    and actor.effective_actor_id != dispute.opened_by
+                ):
+                    private_disputes.add(dispute.dispute_id)
+            private_leases = (
+                {
+                    lid
+                    for lid, nid in self._db.execute("SELECT id,node FROM leases")
+                    if nid in hidden or nid in owned
+                }
+                if hidden or owned
+                else set()
+            )
+            access = Visibility(
+                frozenset(hidden),
+                frozenset(owned),
+                frozenset(private_disputes),
+                frozenset(private_leases),
+            )
+            token = reader.set(access)
+            try:
+                yield access
+            finally:
+                reader.reset(token)
 
     def _projections(
         self,
@@ -2169,10 +2289,10 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         attestations = tuple(
             att for (raw,) in att_rows if (att := _load(raw)).gate == GateType.EVIDENCE
         )
-        open_targets = []
+        open_disputes = []
         if node.effective_stage != NodeStage.EXPIRED:
-            open_targets = [
-                _load(data).target_tx_id
+            open_disputes = [
+                _load(data)
                 for (data,) in self._db.execute(
                     "SELECT data FROM disputes WHERE node=? AND status='OPEN' "
                     "AND expires>? ORDER BY rowid",
@@ -2190,6 +2310,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                 "SELECT data FROM edges WHERE source=? ORDER BY rowid", (nid,)
             )
             if (edge := _load(data)).source_tx_id in node.active_tx_ids
+            and edge.target_node_id not in reader.get().hidden
         )
         refs = tuple(
             uri
@@ -2201,7 +2322,10 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             projected=node,
             taint=compute_taint(nid, nodes),
             disputes=DisputeSummary(
-                len(open_targets), tuple(dict.fromkeys(open_targets))
+                len(open_disputes),
+                tuple(dict.fromkeys(r.target_tx_id for r in open_disputes)),
+                len({r.opened_by for r in open_disputes}),
+                max((now - r.opened_at for r in open_disputes), default=None),
             ),
             active_lease_count=active_count,
             max_concurrent_leases=d.config.max_concurrent_leases,
@@ -2238,6 +2362,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         return {
             nid: self._view(node, projections, directions[node.direction_id], now)
             for nid, node in projections.items()
+            if nid not in reader.get().hidden
         }
 
     def _node(self, node_id: str, now: float) -> NodeView:
@@ -2601,6 +2726,11 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         for (data,) in self._db.execute("SELECT data FROM edges"):
             edge = _load(data)
             if (
+                edge.source_node_id in reader.get().hidden
+                or edge.target_node_id in reader.get().hidden
+            ):
+                continue
+            if (
                 relation
                 and relation != edge.relation
                 or direction_id
@@ -2649,6 +2779,8 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             "SELECT node FROM external_refs WHERE uri=?",
             (canonical_uri,),
         ):
+            if nid in reader.get().hidden:
+                continue
             p = nodes[nid]
             hits.append(
                 ExternalRefNodeHit(
@@ -2730,9 +2862,16 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             )
         }
 
-    def _attestation_for_tx(self, tx_id: str) -> StageAttestation | None:
-        return self._one(
-            "SELECT data FROM stage_attestations WHERE tx=? LIMIT 1", tx_id
+    def _attestations_for_tx(
+        self, node_id: str, tx_id: str
+    ) -> tuple[StageAttestation, ...]:
+        return tuple(
+            _load(raw)
+            for (raw,) in self._db.execute(
+                "SELECT data FROM stage_attestations WHERE node=? AND tx=? "
+                "ORDER BY rowid",
+                (node_id, tx_id),
+            )
         )
 
     def _review_eligibility(
@@ -2740,23 +2879,36 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         v: NodeView,
         direction: DirectionRecord,
         kind: WorkKind,
-        sponsor: str,
         work: DisputeRecord | RepinRequest | None,
         now: float,
-    ) -> tuple[Code, str] | None:
-        prior = v.evidence_attestations
+    ) -> Callable[[str], tuple[Code, str] | None]:
+        """Load node history once for a draw, and reload it at submission."""
+        nid = v.projected.node_id
+        prior = tuple(
+            _load(raw)
+            for (raw,) in self._db.execute(
+                "SELECT data FROM stage_attestations WHERE node=?", (nid,)
+            )
+        )
         if (
-            direction.config.strict_role_separation
+            direction.config.role_separation_mode == RoleSeparationMode.NONE
             and kind == WorkKind.ACCEPTANCE_REVIEW
         ):
-            prior += tuple(
-                att
-                for event in v.projected.active_chain
-                if isinstance(event, StageAdvancedEvent)
-                and event.gate == GateType.SEMANTIC
-                and (att := self._attestation_for_tx(event.tx_id)) is not None
+            prior = v.evidence_attestations + tuple(
+                a for a in prior if a.gate == GateType.ACCEPTANCE
             )
-        target_actors = frozenset()
+        overturned = frozenset(
+            row[0]
+            for row in self._db.execute(
+                "SELECT sponsor FROM rollback_exclusions WHERE node=?", (nid,)
+            )
+        )
+        target_actors = frozenset(
+            _load(raw).opened_by
+            for (raw,) in self._db.execute(
+                "SELECT data FROM disputes WHERE node=?", (nid,)
+            )
+        )
         opened_by = work.opened_by if isinstance(work, DisputeRecord) else None
         if isinstance(work, RepinRequest):
             opened_by = work.requested_by
@@ -2766,18 +2918,28 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                 for event in parent.projected.active_chain
                 if event.tx_id == work.new_parent_tx_id
             )
-            target_actors = frozenset({parent.created_by, approver})
-        return lease_actor_eligibility_error(
-            work_kind=kind,
-            actor_id=sponsor,
-            direction=direction,
-            prior_attestations=prior,
-            attempt_epoch=v.attempt_epoch,
-            pinned_tx_id=v.projected.head_tx_id,
-            created_by=v.created_by,
-            opened_by=opened_by,
-            target_actors=target_actors,
-        )
+            target_actors |= {parent.created_by, approver} | {
+                a.actor_id
+                for a in self._attestations_for_tx(
+                    work.parent_node_id, work.new_parent_tx_id
+                )
+            }
+
+        def check(sponsor: str) -> tuple[Code, str] | None:
+            return lease_actor_eligibility_error(
+                work_kind=kind,
+                actor_id=sponsor,
+                direction=direction,
+                prior_attestations=prior,
+                attempt_epoch=v.attempt_epoch,
+                pinned_tx_id=v.projected.head_tx_id,
+                created_by=v.created_by,
+                opened_by=opened_by,
+                target_actors=target_actors,
+                overturned=overturned,
+            )
+
+        return check
 
     def _reserve_review(
         self,
@@ -2858,9 +3020,19 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             isinstance(scheduler, AssignedLeaseScheduler)
             and work_kind != WorkKind.EVIDENCE_RUN
         )
+        if (
+            cfg
+            and self._db.execute(
+                "SELECT 1 FROM actor_reputation WHERE sponsor_actor_id=? "
+                "AND cooldown_until>?",
+                (actor_id, now),
+            ).fetchone()
+        ):
+            _fail(Code.RATE_LIMITED, "Sponsor cooldown active")
+        locked = self._locked_rep(now)
         reputations = (
             {
-                sponsor: (rep, created_at)
+                sponsor: (rep - locked.get(sponsor, 0), created_at)
                 for sponsor, rep, created_at in self._db.execute(
                     "SELECT sponsor_actor_id,rep,created_at FROM actor_reputation "
                     "WHERE cooldown_until<=?",
@@ -2951,7 +3123,12 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                     )
                 }
                 if actor_id in active or len(active) >= (
-                    1 if assigned or review or canary else v.max_concurrent_leases
+                    1
+                    if assigned
+                    or review
+                    or canary
+                    or work_kind == WorkKind.ACCEPTANCE_REVIEW
+                    else v.max_concurrent_leases
                 ):
                     continue
                 candidate = LeaseCandidate(
@@ -2963,6 +3140,9 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                     created,
                     len(active),
                     v.disputes.open_count,
+                )
+                eligibility_error = self._review_eligibility(
+                    v, d, work_kind, review, now
                 )
                 if cfg is not None and work_kind != WorkKind.EVIDENCE_RUN:
                     minimum = 0.0 if canary else cfg.minimum(work_kind)
@@ -2981,9 +3161,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                                 )
                             )
                         )
-                        and not self._review_eligibility(
-                            v, d, work_kind, sponsor, review, now
-                        )
+                        and not eligibility_error(sponsor)
                     }
                     if assigned:
                         if not pool:
@@ -2993,9 +3171,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                         work_kind == WorkKind.REPIN_REVIEW or actor_id in reputations
                     ):
                         continue
-                if not assigned and self._review_eligibility(
-                    v, d, work_kind, actor_id, review, now
-                ):
+                if not assigned and eligibility_error(actor_id):
                     continue
                 candidates.append(candidate)
                 records[item] = (v, review, d)
@@ -3183,7 +3359,17 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             lease,
             d,
             view,
-            view.evidence_attestations,
+            view.evidence_attestations
+            + tuple(
+                a
+                for (raw,) in self._db.execute(
+                    "SELECT data FROM stage_attestations WHERE node=? AND "
+                    "epoch=? AND tx IS NULL ORDER BY rowid",
+                    (lease.node_id, view.attempt_epoch),
+                )
+                if (a := _load(raw)).gate == GateType.ACCEPTANCE
+                and a.pinned_tx_id == lease.pinned_tx_id
+            ),
             dispute,
             seq,
             view.attempt_epoch,
@@ -3208,10 +3394,9 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             ctx.node_view,
             ctx.direction,
             lease.work_kind,
-            lease.actor_id,
             ctx.repin or ctx.dispute,
             attestation.submitted_at,
-        ):
+        )(lease.actor_id):
             _fail(err[0], err[1])
         self._db.execute(
             "INSERT INTO stage_attestations VALUES(?,?,?,?,?)",
@@ -3307,8 +3492,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                     resolution_reason_code=resolution_reason_code,
                 )
             )
-        if dispute_resolution == DisputeStatus.DISMISSED:
-            self._reputation_dismiss(ctx.dispute, attestation, now)
+            self._resolve_dispute_policy(ctx.dispute, attestation, now)
         if events:
             cap = direction.config.max_voids_per_node
             rollover = any(isinstance(e, TxVoidedEvent) for e in events)
@@ -3321,7 +3505,14 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             )
             node = project(log, policy, now)
             if rollover:
-                self._reputation_overturn(ctx.node_view.projected, node, now)
+                self._reputation_overturn(
+                    ctx.node_view.projected,
+                    node,
+                    now,
+                    ctx.dispute,
+                    tx_ids[0],
+                    rollback=dispute_resolution == DisputeStatus.UPHELD_ROLLBACK,
+                )
                 # Release backoff belongs to the prior attempt. Preserve independent
                 # dispute retries and descendant backoff during ancestor quarantine.
                 self._db.execute(
@@ -3333,29 +3524,19 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                 "UPDATE nodes SET projection=?,stage=?,deadline=? WHERE id=?",
                 (_dump(node), node.base_stage, node.stage_deadline, nid),
             )
-            if (
-                isinstance(events[0], StageAdvancedEvent)
-                and attestation is not None
-                and events[0].gate in {GateType.SEMANTIC, GateType.ACCEPTANCE}
-            ):
-                self._credit_pending(
-                    ctx.lease.actor_id,
-                    ctx.node_view.created_by,
-                    tx_ids[0],
-                    attestation,
-                    now,
+            if not rollover and attestation is not None:
+                self._db.execute(
+                    "UPDATE stage_attestations SET tx=? WHERE node=? AND "
+                    "epoch=? AND tx IS NULL",
+                    (tx_ids[0], nid, ctx.attempt_epoch),
                 )
+                self._reward_transition(ctx.node_view, events[0], now)
             if accepted_informational_edges:
                 self._edges(accepted_informational_edges, self._projections(now))
             if (
                 isinstance(events[0], StageAdvancedEvent)
                 and events[0].to_stage == NodeStage.EVIDENCED
             ):
-                self._db.execute(
-                    "UPDATE stage_attestations SET tx=? WHERE node=? AND "
-                    "epoch=? AND tx IS NULL",
-                    (tx_ids[0], nid, ctx.attempt_epoch),
-                )
                 self._db.executemany(
                     "INSERT INTO node_metrics VALUES(?,?,?)",
                     ((tx_ids[0], name, val) for name, val in extracted_metrics.items()),
@@ -3665,16 +3846,12 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         node_id: str | None = None,
     ) -> None:
         cfg = self.reputation_config
+        self._settle_reputation(now)
         rep = self.get_actor_reputation(sponsor_actor_id)
         if cfg is None or rep is None:
             return
         if passed_canary:
-            self._reset_rep_epoch(now)
-            (gain,) = self._db.execute(
-                "SELECT epoch_gain FROM actor_reputation WHERE sponsor_actor_id=?",
-                (sponsor_actor_id,),
-            ).fetchone()
-            delta = min(cfg.base_rep_gain, max(0.0, cfg.epoch_gain_cap - gain))
+            delta = self._reserve_gain(sponsor_actor_id, cfg.base_rep_gain, now)
             self._ledger(
                 sponsor_actor_id,
                 "CANARY_CREDIT",
@@ -3684,13 +3861,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                 delta=delta,
                 apply=True,
             )
-            self._db.execute(
-                "UPDATE actor_reputation SET epoch_gain=epoch_gain+? "
-                "WHERE sponsor_actor_id=?",
-                (delta, sponsor_actor_id),
-            )
         else:
-            self._settle_reputation(now)
             ratio = (
                 cfg.semantic_slash_lambda
                 if gate == GateType.SEMANTIC
@@ -3743,6 +3914,73 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                     (now, dispute.dispute_id),
                 )
 
+    def _dispute_bond(
+        self, node: ProjectedNode, sponsor: str, target: str, now: float
+    ) -> float:
+        nid = node.node_id
+        if any(
+            _load(raw).opened_by == sponsor
+            for (raw,) in self._db.execute(
+                "SELECT data FROM disputes WHERE node=? AND status='OPEN' "
+                "AND expires>?",
+                (nid, now),
+            )
+        ):
+            _fail(Code.INVALID_TRANSITION, "Sponsor already has an open dispute")
+        cfg = self.reputation_config or ReputationConfig()
+
+        def check(start: float, base: float, power: int) -> None:
+            try:
+                delay = min(
+                    cfg.max_dispute_cooldown_sec,
+                    base * cfg.dispute_cooldown_multiplier**power,
+                )
+            except OverflowError:
+                delay = cfg.max_dispute_cooldown_sec
+            if now < start + delay:
+                _fail(Code.RATE_LIMITED, "Dispute cooldown active")
+
+        serial = self._db.execute(
+            """SELECT decision,resolved FROM dispute_policy WHERE
+              sponsor=? AND node=? AND target=?
+            AND decision IN ('FRIVOLOUS','GOOD_FAITH') ORDER BY
+              resolved DESC,rowid DESC""",
+            (sponsor, nid, target),
+        ).fetchall()
+        if serial:
+            kind, start = serial[0]
+            check(
+                start,
+                cfg.frivolous_cooldown_sec
+                if kind == "FRIVOLOUS"
+                else cfg.dispute_cooldown_sec,
+                len(serial) - 1,
+            )
+        streak = []
+        for kind, ts in self._db.execute(
+            "SELECT decision,resolved FROM dispute_policy WHERE sponsor=? "
+            "AND resolved>? ORDER BY resolved DESC,rowid DESC",
+            (sponsor, now - cfg.dismissal_window_sec),
+        ):
+            if kind in ("UPHOLD_ROLLBACK", "UPHOLD_KILL"):
+                break
+            streak.append(ts)
+        if len(streak) < cfg.dismissal_threshold:
+            return 0
+        check(
+            streak[0], cfg.dismissal_cooldown_sec, len(streak) - cfg.dismissal_threshold
+        )
+        self._settle_reputation(now)
+        rep = self.get_actor_reputation(sponsor)
+        if not rep or (
+            node.effective_stage == NodeStage.REJECTED
+            and sponsor == node.active_chain[0].actor_id
+        ):
+            return 0
+        if rep - self._locked_rep(now).get(sponsor, 0) < cfg.dispute_bond_rep:
+            _fail(Code.FORBIDDEN, "Insufficient available reputation for dispute bond")
+        return cfg.dispute_bond_rep
+
     @_atomic
     def open_dispute_atomic(
         self,
@@ -3788,6 +4026,11 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             rationale,
             evidence_artifacts,
         )
+        bond = self._dispute_bond(node, actor_id, target_tx_id, now)
+        self._db.execute(
+            "INSERT INTO dispute_policy(id,sponsor,node,target,bond) VALUES(?,?,?,?,?)",
+            (dispute_id, actor_id, node_id, target_tx_id, bond),
+        )
         self._save_dispute(dispute)
         return dispute
 
@@ -3827,7 +4070,8 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             (
                 d
                 for d in records
-                if (not direction_id or d.direction_id == direction_id)
+                if d.node_id not in reader.get().hidden
+                and (not direction_id or d.direction_id == direction_id)
                 and (not node_id or d.node_id == node_id)
                 and (not status or d.status == status)
             ),
@@ -3925,6 +4169,8 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         grouped_nodes: dict[str, set[str]] = {}
         grouped_dirs: dict[str, set[str]] = {}
         for uri, nid, did in rows:
+            if nid in reader.get().hidden:
+                continue
             if needle and needle not in uri.lower():
                 continue
             grouped_nodes.setdefault(uri, set()).add(nid)
@@ -3976,7 +4222,9 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         """List redacted lease summaries (`claim_token` permanently omitted)."""
         rows = self._db.execute("SELECT data,completed,invalidated FROM leases")
         summaries = (
-            self._lease_summary(raw, comp, inv, now) for raw, comp, inv in rows
+            self._lease_summary(raw, comp, inv, now)
+            for raw, comp, inv in rows
+            if _load(raw).lease_id not in reader.get().private_leases
         )
         filtered = (
             s
@@ -4037,6 +4285,8 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         items: list[ActivityItem] = []
 
         def keep(item: ActivityItem) -> None:
+            if reader.get().hide_activity(item.node_id, item.lease_id):
+                return
             if direction_id is not None and item.direction_id != direction_id:
                 return
             if actor_id is not None and item.actor_id != actor_id:
@@ -4120,7 +4370,9 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                         id=f"dispute:{disp.dispute_id}:opened",
                         timestamp=disp.opened_at,
                         kind=ActivityKind.DISPUTE,
-                        actor_id=disp.opened_by,
+                        actor_id="redacted"
+                        if did in reader.get().private_disputes
+                        else disp.opened_by,
                         direction_id=disp.direction_id,
                         node_id=disp.node_id,
                         lease_id=None,
@@ -4328,17 +4580,19 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
 
         if direction_id is None:
             ev_rows = self._db.execute(
-                "SELECT data FROM events "
+                "SELECT node,data FROM events "
                 "WHERE node NOT IN (SELECT node_id FROM canary_items)"
             )
         else:
             ev_rows = self._db.execute(
-                "SELECT e.data FROM events e JOIN nodes n ON n.id=e.node "
+                "SELECT e.node,e.data FROM events e JOIN nodes n ON n.id=e.node "
                 "WHERE n.direction=? "
                 "AND e.node NOT IN (SELECT node_id FROM canary_items)",
                 (direction_id,),
             )
-        for (raw,) in ev_rows:
+        for nid, raw in ev_rows:
+            if reader.get().hide_activity(nid):
+                continue
             ev = _load(raw)
             bucket(ev.actor_id, ev.timestamp).event_count += 1
 
@@ -4356,16 +4610,22 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
 
         for (raw,) in self._db.execute("SELECT data FROM leases"):
             lease = _load(raw)
+            if reader.get().hide_activity(lease.node_id, lease.lease_id):
+                continue
             if direction_id is None or lease.direction_id == direction_id:
                 bucket(lease.actor_id, lease.claimed_at).lease_count += 1
 
         for (raw,) in self._db.execute("SELECT data FROM stage_attestations"):
             att = _load(raw)
+            if reader.get().hide_activity(att.node_id):
+                continue
             if direction_id is None or att.direction_id == direction_id:
                 bucket(att.actor_id, att.submitted_at).attestation_count += 1
 
         for (raw,) in self._db.execute("SELECT data FROM disputes"):
             disp = _load(raw)
+            if reader.get().hide_activity(disp.node_id):
+                continue
             if direction_id is not None and disp.direction_id != direction_id:
                 continue
             bucket(disp.opened_by, disp.opened_at).dispute_count += 1
@@ -4373,6 +4633,8 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
                 bucket(disp.resolved_by, disp.resolved_at).dispute_count += 1
 
         for fe in friction_entries:
+            if reader.get().hide_activity(fe.node_id, fe.lease_id):
+                continue
             if direction_id is not None and fe.direction_id != direction_id:
                 continue
             bucket(fe.actor_id, fe.timestamp).friction_count += 1

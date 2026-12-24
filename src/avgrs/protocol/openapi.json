@@ -3,7 +3,7 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "AVGRS REST API",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "Field-agnostic AVGRS REST wire contract shared across the Python server, client SDK, HTTP black-box conformance suite, and future Rust v1.0 implementation."
   },
   "servers": [
@@ -4563,6 +4563,16 @@
           "contested_tx_ids"
         ],
         "properties": {
+          "distinct_challenger_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "oldest_dispute_age_sec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "open_count": {
             "type": "integer",
             "minimum": 0
@@ -4661,8 +4671,6 @@
         "additionalProperties": false,
         "description": "Committed evidence attestation for a node's active stage attempt. Committed PENDING attestations are preserved across temporary ancestor taint quarantine and invalidated on own-stage rollback via attempt_epoch.",
         "required": [
-          "attestation_id",
-          "actor_id",
           "evidence_payload",
           "output_artifacts",
           "submitted_at"
@@ -4711,7 +4719,6 @@
           "seq",
           "tx_id",
           "timestamp",
-          "actor_id",
           "node_id",
           "direction_id",
           "lineage_kind",
@@ -4789,7 +4796,6 @@
           "seq",
           "tx_id",
           "timestamp",
-          "actor_id",
           "from_stage",
           "to_stage",
           "gate",
@@ -4868,7 +4874,6 @@
           "seq",
           "tx_id",
           "timestamp",
-          "actor_id",
           "from_stage",
           "gate",
           "reason_code",
@@ -4930,7 +4935,6 @@
           "seq",
           "tx_id",
           "timestamp",
-          "actor_id",
           "target_tx_id",
           "reason_code",
           "gate_receipt_hash",
@@ -5115,9 +5119,45 @@
             "type": "boolean",
             "default": false
           },
-          "strict_role_separation": {
-            "type": "boolean",
-            "default": false
+          "role_separation_mode": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "DOER_CHECKER",
+              "STRICT_NODE"
+            ],
+            "default": "NONE"
+          },
+          "proposer_can_evidence": {
+            "type": "boolean"
+          },
+          "required_acceptance_count": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "default": 1
+          },
+          "credit_settlement_mode": {
+            "type": "string",
+            "enum": [
+              "ON_TERMINAL",
+              "TIMER_WITH_CLAWBACK"
+            ],
+            "default": "ON_TERMINAL"
+          },
+          "rejected_unseal_delay_sec": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
+          "blind_redacted_pointers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+            }
           },
           "blind_review_leases": {
             "type": "boolean",
@@ -5303,8 +5343,45 @@
           "allow_self_attestation": {
             "type": "boolean"
           },
-          "strict_role_separation": {
+          "role_separation_mode": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "DOER_CHECKER",
+              "STRICT_NODE"
+            ],
+            "default": "NONE"
+          },
+          "proposer_can_evidence": {
             "type": "boolean"
+          },
+          "required_acceptance_count": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "default": 1
+          },
+          "credit_settlement_mode": {
+            "type": "string",
+            "enum": [
+              "ON_TERMINAL",
+              "TIMER_WITH_CLAWBACK"
+            ],
+            "default": "ON_TERMINAL"
+          },
+          "rejected_unseal_delay_sec": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
+          "blind_redacted_pointers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+            }
           },
           "blind_review_leases": {
             "type": "boolean"
@@ -6189,6 +6266,9 @@
               },
               {
                 "$ref": "#/components/schemas/BlindedNodeResponse"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceWorkContext"
               }
             ]
           },
@@ -6336,6 +6416,19 @@
           "verdict",
           "review_receipt"
         ],
+        "if": {
+          "properties": {
+            "verdict": {
+              "const": "PASS"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "rejection_scope": false,
+            "fault_attestation_indices": false
+          }
+        },
         "properties": {
           "claim_token": {
             "type": "string",
@@ -6347,6 +6440,22 @@
               "PASS",
               "FAIL"
             ]
+          },
+          "rejection_scope": {
+            "enum": [
+              "EMPIRICAL_FAILURE",
+              "HYPOTHESIS_INVALID",
+              "EVIDENCE_INVALID",
+              "HYPOTHESIS_AND_EVIDENCE_INVALID"
+            ]
+          },
+          "fault_attestation_indices": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "review_receipt": {
             "type": "object",
@@ -6376,6 +6485,25 @@
           "reason_code",
           "adjudication_receipt"
         ],
+        "if": {
+          "properties": {
+            "verdict": {
+              "const": "DISMISS"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "dismissal_kind"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "dismissal_kind"
+            ]
+          }
+        },
         "properties": {
           "claim_token": {
             "type": "string",
@@ -6397,9 +6525,12 @@
             "type": "object",
             "additionalProperties": true
           },
-          "frivolous": {
-            "type": "boolean",
-            "default": false
+          "dismissal_kind": {
+            "type": "string",
+            "enum": [
+              "GOOD_FAITH",
+              "FRIVOLOUS"
+            ]
           }
         }
       },
@@ -6457,6 +6588,12 @@
               "ACCEPTED",
               "REJECTED",
               "EXPIRED"
+            ]
+          },
+          "submission_ref": {
+            "type": [
+              "string",
+              "null"
             ]
           },
           "attestation_id": {
@@ -6568,7 +6705,6 @@
           "reason_code",
           "rationale",
           "evidence_artifacts",
-          "opened_by",
           "opened_at",
           "expires_at",
           "resolved_by",
@@ -7223,7 +7359,6 @@
           "seq",
           "tx_id",
           "timestamp",
-          "actor_id",
           "parent_node_id",
           "old_parent_tx_id",
           "new_parent_tx_id",
@@ -7696,6 +7831,22 @@
               },
               "review_receipt": {
                 "type": "object"
+              },
+              "rejection_scope": {
+                "enum": [
+                  "EMPIRICAL_FAILURE",
+                  "HYPOTHESIS_INVALID",
+                  "EVIDENCE_INVALID",
+                  "HYPOTHESIS_AND_EVIDENCE_INVALID"
+                ]
+              },
+              "fault_attestation_indices": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
               }
             },
             "required": [
@@ -7706,6 +7857,178 @@
         "required": [
           "claim_token",
           "payload"
+        ]
+      },
+      "EvidenceWorkContext": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "direction_id": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "object"
+              },
+              "input_artifacts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ArtifactRef"
+                }
+              },
+              "stage_deadline": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "direction_id",
+              "payload",
+              "input_artifacts",
+              "stage_deadline"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "node_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "direction_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "lineage_kind": {
+                "type": "string",
+                "enum": [
+                  "NOVEL",
+                  "EXPLOIT",
+                  "COMBINED"
+                ]
+              },
+              "parents": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PinnedParent"
+                }
+              },
+              "effective_parents": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PinnedParent"
+                }
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "payload_hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "input_artifacts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ArtifactRef"
+                }
+              },
+              "base_stage": {
+                "type": "string",
+                "enum": [
+                  "PROPOSAL",
+                  "VERIFIED",
+                  "EVIDENCED",
+                  "ACCEPTED",
+                  "REJECTED"
+                ]
+              },
+              "effective_stage": {
+                "type": "string",
+                "enum": [
+                  "PROPOSAL",
+                  "VERIFIED",
+                  "EVIDENCED",
+                  "ACCEPTED",
+                  "REJECTED",
+                  "EXPIRED"
+                ]
+              },
+              "head_tx_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "active_chain": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NodeEvent"
+                }
+              },
+              "redo_stack": {
+                "$ref": "#/components/schemas/RedoStackMetadata"
+              },
+              "tainted": {
+                "type": "boolean"
+              },
+              "taint_report": {
+                "$ref": "#/components/schemas/TaintReport"
+              },
+              "disputes": {
+                "$ref": "#/components/schemas/DisputesSummary"
+              },
+              "informational_edges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InformationalEdgeRecord"
+                }
+              },
+              "external_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "active_lease_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_concurrent_leases": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "stage_deadline": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cooldown_until": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "created_by": {
+                "type": "string",
+                "minLength": 1
+              },
+              "created_at": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "node_id",
+              "payload",
+              "input_artifacts",
+              "direction_id",
+              "active_chain"
+            ]
+          }
         ]
       },
       "BlindedNodeResponse": {

@@ -31,8 +31,8 @@ from avgrs.protocol.errors import (
     http_status_for_error,
 )
 
-PROTOCOL_VERSION: str = "0.2.0"
-SCHEMA_VERSION: str = "0.2.0"
+PROTOCOL_VERSION: str = "0.2.1"
+SCHEMA_VERSION: str = "0.2.1"
 API_PREFIX: str = "/api/v1"
 MAX_ARTIFACT_BYTES: int = 100 * 1024 * 1024  # 100 MiB (104,857,600 bytes)
 DEFAULT_PAGE_LIMIT: int = 50
@@ -58,6 +58,12 @@ class DirectionStatus(StrEnum):
     ACTIVE = "ACTIVE"
     DENIED = "DENIED"
     ARCHIVED = "ARCHIVED"
+
+
+class RoleSeparationMode(StrEnum):
+    NONE = "NONE"
+    DOER_CHECKER = "DOER_CHECKER"
+    STRICT_NODE = "STRICT_NODE"
 
 
 class WorkKind(StrEnum):
@@ -179,7 +185,12 @@ IMMUTABLE_DIRECTION_FIELDS: frozenset[str] = frozenset(
         "max_structural_parents",
         "max_void_depth",
         "allow_self_attestation",
-        "strict_role_separation",
+        "role_separation_mode",
+        "proposer_can_evidence",
+        "required_acceptance_count",
+        "credit_settlement_mode",
+        "rejected_unseal_delay_sec",
+        "blind_redacted_pointers",
         "blind_review_leases",
     }
 )
@@ -437,6 +448,8 @@ DISPUTES_SUMMARY_SCHEMA: JsonSchema = {
     "additionalProperties": False,
     "required": ["open_count", "contested_tx_ids"],
     "properties": {
+        "distinct_challenger_count": {"type": "integer", "minimum": 0},
+        "oldest_dispute_age_sec": {"type": ["number", "null"]},
         "open_count": {"type": "integer", "minimum": 0},
         "contested_tx_ids": {
             "type": "array",
@@ -500,8 +513,6 @@ EVIDENCE_ATTESTATION_SCHEMA: JsonSchema = {
         "taint quarantine and invalidated on own-stage rollback via attempt_epoch."
     ),
     "required": [
-        "attestation_id",
-        "actor_id",
         "evidence_payload",
         "output_artifacts",
         "submitted_at",
@@ -540,7 +551,6 @@ NODE_CREATED_EVENT_SCHEMA: JsonSchema = {
         "seq",
         "tx_id",
         "timestamp",
-        "actor_id",
         "node_id",
         "direction_id",
         "lineage_kind",
@@ -576,7 +586,6 @@ STAGE_ADVANCED_EVENT_SCHEMA: JsonSchema = {
         "seq",
         "tx_id",
         "timestamp",
-        "actor_id",
         "from_stage",
         "to_stage",
         "gate",
@@ -628,7 +637,6 @@ NODE_REJECTED_EVENT_SCHEMA: JsonSchema = {
         "seq",
         "tx_id",
         "timestamp",
-        "actor_id",
         "from_stage",
         "gate",
         "reason_code",
@@ -665,7 +673,6 @@ TX_VOIDED_EVENT_SCHEMA: JsonSchema = {
         "seq",
         "tx_id",
         "timestamp",
-        "actor_id",
         "target_tx_id",
         "reason_code",
         "gate_receipt_hash",
@@ -703,7 +710,7 @@ PARENT_REPINNED_EVENT_SCHEMA: JsonSchema = {
     "type": "object",
     "additionalProperties": False,
     "properties": PARENT_REPINNED_PROPERTIES,
-    "required": list(PARENT_REPINNED_PROPERTIES),
+    "required": [k for k in PARENT_REPINNED_PROPERTIES if k != "actor_id"],
 }
 
 NODE_EVENT_SCHEMA: JsonSchema = {
@@ -773,7 +780,23 @@ CREATE_DIRECTION_REQUEST_SCHEMA: JsonSchema = {
         "required_evidence_count": {"type": "integer", "minimum": 1, "default": 1},
         "max_structural_parents": {"type": "integer", "minimum": 2, "default": 2},
         "allow_self_attestation": {"type": "boolean", "default": False},
-        "strict_role_separation": {"type": "boolean", "default": False},
+        "role_separation_mode": {
+            "type": "string",
+            "enum": list(RoleSeparationMode),
+            "default": "NONE",
+        },
+        "proposer_can_evidence": {"type": "boolean"},
+        "required_acceptance_count": {"type": "integer", "enum": [1, 2], "default": 1},
+        "credit_settlement_mode": {
+            "type": "string",
+            "enum": ["ON_TERMINAL", "TIMER_WITH_CLAWBACK"],
+            "default": "ON_TERMINAL",
+        },
+        "rejected_unseal_delay_sec": {"type": "number", "minimum": 0, "default": 0},
+        "blind_redacted_pointers": {
+            "type": "array",
+            "items": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
+        },
         "blind_review_leases": {"type": "boolean", "default": False},
         "metadata": {
             "type": "object",
@@ -881,7 +904,23 @@ DIRECTION_RESPONSE_SCHEMA: JsonSchema = {
         "required_evidence_count": {"type": "integer", "minimum": 1},
         "max_structural_parents": {"type": "integer", "minimum": 2},
         "allow_self_attestation": {"type": "boolean"},
-        "strict_role_separation": {"type": "boolean"},
+        "role_separation_mode": {
+            "type": "string",
+            "enum": list(RoleSeparationMode),
+            "default": "NONE",
+        },
+        "proposer_can_evidence": {"type": "boolean"},
+        "required_acceptance_count": {"type": "integer", "enum": [1, 2], "default": 1},
+        "credit_settlement_mode": {
+            "type": "string",
+            "enum": ["ON_TERMINAL", "TIMER_WITH_CLAWBACK"],
+            "default": "ON_TERMINAL",
+        },
+        "rejected_unseal_delay_sec": {"type": "number", "minimum": 0, "default": 0},
+        "blind_redacted_pointers": {
+            "type": "array",
+            "items": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
+        },
         "blind_review_leases": {"type": "boolean"},
         "metadata": {"type": "object", "additionalProperties": True},
     },
@@ -1340,7 +1379,13 @@ LEASE_CLAIM_RESPONSE_SCHEMA: JsonSchema = {
         "dispute_id": {"type": ["string", "null"]},
         "pinned_tx_id": {"type": "string", "minLength": 1},
         "lease_until": {"type": "number"},
-        "node": {"oneOf": [_ref("NodeDetailResponse"), _ref("BlindedNodeResponse")]},
+        "node": {
+            "oneOf": [
+                _ref("NodeDetailResponse"),
+                _ref("BlindedNodeResponse"),
+                _ref("EvidenceWorkContext"),
+            ]
+        },
         "opaque_work_id": {"type": "string"},
         "payload": {"type": "object"},
         "repin": _ref("RepinResponse"),
@@ -1408,11 +1453,28 @@ ACCEPTANCE_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
     "type": "object",
     "additionalProperties": False,
     "required": ["claim_token", "verdict", "review_receipt"],
+    "if": {"properties": {"verdict": {"const": "PASS"}}},
+    "then": {
+        "properties": {"rejection_scope": False, "fault_attestation_indices": False}
+    },
     "properties": {
         "claim_token": {"type": "string", "minLength": 1},
         "verdict": {
             "type": "string",
             "enum": [v.value for v in AuditVerdict],
+        },
+        "rejection_scope": {
+            "enum": [
+                "EMPIRICAL_FAILURE",
+                "HYPOTHESIS_INVALID",
+                "EVIDENCE_INVALID",
+                "HYPOTHESIS_AND_EVIDENCE_INVALID",
+            ]
+        },
+        "fault_attestation_indices": {
+            "type": "array",
+            "uniqueItems": True,
+            "items": {"type": "integer", "minimum": 0},
         },
         "review_receipt": {"type": "object", "additionalProperties": True},
         "reason_code": {"type": ["string", "null"]},
@@ -1428,6 +1490,9 @@ DISPUTE_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
     "type": "object",
     "additionalProperties": False,
     "required": ["claim_token", "verdict", "reason_code", "adjudication_receipt"],
+    "if": {"properties": {"verdict": {"const": "DISMISS"}}},
+    "then": {"required": ["dismissal_kind"]},
+    "else": {"not": {"required": ["dismissal_kind"]}},
     "properties": {
         "claim_token": {"type": "string", "minLength": 1},
         "verdict": {
@@ -1436,7 +1501,7 @@ DISPUTE_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
         },
         "reason_code": {"type": "string", "minLength": 1},
         "adjudication_receipt": {"type": "object", "additionalProperties": True},
-        "frivolous": {"type": "boolean", "default": False},
+        "dismissal_kind": {"type": "string", "enum": ["GOOD_FAITH", "FRIVOLOUS"]},
     },
 }
 
@@ -1468,6 +1533,7 @@ LEASE_SUBMIT_RESPONSE_SCHEMA: JsonSchema = {
             "type": "string",
             "enum": [s.value for s in NodeStage],
         },
+        "submission_ref": {"type": ["string", "null"]},
         "attestation_id": {"type": ["string", "null"]},
         "dispute_status": {
             "type": ["string", "null"],
@@ -1530,7 +1596,6 @@ DISPUTE_RESPONSE_SCHEMA: JsonSchema = {
         "reason_code",
         "rationale",
         "evidence_artifacts",
-        "opened_by",
         "opened_at",
         "expires_at",
         "resolved_by",
@@ -2016,6 +2081,10 @@ _V02_COMPONENTS = {
                     "reason_code": {"type": "string"},
                     "rubric_receipt": {"type": "object"},
                     "review_receipt": {"type": "object"},
+                    **{
+                        name: ACCEPTANCE_REVIEW_SUBMISSION_SCHEMA["properties"][name]
+                        for name in ("rejection_scope", "fault_attestation_indices")
+                    },
                 },
                 "verdict",
             ),
@@ -2023,6 +2092,37 @@ _V02_COMPONENTS = {
         "claim_token",
         "payload",
     ),
+    "EvidenceWorkContext": {
+        "oneOf": [
+            _closed_object(
+                {
+                    k: _BLIND_NODE_FIELDS[k]
+                    for k in (
+                        "direction_id",
+                        "payload",
+                        "input_artifacts",
+                        "stage_deadline",
+                    )
+                },
+                "direction_id",
+                "payload",
+                "input_artifacts",
+                "stage_deadline",
+            ),
+            _closed_object(
+                {
+                    k: v
+                    for k, v in NODE_DETAIL_RESPONSE_SCHEMA["properties"].items()
+                    if k not in ("evidence_attestations", "output_artifacts", "metrics")
+                },
+                "node_id",
+                "payload",
+                "input_artifacts",
+                "direction_id",
+                "active_chain",
+            ),
+        ]
+    },
     "BlindedNodeResponse": _closed_object(_BLIND_NODE_FIELDS, *_BLIND_NODE_FIELDS),
     "ReputationResponse": _closed_object(
         {

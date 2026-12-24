@@ -350,6 +350,10 @@ def _sse_endpoint(
                                 _next_event, subscriber, poll_sec
                             )
                         if item is not None:
+                            if not await run_in_threadpool(
+                                service.visible_notification, actor, item.data
+                            ):
+                                continue
                             payload = json.dumps(
                                 item.data,
                                 ensure_ascii=False,
@@ -651,6 +655,11 @@ def mount_mcp(
             auth = ctx.request.headers.get("authorization") if ctx.request else None
             force_auth = spec.operation_id == "lookupExternalRef" and "uri" not in args
             actor = _actor(service, spec, auth, force_auth=force_auth)
+            if any(
+                not isinstance(args.get(k), str) or not args[k]
+                for k, _ in spec.path_params
+            ):
+                raise invalid("Missing or invalid path parameter")
             route = {k: args[k] for k, _ in spec.path_params}
             result = await run_in_threadpool(
                 dispatch,

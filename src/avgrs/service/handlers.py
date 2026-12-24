@@ -11,7 +11,7 @@ import inspect
 import logging
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, nullcontext
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import dataclass, fields, replace
 from functools import wraps
 from tempfile import TemporaryFile
@@ -113,6 +113,7 @@ from .scheduling import (
     AssignmentSchedulerConfig,
     ReputationConfig,
 )
+from .visibility import Visibility
 
 
 class ServiceError(Exception):
@@ -185,6 +186,7 @@ class SubmitLeaseResult:
     effective_stage: NodeStage
     dispute_status: DisputeStatus | None = None
     attestation_id: str | None = None
+    submission_ref: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,7 +309,11 @@ def _write(method: Callable) -> Callable:
                                     code=ApiErrorCode.IDEMPOTENCY_CONFLICT,
                                     message="Idempotency key already used",
                                 )
-                            return adapters.decode(old.response_body)
+                            if name != "extract_subgraph":
+                                return adapters.decode(old.response_body)
+                            # A previously public seed may have been rolled back.
+                            # Re-evaluate this read under the current visibility policy.
+                            return method(*bound.args, **bound.kwargs)
                     if resource == "lease_id":
                         store.require_lease_actor(request[resource], actor_id)
                     result = method(*bound.args, **bound.kwargs)
@@ -342,6 +348,11 @@ def _write(method: Callable) -> Callable:
         if result is not None and not secret_mint and name != "extract_subgraph":
             direction_id = request.get("direction_id")
             node_id = request.get("node_id")
+            if name == "submit_lease" and result.tx_ids:
+                summary = store.get_lease_summary(request["lease_id"], now=now)
+                if summary:
+                    node_id = summary.node_id
+                    direction_id = summary.direction_id
             if direction_id is None:
                 if hasattr(result, "direction_id"):
                     direction_id = result.direction_id
@@ -376,6 +387,8 @@ def _write(method: Callable) -> Callable:
 def _direction(
     payload: JsonObject, actor_id: str, now: float, auto_approve: bool
 ) -> DirectionRecord:
+    if "strict_role_separation" in payload:
+        raise _invalid("Use role_separation_mode")
     profile = payload["execution_profile"]
     try:
         for schema in (payload["hypothesis_schema"], profile["evidence_schema"]):
@@ -536,6 +549,25 @@ class AvgrsService:
     def test_clock_enabled(self) -> bool:
         """Return whether deterministic `--test-clock` advancement is enabled."""
         return self._enable_test_clock
+
+    def read_visibility(self, actor: Actor) -> AbstractContextManager[Visibility]:
+
+        if isinstance(self._state_store, SqliteStateStore):
+            return self._state_store.read_visibility(actor, self._clock.now())
+        return nullcontext(Visibility())
+
+    def visible_notification(self, actor: Actor, data: dict) -> bool:
+        nid = data.get("node_id")
+        if nid or data.get("lease_id"):
+            with self.read_visibility(actor) as access:
+                if (
+                    nid in access.hidden
+                    or data.get("lease_id") in access.private_leases
+                ):
+                    return False
+                if nid in access.owned_private and "actor_id" in data:
+                    return False
+        return True
 
     def record_friction(
         self,
@@ -1241,8 +1273,6 @@ class AvgrsService:
         )
         prior = ctx.prior_stage_attestations
         history = ()
-        if gate_type == GateType.ACCEPTANCE:
-            prior = ctx.node_view.evidence_attestations
         if gate_type == GateType.DISPUTE:
             history = store.get_node_events(lease.node_id)
         decision = self._gates.for_type(gate_type).evaluate(
@@ -1286,6 +1316,13 @@ class AvgrsService:
                 dispute_resolution=decision.dispute_resolution,
                 resolution_reason_code=decision.resolution_reason_code,
                 now=now,
+            )
+        if lease.opaque_work_id is not None:
+            return SubmitLeaseResult(
+                GateSubmitOutcome(decision.outcome),
+                (),
+                result.effective_stage,
+                submission_ref=uuid4().hex,
             )
         return SubmitLeaseResult(
             GateSubmitOutcome(decision.outcome),

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hmac
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING
 
 from avgrs.protocol.schemas import WorkKind
@@ -29,9 +29,37 @@ class ReputationConfig:
     min_slash: float = 1.0
     semantic_slash_lambda: float = 0.2
     acceptance_slash_lambda: float = 0.35
-    frivolous_dispute_slash: float = 0.05
+    evidence_rep_gain: float | None = None
+    evidence_slash_lambda: float = 0.2
+    bounty_fraction: float = 0.5
+    rollback_slash_cooldown_sec: float = 60
+    max_settlement_hold_sec: float = 86400
+    dispute_cooldown_sec: float = 60
+    frivolous_cooldown_sec: float = 300
+    dispute_cooldown_multiplier: float = 2
+    max_dispute_cooldown_sec: float = 86400
+    dismissal_threshold: int = 3
+    dismissal_window_sec: float = 86400
+    dismissal_cooldown_sec: float = 600
+    dispute_bond_rep: float = 0
+    frivolous_lambda: float = 0.05
 
     def __post_init__(self) -> None:
+        if self.epoch_duration_sec <= 0 or any(
+            value is not None and (not math.isfinite(value) or value < 0)
+            for value in (getattr(self, option.name) for option in fields(self))
+        ):
+            raise ValueError(
+                "Use finite nonnegative reputation settings and a positive epoch"
+            )
+        if self.evidence_rep_gain is None:
+            object.__setattr__(self, "evidence_rep_gain", self.base_rep_gain)
+        if (
+            not 0 <= self.bounty_fraction < 1
+            or self.dismissal_threshold < 1
+            or self.dispute_cooldown_multiplier < 1
+        ):
+            raise ValueError("Invalid bounty or dispute policy")
         if self.review_min_rep is None:
             object.__setattr__(self, "review_min_rep", min(15.0, self.dispute_min_rep))
         if self.repin_min_rep is None:
