@@ -551,12 +551,18 @@ Mandatory blockers before opening a public/production AVGRS server (replaces v0.
 
 ## 11. v0.3 Hardening Plan (Post-`adversarial-08`)
 
-Locked design decisions addressing the six weaknesses exposed in `adversarial-08` ([AVGRS-Swarm-Lab-Log.md](docs/archive/AVGRS-Swarm-Lab-Log.md), commit `db33320`). Breaking changes across `0.n` versions are accepted (pre-production beta, no external users).
+Locked design decisions addressing the weaknesses exposed across `adversarial-08` (Stage 8), `adversarial-collusion-01` (Stage 9), and `adversarial-multi-pat-02` (Stage 10) ([AVGRS-Swarm-Lab-Log.md](docs/archive/AVGRS-Swarm-Lab-Log.md)). Breaking changes across `0.n` versions are accepted (pre-production beta, no external users).
 
-### 11.1 Role Separation & Escape Hatches
-- **Single `strict_role_separation` covers `DISPUTE_REVIEW`:** When `strict_role_separation=True`, exclude `{opened_by} ∪ {created_by} ∪ all SEMANTIC_AUDIT / EVIDENCE_RUN / ACCEPTANCE_REVIEW signers on the node ∪ all target_tx_id signers ∪ targeted TxVoidedEvent signer` from claiming or submitting `DISPUTE_REVIEW` (fetching **all** attestations for `target_tx_id`, not `LIMIT 1`, including historical signers when `target_tx_id` is in `redo_stack`). Enforce via the shared `lease_actor_eligibility_error` predicate (Invariant 6 claim/submit parity). Setting `strict_role_separation=False` remains the per-Direction escape hatch for small dev pools.
-- **Separate `proposer_can_evidence` flag (per Direction):** Default `False` when `strict_role_separation=True` and `EVIDENCE_RUN` is `BLIND_RANDOM`; explicitly `True` only when opted in (e.g., wet-lab `OPEN_PICK` paired with `required_acceptance_count >= 2`). Enforce `created_by` exclusion inside `lease_actor_eligibility_error` when `False`. Strip `evidence_attestations` from `EVIDENCE_RUN` claim responses when `required_evidence_count >= 2` so later evidencers cannot copy earlier outputs.
-- **Preserve Stage Isolation on `EvidenceGate`:** Keep valid-schema `primary_score: 0` runs advancing to `EVIDENCED` so negative empirical findings remain publishable and auditable; let `ACCEPTANCE_REVIEW` classify and reject them.
+### 11.1 Role Separation, Rollback Escalation & Escape Hatches
+- **Tiered `role_separation_mode` enum (replaces boolean `strict_role_separation`):** Configure per Direction using an explicit string enum `RoleSeparationMode` (`"NONE"` | `"DOER_CHECKER"` | `"STRICT_NODE"`). Always branch on explicit enum variants/membership — **never** numeric ordering or inequality checks — so future variants can be added without implicit precedence assumptions. Enforce uniformly via the shared `lease_actor_eligibility_error` predicate (Invariant 6 claim/submit parity):
+  - **`"NONE"`** *(escape hatch for small local/dev pools)*: no cross-stage separation beyond core duplicate-evidence and `allow_self_attestation` rules.
+  - **`"DOER_CHECKER"`**: separates Doers (`PROPOSAL`, `EVIDENCE_RUN`) from Checkers (`SEMANTIC_AUDIT`, `ACCEPTANCE_REVIEW`) — `SEMANTIC_AUDIT` signers are excluded from `EVIDENCE_RUN`, and `PROPOSAL`/`EVIDENCE_RUN` sponsors are excluded from `SEMANTIC_AUDIT`/`ACCEPTANCE_REVIEW` (while `SEMANTIC_AUDIT` signers remain eligible for `ACCEPTANCE_REVIEW`, supporting 3-sponsor pools). `DISPUTE_REVIEW` and `REPIN_REVIEW` exclude `{opened_by, created_by} ∪ all prior node stage signers ∪ all target_tx_id signers ∪ targeted TxVoidedEvent signer`.
+  - **`"STRICT_NODE"`** *(default for adversarial/production Directions)*: any sponsor who has previously contributed to the node in any role (`created_by`, any `SEMANTIC_AUDIT` / `EVIDENCE_RUN` / `ACCEPTANCE_REVIEW` / `DISPUTE_REVIEW` / `REPIN_REVIEW` signer, `target_tx_id` signers, targeted `TxVoidedEvent` signer, or `opened_by`) is excluded from contributing to that node again — covering `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`, and `REPIN_REVIEW` (fetching **all** attestations for `target_tx_id`, not `LIMIT 1`, including historical signers when `target_tx_id` is in `redo_stack`).
+- **Separate `proposer_can_evidence` flag (per Direction):** Default `False` under `"DOER_CHECKER"` / `"STRICT_NODE"` with `BLIND_RANDOM`; explicitly `True` only when opted in (e.g., wet-lab `OPEN_PICK` paired with `required_acceptance_count >= 2`). When `False`, `lease_actor_eligibility_error` excludes `created_by` from `EVIDENCE_RUN`; when explicitly `True`, it grants a targeted carve-out allowing `created_by` to run `EVIDENCE_RUN` (while keeping Checker/Dispute separation intact). Strip `evidence_attestations` from `EVIDENCE_RUN` claim responses when `required_evidence_count >= 2` so later evidencers cannot copy earlier outputs.
+- **Post-rollback actor exclusion, cooldown & acceptance escalation:**
+  - Any sponsor whose attestation/transaction on a node was voided/slashed via rollback is **permanently excluded from contributing to that same node again** across all work kinds (enforced in `lease_actor_eligibility_error`, even across `redo_stack` history) and receives a **short post-slash cooldown delay** before claiming new leases.
+  - After a node suffers its first `UPHELD_ROLLBACK`, **escalate subsequent re-acceptance** on that node (require `k >= 2` independent `ACCEPTANCE_REVIEW` sponsors or auto-escalate to an independent confirmation quorum, failing safe rather than allowing a single reviewer to repeatedly re-accept a voided node).
+- **Preserve Stage Isolation on `EvidenceGate` & structural parents:** Keep valid-schema `primary_score: 0` runs advancing to `EVIDENCED` and keep **any `ACCEPTED` node eligible as a structural parent regardless of `primary_score` or negative empirical outcome** so negative empirical findings remain publishable and buildable. Preventing wrong acceptances is enforced via `ACCEPTANCE_REVIEW` quorum/confirmation/Shadow Quorum checks (§11.2), not by blocking negative-result parents.
 
 ### 11.2 Reputation Settlement Timing, Fault Attribution & Ledger Fixes
 - **Per-Direction `credit_settlement_mode`:**
@@ -580,7 +586,7 @@ Locked design decisions addressing the six weaknesses exposed in `adversarial-08
   - Fix `record_canary_verdict` (`src/avgrs/service/adapters.py:3668-3706`): call `_settle_reputation(now)` **before** reading `rep` so `CANARY_SLASH` computes `ratio * rep` against the post-settlement balance when credits mature on that call.
 
 ### 11.3 Dispute Spam Controls & Deterrence
-- **Uniqueness cap:** At most **`1 OPEN` dispute per `(sponsor_actor_id, node_id)`** (reject duplicates with `409`). Note: this intentionally serializes disputes if a single sponsor wants to challenge two different transactions on the same node, which is simpler and strictly stronger against spam.
+- **Uniqueness cap:** At most **`1 OPEN` dispute per `(sponsor_actor_id, node_id)`** (reject duplicates with `409`). Note: this intentionally serializes disputes if a single sponsor wants to challenge two different transactions on the same node, which is simpler and strictly stronger against spam. Cross-sponsor dispute deduplication/coalescing per `(node_id, target_tx_id)` is **deferred** for now (relying on `max_settlement_hold_sec`, bonds, and `distinct_challenger_count`).
 - **Per-sponsor serial cooldown:** After a `DISMISSED` dispute on `(node_id, target_tx_id)`, cool down only that `(sponsor_actor_id, node_id, target_tx_id)` tuple (escalating on repeat dismissals, longer on `FRIVOLOUS`) — avoiding strawman-inoculation griefing against honest challengers.
 - **Required `dismissal_kind` on `DISMISS`:** Replace optional `frivolous: bool = False` with required `dismissal_kind: "GOOD_FAITH" | "FRIVOLOUS"` on `DISMISS` (and expose it in `AvgrsClient.submit_dispute_review`).
 - **Rolling consecutive-dismissal backstop:** Track consecutive `DISMISS`ed (non-`SUPERSEDED`/`EXPIRED`) disputes per sponsor within a window; after `N` consecutive dismissals — even `GOOD_FAITH` ones — trigger an escalating dispute-opening cooldown and/or activate conditional `dispute_bond_rep`.
@@ -588,12 +594,13 @@ Locked design decisions addressing the six weaknesses exposed in `adversarial-08
 - **Conditional `dispute_bond_rep` escrow:** Lock stake while `OPEN` (`available_rep = rep - locked_rep` for draw weight and tier minimums), refunding on `EXPIRED`, `SUPERSEDED`, and `GOOD_FAITH` `DISMISS`. Keep **`rep=0` read-only whistleblowers** and self-appeals of `REJECTED` exempt so unbonded reporting stays open.
 - **Frontier hygiene:** Surface `distinct_challenger_count` and dispute age on frontier entries.
 
-### 11.4 Pre-Terminal Blinding & Visibility Isolation
+### 11.4 Pre-Terminal Blinding, Visibility Isolation & MCP Validation
 - **Hide in-flight nodes (`ACTIVE_STAGES`) across all REST endpoints and SSE** for non-admin/non-owner callers whenever `blind_review_leases=True` (including `/nodes`, `/graph`, `/nodes/{id}`, `/events`, `/lineage`, `/graph/subgraph`, `/edges`, `/external-refs` lookup and directory `node_count`, `/actors`, `/activity`, `/leases`, `/disputes`, and per-subscriber-filtered SSE).
 - **Filter `canary_items` out of `leases`** in `list_leases`, `list_activity`, and `list_actors`.
 - **Redact owner's in-flight view:** Strip `actor_id` and `attestation_id` (`"att_" + lease_id`) while a node is in-flight.
 - **Blind `submit_lease` responses & notifications:** When `lease.opaque_work_id is not None`, omit real `tx_ids` (return `tx_ids: []` plus an opaque `submission_ref` / HMAC receipt; `Idempotency-Key` still replays the exact opaque receipt) and suppress real `node_id` / `tx_ids` in unprivileged `DomainNotification` broadcasts.
 - **Additional secrecy knobs:** Optional `rejected_unseal_delay_sec` (default `0` in dev/tests), Direction-level `blind_redacted_pointers` (RFC 6901 pointers stripped from blinded inline payloads), and blind `opened_by` on `DISPUTE_REVIEW` leases.
+- **MCP path-parameter validation (`src/avgrs/server/app.py:654`):** Validate that all required `spec.path_params` keys exist in `args` before constructing `route = {k: args[k] for k, _ in spec.path_params}` in `call_tool`, returning a clean `SCHEMA_VALIDATION_FAILED` (`400`) error envelope instead of leaking an uncaught `KeyError` traceback.
 - **Harness hygiene (`scripts/mcp_lab.py`):** Generate random opaque `case_id`s matching canary format and keep `(case_id -> round, author)` solely in the harness's private scorer state.
 
 ### 11.5 Recommended Profile Defaults (v0.3)
@@ -601,15 +608,15 @@ Locked design decisions addressing the six weaknesses exposed in `adversarial-08
 | Setting | Small swarms (`n ≈ 5`, e.g. `adversarial-08`) | Larger / wet-lab (`n >= 15`) |
 | --- | --- | --- |
 | `credit_settlement_mode` | `ON_TERMINAL` | `TIMER_WITH_CLAWBACK` (slow) / `ON_TERMINAL` (fast) |
-| `required_acceptance_count` | `1` + confirmation check on faulted `FAIL` | `2` (native 2-party agreement) |
+| `required_acceptance_count` | `1` + confirmation check on faulted `FAIL` (`k >= 2` post-rollback) | `2` (native 2-party agreement) |
 | `shadow_overlap_rate` | `0.15–0.20` on `SEMANTIC_AUDIT` | `0.10–0.15` on `SEMANTIC_AUDIT` & `ACCEPTANCE_REVIEW` |
 | `bounty_fraction` | `0.5` (with `Redo` clawback) or `0.0` (burn) | `< 1.0` with `BOUNTY_PENDING` + `Redo` clawback |
-| `strict_role_separation` | `True` (covers `DISPUTE_REVIEW`) | `True` (covers `DISPUTE_REVIEW`) |
+| `role_separation_mode` | `"STRICT_NODE"` (or `"DOER_CHECKER"` when `n = 3–4`) | `"STRICT_NODE"` |
 | `proposer_can_evidence` | `False` | `False` (`True` opt-in for `OPEN_PICK` wet-lab) |
 
 ### 11.6 Additional v0.3 Draft Ideas (Not Yet Locked — Plan Log)
 
-> **Status:** Draft plan log carried over from the pre-`adversarial-08` v0.3 proposal. Items below are **not yet locked** for implementation or `tests/v03/` — revisit and finalize after remaining v0.2 profiles (blinded canaries, `REPIN_REVIEW`, `multi-pat`) are tested.
+> **Status:** Draft plan log carried over from the pre-`adversarial-08` v0.3 proposal and post-Stages 9–10 deferrals. Items below are **not yet locked** for implementation or `tests/v03/` — revisit and finalize after remaining untested v0.2 features (blinded canaries, `REPIN_REVIEW`) are exercised.
 
 - **Asymmetric per-`(Direction, work_kind)` scheduling & `OPEN_PICK` blinding exception:**
   - `scheduling_policies: dict[WorkKind, "BLIND_RANDOM" | "DEALT_HAND" | "OPEN_PICK"]` plus `dealt_hand_size` (e.g., `3–5`).
@@ -620,13 +627,13 @@ Locked design decisions addressing the six weaknesses exposed in `adversarial-08
   - `POST /api/v1/workers/checkin` (Bearer heartbeat: `runner_types`, free slots, short TTL `60–120s`, keyed by `effective_actor_id`) so `BLIND_RANDOM` draws from active distinct sponsors. Needs opt-in or fallback rules so deterministic `--test-clock` advances and low-frequency human reviewers do not starve.
   - Derived timed shortlist `[primary, backup_1, backup_2]` with zero background cron: key HMAC ordering off stage entry (`assigned_at` / `head_tx_id`) rather than `now` (unlike current `draw_sponsor` in `scheduling.py`), widening eligibility lazily as `now` passes `assigned_at + k * T`.
   - Anti-fishing on `RELEASE`: stop deleting `work_assignments` in `release_lease_atomic` (currently allows immediate re-draw); keep the released sponsor bound to the shortlist slot (or excluded from re-drawing that item) plus capped `max_release_backoff_sec` and mild exponential per-actor cooldown.
-- **3-sponsor Doer/Checker matrix & multi-slot / Shadow Quorum plumbing:**
-  - Split roles into Doers (`PROPOSAL`, `EVIDENCE_RUN`) and Checkers (`SEMANTIC_AUDIT`, `ACCEPTANCE_REVIEW`) to keep minimum distinct sponsors per node at `3` without lowering `required_acceptance_count = 2` (no `OPEN_PICK` quorum discount; preserves `O(f^2)` forged-evidence resistance).
-  - Compatibility decision: v0.2 `strict_role_separation=True` currently forbids `SEMANTIC_AUDIT` actors from taking `ACCEPTANCE_REVIEW` (4 sponsors). Enabling the 3-sponsor matrix requires an explicit `role_separation_mode: "STAGE_STRICT" | "DOER_CHECKER"` (or `allow_auditor_as_reviewer`) knob.
+- **Multi-slot & Shadow Quorum plumbing (plus `DOER_CHECKER` 3-sponsor notes):**
+  - *(Graduated to §11.1)* The 3-sponsor Doer/Checker matrix is now locked via the `RoleSeparationMode.DOER_CHECKER` enum variant in §11.1 (keeping minimum distinct sponsors per node at `3` without lowering `required_acceptance_count = 2`).
   - Multi-slot plumbing (also needed by §11.2): replace hardcoded `slot_idx=0` in `_reserve_review` and `_complete`, raise the `assigned` active-lease cap to `required_acceptance_count + shadow_extra` while hiding `shadow_extra` from read responses (`active_lease_count`, lease/activity feeds), sample overlapped slots concurrently at stage entry, and specify fallback when `pool_size < 4` on tiebreaker escalation.
   - Open Shadow Quorum details to lock: handling the `PENDING` hold/latency oracle on `k = 1`, mixed `PASS`/`FAIL` rules for `required_acceptance_count = 2`, and single-event vs. rolling-outlier slashing.
   - Optional commit-reveal (`sha256(evidence_payload || salt)`) for automated multi-evidencer (`k >= 2`) runs (complements stripping `evidence_attestations` in §11.1).
   - Optional mechanical mutation clones (automated Directions only): clone an unpublished `EVIDENCED` node and perturb a field (e.g., mismatch `evidence_payload` or swap same-media-type output slots); must never unseal, affect real-node reputation, or be dealt to sponsors who saw the original item.
+- **Cross-sponsor dispute deduplication *(deferred from Stage 9)*:** Coalescing concurrent challengers from distinct sponsors onto a single active `DISPUTE_REVIEW` lease per `(node_id, target_tx_id)` is deferred; revisit if `1 OPEN` per `(sponsor_actor_id, node_id)` + `max_settlement_hold_sec` + bonds proves insufficient against multi-sponsor rings.
 - **Per-sponsor active in-flight WIP cap & fast-fail lottery-farming guard:**
   - `max_in_flight_per_sponsor` (prospective) counting `effective_stage in ACTIVE_STAGES` per `(direction_id, sponsor_actor_id)` and returning `429 RATE_LIMITED`; clarify whether it replaces or layers onto v0.2's global `PROPOSAL`-only `max_active_proposals_per_sponsor`.
   - Optional rep-scaled WIP cap (`min(wip_max, base_wip + floor(sqrt(rep)))`) or separate `PROPOSAL` vs. `VERIFIED` caps so multi-week wet-lab waits do not deadlock honest authors.
