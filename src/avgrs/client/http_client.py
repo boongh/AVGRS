@@ -190,7 +190,12 @@ class DirectionSpec:
     max_structural_parents: int = 2
     allow_self_attestation: bool = False
     metadata: Mapping[str, JsonValue] = field(default_factory=_empty_json_map)
-    strict_role_separation: bool = False
+    role_separation_mode: str = "NONE"
+    proposer_can_evidence: bool | None = None
+    required_acceptance_count: int = 1
+    credit_settlement_mode: str = "ON_TERMINAL"
+    rejected_unseal_delay_sec: float = 0
+    blind_redacted_pointers: tuple[str, ...] = ()
     blind_review_leases: bool = False
 
     def __post_init__(self) -> None:
@@ -273,8 +278,15 @@ class DirectionSpec:
         }
         if self.direction_id is not None:
             payload["direction_id"] = self.direction_id
-        if self.strict_role_separation:
-            payload["strict_role_separation"] = True
+        payload.update(
+            role_separation_mode=self.role_separation_mode,
+            required_acceptance_count=self.required_acceptance_count,
+            credit_settlement_mode=self.credit_settlement_mode,
+            rejected_unseal_delay_sec=self.rejected_unseal_delay_sec,
+            blind_redacted_pointers=list(self.blind_redacted_pointers),
+        )
+        if self.proposer_can_evidence is not None:
+            payload["proposer_can_evidence"] = self.proposer_can_evidence
         if self.blind_review_leases:
             payload["blind_review_leases"] = True
         return payload
@@ -317,6 +329,8 @@ class DisputesSummary:
 
     open_count: int = 0
     contested_tx_ids: tuple[str, ...] = ()
+    distinct_challenger_count: int = 0
+    oldest_dispute_age_sec: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +423,7 @@ class LeaseSubmitResult:
     effective_stage: NodeStage
     attestation_id: str | None = None
     dispute_status: DisputeStatus | None = None
+    submission_ref: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1095,7 +1110,10 @@ class AvgrsClient:
             node=result["node"],
             artifacts=tuple(ArtifactRef(**ref) for ref in result["artifacts"]),
             disputes=DisputesSummary(
-                summary["open_count"], tuple(summary["contested_tx_ids"])
+                summary["open_count"],
+                tuple(summary["contested_tx_ids"]),
+                summary.get("distinct_challenger_count", 0),
+                summary.get("oldest_dispute_age_sec"),
             ),
             dispute=result.get("dispute"),
             repin=result.get("repin"),
@@ -1169,6 +1187,7 @@ class AvgrsClient:
             NodeStage(result["effective_stage"]),
             result.get("attestation_id"),
             DisputeStatus(status) if status else None,
+            result.get("submission_ref"),
         )
 
     def submit_semantic_audit(
@@ -1222,6 +1241,8 @@ class AvgrsClient:
         claim_token: str,
         verdict: AuditVerdict | str,
         review_receipt: Mapping[str, JsonValue],
+        rejection_scope: str | None = None,
+        fault_attestation_indices: Sequence[int] | None = None,
         reason_code: str | None = None,
         informational_edges: Sequence[
             AcceptanceInformationalEdge | Mapping[str, JsonValue]
@@ -1235,6 +1256,16 @@ class AvgrsClient:
             payload={
                 "verdict": verdict,
                 "review_receipt": review_receipt,
+                **(
+                    {"rejection_scope": rejection_scope}
+                    if rejection_scope is not None
+                    else {}
+                ),
+                **(
+                    {"fault_attestation_indices": fault_attestation_indices}
+                    if fault_attestation_indices is not None
+                    else {}
+                ),
                 "reason_code": reason_code,
                 "informational_edges": informational_edges,
             },
@@ -1249,6 +1280,7 @@ class AvgrsClient:
         verdict: DisputeVerdict | str,
         reason_code: str,
         adjudication_receipt: Mapping[str, JsonValue],
+        dismissal_kind: str | None = None,
         idempotency_key: str | None = None,
     ) -> LeaseSubmitResult:
         """Typed helper submitting a `DisputeReviewSubmission` payload."""
@@ -1259,6 +1291,11 @@ class AvgrsClient:
                 "verdict": verdict,
                 "reason_code": reason_code,
                 "adjudication_receipt": adjudication_receipt,
+                **(
+                    {"dismissal_kind": dismissal_kind}
+                    if dismissal_kind is not None
+                    else {}
+                ),
             },
             idempotency_key=idempotency_key,
         )
