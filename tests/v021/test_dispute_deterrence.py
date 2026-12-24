@@ -60,6 +60,15 @@ def test_dismissal_kind_validation_is_atomic(swarm, verdict, extras):
     s.submit("judge", lease, status=400, **payload, **extras)
     assert s.get("/disputes/" + dispute["dispute_id"])["status"] == "OPEN"
     assert not s.ledger("FRIVOLOUS_DISPUTE_SLASH")
+    result = s.submit(
+        "judge",
+        lease,
+        verdict="DISMISS",
+        dismissal_kind="GOOD_FAITH",
+        reason_code="RETRY",
+        adjudication_receipt={},
+    )
+    assert result["dispute_status"] == "DISMISSED"
 
 
 @pytest.mark.parametrize("kind", ["GOOD_FAITH", "FRIVOLOUS"])

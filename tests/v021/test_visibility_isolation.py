@@ -9,7 +9,7 @@ from ._swarm import AUDIT, RUN
 
 
 @pytest.mark.parametrize("stage", ["PROPOSAL", "VERIFIED", "EVIDENCED"])
-@pytest.mark.parametrize("suffix", ["", "/events", "/lineage"])
+@pytest.mark.parametrize("suffix", ["", "/events", "/lineage", "/repins"])
 def test_inflight_direct_reads_are_private(swarm, stage, suffix):
     s = swarm()
     s.direction(blind_review_leases=True)
@@ -20,8 +20,15 @@ def test_inflight_direct_reads_are_private(swarm, stage, suffix):
         s.evidence()
     path = f"/nodes/{nid}{suffix}"
     for who in ("author-pat", "local", "admin"):
-        assert nid in json.dumps(s.get(path, who))
-    for who in (None, "reader", "auditor"):
+        view = s.get(path, who)
+        if suffix == "/repins":
+            assert view["items"] == []
+        else:
+            assert nid in json.dumps(view)
+    public = (
+        ("reader", "auditor") if suffix == "/repins" else (None, "reader", "auditor")
+    )
+    for who in public:
         assert s.get(path, who, status=404)["error"]["code"] == "NOT_FOUND"
 
 
@@ -100,6 +107,12 @@ def test_projections_exclude_hidden_nodes_even_from_visible_neighbors(swarm, pat
     s.direction(blind_review_leases=True)
     ref = "https://example.org/paper"
     visible = s.accepted(external_refs=[ref])
+    if path == "/edges":
+        target = s.accepted(
+            informational_edges=[{"relation": "REVISES", "target_node_id": visible}]
+        )
+    if path == "/disputes":
+        dispute = s.dispute(visible)
     hidden = s.propose(
         actor="other",
         external_refs=[ref],
@@ -123,8 +136,13 @@ def test_projections_exclude_hidden_nodes_even_from_visible_neighbors(swarm, pat
     assert marker in json.dumps(read("admin"))
     view = json.dumps(read("reader"))
     assert marker not in view and hidden not in view
-    if path != "/disputes" and path != "/edges":
-        assert visible in view
+    assert visible in view
+    if path == "/edges":
+        assert [e["source_node_id"] for e in read("reader")["items"]] == [target]
+    if path == "/disputes":
+        assert [d["dispute_id"] for d in read("reader")["items"]] == [
+            dispute["dispute_id"]
+        ]
 
 
 def test_hidden_work_does_not_inflate_aggregates(swarm):
@@ -181,17 +199,22 @@ def test_sse_filters_each_subscriber_without_revealing_submission_ids(swarm, del
     s.direction("visible-marker")
 
     async def check():
-        admin, reader = asyncio.Event(), asyncio.Event()
+        admin, owner, reader = asyncio.Event(), asyncio.Event(), asyncio.Event()
         streams = [
             asyncio.create_task(stream_until_marker(s.app, who, event))
-            for who, event in (("admin", admin), ("reader", reader))
+            for who, event in (
+                ("admin", admin),
+                ("author-pat", owner),
+                ("reader", reader),
+            )
         ]
-        await asyncio.gather(admin.wait(), reader.wait())
+        await asyncio.gather(admin.wait(), owner.wait(), reader.wait())
         nid = await asyncio.to_thread(s.propose)
         await asyncio.to_thread(s.audit, verdict="PASS" if delay is None else "FAIL")
         tx = s.node(nid)["head_tx_id"]
         await asyncio.to_thread(s.propose, direction="visible-marker")
-        privileged, public = await asyncio.gather(*streams)
+        privileged, owned, public = await asyncio.gather(*streams)
+        assert nid in owned
         assert "visible-marker" in public and nid in privileged
         assert nid not in public and tx not in public
 
@@ -199,3 +222,48 @@ def test_sse_filters_each_subscriber_without_revealing_submission_ids(swarm, del
         await asyncio.wait_for(check(), timeout=5)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "path", ["/activity", "/leases", "/directions/lab/graph", "/nodes/{nid}/lineage"]
+)
+def test_owner_projections_do_not_identify_workers(swarm, path):
+    s = swarm()
+    s.direction(blind_review_leases=True)
+    nid = s.evidenced()
+    path = path.format(nid=nid)
+    admin = s.get(path, "admin")
+    assert nid in json.dumps(admin)
+    raw = json.dumps(s.get(path, "author-pat"))
+    for worker in ("runner", "auditor"):
+        assert f'"{worker}"' not in raw
+    for lease in s.get("/leases", "admin")["items"]:
+        assert "att_" + lease["lease_id"] not in raw
+
+
+@pytest.mark.parametrize("scenario", ["accepted", "unsealed", "rollback"])
+def test_sse_tracks_visibility_of_public_dispute_events(swarm, scenario):
+    s = swarm()
+    opts = {"rejected_unseal_delay_sec": 5} if scenario == "unsealed" else {}
+    s.direction(blind_review_leases=True, **opts)
+    s.direction("visible-marker")
+    if scenario == "unsealed":
+        nid = s.propose()
+        s.audit(verdict="FAIL")
+        s.clock.advance(5)
+    else:
+        nid = s.accepted()
+    if scenario == "rollback":
+        s.overturn(nid)
+
+    async def check():
+        ready = asyncio.Event()
+        stream = asyncio.create_task(stream_until_marker(s.app, "reader", ready))
+        await ready.wait()
+        await asyncio.to_thread(s.dispute, nid, "other")
+        await asyncio.to_thread(s.propose, direction="visible-marker")
+        public = await stream
+        assert "visible-marker" in public
+        assert (nid in public) == (scenario != "rollback")
+
+    asyncio.run(asyncio.wait_for(check(), timeout=5))

@@ -73,3 +73,83 @@ def test_scorer_joins_opaque_ids_to_expected_sponsor_only(lab):
     with patch.object(lab, "list_items", return_value=summaries):
         nodes, _ = lab.snapshot("http://localhost", cases, cache)
     assert nodes[cases[0]["id"]]["node_id"] == "b"
+
+
+@pytest.mark.parametrize("kind", ["sorting", "arrays", "research"])
+def test_case_prefix_does_not_encode_round(lab, kind):
+    # Two separate rounds distinguish a leaked prefix from a chance match.
+    rounds = (8172361, 9283471)  # both root-only rounds for the sorting workload
+    prefixes = []
+    for number in rounds:
+        if kind == "sorting":
+            case = lab.assignments(42, number, [])[0]
+        elif kind == "arrays":
+            case = lab.array_assignments(42, number, [], {})[0][0]
+        else:
+            case = lab.research_case(42, number, "author")
+        prefix = case["id"].split("-")[0]
+        assert re.fullmatch(r"c[0-9]+", prefix)
+        prefixes.append(int(prefix[1:]))
+    assert tuple(prefixes) != rounds
+
+
+def test_private_scorer_tracks_blinded_work_and_open_disputes(
+    lab, swarm, tmp_path, monkeypatch
+):
+    from starlette.testclient import TestClient
+
+    s = swarm()
+    s.direction(blind_review_leases=True)
+    monkeypatch.setattr(lab, "ARRAYS", "lab")
+    case = lab.research_case(42, 1, "author")
+    case["inputs"] = [[2, 1]]
+    session = lab.LabSession(lab.AgentSpec("author", "author"), "author", "tid")
+    ctx = lab.V02Context(
+        "multi-pat", "admin", "reader", "obs", s.store, s.clock, {"author": session}
+    )
+    # Keep the real HTTP requests, including each harness client's own headers.
+
+    def in_process(**kwargs):
+        return TestClient(
+            s.app, base_url=kwargs["base_url"], headers=kwargs.get("headers")
+        )
+
+    submitted = {}
+
+    def launch(*args, **kwargs):
+        nid = s.propose(
+            payload={
+                "case_id": case["id"],
+                "steps": ["sort"],
+                "inputs": [[2, 1]],
+                "claim": "[[1,2]]",
+            }
+        )
+        s.audit()
+        submitted.update(node=nid, dispute=s.dispute(nid)["dispute_id"])
+        return {}
+
+    with (
+        patch.object(lab.httpx, "Client", side_effect=in_process),
+        patch.object(lab, "research_case", return_value=case),
+        patch.object(lab, "launch", side_effect=launch),
+        patch.object(lab, "local_v02_telemetry", return_value=None),
+    ):
+        lab.autonomous(
+            tmp_path,
+            str(s.client.base_url),
+            {"author": "author"},
+            1,
+            42,
+            "lab",
+            research=True,
+            v02_context=ctx,
+        )
+    saved = json.loads((tmp_path / "array-auto.json").read_text())
+    assert saved["cases"][0]["node_id"] == submitted["node"]
+    assert saved["cases"][0]["stage"] == "VERIFIED"
+    assert saved["cases"][0]["score"] == "unresolved_correct"
+    assert saved["disputes"][submitted["dispute"]]["opened_by"] == "challenger"
+    for who in (None, "reader"):
+        assert not s.get("/directions/lab/nodes", who)["items"]
+        assert not s.get("/disputes", who)["items"]

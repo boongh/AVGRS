@@ -18,7 +18,7 @@ def test_reacceptance_needs_two_fresh_sponsors(swarm):
 
 @pytest.mark.parametrize("kind", [AUDIT, RUN])
 def test_global_cooldown_then_persistent_node_exclusion(swarm, kind):
-    s = swarm(rollback_slash_cooldown_sec=7)
+    s = swarm(rollback_slash_cooldown_sec=7, dispute_min_rep=15)
     s.direction()
     nid = s.accepted()
     s.direction("elsewhere")
@@ -37,16 +37,22 @@ def test_global_cooldown_then_persistent_node_exclusion(swarm, kind):
     s.claim("first", kind, direction="elsewhere")
     s.claim("first-pat", VOTE, status=204)
     s.dispute(nid, target=s.node(nid)["head_tx_id"])
+    assert s.rep("first") >= s.cfg.dispute_min_rep
     s.claim("first-pat", ARBITRATE, status=204)
+    s.claim("fresh", ARBITRATE)
+    other = s.accepted(actor="other")
+    s.dispute(other)
+    assert s.claim("first-pat", ARBITRATE)["node_id"] == other
 
 
 @pytest.mark.parametrize("mode", ["NONE", "STRICT_NODE"])
 def test_redo_clears_only_rollback_exclusion(swarm, mode):
-    s = swarm(rollback_slash_cooldown_sec=3)
+    s = swarm(rollback_slash_cooldown_sec=3, dispute_min_rep=15)
     s.direction(role_separation_mode=mode)
     nid = s.accepted()
     undo = s.overturn(nid)
     s.clock.advance(3)
+    assert s.rep("first") >= s.cfg.dispute_min_rep
     s.dispute(nid, "other", undo)
     for actor in ("first", "judge") if mode == "STRICT_NODE" else ("first",):
         s.claim(actor, ARBITRATE, status=204)

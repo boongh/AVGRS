@@ -96,9 +96,10 @@ def test_opaque_submission_and_exact_replay(swarm, kind, actor, receipt, verdict
 
 
 @pytest.mark.parametrize("view", ["list", "detail", "claim"])
-def test_open_challenger_is_private_but_lineage_remains_inspectable(swarm, view):
+@pytest.mark.parametrize("blind", [True, False])
+def test_open_challenger_is_private_but_lineage_remains_inspectable(swarm, view, blind):
     s = swarm()
-    s.direction(blind_review_leases=True)
+    s.direction(blind_review_leases=blind)
     nid = s.accepted()
     dispute = s.dispute(nid)
     path = "/disputes/" + dispute["dispute_id"]
