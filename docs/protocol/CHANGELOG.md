@@ -1,4 +1,4 @@
-<!-- last-reviewed-commit: 8642d84978d86710ad73f15c716fb163379dd3e08a006bc39917e15d08f3c268 -->
+<!-- last-reviewed-commit: 6fd9a7b9de5cbfea8bc0d44e95aca9f28da87f764ad6e515f976e9deea6696ad -->
 
 # Protocol, Server & Client Changelog
 
@@ -37,6 +37,8 @@ Initial baseline documentation build covering all implemented milestones through
 
 Unimplemented specifications tracked in [planned.md](planned.md) (source paths: `AVGRS-Client-Server-Architecture-Plan.md` and `tests/v02/`):
 
+- **2026-12-24 — `6fd9a7b9de5c` (`AVGRS-Client-Server-Architecture-Plan.md`):** Log unlocked v0.3 draft ideas under §11.6 (`BLIND_RANDOM`/`DEALT_HAND`/`OPEN_PICK` scheduling & `claim_lease` wire gap, worker check-in & derived timed shortlist, anti-fishing on `RELEASE`, 3-sponsor Doer/Checker matrix + multi-slot plumbing, optional commit-reveal & mutation clones, per-sponsor in-flight WIP cap + fast-fail cooldown, `acceptance_finality_delay_sec`, `disputable_tx_ids`, `indexed_summary_pointers`, artifact-equivalence re-pin checks, `REJECTED` visibility toggle, `ARTIFACT_MEDIA_TYPE_MISMATCH` `400`/`409` split, and remaining `AvgrsClient` wrappers).
+- **2026-12-24 — `96e239554d31` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add locked v0.3 hardening plan (§11.1–§11.5): `strict_role_separation` covering `DISPUTE_REVIEW` and separate `proposer_can_evidence`, `credit_settlement_mode` (`ON_TERMINAL` | `TIMER_WITH_CLAWBACK`) with earn-time `epoch_gain_cap` and `rep_ledger` void/clawback/bounty extensions, `rejection_scope` + 2-party anti-griefing gate + Shadow Quorums, `record_canary_verdict` settlement-before-read ordering fix, dispute spam/cooldown/bond controls with required `dismissal_kind`, pre-terminal blinding & `ACTIVE_STAGES` isolation, and small-swarm vs. larger/wet-lab profile defaults.
 - **2026-12-22 — `053a70c38dda` (`tests/v02`):** Apply review fixes across the locked v0.2 contract suite (`README.md`, `test_auth_onboarding.py`, `test_core_repin.py`, `test_repin_service.py`, `test_scheduler_and_reputation.py`).
 - **2026-12-22 — `b96f26f3004d` (`AVGRS-Client-Server-Architecture-Plan.md`):** Lock v0.2 `rep_ledger` (8 kinds, `UNIQUE(kind, ref_event_id)`), pre-submission snapshot cutoffs across all 4 gated queues, pending-credit Undo/Redo, and tombstone rules.
 - **2026-12-22 — `dffb086b8f3a` (`tests/v02`):** Align locked v0.2 contract suite with `rep_ledger` and expand onboarding, re-pin, and scheduler/reputation coverage.
