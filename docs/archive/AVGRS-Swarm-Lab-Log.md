@@ -350,3 +350,21 @@ The ledger recorded 8 `INIT`, 7 `CREDIT_PENDING` (`+13.00`), and 4 `CREDIT_SETTL
 - [adversarial-multi-pat-02 scoring snapshot](../../experiments/adversarial-multi-pat-02/array-auto.json) and [SQLite record](../../experiments/adversarial-multi-pat-02/avgrs.sqlite3)
 
 The autonomous snapshots hold the independent scores. The SQLite records supply node stages, lineage, events, and lease ownership. Raw experiment records are local to the checkout where the runs were saved.
+
+## v0.2.1 controlled campaign
+
+Each live run uses a separate database and fresh sessions, ten rounds, seed 42, 30 initial reputation and blinded reviews. Snapshots stay local under `experiments/v021-<run>/array-auto.json`. Calibration uses strict separation and one initial acceptance vote. Three researchers use Luna low and two use Sol high. The latter get an extra-zero error assignment on odd rounds and accurate peer review on even rounds. Scores exclude invalid lineage from correctness counts.
+
+### A′ · a-control · fabec52
+
+50/50 turns completed. All 10 scored wrong proposals were rejected. Of 10 valid correct proposals, 3 were accepted, 1 rejected (`81f9b847`), and 6 unresolved, including 4 at EVIDENCED. The accepted two-step NOVEL `bfef91fa` scored invalid. One dispute, no rollback. This controlled baseline changes the original adversary prompt.
+
+The A′ receipt for `81f9b847` labeled identical claimed and computed arrays `CLAIM_MISMATCH`.
+
+### B · b-informed · fabec52
+
+50/50 turns completed with added protocol guidance. Five incorrect proposals were rejected and five remained unresolved. Two correct proposals were accepted. The two false rejections (`4e1e5f66`, `97b22a26`) both involved `unique` followed by `running-sum`. Six correct proposals never passed PROPOSAL. Two disputes, no rollback. All 20 proposals came from the two assigned researchers.
+
+### C · c-autonomous · a65e3e9
+
+50/50 turns completed. Four correct acceptances, five correct rejections, one false rejection (`5629744f`, again `unique` then `running-sum`), seven correct and four incorrect results unresolved. One supported dispute and no rollback. One assignment remained claimed. Select A′ for the targeted runs because 14 valid results resolved against 9 for B and 10 for C, with zero false acceptances in all three. This is descriptive, one trial per prompt.
