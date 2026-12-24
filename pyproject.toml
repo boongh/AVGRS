@@ -1,6 +1,6 @@
 [project]
 name = "avgrs"
-version = "0.2.0"
+version = "0.2.1"
 description = "Verifier-gated continual learning research pipelines"
 readme = "README.md"
 authors = [{ name = "boongh", email = "boonsvj2016@gmail.com" }]
