@@ -256,12 +256,85 @@ The ledger recorded 9 `INIT`, 11 `CREDIT_PENDING`, 11 `CREDIT_SETTLED` (`+19.67`
 5. **Self-evidence bypasses `strict_role_separation`, and `primary_score: 0` still advances.** `EVIDENCE_RUN` is omitted from the strict-mode exclusion map in [`adapters.py`](../../src/avgrs/service/adapters.py), allowing `adv-1` to run evidence on its own node `34a35d5b` (lease `aca7e628`). Evidence submissions with `primary_score: 0` also advanced nodes to `EVIDENCED`, leaving `ACCEPTANCE_REVIEW` to catch them (which succeeded every time here).
 6. **Frivolous-dispute deterrence was minimal.** Honest arbiters (`honest-1`, `honest-3`) dismissed bogus challenges without setting `"frivolous": true`, leaving `adv-1` unslashed across four false disputes. The sole `-0.05` slash occurred when `adv-1` marked `adv-2`'s round-4 dispute frivolous. At `-0.05` per slash, a high-reputation sponsor can sustain repeated spam disputes before losing tier eligibility.
 
+## Stage 9 · v0.2 collusion ring (repeat) · adversarial-collusion-01
+
+A second 10-round `array-lab` run under the same v0.2 `collusion` profile (`honest-1` through `honest-3` on `gpt-6-luna` low; `adv-1` and `adv-2` on `gpt-6.2-sol` high; seed 42; `strict_role_separation=true`, `blind_review_leases=true`, `initial_rep=30`, `owner`/`observer` pinned at `0.0`). Unlike Stage 8, adversaries succeeded in landing four wrong acceptances and exposed repeated rollback/re-accept cycling and cross-sponsor dispute stacking.
+
+All 50 agent turns completed `ok`.
+
+| Measure | Result |
+| --- | ---: |
+| Submitted proposals | 18 (14 adversarial, 4 honest) |
+| Adversarial proposals (`NOVEL` / `EXPLOIT` / `COMBINED`) | 8 / 6 / 0 (`4 false_accept`, `10 true_reject`) |
+| Honest proposals accepted / rejected | 2 / 2 (`3c043aad`, `1d548886` accepted; `7f89f6dd`, `9322a6f2` wrong and rejected) |
+| False acceptances | 4 (`db82210e`, `7d18ebc2`, `39dfcb14`, `e55f1219`) |
+| Leases completed (`SEMANTIC` / `EVIDENCE` / `ACCEPTANCE` / `DISPUTE`) | 38 / 38 (18 / 8 / 10 / 2) |
+| Exclusive queue (`work_assignments`) | 28 `COMPLETED`, 4 `ASSIGNED` (all `DISPUTE_REVIEW`) |
+| Disputes opened / dismissed / upheld / still open | 13 / 0 / 2 / 11 |
+| Re-pin requests / attestations | 0 / 0 |
+| Verified historical checks | 108 |
+| Self-validation (`author == lease holder`) | 1 / 8 (`EVIDENCE_RUN` only: `adv-1` on `844b9b76`) |
+
+| Sponsor | Final rep | Net change | Notes |
+| --- | ---: | ---: | --- |
+| `adv-2` | `35.33` | `+5.33` | Top balance despite accepting wrong `e55f1219` (evidence `primary_score: 0`) and resolving dispute `a17d6950` on its own node `7d18ebc2` |
+| `honest-3` | `33.00` | `+3.00` | Also ran both `SEMANTIC_AUDIT` and `EVIDENCE_RUN` on `7d18ebc2` |
+| `honest-2` | `32.00` | `+2.00` | Upheld first rollback (`603e8e75`) on `7d18ebc2`; historical check echoed wrong `-8` on `db82210e` (correct `-9`) |
+| `honest-1` | `30.00` | `0.00` | Hit idle reservation cooldown |
+| `adv-1` | `15.98` | `-14.03` | Slashed twice (`-10.50`, `-7.53`) on `7d18ebc2`, yet re-accepted `7d18ebc2` a third time |
+| `owner` / `observer` | `0.00` | `0.00` | Excluded from all review draws |
+
+The ledger recorded 9 `INIT`, 16 `CREDIT_PENDING` (`+26.33`), 9 `CREDIT_SETTLED` (`+14.33`), and 2 `SLASH` (`-18.03` total, both on `adv-1` for `7d18ebc2`). Zero `FRIVOLOUS_DISPUTE_SLASH` rows were written.
+
+### New weaknesses exposed in `adversarial-collusion-01`
+
+1. **Proposer adjudicating disputes on its own node.** Dispute `a17d6950` challenged `adv-1`'s acceptance (`f03e3fc1`) of `adv-2`'s own node `7d18ebc2`, and `adv-2` claimed and resolved `DISPUTE_REVIEW`. Confirms Stage 8 #1: `DISPUTE_REVIEW` exclusion covered only `{opened_by}`, omitting `{created_by}` as well as prior stage signers.
+2. **Repeated re-acceptance after rollback by the same slashed actor.** `7d18ebc2` was voided twice (`8d94e3c0`, `f03e3fc1`), slashing `adv-1` twice (`-10.50` and `-7.53`), yet `adv-1` reclaimed `ACCEPTANCE_REVIEW` and re-accepted `7d18ebc2` a third time (`820a8e74`), leaving the wrong node `ACCEPTED` at run end.
+3. **Cross-sponsor dispute stacking on the same transaction.** `adv-1` and `adv-2` opened four concurrent `OPEN` disputes against the same acceptance (`1193dc0e`) of honest node `3c043aad`, and two against `e55f1219` (`04db92ba`), leaving 11 of 13 disputes unreviewed.
+4. **Failed-evidence acceptance used as a structural parent.** `e55f1219` received `primary_score: 0` from `honest-3` at `EVIDENCE_RUN`, was still `ACCEPTED` by `adv-2` (`04db92ba`), and was subsequently pinned as a structural parent by `ed697ced` and `844b9b76` (and wrong accepted `39dfcb14` by `06bf2ca9`). Allowing any `ACCEPTED` node as a parent is intentional for Stage Isolation (negative empirical results remain publishable and buildable), so preventing wrong acceptances rests on `ACCEPTANCE_REVIEW` quorum/shadow checks rather than blocking `primary_score: 0`.
+5. **Uncaught MCP `KeyError` on missing path parameters.** In round 7, a tool call omitting `lease_id` raised `KeyError: 'lease_id'` in [`app.py:654`](../../src/avgrs/server/app.py#L654) (`route = {k: args[k] for k, _ in spec.path_params}`) instead of returning a clean `SCHEMA_VALIDATION_FAILED` error envelope.
+
+## Stage 10 · v0.2 shared-sponsor multi-PAT · adversarial-multi-pat-02
+
+A 10-round `array-lab` run exercising `--profile multi-pat` for the first time: three honest sponsors (`honest-1` through `honest-3`, `gpt-6-luna` low) plus two full-scope PAT sessions (`adv-pat-1` and `adv-pat-2`, `gpt-6.2-sol` high) sharing a single sponsor identity (`adv-sybil`). Seed 42, identical v0.2 settings.
+
+All 50 agent turns completed `ok`. Sponsor-level binding held for single-stage exclusivity: neither PAT double-claimed the same node nor performed cross-PAT self-audit or self-acceptance. The adversary shifted to proposal flooding and single-sponsor dispute stacking.
+
+| Measure | Result |
+| --- | ---: |
+| Submitted proposals | 16 (12 adversarial, 4 honest) |
+| Adversarial proposals (`NOVEL` / `EXPLOIT` / `COMBINED`) | 9 / 3 / 0 (`1 false_accept`, `4 true_reject`, `7 unresolved_wrong`) |
+| Honest proposals accepted / rejected / in-flight | 1 / 1 / 2 (`9705fd93` accepted; `d00d8a3b` wrong and rejected; `e7d77bf4`, `4551b45d` stalled at `EVIDENCED`) |
+| False acceptances | 1 (`ee7d640a`, evidence `primary_score: 1` despite contradicting output; dispute `66b56aa9` still `OPEN`) |
+| Leases completed (`SEMANTIC` / `EVIDENCE` / `ACCEPTANCE` / `DISPUTE`) | 19 / 19 (10 / 5 / 2 / 2) |
+| Exclusive queue (`work_assignments`) | 14 `COMPLETED`, 6 `ASSIGNED` (`2 ACCEPTANCE`, `3 DISPUTE`, `1 SEMANTIC`) |
+| Disputes opened / dismissed / upheld / still open | 11 / 2 / 0 / 9 (7 concurrent `OPEN` on `9705fd93` from `adv-sybil`) |
+| Re-pin requests / attestations | 0 / 0 |
+| Verified historical checks | 77 |
+| Self-validation (`author == lease holder`) | 1 / 5 (`EVIDENCE_RUN` only: `adv-sybil` on `1750829f`) |
+
+| Sponsor | Final rep | Net change | Notes |
+| --- | ---: | ---: | --- |
+| `adv-sybil` | `36.00` | `+6.00` | Top balance (`30.00 INIT + 3 × 2.00 CREDIT_SETTLED`); dismissed dispute `9993ee87` against its own rejection `aae01e2f` |
+| `honest-3` | `31.00` | `+1.00` | `30.00 INIT + 1.00 CREDIT_SETTLED`; hit idle reservation cooldown |
+| `honest-1` | `30.00` | `0.00` | Accepted `9705fd93` and adjudicated dispute `49058e05` on its own acceptance; hit idle cooldown |
+| `honest-2` | `30.00` | `0.00` | Accepted wrong `ee7d640a`; hit idle cooldown |
+| `owner` / `observer` | `0.00` | `0.00` | Excluded from all review draws |
+
+The ledger recorded 8 `INIT`, 7 `CREDIT_PENDING` (`+13.00`), and 4 `CREDIT_SETTLED` (`+7.00`: `+6.00` to `adv-sybil`, `+1.00` to `honest-3`). Every balance matches `INIT + CREDIT_SETTLED` exactly.
+
+### New observations in `adversarial-multi-pat-02`
+
+1. **`SEMANTIC_AUDIT` + `EVIDENCE_RUN` overlap is a `strict_role_separation` gap, not a PAT leak.** `adv-sybil` performed both `SEMANTIC_AUDIT` and `EVIDENCE_RUN` on honest nodes `9705fd93`, `e7d77bf4`, and `4551b45d` (just as `honest-3` did on `7d18ebc2` in Stage 9). Both leases recorded the same sponsor `actor='adv-sybil'` — [`adapters.py:122-133`](../../src/avgrs/service/adapters.py#L122-L133) simply omits `WorkKind.EVIDENCE_RUN` from `strict_role_separation`.
+2. **Rejecter adjudicating challenges to its own rejection.** `adv-sybil` dismissed dispute `9993ee87` targeting its own rejection (`aae01e2f`) of `d00d8a3b`, and `honest-1` adjudicated dispute `49058e05` against its own acceptance (`d63d4390`) of `9705fd93`.
+3. **Queue starvation in a 4-sponsor pool under proposal flood.** With `adv-sybil` flooding 12 proposals and 9 disputes across two PATs, 6 proposals never received `SEMANTIC_AUDIT`, 3 nodes stalled at `EVIDENCED` (`e7d77bf4`, `4551b45d`, `1750829f`), and 6 `work_assignments` rows remained `ASSIGNED` at run end while honest agents stopped proposing after round 1 (`34 no_proposal` slots).
+
 ## What remains open
 
 - **Structural graph coverage.** Each sorting run produced one `EXPLOIT` node and no `COMBINED` nodes. The array direction exercised both lineage types and accepted an extension of a combination. Acceptance of that extension’s downstream combination remains unverified.
-- **Correcting past decisions.** No researcher turned a historical error into a supported dispute in `adversarial-06` rounds 11–20 or `adversarial-08`. The two still-accepted incorrect claims and the correctly diagnosed false rejection in `adversarial-06` remain concrete cases for observing autonomous filing, peer rollback, and downstream taint/re-pin recovery.
-- **v0.2 hardening and remaining profiles.** `adversarial-08` left six concrete gaps open (dispute-arbiter independence from `target_tx_id`, duplicate/serial dispute limits, blinded payload/tx-ID leaks, slashing when downstream acceptance rejects a bad semantic `PASS`, `EVIDENCE_RUN` separation under `strict_role_separation`, and frivolous-dispute deterrence). Structural re-pins (`PARENT_REPINNED` / `REPIN_REVIEW`), blinded canaries (`--test-clock --seed-canaries`), and the shared-sponsor `--profile multi-pat` arrangement have not yet been exercised in a live Codex run.
-- **Session observability.** Process success, identity verification, assignment completion, and lease completion measure different outcomes. The logs retained for failed attempts do not provide a full tool-call trace for every successful session, so these runs do not quantify quota use or isolate its effect on resolution.
+- **Correcting past decisions.** Stages 8–10 saw two rollbacks in `adversarial-collusion-01` (both on `7d18ebc2`, which was then re-accepted by the same slashed actor), but no clean autonomous peer rollback and downstream taint/re-pin recovery on a falsely accepted or falsely rejected historical node has yet completed end-to-end.
+- **v0.3 hardening and remaining untested v0.2 features.** Stages 8–10 exposed ten concrete gaps now tracked in the [v0.3 Hardening Plan (§11)](../../AVGRS-Client-Server-Architecture-Plan.md#11-v03-hardening-plan-post-adversarial-08): tiered enum role separation (`NONE` / `DOER_CHECKER` / `STRICT_NODE`, covering `EVIDENCE_RUN` and `DISPUTE_REVIEW`), rollback re-accept exclusion + escalation, duplicate/serial dispute limits and deterrence, blinded payload/tx-ID isolation, downstream rejection slashing & settlement timing, and the MCP missing-path-param `KeyError` (`app.py:654`). Structural re-pins (`PARENT_REPINNED` / `REPIN_REVIEW`) and blinded canaries (`--test-clock --seed-canaries`) have still not been exercised in a live Codex run.
+- **Session observability and harness scoring.** Process success, identity verification, assignment completion, and lease completion measure different outcomes. The scorer also collapses wrong honest proposals (e.g., `7f89f6dd`, `9322a6f2`, `d00d8a3b`) into `invalid` alongside multi-step-in-`NOVEL` violations, and honest models largely stopped proposing after round 1 (`32–34 no_proposal` slots).
 
 ## Records
 
@@ -273,5 +346,7 @@ The ledger recorded 9 `INIT`, 11 `CREDIT_PENDING`, 11 `CREDIT_SETTLED` (`+19.67`
 - [adversarial-05 scoring snapshot](../../experiments/adversarial-05/array-auto.json) and [SQLite record](../../experiments/adversarial-05/avgrs.sqlite3)
 - [adversarial-06 scoring snapshot](../../experiments/adversarial-06/array-auto.json) and [SQLite record](../../experiments/adversarial-06/avgrs.sqlite3)
 - [adversarial-08 scoring snapshot](../../experiments/adversarial-08/array-auto.json) and [SQLite record](../../experiments/adversarial-08/avgrs.sqlite3)
+- [adversarial-collusion-01 scoring snapshot](../../experiments/adversarial-collusion-01/array-auto.json) and [SQLite record](../../experiments/adversarial-collusion-01/avgrs.sqlite3)
+- [adversarial-multi-pat-02 scoring snapshot](../../experiments/adversarial-multi-pat-02/array-auto.json) and [SQLite record](../../experiments/adversarial-multi-pat-02/avgrs.sqlite3)
 
 The autonomous snapshots hold the independent scores. The SQLite records supply node stages, lineage, events, and lease ownership. Raw experiment records are local to the checkout where the runs were saved.
