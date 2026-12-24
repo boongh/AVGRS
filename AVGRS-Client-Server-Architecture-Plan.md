@@ -655,3 +655,6 @@ Locked design decisions addressing the weaknesses exposed across `adversarial-08
   - Disambiguate `ARTIFACT_MEDIA_TYPE_MISMATCH`: keep `400` for slot/reference validation (`gates.py`, `handlers.py`) and add a dedicated `409` code for conflicting re-upload of an existing SHA-256 (`LocalFsBlobStore` / `register_blob_metadata`) before Rust M4 conformance lock.
   - `AvgrsClient` pure-stdlib wrappers: `get_me()`, `get_my_reputation()`, `list_leases()`, `list_activity()`, `list_actors()`, `checkin_worker()`, authenticated `GET /external-refs` directory mode, `dismissal_kind` on `submit_dispute_review()`, and `OPEN_PICK`/`DEALT_HAND` helpers.
 
+## 12. v0.2.2 Hardening Plan (Draft)
+
+- **Canary generation.** Explore how research Directions can generate blinded review tasks with independently verifiable answers even when the underlying hypothesis remains unresolved. Revisit generation methods and validation criteria later.
