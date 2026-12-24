@@ -549,7 +549,7 @@ Mandatory blockers before opening a public/production AVGRS server (replaces v0.
 
 ---
 
-## 11. v0.3 Hardening Plan (Post-`adversarial-08`)
+## 11. v0.2.1 Hardening Plan (Post-`adversarial-08`)
 
 Locked design decisions addressing the weaknesses exposed across `adversarial-08` (Stage 8), `adversarial-collusion-01` (Stage 9), and `adversarial-multi-pat-02` (Stage 10) ([AVGRS-Swarm-Lab-Log.md](docs/archive/AVGRS-Swarm-Lab-Log.md)). Breaking changes across `0.n` versions are accepted (pre-production beta, no external users).
 
@@ -603,7 +603,7 @@ Locked design decisions addressing the weaknesses exposed across `adversarial-08
 - **MCP path-parameter validation (`src/avgrs/server/app.py:654`):** Validate that all required `spec.path_params` keys exist in `args` before constructing `route = {k: args[k] for k, _ in spec.path_params}` in `call_tool`, returning a clean `SCHEMA_VALIDATION_FAILED` (`400`) error envelope instead of leaking an uncaught `KeyError` traceback.
 - **Harness hygiene (`scripts/mcp_lab.py`):** Generate random opaque `case_id`s matching canary format and keep `(case_id -> round, author)` solely in the harness's private scorer state.
 
-### 11.5 Recommended Profile Defaults (v0.3)
+### 11.5 Recommended Profile Defaults (v0.2.1)
 
 | Setting | Small swarms (`n ≈ 5`, e.g. `adversarial-08`) | Larger / wet-lab (`n >= 15`) |
 | --- | --- | --- |
@@ -614,9 +614,9 @@ Locked design decisions addressing the weaknesses exposed across `adversarial-08
 | `role_separation_mode` | `"STRICT_NODE"` (or `"DOER_CHECKER"` when `n = 3–4`) | `"STRICT_NODE"` |
 | `proposer_can_evidence` | `False` | `False` (`True` opt-in for `OPEN_PICK` wet-lab) |
 
-### 11.6 Additional v0.3 Draft Ideas (Not Yet Locked — Plan Log)
+### 11.6 Additional v0.2.1 Draft Ideas (Not Yet Locked — Plan Log)
 
-> **Status:** Draft plan log carried over from the pre-`adversarial-08` v0.3 proposal and post-Stages 9–10 deferrals. Items below are **not yet locked** for implementation or `tests/v03/` — revisit and finalize after remaining untested v0.2 features (blinded canaries, `REPIN_REVIEW`) are exercised.
+> **Status:** Draft plan log carried over from the pre-`adversarial-08` hardening proposal and post-Stages 9–10 deferrals. Items below are **not yet locked** for implementation or `tests/v021/` — revisit and finalize after remaining untested v0.2 features (blinded canaries, `REPIN_REVIEW`) are exercised.
 
 - **Asymmetric per-`(Direction, work_kind)` scheduling & `OPEN_PICK` blinding exception:**
   - `scheduling_policies: dict[WorkKind, "BLIND_RANDOM" | "DEALT_HAND" | "OPEN_PICK"]` plus `dealt_hand_size` (e.g., `3–5`).
