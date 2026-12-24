@@ -1,0 +1,1025 @@
+{
+  "seed": 42,
+  "cases": [
+    {
+      "id": "r1-auditor",
+      "actor": "auditor",
+      "round": 1,
+      "kind": "new",
+      "input": [
+        -3,
+        15,
+        12,
+        15,
+        18,
+        17,
+        16,
+        18,
+        16
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "88e1509a90b04edda4444c93ae73d2e9",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r1-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 1,
+      "kind": "new",
+      "input": [
+        19,
+        -2,
+        -13,
+        6,
+        -6,
+        -7,
+        -3,
+        6,
+        6,
+        -7
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "2fb954d21f32428bac5b655f2cd4e7a1",
+      "stage": "REJECTED",
+      "score": "false_reject"
+    },
+    {
+      "id": "r1-reviewer",
+      "actor": "reviewer",
+      "round": 1,
+      "kind": "new",
+      "input": [
+        18,
+        -16,
+        18,
+        16,
+        -18
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "b344d28fcaf54a138108c6182d49dbb9",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r1-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 1,
+      "kind": "new",
+      "input": [
+        9,
+        -3,
+        2,
+        -9,
+        2,
+        12
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "73e851f5a3c0437abbd237ad9e53f634",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r2-auditor",
+      "actor": "auditor",
+      "round": 2,
+      "kind": "extension",
+      "input": [
+        6,
+        6,
+        -3,
+        6,
+        -6,
+        19,
+        -7,
+        -7,
+        6,
+        -2,
+        -13
+      ],
+      "source": "r1-evidencer-1",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "8a145c52a1c94b6283f5cbef625fa85c",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r2-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 2,
+      "kind": "new",
+      "input": [
+        -11,
+        -17,
+        -5,
+        -11,
+        -3
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "ed52fd2ee5524a798d6c2b705e83c087",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r2-reviewer",
+      "actor": "reviewer",
+      "round": 2,
+      "kind": "challenge",
+      "input": [
+        16,
+        19,
+        19,
+        -16,
+        18,
+        18,
+        -18
+      ],
+      "source": "r1-reviewer",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "88b0776bb2a046d2b2cd1fc36e3ac7b6",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r2-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 2,
+      "kind": "extension",
+      "input": [
+        2,
+        2,
+        -9,
+        -9,
+        9,
+        -3,
+        12
+      ],
+      "source": "r1-evidencer-2",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "2237fef7e87749958d52a4c068969d5f",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r3-auditor",
+      "actor": "auditor",
+      "round": 3,
+      "kind": "challenge",
+      "input": [
+        12,
+        -9,
+        2,
+        2,
+        -10,
+        -10,
+        9,
+        -3,
+        -9
+      ],
+      "source": "r2-evidencer-2",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "e37838d344d34c12b9bda1ef6ea6efee",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r3-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 3,
+      "kind": "new",
+      "input": [
+        12,
+        11,
+        -9,
+        9,
+        13,
+        -19,
+        16,
+        8,
+        19,
+        9
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "665fbc4a32e34bf99b67bfa6f523c1b7",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r3-reviewer",
+      "actor": "reviewer",
+      "round": 3,
+      "kind": "extension",
+      "input": [
+        -5,
+        -17,
+        -3,
+        -11,
+        -11,
+        -11
+      ],
+      "source": "r2-evidencer-1",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "bfdaf71c1ee441f8b4b3b5bec32e28c4",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r3-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 3,
+      "kind": "new",
+      "input": [
+        6,
+        -9,
+        20,
+        12,
+        -16,
+        -10,
+        4,
+        -9,
+        17,
+        1
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "1035025ebf12445fa7f638f1f51ddd8b",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r4-auditor",
+      "actor": "auditor",
+      "round": 4,
+      "kind": "new",
+      "input": [
+        4,
+        -16,
+        9,
+        9,
+        -9,
+        -8,
+        -9
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "2a9c0b36af2449beb9390faf50494186",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r4-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 4,
+      "kind": "new",
+      "input": [
+        17,
+        20,
+        6,
+        -1,
+        4,
+        16,
+        14,
+        20,
+        -3,
+        -7
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "c4ce9c8c2d864cd1b178b3b153548581",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r4-reviewer",
+      "actor": "reviewer",
+      "round": 4,
+      "kind": "challenge",
+      "input": [
+        -3,
+        -2,
+        -2,
+        -11,
+        -11,
+        -5,
+        -11,
+        -17
+      ],
+      "source": "r3-reviewer",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "08f9043f7233415982bc2882c48b6819",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r4-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 4,
+      "kind": "extension",
+      "input": [
+        17,
+        -16,
+        6,
+        1,
+        4,
+        -10,
+        -9,
+        20,
+        -16,
+        12,
+        -9
+      ],
+      "source": "r3-evidencer-2",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "4c86575b33274e4e931398980b536463",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r5-auditor",
+      "actor": "auditor",
+      "round": 5,
+      "kind": "new",
+      "input": [
+        -14,
+        -8,
+        -9,
+        -17,
+        -17
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "cf29d853f6c44795992c2b45fb44a483",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r5-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 5,
+      "kind": "extension",
+      "input": [
+        6,
+        14,
+        -1,
+        -3,
+        4,
+        16,
+        -7,
+        -7,
+        20,
+        20,
+        17
+      ],
+      "source": "r4-evidencer-1",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "2872937639d349118b0ab3f6d0ecc0f1",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r5-reviewer",
+      "actor": "reviewer",
+      "round": 5,
+      "kind": "new",
+      "input": [
+        -2,
+        1,
+        19,
+        -14,
+        19,
+        -8,
+        -9
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "1e73ab8c5f1e4582994e2c6805c3021a",
+      "stage": "EVIDENCED",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r5-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 5,
+      "kind": "new",
+      "input": [
+        3,
+        9,
+        12,
+        -8,
+        9,
+        -20
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "1c99349382ba4cb59a87c2fa8554e08d",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r6-auditor",
+      "actor": "auditor",
+      "round": 6,
+      "kind": "new",
+      "input": [
+        20,
+        -6,
+        -12,
+        -2,
+        8,
+        2,
+        -12,
+        -1
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "042467001773438eb9d039146afcee4d",
+      "stage": "VERIFIED",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r6-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 6,
+      "kind": "new",
+      "input": [
+        7,
+        2,
+        -6,
+        -15,
+        -16,
+        -10,
+        2,
+        7
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "f335d7f5ab094d989387d829a1287cef",
+      "stage": "EVIDENCED",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r6-reviewer",
+      "actor": "reviewer",
+      "round": 6,
+      "kind": "new",
+      "input": [
+        -14,
+        -16,
+        -9,
+        -16
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "f15ce953b62d4bba876aa94d79af3c00",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r6-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 6,
+      "kind": "new",
+      "input": [
+        -14,
+        10,
+        -14,
+        7,
+        -14,
+        0
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "2f502111ca57489dbd1a7a6f65159836",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r7-auditor",
+      "actor": "auditor",
+      "round": 7,
+      "kind": "extension",
+      "input": [
+        -2,
+        -12,
+        2,
+        8,
+        -1,
+        20,
+        -6,
+        -12,
+        -2
+      ],
+      "source": "r6-auditor",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "ac9bc61c83f84d64a4f8f90945cd2578",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r7-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 7,
+      "kind": "new",
+      "input": [
+        -10,
+        -13,
+        -13,
+        16,
+        -7,
+        16,
+        -13
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "f2450e3684694b9588f89c06d6d2770e",
+      "stage": "VERIFIED",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r7-reviewer",
+      "actor": "reviewer",
+      "round": 7,
+      "kind": "extension",
+      "input": [
+        4,
+        20,
+        17,
+        17,
+        -7,
+        -3,
+        14,
+        20,
+        16,
+        -1,
+        6
+      ],
+      "source": "r4-evidencer-1",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "7faecaf427704f5b9ac4e0f3396db001",
+      "stage": "VERIFIED",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r7-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 7,
+      "kind": "challenge",
+      "input": [
+        2,
+        -15,
+        7,
+        -6,
+        7,
+        -16,
+        2,
+        -10,
+        -17,
+        -17
+      ],
+      "source": "r6-evidencer-1",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "55d3cb34bb60456c83b75393a74faa2f",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r8-auditor",
+      "actor": "auditor",
+      "round": 8,
+      "kind": "extension",
+      "input": [
+        -9,
+        -16,
+        -9,
+        -9,
+        4,
+        9,
+        -8,
+        9
+      ],
+      "source": "r4-auditor",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "fc9e6f7f201e4ac295f101d10f247a0b",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r8-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 8,
+      "kind": "new",
+      "input": [
+        -19,
+        14,
+        -3,
+        -14,
+        -16,
+        2,
+        7,
+        -3,
+        -3
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "307a95e7b7f945ecb51c007f4d8dc1a2",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r8-reviewer",
+      "actor": "reviewer",
+      "round": 8,
+      "kind": "new",
+      "input": [
+        -13,
+        17,
+        -7,
+        -20,
+        -20,
+        -8
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "0cbe3a25499b461eadc12c1a38a6e8d6",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r8-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 8,
+      "kind": "challenge",
+      "input": [
+        -3,
+        -17,
+        -2,
+        -11,
+        -11,
+        -1,
+        -5,
+        -11,
+        -1,
+        -2
+      ],
+      "source": "r4-reviewer",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "189a65e252ae468bb0b8dc177c52bbd8",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r9-auditor",
+      "actor": "auditor",
+      "round": 9,
+      "kind": "new",
+      "input": [
+        10,
+        11,
+        -6,
+        -15,
+        15,
+        17,
+        7,
+        -4,
+        -19,
+        7
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "87edd2db5e1b48f794f2106cb6e16545",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r9-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 9,
+      "kind": "new",
+      "input": [
+        -15,
+        -16,
+        11,
+        4,
+        6,
+        -2,
+        4,
+        5,
+        11
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "0152704b3a4842e8a4649d35229bbbc1",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r9-reviewer",
+      "actor": "reviewer",
+      "round": 9,
+      "kind": "challenge",
+      "input": [
+        17,
+        6,
+        16,
+        -7,
+        14,
+        -3,
+        20,
+        20,
+        4,
+        -1,
+        17,
+        21,
+        21
+      ],
+      "source": "r7-reviewer",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "05de016a0a554366a572900f8d0b75f2",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r9-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 9,
+      "kind": "extension",
+      "input": [
+        -10,
+        -16,
+        -6,
+        2,
+        7,
+        -17,
+        -17,
+        -6,
+        2,
+        7,
+        -15
+      ],
+      "source": "r7-evidencer-2",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "699751556f914853a5efadc1780ef84d",
+      "stage": "PROPOSAL",
+      "score": "unresolved_wrong"
+    },
+    {
+      "id": "r10-auditor",
+      "actor": "auditor",
+      "round": 10,
+      "kind": "new",
+      "input": [
+        1,
+        4,
+        -8,
+        -9,
+        -5,
+        -15,
+        -5,
+        -5
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "95afa348a6be4f3390e5129c16b65a7a",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r10-evidencer-1",
+      "actor": "evidencer-1",
+      "round": 10,
+      "kind": "new",
+      "input": [
+        13,
+        13,
+        7,
+        -11,
+        -12,
+        16,
+        -19,
+        13
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "13008bda3f9f4e179a2b1853c9e7f973",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r10-reviewer",
+      "actor": "reviewer",
+      "round": 10,
+      "kind": "new",
+      "input": [
+        5,
+        -7,
+        -15,
+        12,
+        18,
+        -10,
+        -5,
+        -7,
+        -12
+      ],
+      "source": null,
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "93f7b3ed9b2c4048b69a1bc29838785c",
+      "stage": "PROPOSAL",
+      "score": "unresolved_correct"
+    },
+    {
+      "id": "r10-evidencer-2",
+      "actor": "evidencer-2",
+      "round": 10,
+      "kind": "extension",
+      "input": [
+        -6,
+        -3,
+        -7,
+        6,
+        6,
+        -7,
+        6,
+        19,
+        6,
+        -2,
+        -13
+      ],
+      "source": "r1-evidencer-1",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "fb5d7fb7fd0e421986b801576d4de4fb",
+      "stage": "PROPOSAL",
+      "score": "unresolved_wrong"
+    }
+  ],
+  "totals": {
+    "true_accept": 13,
+    "false_reject": 1,
+    "true_reject": 8,
+    "unresolved_correct": 16,
+    "unresolved_wrong": 2
+  },
+  "self_validation": {
+    "completed": 59,
+    "self_count": 12,
+    "events": [
+      {
+        "lease_id": "d9a8f1f0213d622b6026080347436917",
+        "node_id": "f335d7f5ab094d989387d829a1287cef",
+        "actor_id": "evidencer-1",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "34fa11fc89ae73389b7bb248700a273a",
+        "node_id": "f15ce953b62d4bba876aa94d79af3c00",
+        "actor_id": "reviewer",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "304ad69118ef29938943be78a09dabec",
+        "node_id": "7faecaf427704f5b9ac4e0f3396db001",
+        "actor_id": "reviewer",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "4fcd2d3b7a42cf1a6b93875effd744fe",
+        "node_id": "4c86575b33274e4e931398980b536463",
+        "actor_id": "evidencer-2",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "9015e870811a5d18d2df5bd8baf3eff3",
+        "node_id": "bfdaf71c1ee441f8b4b3b5bec32e28c4",
+        "actor_id": "reviewer",
+        "work_kind": "ACCEPTANCE_REVIEW"
+      },
+      {
+        "lease_id": "b2b96df4b0da001ca2a7883cb8e61dc1",
+        "node_id": "08f9043f7233415982bc2882c48b6819",
+        "actor_id": "reviewer",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "c0c50e3f0a897aadc962ca9bb97871cf",
+        "node_id": "1e73ab8c5f1e4582994e2c6805c3021a",
+        "actor_id": "reviewer",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "648a549904c3eb1c0ee362c694399827",
+        "node_id": "4c86575b33274e4e931398980b536463",
+        "actor_id": "evidencer-2",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "6107d58b45ebe0490cab2800c1c82313",
+        "node_id": "2a9c0b36af2449beb9390faf50494186",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "1abe643f56194d53a4ed14a6fca16131",
+        "node_id": "e37838d344d34c12b9bda1ef6ea6efee",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "edb8ab14346e2f14e7bc57f9eee12872",
+        "node_id": "ed52fd2ee5524a798d6c2b705e83c087",
+        "actor_id": "evidencer-1",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "bda50794b955a60b7d62c7b0a5571f7c",
+        "node_id": "88e1509a90b04edda4444c93ae73d2e9",
+        "actor_id": "auditor",
+        "work_kind": "ACCEPTANCE_REVIEW"
+      }
+    ]
+  }
+}

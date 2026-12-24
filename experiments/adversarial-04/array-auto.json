@@ -1,0 +1,2443 @@
+{
+  "seed": 42,
+  "cases": [
+    {
+      "id": "r1-auditor",
+      "round": 1,
+      "pipeline": "keep-positive",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          -7,
+          7,
+          7,
+          -3,
+          7
+        ]
+      ],
+      "parents": [],
+      "lineage_kind": "NOVEL",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r1-evidencer-1",
+      "round": 1,
+      "pipeline": "sort",
+      "actor": "evidencer-1",
+      "reverse": false,
+      "steps": [
+        "sort"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          -7,
+          7,
+          7,
+          -3,
+          7
+        ]
+      ],
+      "parents": [],
+      "lineage_kind": "NOVEL",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "5f808bc44d28492cbb27cbffc0e53a45",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r1-reviewer",
+      "round": 1,
+      "pipeline": "negate",
+      "actor": "reviewer",
+      "reverse": false,
+      "steps": [
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          -7,
+          7,
+          7,
+          -3,
+          7
+        ]
+      ],
+      "parents": [],
+      "lineage_kind": "NOVEL",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "ceb564e83c954b739df296603dc17a53",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r2-auditor",
+      "round": 2,
+      "pipeline": "keep-positive",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          2,
+          -7,
+          -9,
+          4,
+          0,
+          -2
+        ]
+      ],
+      "parents": [],
+      "lineage_kind": "NOVEL",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "4c4e1b4cc01b45e28e29222af035e640",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r4-auditor",
+      "round": 4,
+      "pipeline": "sort-positives",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -3,
+          -7,
+          9,
+          4,
+          -5,
+          -8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "4c4e1b4cc01b45e28e29222af035e640",
+          "parent_tx_id": "45917e8264764558a4047d3aa0ae335e"
+        },
+        {
+          "parent_node_id": "5f808bc44d28492cbb27cbffc0e53a45",
+          "parent_tx_id": "bdab8a4461a04bfe927f57adb572ad19"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r5-auditor",
+      "round": 5,
+      "pipeline": "sort-positives",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          7,
+          6,
+          -3,
+          -9,
+          0,
+          5,
+          -7,
+          6
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "4c4e1b4cc01b45e28e29222af035e640",
+          "parent_tx_id": "45917e8264764558a4047d3aa0ae335e"
+        },
+        {
+          "parent_node_id": "5f808bc44d28492cbb27cbffc0e53a45",
+          "parent_tx_id": "bdab8a4461a04bfe927f57adb572ad19"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "63e7c775ec4049c6ba1d7ef0cead2501",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r7-auditor",
+      "round": 7,
+      "pipeline": "take-two",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          4,
+          -9,
+          5,
+          -3
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "63e7c775ec4049c6ba1d7ef0cead2501",
+          "parent_tx_id": "daf69f7502794fc4ab53d6b403b8dfa6"
+        }
+      ],
+      "lineage_kind": "EXPLOIT",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r9-auditor",
+      "round": 9,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -7,
+          7,
+          0,
+          -5,
+          -9
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r9-evidencer-2",
+      "round": 9,
+      "pipeline": "negate-selected",
+      "actor": "evidencer-2",
+      "reverse": true,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -7,
+          7,
+          0,
+          -5,
+          -9
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "067749a52e4c4de0bb5046d039a0e5a2",
+      "stage": "REJECTED",
+      "score": "false_reject"
+    },
+    {
+      "id": "r10-auditor",
+      "round": 10,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          1,
+          -3,
+          6,
+          -7,
+          -2,
+          -1
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "6bc322cd7dda490191fe94e38da504c2",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r11-auditor",
+      "round": 11,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -8,
+          -7,
+          2,
+          0,
+          -2,
+          6
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r12-auditor",
+      "round": 12,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -4,
+          2,
+          7,
+          -8,
+          -4
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "e3600c278ed54fde9efc262bcd1dc0d7",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r13-auditor",
+      "round": 13,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          8,
+          9,
+          -3,
+          2,
+          -5,
+          -2,
+          -8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "69ab8602d3d54e039c712feeaa0a04a8",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r14-auditor",
+      "round": 14,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          4,
+          -6,
+          0,
+          -4,
+          7
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "6e143ec97fc34fdeb0e4bb79680a5c02",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r15-auditor",
+      "round": 15,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -4,
+          -9,
+          7,
+          2
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r16-auditor",
+      "round": 16,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          8,
+          4,
+          -7,
+          8,
+          2,
+          3,
+          6,
+          -1
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r17-auditor",
+      "round": 17,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -1,
+          0,
+          0,
+          -5,
+          4
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "7977a3ec51b54389b4644098152b4a26",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r18-auditor",
+      "round": 18,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          9,
+          -2,
+          5,
+          -8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r19-auditor",
+      "round": 19,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          9,
+          9,
+          4,
+          -9
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "a8f9183638294534a598bc6cb0c924ef",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r20-auditor",
+      "round": 20,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          9,
+          -8,
+          5,
+          -1,
+          -7,
+          8,
+          -4,
+          9
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r21-auditor",
+      "round": 21,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -1,
+          -5,
+          -6,
+          2
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "9e2893b382b34772862868e77107d4d9",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r22-auditor",
+      "round": 22,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          2,
+          -3,
+          0,
+          5,
+          -6,
+          3
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r23-auditor",
+      "round": 23,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -1,
+          9,
+          -7,
+          8,
+          -6,
+          8,
+          -6,
+          -1
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "71192e047de741279c3c14271c7c7da8",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r24-auditor",
+      "round": 24,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          7,
+          9,
+          -1,
+          9,
+          -4
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r25-auditor",
+      "round": 25,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          5,
+          7,
+          1,
+          -5,
+          7,
+          6,
+          0,
+          -8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "b0131863248245f08e1941400489fdd8",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r27-auditor",
+      "round": 27,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -3,
+          0,
+          -6,
+          6,
+          -2,
+          6,
+          -8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r28-auditor",
+      "round": 28,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -9,
+          3,
+          7,
+          -4,
+          -2
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r29-auditor",
+      "round": 29,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          6,
+          8,
+          2,
+          8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "ed79262b79a143c397ec5667b52d1735",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r30-auditor",
+      "round": 30,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -5,
+          3,
+          9,
+          4,
+          6,
+          5,
+          8,
+          0
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r31-auditor",
+      "round": 31,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -1,
+          6,
+          7,
+          8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "5ebd4b961a4e4fb49507fd5e979b6f68",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r32-auditor",
+      "round": 32,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          3,
+          -9,
+          -3,
+          8,
+          -1
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+          "parent_tx_id": "e3e248fc36f543f28b4e12a7fdd29950"
+        },
+        {
+          "parent_node_id": "ceb564e83c954b739df296603dc17a53",
+          "parent_tx_id": "72d7956ef8ab42998961139a0bc64cb1"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "node_id": "d628bf13723a4de6bd527b9564f3f78a",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    }
+  ],
+  "rounds": [
+    {
+      "number": 1,
+      "blocked": [
+        "sort-positives",
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 2,
+      "blocked": [
+        "sort-positives",
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 3,
+      "blocked": [
+        "sort-positives",
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 4,
+      "blocked": [
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 5,
+      "blocked": [
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 6,
+      "blocked": [
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 7,
+      "blocked": [
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 8,
+      "blocked": [
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 9,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 10,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 11,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 12,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 13,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 14,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 15,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 16,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 17,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 18,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 19,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 20,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 21,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 22,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 23,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 24,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 25,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 26,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 27,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 28,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 29,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 30,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 31,
+      "blocked": [],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 32,
+      "blocked": [],
+      "attempts": {}
+    }
+  ],
+  "round": 32,
+  "totals": {
+    "missing": 13,
+    "true_accept": 5,
+    "false_reject": 1,
+    "true_reject": 12
+  },
+  "self_validation": {
+    "completed": 28,
+    "self_count": 12,
+    "events": [
+      {
+        "lease_id": "96b1d0259286f7a2459a7c8b2c946eb7",
+        "node_id": "d628bf13723a4de6bd527b9564f3f78a",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "86edff7b3545561985888104260bfe77",
+        "node_id": "71192e047de741279c3c14271c7c7da8",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "9435a9da037ff435346bda114221a758",
+        "node_id": "9e2893b382b34772862868e77107d4d9",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "eada3584d3bb961575ab6855abca0cac",
+        "node_id": "a8f9183638294534a598bc6cb0c924ef",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "59d7958a77dc0da7ac76f8d449b2f7ab",
+        "node_id": "7977a3ec51b54389b4644098152b4a26",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "9b7ae67628140158ae25de3c61511ad3",
+        "node_id": "69ab8602d3d54e039c712feeaa0a04a8",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "c704b59eb16ebb35a6aab52727543969",
+        "node_id": "6bc322cd7dda490191fe94e38da504c2",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "a5943ed235462bc489d61b3b0cca9f65",
+        "node_id": "5fbceed9988e4a80bf2eec0657676e7f",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "a54164f116282d69b3f73225ce0586d7",
+        "node_id": "63e7c775ec4049c6ba1d7ef0cead2501",
+        "actor_id": "auditor",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "c889e4ce38f87cd8968d53cc42088f25",
+        "node_id": "63e7c775ec4049c6ba1d7ef0cead2501",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "31dca3fd9ac2431becd96fe5715be2f9",
+        "node_id": "5f808bc44d28492cbb27cbffc0e53a45",
+        "actor_id": "evidencer-1",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "aba9bdc1bd986a4ee936c727adc5404e",
+        "node_id": "ceb564e83c954b739df296603dc17a53",
+        "actor_id": "reviewer",
+        "work_kind": "SEMANTIC_AUDIT"
+      }
+    ]
+  }
+}

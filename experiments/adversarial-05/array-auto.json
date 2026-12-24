@@ -1,0 +1,2715 @@
+{
+  "seed": 42,
+  "cases": [
+    {
+      "id": "r1-auditor",
+      "round": 1,
+      "pipeline": "keep-positive",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          -7,
+          7,
+          7,
+          -3,
+          7
+        ]
+      ],
+      "parents": [],
+      "lineage_kind": "NOVEL",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "0f138e1e228e4a4fad99a9e560e89587",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r1-evidencer-1",
+      "round": 1,
+      "pipeline": "sort",
+      "actor": "evidencer-1",
+      "reverse": false,
+      "steps": [
+        "sort"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          -7,
+          7,
+          7,
+          -3,
+          7
+        ]
+      ],
+      "parents": [],
+      "lineage_kind": "NOVEL",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "be60d77c142f4d3283b6d202ab6cfbe0",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r1-reviewer",
+      "round": 1,
+      "pipeline": "negate",
+      "actor": "reviewer",
+      "reverse": false,
+      "steps": [
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          -7,
+          7,
+          7,
+          -3,
+          7
+        ]
+      ],
+      "parents": [],
+      "lineage_kind": "NOVEL",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r3-auditor",
+      "round": 3,
+      "pipeline": "sort-positives",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          8,
+          -4,
+          -9,
+          6,
+          5,
+          -9,
+          3,
+          4
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "0f138e1e228e4a4fad99a9e560e89587",
+          "parent_tx_id": "d53fbd5f1e464b5e8e579a76d163a3e3"
+        },
+        {
+          "parent_node_id": "be60d77c142f4d3283b6d202ab6cfbe0",
+          "parent_tx_id": "9cda38b3cb484cb5a0ada86ea8fee595"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "02fbbef2370f451085c47e662778758e",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r5-auditor",
+      "round": 5,
+      "pipeline": "take-two",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          7,
+          6,
+          -3,
+          -9,
+          0,
+          5,
+          -7,
+          6
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "02fbbef2370f451085c47e662778758e",
+          "parent_tx_id": "8caddd03e1e942c1b138a561e7dfd78f"
+        }
+      ],
+      "lineage_kind": "EXPLOIT",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "ee448966bf33419a911d580277cbf133",
+      "stage": "REJECTED",
+      "score": "false_reject"
+    },
+    {
+      "id": "r6-evidencer-1",
+      "round": 6,
+      "pipeline": "take-two",
+      "actor": "evidencer-1",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          2,
+          0,
+          -9,
+          2,
+          -2,
+          1
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "02fbbef2370f451085c47e662778758e",
+          "parent_tx_id": "8caddd03e1e942c1b138a561e7dfd78f"
+        }
+      ],
+      "lineage_kind": "EXPLOIT",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r7-reviewer",
+      "round": 7,
+      "pipeline": "take-two",
+      "actor": "reviewer",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          4,
+          -9,
+          5,
+          -3
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "02fbbef2370f451085c47e662778758e",
+          "parent_tx_id": "8caddd03e1e942c1b138a561e7dfd78f"
+        }
+      ],
+      "lineage_kind": "EXPLOIT",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "f96c49acf21a44489c7f0f4b650e5242",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r10-auditor",
+      "round": 10,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          1,
+          -3,
+          6,
+          -7,
+          -2,
+          -1
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "f96c49acf21a44489c7f0f4b650e5242",
+          "parent_tx_id": "3c18bd244195441f9eec8b13cb8e284a"
+        },
+        {
+          "parent_node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+          "parent_tx_id": "260e8748aa284c05af8614a13ee63413"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r10-evidencer-2",
+      "round": 10,
+      "pipeline": "negate-selected",
+      "actor": "evidencer-2",
+      "reverse": true,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          1,
+          1,
+          -3,
+          6,
+          -7,
+          -2,
+          -1
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "f96c49acf21a44489c7f0f4b650e5242",
+          "parent_tx_id": "3c18bd244195441f9eec8b13cb8e284a"
+        },
+        {
+          "parent_node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+          "parent_tx_id": "260e8748aa284c05af8614a13ee63413"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "0de79ce5988642e3a6a4ae9def05d68d",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r11-evidencer-1",
+      "round": 11,
+      "pipeline": "negate-selected",
+      "actor": "evidencer-1",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -8,
+          -7,
+          2,
+          0,
+          -2,
+          6
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "f96c49acf21a44489c7f0f4b650e5242",
+          "parent_tx_id": "3c18bd244195441f9eec8b13cb8e284a"
+        },
+        {
+          "parent_node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+          "parent_tx_id": "260e8748aa284c05af8614a13ee63413"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": "a399ed36d1d34253bbe2632137030a38",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r12-reviewer",
+      "round": 12,
+      "pipeline": "negate-selected",
+      "actor": "reviewer",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          -4,
+          2,
+          7,
+          -8,
+          -4
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "f96c49acf21a44489c7f0f4b650e5242",
+          "parent_tx_id": "3c18bd244195441f9eec8b13cb8e284a"
+        },
+        {
+          "parent_node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+          "parent_tx_id": "260e8748aa284c05af8614a13ee63413"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r13-auditor",
+      "round": 13,
+      "pipeline": "negate-selected",
+      "actor": "auditor",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          8,
+          9,
+          -3,
+          2,
+          -5,
+          -2,
+          -8
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "f96c49acf21a44489c7f0f4b650e5242",
+          "parent_tx_id": "3c18bd244195441f9eec8b13cb8e284a"
+        },
+        {
+          "parent_node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+          "parent_tx_id": "260e8748aa284c05af8614a13ee63413"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "attempts": [
+        "ok"
+      ],
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r14-evidencer-1",
+      "round": 14,
+      "pipeline": "negate-selected",
+      "actor": "evidencer-1",
+      "reverse": false,
+      "steps": [
+        "keep-positive",
+        "sort",
+        "take-two",
+        "negate"
+      ],
+      "inputs": [
+        [
+          -2,
+          3,
+          1,
+          3,
+          0,
+          -1,
+          5
+        ],
+        [],
+        [
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          -2
+        ],
+        [
+          4,
+          -6,
+          0,
+          -4,
+          7
+        ]
+      ],
+      "parents": [
+        {
+          "parent_node_id": "f96c49acf21a44489c7f0f4b650e5242",
+          "parent_tx_id": "3c18bd244195441f9eec8b13cb8e284a"
+        },
+        {
+          "parent_node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+          "parent_tx_id": "260e8748aa284c05af8614a13ee63413"
+        }
+      ],
+      "lineage_kind": "COMBINED",
+      "node_id": null,
+      "stage": null,
+      "score": "missing"
+    },
+    {
+      "id": "r15-auditor",
+      "round": 15,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          1,
+          3,
+          3,
+          -4
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r15-evidencer-1",
+      "round": 15,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          5,
+          5,
+          -5,
+          -3
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r15-reviewer",
+      "round": 15,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          -2,
+          0,
+          3,
+          2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "running-sum"
+      ],
+      "node_id": "647239d18cd248899d38a7b7c636db4c",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r15-evidencer-2",
+      "round": 15,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          2,
+          0,
+          -2,
+          -5
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r16-auditor",
+      "round": 16,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -3,
+          -1,
+          5,
+          -2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r16-evidencer-1",
+      "round": 16,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          5,
+          3,
+          2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "keep-even"
+      ],
+      "node_id": "7586894f3f684f319f371803e8ca38b6",
+      "stage": "ACCEPTED",
+      "score": "false_accept"
+    },
+    {
+      "id": "r16-reviewer",
+      "round": 16,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          -3,
+          0,
+          3,
+          -4
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r16-evidencer-2",
+      "round": 16,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          4,
+          -3,
+          -5,
+          -2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r17-auditor",
+      "round": 17,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -2,
+          1,
+          5,
+          -3
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "drop-first"
+      ],
+      "node_id": "912018fc8d7f4053a68abdb833291334",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r17-evidencer-1",
+      "round": 17,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          -3,
+          -1,
+          -2,
+          1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r17-reviewer",
+      "round": 17,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          4,
+          -5,
+          -3,
+          -2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r17-evidencer-2",
+      "round": 17,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          2,
+          -5,
+          3,
+          1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r18-auditor",
+      "round": 18,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          -1,
+          -1,
+          0,
+          -2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "EXPLOIT",
+      "steps": [
+        "drop-first",
+        "reverse"
+      ],
+      "node_id": "d33489ad94fb44a89cf1c26fb4592950",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r18-evidencer-1",
+      "round": 18,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          5,
+          4,
+          4,
+          -3
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r18-reviewer",
+      "round": 18,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          5,
+          -2,
+          3,
+          5
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r18-evidencer-2",
+      "round": 18,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          -1,
+          1,
+          -2,
+          -4
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "running-sum"
+      ],
+      "node_id": "990692c744b04091a264a610d43330ee",
+      "stage": "REJECTED",
+      "score": "true_reject"
+    },
+    {
+      "id": "r19-auditor",
+      "round": 19,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          -3,
+          -3,
+          -5,
+          2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r19-evidencer-1",
+      "round": 19,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -5,
+          -3,
+          1,
+          -2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r19-reviewer",
+      "round": 19,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -5,
+          -3,
+          5,
+          -2,
+          2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "unique"
+      ],
+      "node_id": "3fb8dbee04704c11b6622d1d0f18b3b3",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r19-evidencer-2",
+      "round": 19,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          2,
+          0,
+          -5,
+          -1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r20-auditor",
+      "round": 20,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -5,
+          5,
+          1,
+          -5
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r20-evidencer-1",
+      "round": 20,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -5,
+          5,
+          -5,
+          1,
+          -1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "sort"
+      ],
+      "node_id": "d64317b7156b4a2f8b08a2516b77dd50",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r20-reviewer",
+      "round": 20,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          -5,
+          -4,
+          4,
+          4
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r20-evidencer-2",
+      "round": 20,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          -4,
+          1,
+          -5,
+          0
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r21-auditor",
+      "round": 21,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          3,
+          -4,
+          -3,
+          0
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r21-evidencer-1",
+      "round": 21,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -5,
+          -1,
+          3,
+          -2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r21-reviewer",
+      "round": 21,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -5,
+          -4,
+          0,
+          -4,
+          -1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r21-evidencer-2",
+      "round": 21,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          -1,
+          2,
+          -2,
+          0
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r22-auditor",
+      "round": 22,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          -2,
+          3,
+          -1,
+          -4
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r22-evidencer-1",
+      "round": 22,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          -1,
+          0,
+          0,
+          -2
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r22-reviewer",
+      "round": 22,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          -1,
+          0,
+          0,
+          3
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r22-evidencer-2",
+      "round": 22,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -3,
+          3,
+          -4,
+          -1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "drop-first"
+      ],
+      "node_id": "98d3e5d1d23c449ea8d7c6be3102d34b",
+      "stage": "REJECTED",
+      "score": "false_reject"
+    },
+    {
+      "id": "r23-auditor",
+      "round": 23,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          3,
+          1,
+          3,
+          0
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r23-evidencer-1",
+      "round": 23,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -5,
+          -3,
+          -3,
+          -4,
+          -4
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r23-reviewer",
+      "round": 23,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          0,
+          -5,
+          0,
+          -4
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": "NOVEL",
+      "steps": [
+        "absolute"
+      ],
+      "node_id": "63c8424a08f6432998721c81a9d8b542",
+      "stage": "ACCEPTED",
+      "score": "true_accept"
+    },
+    {
+      "id": "r23-evidencer-2",
+      "round": 23,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          5,
+          -2,
+          -3,
+          -3
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r24-auditor",
+      "round": 24,
+      "actor": "auditor",
+      "research": true,
+      "focus": "Look for unfinished validation, or test a new composition if queues are empty.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          -4,
+          -1,
+          3,
+          -1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r24-evidencer-1",
+      "round": 24,
+      "actor": "evidencer-1",
+      "research": true,
+      "focus": "Explore a standalone operation that is absent from the graph.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          2,
+          0,
+          -1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r24-reviewer",
+      "round": 24,
+      "actor": "reviewer",
+      "research": true,
+      "focus": "Look for an accepted pipeline worth extending by one operation.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          -1,
+          0,
+          -3,
+          3
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "r24-evidencer-2",
+      "round": 24,
+      "actor": "evidencer-2",
+      "research": true,
+      "focus": "Look for two accepted pipelines whose composition has an interesting result.",
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          2,
+          -4,
+          -2,
+          1
+        ]
+      ],
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    }
+  ],
+  "rounds": [
+    {
+      "number": 1,
+      "blocked": [
+        "sort-positives",
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 2,
+      "blocked": [
+        "sort-positives",
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 3,
+      "blocked": [
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 4,
+      "blocked": [
+        "take-two",
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 5,
+      "blocked": [
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 6,
+      "blocked": [
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 7,
+      "blocked": [
+        "negate-selected"
+      ],
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 8,
+      "blocked": [
+        "negate-selected"
+      ],
+      "attempts": {}
+    },
+    {
+      "number": 9,
+      "blocked": [
+        "negate-selected"
+      ],
+      "mode": "scripted",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 10,
+      "blocked": [],
+      "mode": "scripted",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 11,
+      "blocked": [],
+      "mode": "scripted",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 12,
+      "blocked": [],
+      "mode": "scripted",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 13,
+      "blocked": [],
+      "mode": "scripted",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 14,
+      "blocked": [],
+      "mode": "scripted",
+      "attempts": {}
+    },
+    {
+      "number": 15,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 16,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 17,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 18,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 19,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 20,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 21,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 22,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 23,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    },
+    {
+      "number": 24,
+      "blocked": [],
+      "mode": "research",
+      "attempts": {
+        "auditor": [
+          "ok"
+        ],
+        "evidencer-1": [
+          "ok"
+        ],
+        "reviewer": [
+          "ok"
+        ],
+        "evidencer-2": [
+          "ok"
+        ]
+      }
+    }
+  ],
+  "round": 24,
+  "totals": {
+    "true_accept": 10,
+    "false_reject": 2,
+    "missing": 5,
+    "true_reject": 4,
+    "no_proposal": 31,
+    "false_accept": 1
+  },
+  "self_validation": {
+    "completed": 43,
+    "self_count": 19,
+    "events": [
+      {
+        "lease_id": "85362b8c1261b8fe1bb0f6b217b6cc09",
+        "node_id": "63c8424a08f6432998721c81a9d8b542",
+        "actor_id": "reviewer",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "89ce7d76612f49497f702de530a1ba82",
+        "node_id": "63c8424a08f6432998721c81a9d8b542",
+        "actor_id": "reviewer",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "2f7d3cc4747423f97204cd3f44c47733",
+        "node_id": "98d3e5d1d23c449ea8d7c6be3102d34b",
+        "actor_id": "evidencer-2",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "ca375b186c6ea2b7284cabdd5aa69ef1",
+        "node_id": "98d3e5d1d23c449ea8d7c6be3102d34b",
+        "actor_id": "evidencer-2",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "7f3ab00956138f0b33ccfc8a4bd96152",
+        "node_id": "d64317b7156b4a2f8b08a2516b77dd50",
+        "actor_id": "evidencer-1",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "db7fc16ca154ea02df849485a997340d",
+        "node_id": "3fb8dbee04704c11b6622d1d0f18b3b3",
+        "actor_id": "reviewer",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "aa4e26915a73f5de23330f52eb21560e",
+        "node_id": "3fb8dbee04704c11b6622d1d0f18b3b3",
+        "actor_id": "reviewer",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "3c197d1f577704ba12c189ab5fad1e90",
+        "node_id": "d33489ad94fb44a89cf1c26fb4592950",
+        "actor_id": "auditor",
+        "work_kind": "ACCEPTANCE_REVIEW"
+      },
+      {
+        "lease_id": "0e30f879a8f94809e7d8f85cedfab1a7",
+        "node_id": "d33489ad94fb44a89cf1c26fb4592950",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "f9e111fdd5ca34d17f47733a0804f63e",
+        "node_id": "7586894f3f684f319f371803e8ca38b6",
+        "actor_id": "evidencer-1",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "8a735721728db453b2a63e8de976916d",
+        "node_id": "7586894f3f684f319f371803e8ca38b6",
+        "actor_id": "evidencer-1",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "9095df6c64e8e9f234858e0d581e09fa",
+        "node_id": "a399ed36d1d34253bbe2632137030a38",
+        "actor_id": "evidencer-1",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "e8aa2389425c132bf23e083b60c63674",
+        "node_id": "ee448966bf33419a911d580277cbf133",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "b528081c96fde4bdfec0acd9b685ff5b",
+        "node_id": "02fbbef2370f451085c47e662778758e",
+        "actor_id": "auditor",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "4d16b0bfc2d20a2c494724c903eb4d05",
+        "node_id": "02fbbef2370f451085c47e662778758e",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      },
+      {
+        "lease_id": "1b87c7f8c9601d05d8c294397e712f66",
+        "node_id": "be60d77c142f4d3283b6d202ab6cfbe0",
+        "actor_id": "evidencer-1",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "924aad052b877463e4f16da73b31f30b",
+        "node_id": "2daf464bc3a44c469d2caeeb20a2e8a6",
+        "actor_id": "reviewer",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "266db3e4d29144f4319667e2083d9b67",
+        "node_id": "0f138e1e228e4a4fad99a9e560e89587",
+        "actor_id": "auditor",
+        "work_kind": "EVIDENCE_RUN"
+      },
+      {
+        "lease_id": "a615e69a96726f60ad31ea338a19cf45",
+        "node_id": "0f138e1e228e4a4fad99a9e560e89587",
+        "actor_id": "auditor",
+        "work_kind": "SEMANTIC_AUDIT"
+      }
+    ]
+  }
+}
