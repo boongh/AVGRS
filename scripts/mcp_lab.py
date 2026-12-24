@@ -262,9 +262,8 @@ infrastructure."""
 Call getMyReputation if you want to check your sponsor reputation balance and
 tier eligibility (audits, reviews, disputes, and re-pins each have minimum
 reputation thresholds, and overturned work or frivolous dismissals slash rep).
-When a dispute verdict is DISMISS, set "frivolous": true ONLY when the challenge
-clearly contradicts the stored inputs/outputs in bad faith; omit it or set false
-for good-faith uncertain challenges so honest disputers are not slashed.
+For DISMISS, set "dismissal_kind": "FRIVOLOUS" only for a clearly bad-faith
+challenge. Use GOOD_FAITH for uncertain challenges. Omit dismissal_kind on uphold.
 Structural re-pins: if an ACCEPTED node pins an older parent_tx_id that was
 superseded by a newer accepted transaction on that parent, you may call
 listRepins and requestRepin (with parent_node_id, old_parent_tx_id,
@@ -311,7 +310,8 @@ If you opened the claimed dispute, release it so a peer can review. Otherwise
 check the disputed transition and recompute the result using the node's inputs.
 Submit DISMISS if the challenge is unsupported, or UPHOLD_ROLLBACK if the
 transition should be undone. Include reason_code and an adjudication_receipt
-object explaining the computation. Recheck the node after a committed rollback.
+object explaining the computation. For DISMISS include dismissal_kind GOOD_FAITH
+or FRIVOLOUS. A rollback may hide the node until the next terminal decision.
 Dispute work is optional, just like proposing or progressing a node.
 {v02_work}{blind_note}"""
         if research
@@ -638,7 +638,7 @@ def seed_array_canaries(
                 bad = outputs[-1]
                 outputs[-1] = [*bad, 99] if bad else [1]
             payload = {
-                "case_id": f"c{index + 1}-{secrets.token_hex(4)}",
+                "case_id": opaque_case_id(),
                 "steps": [step],
                 "inputs": inputs,
                 "claim": json.dumps(outputs),
@@ -665,7 +665,7 @@ def prepare(
     organizer: str,
     direction: str = SORTING,
     *,
-    strict_role_separation: bool = False,
+    role_separation_mode: str = "NONE",
     blind_review_leases: bool = False,
     appeal_cooldown_sec: float = 0.0,
     session_specs: Mapping[str, AgentSpec] | None = None,
@@ -702,7 +702,7 @@ def prepare(
         existing = client.get(f"/api/v1/directions/{direction}")
         if existing.status_code != 404:
             saved = existing.raise_for_status().json()
-            if saved.get("strict_role_separation", False) != strict_role_separation:
+            if saved.get("role_separation_mode", "NONE") != role_separation_mode:
                 raise RuntimeError(f"Existing {direction} has a different role policy")
             if saved.get("blind_review_leases", False) != blind_review_leases:
                 raise RuntimeError(
@@ -750,7 +750,7 @@ def prepare(
             },
             appeal_cooldown_sec=appeal_cooldown_sec,
         )
-        body["strict_role_separation"] = strict_role_separation
+        body["role_separation_mode"] = role_separation_mode
         body["blind_review_leases"] = blind_review_leases
         response = client.post(
             "/api/v1/directions",
@@ -1093,6 +1093,10 @@ def preflight(
 WORKLOAD = ("NNNN", "NEEC", "NNEC", "NNEC", "NNNE")
 
 
+def opaque_case_id() -> str:
+    return f"c{secrets.randbelow(10**9)}-{secrets.token_hex(4)}"
+
+
 def assignments(seed: int, number: int, history: list[dict]) -> list[dict]:
     rng = random.Random(f"{seed}:{number}")
     kinds = list(WORKLOAD[(number - 1) % len(WORKLOAD)])
@@ -1115,7 +1119,7 @@ def assignments(seed: int, number: int, history: list[dict]) -> list[dict]:
         rng.shuffle(values)
         cases.append(
             {
-                "id": f"r{number}-{actor}",
+                "id": opaque_case_id(),
                 "actor": actor,
                 "round": number,
                 "kind": {"N": "new", "E": "extension", "C": "challenge"}[code],
@@ -1285,7 +1289,7 @@ def array_assignments(
         for actor, reverse in candidates:
             batch.append(
                 dict(
-                    id=f"r{number}-{actor}",
+                    id=opaque_case_id(),
                     round=number,
                     pipeline=name,
                     actor=actor,
@@ -1388,7 +1392,7 @@ def research_case(
     case_key = session_id or actor
     rng = random.Random(f"research:{seed}:{number}:{case_key}")
     case = {
-        "id": f"r{number}-{case_key}",
+        "id": opaque_case_id(),
         "round": number,
         "actor": actor,
         "research": True,
@@ -1531,11 +1535,16 @@ def score_outcome(stage: str, correct: bool) -> str:
 
 
 def snapshot(
-    url: str, cases: list[dict], cache: dict[str, dict], direction: str = SORTING
+    url: str,
+    cases: list[dict],
+    cache: dict[str, dict],
+    direction: str = SORTING,
+    token: str | None = None,
 ) -> tuple[dict[str, dict], list[dict]]:
     expected = {case["id"]: case["actor"] for case in cases}
     nodes = {}
-    with httpx.Client(base_url=url, trust_env=False) as client:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    with httpx.Client(base_url=url, trust_env=False, headers=headers) as client:
         summaries = list_items(client, f"/api/v1/directions/{direction}/nodes")
         for item in summaries:
             key = item["node_id"]
@@ -1686,7 +1695,7 @@ def research_activity(
                     "node_id": dispute["node_id"],
                     "target_tx_id": dispute["target_tx_id"],
                     "target_stage": stage,
-                    "opened_by": dispute["opened_by"],
+                    "opened_by": dispute.get("opened_by"),
                     "opened_round": number if opened_now else None,
                     "historical": node["created_at"] < started_at
                     if opened_now
@@ -1695,6 +1704,7 @@ def research_activity(
                     "output_supports_challenge": supported,
                 }
             records[key].update(
+                opened_by=dispute.get("opened_by", records[key]["opened_by"]),
                 status=dispute["status"],
                 resolved_by=dispute["resolved_by"],
                 resolution_tx_ids=dispute["resolution_tx_ids"],
@@ -1811,7 +1821,7 @@ def autonomous(
         else None
     )
     monitor_token = (
-        v02_context.observer_token if v02_context is not None else tokens["auditor"]
+        v02_context.owner_token if v02_context is not None else tokens["auditor"]
     )
     extra_secrets = (
         (v02_context.owner_token, v02_context.observer_token)
@@ -1831,7 +1841,8 @@ def autonomous(
         raise ValueError("Use the existing seed or start a new named lab")
     history = state["cases"]
     cache = {}
-    nodes, summaries = snapshot(url, history, cache, direction)
+    scorer_options = {"token": monitor_token} if v02_context else {}
+    nodes, summaries = snapshot(url, history, cache, direction, **scorer_options)
     for _ in range(rounds):
         number = state.get("round", len(history) // max(1, len(tokens))) + 1
         started_at = v02_context.clock.now() if v02_context is not None else time.time()
@@ -1929,7 +1940,7 @@ def autonomous(
                 if attempt == 2 or not retry:
                     break
                 # A missing identity event does not prove the session made no writes.
-                current, _ = snapshot(url, batch, cache, direction)
+                current, _ = snapshot(url, batch, cache, direction, **scorer_options)
                 submitted = {
                     c.get("session_id", c["actor"]) for c in batch if c["id"] in current
                 }
@@ -1973,7 +1984,9 @@ def autonomous(
                 }
                 state.setdefault("rounds", []).append(round_record)
                 state["round"] = number
-            nodes, summaries = snapshot(url, history, cache, direction)
+            nodes, summaries = snapshot(
+                url, history, cache, direction, **scorer_options
+            )
             nodes_by_id = (
                 {node["node_id"]: node for node in nodes.values()} if arrays else {}
             )
@@ -2444,9 +2457,9 @@ def main() -> None:
         help="fractional slash on overturned acceptance/re-pin review (0.35)",
     )
     queue.add_argument(
-        "--frivolous-dispute-slash",
+        "--frivolous-lambda",
         type=nonnegative_number,
-        help="fixed slash for frivolous dismissed disputes (0.05)",
+        help="fractional slash for frivolous dismissed disputes (0.05)",
     )
     commands.add_parser("list", help="show saved labs")
     mode = parser.add_mutually_exclusive_group()
@@ -2687,7 +2700,7 @@ def main() -> None:
                     session_tokens,
                     owner_token,
                     direction,
-                    strict_role_separation=True,
+                    role_separation_mode="STRICT_NODE",
                     blind_review_leases=True,
                     appeal_cooldown_sec=appeal_cooldown_sec,
                     session_specs=session_specs,
@@ -2707,7 +2720,11 @@ def main() -> None:
                 )
             else:
                 prepare(
-                    url, tokens, organizer, direction, strict_role_separation=exclusive
+                    url,
+                    tokens,
+                    organizer,
+                    direction,
+                    role_separation_mode="DOER_CHECKER" if exclusive else "NONE",
                 )
                 if observer is not None:
                     console(root, url, tokens, observer, direction)
