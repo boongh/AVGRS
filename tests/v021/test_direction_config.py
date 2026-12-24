@@ -41,7 +41,20 @@ def test_role_defaults(swarm, options, mode, self_evidence):
     ],
 )
 def test_reject_unsupported_policy(swarm, options):
-    swarm().direction(status=400, **options)
+    s = swarm()
+    s.direction(status=400, **options)
+    # A server that rejects every value of a new field must fail this check.
+    field = next(iter(options))
+    valid = {
+        "role_separation_mode": "DOER_CHECKER",
+        "credit_settlement_mode": "TIMER_WITH_CLAWBACK",
+        "required_acceptance_count": 2,
+        "rejected_unseal_delay_sec": 5,
+    }
+    if field == "strict_role_separation":
+        field = "role_separation_mode"
+    s.direction(**{field: valid[field]})
+    assert s.get("/directions/lab")[field] == valid[field]
 
 
 @pytest.mark.parametrize(

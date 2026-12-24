@@ -66,7 +66,9 @@ def test_clawback_cannot_overdraw_or_restore_more_than_was_taken(swarm):
     assert s.rep("first") == 42
     s.seed("first", 1)
     undo = s.overturn(nid)
-    (row,) = s.ledger("CREDIT_CLAWBACK", "first", nid)
+    rows = s.ledger("CREDIT_CLAWBACK", "first", nid)
+    assert len(rows) == 1
+    row = rows[0]
     assert row["actual_slashed"] - row["delta"] == 1
     assert all(r["actual_slashed"] == 0 for r in s.ledger("SLASH", "first", nid))
     assert s.rep("first") == 0

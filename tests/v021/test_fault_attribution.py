@@ -34,9 +34,20 @@ def test_invalid_fault_fields_do_not_consume_lease(swarm, verdict, fields):
     s.direction(required_evidence_count=2)
     nid = replicated(s)
     lease = s.claim("first", VOTE)
-    s.submit("first", lease, verdict=verdict, review_receipt={}, status=400, **fields)
+    review = dict(verdict=verdict, review_receipt={}, reason_code="REVIEW")
+    s.submit("first", lease, status=400, **review, **fields)
     assert s.node(nid)["effective_stage"] == "EVIDENCED"
-    s.submit("first", lease, verdict="PASS", review_receipt={})
+    # A valid fault report on the same lease rules out blanket schema rejection.
+    result = s.submit(
+        "first",
+        lease,
+        verdict="FAIL",
+        review_receipt={},
+        reason_code="REVIEW",
+        rejection_scope=EV,
+        fault_attestation_indices=[0],
+    )
+    assert result["effective_stage"] == "REJECTED"
 
 
 @pytest.mark.parametrize(
