@@ -101,6 +101,7 @@ export function BlastRadiusPanel({
   const [leasesRequiresAuth, setLeasesRequiresAuth] = useState<boolean>(false);
 
   // Adjudication form state
+  const [dismissalKind, setDismissalKind] = useState<'GOOD_FAITH' | 'FRIVOLOUS'>('GOOD_FAITH');
   const [verdict, setVerdict] = useState<DisputeVerdict>('DISMISS');
   const [reasonCode, setReasonCode] = useState<string>('CLAIMS_VERIFIED');
   const [rationale, setRationale] = useState<string>('');
@@ -120,6 +121,7 @@ export function BlastRadiusPanel({
   useEffect(() => {
     setActionError(null);
     setActionSuccess(null);
+    setDismissalKind('GOOD_FAITH');
     setClaimedLease((prev) =>
       prev && prev.dispute_id === dispute.dispute_id ? prev : null,
     );
@@ -360,6 +362,7 @@ export function BlastRadiusPanel({
         verdict,
         reason_code: trimmedReason,
         adjudication_receipt: receipt,
+        ...(verdict === 'DISMISS' ? { dismissal_kind: dismissalKind } : {}),
       });
 
       setClaimedLease(null);
@@ -440,7 +443,7 @@ export function BlastRadiusPanel({
           <div className="kv-item">
             <span className="kv-label">Opened by</span>
             <span className="kv-value mono" style={{ fontSize: 12.5 }}>
-              {dispute.opened_by}
+              {dispute.opened_by ?? 'Hidden during review'}
             </span>
           </div>
           <div className="kv-item">
@@ -755,6 +758,20 @@ export function BlastRadiusPanel({
                     ))}
                   </div>
                 </div>
+
+                {verdict === 'DISMISS' && (
+                  <label className="field">
+                    <span className="field-label">Dismissal kind</span>
+                    <select
+                      className="input"
+                      value={dismissalKind}
+                      onChange={(e) => setDismissalKind(e.target.value === 'FRIVOLOUS' ? 'FRIVOLOUS' : 'GOOD_FAITH')}
+                    >
+                      <option value="GOOD_FAITH">Good faith</option>
+                      <option value="FRIVOLOUS">Frivolous (penalizes the challenger)</option>
+                    </select>
+                  </label>
+                )}
 
                 <div className="field">
                   <label className="field-label" htmlFor="dispute-reason-code">

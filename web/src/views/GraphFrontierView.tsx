@@ -210,7 +210,7 @@ export function GraphFrontierView() {
                   nodeId: res.node_id,
                   kind: ev.kind,
                   txId: ev.tx_id,
-                  actorId: ev.actor_id,
+                  actorId: ev.actor_id ?? 'Hidden',
                   label: eventLabel(ev),
                 });
               }

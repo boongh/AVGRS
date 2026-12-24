@@ -232,6 +232,8 @@ export interface StructuralEdgeRecord {
 export interface DisputesSummary {
   open_count: number;
   contested_tx_ids: string[];
+  distinct_challenger_count?: number;
+  oldest_dispute_age_sec?: number | null;
 }
 
 export interface BrokenPin {
@@ -254,8 +256,8 @@ export interface RedoStackMetadata {
 }
 
 export interface EvidenceAttestation {
-  attestation_id: string;
-  actor_id: string;
+  attestation_id?: string;
+  actor_id?: string;
   evidence_payload: JsonObject;
   output_artifacts: ArtifactRef[];
   receipt?: JsonObject | null;
@@ -272,7 +274,7 @@ export interface NodeCreatedEvent {
   seq: 1;
   tx_id: string;
   timestamp: number;
-  actor_id: string;
+  actor_id?: string;
   node_id: string;
   direction_id: string;
   lineage_kind: LineageKind;
@@ -287,7 +289,7 @@ export interface StageAdvancedEvent {
   seq: number;
   tx_id: string;
   timestamp: number;
-  actor_id: string;
+  actor_id?: string;
   from_stage: 'PROPOSAL' | 'VERIFIED' | 'EVIDENCED';
   to_stage: 'VERIFIED' | 'EVIDENCED' | 'ACCEPTED';
   gate: 'SEMANTIC' | 'EVIDENCE' | 'ACCEPTANCE';
@@ -301,7 +303,7 @@ export interface NodeRejectedEvent {
   seq: number;
   tx_id: string;
   timestamp: number;
-  actor_id: string;
+  actor_id?: string;
   from_stage: BaseNodeStage;
   gate: 'SEMANTIC' | 'ACCEPTANCE' | 'DISPUTE';
   reason_code: string;
@@ -313,7 +315,7 @@ export interface TxVoidedEvent {
   seq: number;
   tx_id: string;
   timestamp: number;
-  actor_id: string;
+  actor_id?: string;
   target_tx_id: string;
   reason_code: string;
   gate_receipt_hash: string;
@@ -326,7 +328,7 @@ export interface ParentRepinnedEvent {
   seq: number;
   tx_id: string;
   timestamp: number;
-  actor_id: string;
+  actor_id?: string;
   parent_node_id: string;
   old_parent_tx_id: string;
   new_parent_tx_id: string;
@@ -365,7 +367,12 @@ export interface CreateDirectionRequest {
   required_evidence_count?: number;
   max_structural_parents?: number;
   allow_self_attestation?: boolean;
-  strict_role_separation?: boolean;
+  role_separation_mode?: 'NONE' | 'DOER_CHECKER' | 'STRICT_NODE';
+  proposer_can_evidence?: boolean;
+  required_acceptance_count?: 1 | 2;
+  credit_settlement_mode?: 'ON_TERMINAL' | 'TIMER_WITH_CLAWBACK';
+  rejected_unseal_delay_sec?: number;
+  blind_redacted_pointers?: string[];
   blind_review_leases?: boolean;
   metadata?: JsonObject;
 }
@@ -414,7 +421,12 @@ export interface DirectionResponse {
   required_evidence_count: number;
   max_structural_parents: number;
   allow_self_attestation: boolean;
-  strict_role_separation?: boolean;
+  role_separation_mode?: 'NONE' | 'DOER_CHECKER' | 'STRICT_NODE';
+  proposer_can_evidence?: boolean;
+  required_acceptance_count?: 1 | 2;
+  credit_settlement_mode?: 'ON_TERMINAL' | 'TIMER_WITH_CLAWBACK';
+  rejected_unseal_delay_sec?: number;
+  blind_redacted_pointers?: string[];
   blind_review_leases?: boolean;
   metadata: JsonObject;
 }
@@ -573,7 +585,9 @@ export interface LeaseClaimResponse {
   dispute_id: string | null;
   pinned_tx_id: string;
   lease_until: number;
-  node: NodeDetailResponse;
+  opaque_work_id?: string;
+  payload?: JsonObject;
+  node: NodeDetailResponse | Pick<NodeDetailResponse, 'direction_id' | 'input_artifacts' | 'payload' | 'stage_deadline'>;
   artifacts: ArtifactRef[];
   disputes: DisputesSummary;
   dispute: DisputeResponse | null;
@@ -608,6 +622,8 @@ export interface AcceptanceReviewSubmission {
   claim_token: string;
   verdict: AuditVerdict;
   review_receipt: JsonObject;
+  rejection_scope?: 'EMPIRICAL_FAILURE' | 'HYPOTHESIS_INVALID' | 'EVIDENCE_INVALID' | 'HYPOTHESIS_AND_EVIDENCE_INVALID';
+  fault_attestation_indices?: number[];
   reason_code?: string | null;
   informational_edges?: AcceptanceInformationalEdgeInput[];
 }
@@ -617,6 +633,7 @@ export interface DisputeReviewSubmission {
   verdict: DisputeVerdict;
   reason_code: string;
   adjudication_receipt: JsonObject;
+  dismissal_kind?: 'GOOD_FAITH' | 'FRIVOLOUS';
 }
 
 export type LeaseSubmitRequest =
@@ -630,6 +647,7 @@ export interface LeaseSubmitResponse {
   tx_ids: string[];
   effective_stage: NodeStage;
   attestation_id?: string | null;
+  submission_ref?: string | null;
   dispute_status?: DisputeStatus | null;
 }
 
@@ -665,7 +683,7 @@ export interface DisputeResponse {
   reason_code: string;
   rationale: string;
   evidence_artifacts: ArtifactRef[];
-  opened_by: string;
+  opened_by?: string;
   opened_at: number;
   expires_at: number;
   resolved_by: string | null;

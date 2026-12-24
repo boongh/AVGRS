@@ -372,7 +372,7 @@ export function DisputesView() {
                         </td>
                         <td>
                           <span className="mono text-muted" style={{ fontSize: 12 }}>
-                            {d.opened_by}
+                            {d.opened_by ?? 'Hidden during review'}
                           </span>
                         </td>
                         <td className="num">

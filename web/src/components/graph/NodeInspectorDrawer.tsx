@@ -510,9 +510,9 @@ export function NodeInspectorDrawer({
                               style={{ transform: `scaleX(${ratio})` }}
                             />
                           </div>
-                          {list.map((att) => (
+                          {list.map((att, index) => (
                             <details
-                              key={att.attestation_id}
+                              key={att.attestation_id ?? index}
                               style={{
                                 borderTop: '1px solid var(--border-subtle)',
                                 paddingTop: 8,
@@ -526,7 +526,7 @@ export function NodeInspectorDrawer({
                                   color: 'var(--text-secondary)',
                                 }}
                               >
-                                {att.actor_id} ({formatTimestamp(att.submitted_at)})
+                                {att.actor_id ?? 'Hidden'} ({formatTimestamp(att.submitted_at)})
                               </summary>
                               <pre
                                 className="code-block"
@@ -589,7 +589,7 @@ export function NodeInspectorDrawer({
                               {describeEvent(ev)}
                             </div>
                             <div className="mono text-muted" style={{ fontSize: 11.5 }}>
-                              {ev.actor_id} | {formatTimestamp(ev.timestamp)}
+                              {ev.actor_id ?? 'Hidden'} | {formatTimestamp(ev.timestamp)}
                             </div>
                           </div>
                         );
@@ -643,7 +643,7 @@ export function NodeInspectorDrawer({
                           {describeEvent(ev)}
                         </div>
                         <div className="mono text-muted" style={{ fontSize: 11.5 }}>
-                          {ev.actor_id} | {formatTimestamp(ev.timestamp)}
+                          {ev.actor_id ?? 'Hidden'} | {formatTimestamp(ev.timestamp)}
                         </div>
                       </div>
                     ))}
