@@ -54,10 +54,10 @@ from avgrs.service import (
     SingleAuditorSemanticGate,
     SqliteStateStore,
     StageAttestation,
-    TestClock,
     compute_draw_weight,
     lease_actor_eligibility_error,
 )
+from avgrs.service import TestClock as DeterministicClock
 
 WORKERS = frozenset(
     {
@@ -128,13 +128,13 @@ def _make_v02_service(
 ) -> tuple[
     AvgrsService,
     SqliteStateStore,
-    TestClock,
+    DeterministicClock,
     ReputationConfig,
     AssignmentSchedulerConfig,
 ]:
     db_path = tmp_path / "v02.sqlite3"
     store = SqliteStateStore(str(db_path))
-    clock = TestClock(1_700_000_000.0, state_store=store)
+    clock = DeterministicClock(1_700_000_000.0, state_store=store)
     rep_cfg = rep_config if rep_config is not None else ReputationConfig()
     sched_cfg = (
         scheduler_config

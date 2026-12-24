@@ -38,9 +38,9 @@ from avgrs.service import (
     InMemoryRateLimiter,
     ServiceError,
     SqliteTokenAuthPolicy,
-    TestClock,
     WorkKind,
 )
+from avgrs.service import TestClock as DeterministicClock
 
 
 def _make_auth_policy(
@@ -48,9 +48,9 @@ def _make_auth_policy(
     *,
     enable_free_registration: bool = False,
     rate_limiter: InMemoryRateLimiter | None = None,
-) -> tuple[SqliteTokenAuthPolicy, TestClock, Path]:
+) -> tuple[SqliteTokenAuthPolicy, DeterministicClock, Path]:
     db_path = tmp_path / "auth.sqlite3"
-    clock = TestClock(1_700_000_000.0)
+    clock = DeterministicClock(1_700_000_000.0)
     policy = SqliteTokenAuthPolicy(
         db_path=str(db_path),
         clock=clock,

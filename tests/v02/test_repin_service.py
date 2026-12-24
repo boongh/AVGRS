@@ -47,9 +47,9 @@ from avgrs.service import (
     SingleArbiterDisputeGate,
     SingleAuditorSemanticGate,
     SqliteStateStore,
-    TestClock,
     lease_actor_eligibility_error,
 )
+from avgrs.service import TestClock as DeterministicClock
 
 ROLES = frozenset(
     {
@@ -128,9 +128,9 @@ def _make_service(
     *,
     rep_config: ReputationConfig | None = None,
     use_assigned_scheduler: bool = True,
-) -> tuple[AvgrsService, SqliteStateStore, TestClock, ReputationConfig]:
+) -> tuple[AvgrsService, SqliteStateStore, DeterministicClock, ReputationConfig]:
     store = SqliteStateStore(str(tmp_path / "repin.sqlite3"))
-    clock = TestClock(1_700_000_000.0, state_store=store)
+    clock = DeterministicClock(1_700_000_000.0, state_store=store)
     rep_cfg = rep_config if rep_config is not None else ReputationConfig()
     sched_cfg = AssignmentSchedulerConfig()
     scheduler = (
@@ -267,7 +267,7 @@ def _advance_to_accepted(
 
 def _replace_parent_acceptance(
     svc: AvgrsService,
-    clock: TestClock,
+    clock: DeterministicClock,
     direction_id: str,
     node_id: str,
     old_tx_id: str,
