@@ -689,7 +689,13 @@ def seed_recovery_trial(
                 ),
             )
             complete("SEMANTIC_AUDIT", payload=dict(verdict="PASS", rubric_receipt={}))
-            complete("EVIDENCE_RUN", evidence_payload={"primary_score": int(recovery)})
+            complete(
+                "EVIDENCE_RUN",
+                evidence_payload={
+                    "status": "completed",
+                    "metrics": {"primary_score": int(recovery)},
+                },
+            )
             reviewer = complete(
                 "ACCEPTANCE_REVIEW",
                 payload=dict(
