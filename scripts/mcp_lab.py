@@ -2613,7 +2613,7 @@ def main() -> None:
                 "Set AVGRS_ADMIN_TOKEN to the owner token used when it was created."
             )
         try:
-            sock.bind(("127.0.0.1", 18080 if named else 0))
+            sock.bind(("127.0.0.1", 18080 if named and profile not in CALIBRATION else 0))
         except OSError as error:
             parser.error(f"Cannot bind lab socket. Close any other lab first. {error}")
         if named:
