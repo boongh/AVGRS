@@ -107,6 +107,7 @@ def _adjudicate_dispute(
         json_body={
             "claim_token": lease["claim_token"],
             "verdict": verdict,
+            **({"dismissal_kind": "GOOD_FAITH"} if verdict == "DISMISS" else {}),
             "reason_code": reason_code,
             "adjudication_receipt": adjudication_receipt
             if adjudication_receipt is not None
@@ -123,6 +124,14 @@ def _adjudicate_dispute(
 # ---------------------------------------------------------------------------
 # 1. Dispute Pool lifecycle, filtering, dismissal, expiry & idempotency
 # ---------------------------------------------------------------------------
+
+
+def _accept_after_rollback(dir_id, first, second):
+    _, pending = advance_node_to_accepted(dir_id, reviewer_client=first)
+    assert pending["gate_outcome"] == "PENDING" and pending["tx_ids"] == []
+    _, commit = advance_node_to_accepted(dir_id, reviewer_client=second)
+    assert commit["effective_stage"] == "ACCEPTED"
+    return commit
 
 
 def test_dispute_pool_open_list_get_dismiss_and_reject_node_created(
@@ -224,11 +233,13 @@ def test_dispute_pool_open_list_get_dismiss_and_reject_node_created(
     listed = list_resp.json_dict()["items"]
     assert isinstance(listed, list)
     assert [d["dispute_id"] for d in listed] == [dispute_id]
+    assert not listed[0].get("opened_by")
 
     # GET /disputes/{dispute_id} matches.
     get_resp = disputer_client.get(f"{API_PREFIX}/disputes/{dispute_id}", auth=False)
     assert get_resp.status == 200, get_resp.text()
     assert get_resp.json_dict()["dispute_id"] == dispute_id
+    assert not get_resp.json_dict().get("opened_by")
 
     # Claim DISPUTE_REVIEW lease and DISMISS.
     lease, submit_res = _adjudicate_dispute(
@@ -447,7 +458,7 @@ def test_surgical_undo_and_causal_prefix_pop(
 
     # Open an extra dispute on tx_acc_1 to verify SUPERSEDED when tx_ver_1 is voided.
     disp_ver = _open_dispute(disputer_client, node1_id, tx_ver_1, reason_code="EARLY")
-    disp_acc = _open_dispute(disputer_client, node1_id, tx_acc_1, reason_code="LATE")
+    disp_acc = _open_dispute(proposer_client, node1_id, tx_acc_1, reason_code="LATE")
 
     # Claim DISPUTE_REVIEW leases until we adjudicate disp_ver (handle FIFO/EDF order).
     claimed_leases: list[dict[str, object]] = []
@@ -720,6 +731,7 @@ def test_truncate_on_forward_progress_seals_redo_stack(
     auditor_client: ApiClient,
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
+    evidencer2_client: ApiClient,
 ) -> None:
     """Committing a new forward transition clears redo_stack and seals prior undo."""
     direction = register_active_direction(
@@ -741,7 +753,7 @@ def test_truncate_on_forward_progress_seals_redo_stack(
     assert _get_node(proposer_client, node_id)["redo_stack"]["depth"] == 1
 
     # Commit a NEW forward SEMANTIC_AUDIT PASS (seals redo_stack).
-    _, ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, ver2 = advance_node_to_verified(dir_id, auditor_client=evidencer2_client)
     assert ver2["tx_ids"][0] != ver1_tx_id
 
     sealed = _get_node(proposer_client, node_id)
@@ -775,6 +787,7 @@ def test_max_void_depth_returns_void_limit_reached_without_rejecting(
     reviewer_client: ApiClient,
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
+    evidencer2_client: ApiClient,
 ) -> None:
     """Reaching MAX_VOID_DEPTH makes decision final without rejecting the node."""
     direction = register_active_direction(
@@ -830,7 +843,7 @@ def test_max_void_depth_returns_void_limit_reached_without_rejecting(
     # CRITICAL: Node was NOT rejected — it remains VERIFIED and can reach ACCEPTED!
     assert _get_node(proposer_client, node_id)["effective_stage"] == "VERIFIED"
     advance_node_to_evidenced(dir_id, evidencer_client=evidencer_client)
-    advance_node_to_accepted(dir_id, reviewer_client=reviewer_client)
+    _accept_after_rollback(dir_id, reviewer_client, evidencer2_client)
     assert _get_node(proposer_client, node_id)["effective_stage"] == "ACCEPTED"
 
 
@@ -840,6 +853,8 @@ def test_max_voids_per_node_returns_void_limit_reached_without_rejecting(
     auditor_client: ApiClient,
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
+    evidencer2_client: ApiClient,
+    evidencer3_client: ApiClient,
 ) -> None:
     """Reaching max_voids_per_node blocks further rollbacks without rejecting node."""
     direction = register_active_direction(
@@ -858,14 +873,14 @@ def test_max_voids_per_node_returns_void_limit_reached_without_rejecting(
     _open_dispute(disputer_client, node_id, str(ver1["tx_ids"][0]))
     _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
 
-    _, ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, ver2 = advance_node_to_verified(dir_id, auditor_client=evidencer2_client)
     _open_dispute(disputer_client, node_id, str(ver2["tx_ids"][0]))
     _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
 
     assert _get_node(proposer_client, node_id)["redo_stack"]["total_voids"] == 2
 
     # Advance forward once more -> total_voids is still 2 == max_voids_per_node.
-    _, ver3 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, ver3 = advance_node_to_verified(dir_id, auditor_client=evidencer3_client)
 
     # Opening a new dispute must fail fast with 409 VOID_LIMIT_REACHED.
     cap_resp = disputer_client.post(
@@ -1132,6 +1147,8 @@ def test_transitive_taint_quarantine_redo_self_heal_and_permanent_seal(
     reviewer_client: ApiClient,
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
+    evidencer2_client: ApiClient,
+    evidencer3_client: ApiClient,
 ) -> None:
     """Undo quarantines descendants transitively; redo self-heals; re-accept seals."""
     direction = register_active_direction(
@@ -1286,7 +1303,7 @@ def test_transitive_taint_quarantine_redo_self_heal_and_permanent_seal(
     assert _get_node(proposer_client, b_id)["tainted"] is True
     assert _get_node(proposer_client, c_id)["tainted"] is True
 
-    _, new_acc = advance_node_to_accepted(dir_id, reviewer_client=reviewer_client)
+    new_acc = _accept_after_rollback(dir_id, evidencer2_client, evidencer3_client)
     a_acc_tx_2 = str(new_acc["tx_ids"][0])
     assert a_acc_tx_2 != a_acc_tx
 
@@ -1518,6 +1535,7 @@ def test_item15_transitive_ancestor_rollback_invalidates_stage_leases_preserves_
         json_body={
             "claim_token": disp_c_lease["claim_token"],
             "verdict": "DISMISS",
+            "dismissal_kind": "GOOD_FAITH",
             "reason_code": "STILL_VALID_AFTER_ANCESTOR_UNDO_REDO",
             "adjudication_receipt": {"ok": True},
         },
@@ -1777,7 +1795,7 @@ def test_item16_partial_evidence_preserved_across_quarantine_and_reset_on_own_ro
     _, d_undo = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
     assert d_undo["effective_stage"] == "PROPOSAL"
 
-    _, d_ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, d_ver2 = advance_node_to_verified(dir_id, auditor_client=reviewer_client)
     assert d_ver2["effective_stage"] == "VERIFIED"
     assert str(d_ver2["tx_ids"][0]) != d_ver1_tx
 
@@ -1835,6 +1853,8 @@ def test_item19_lowering_max_voids_supersedes_open_disputes_and_preserves_histor
     reviewer_client: ApiClient,
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
+    evidencer2_client: ApiClient,
+    evidencer3_client: ApiClient,
 ) -> None:
     """Lowering max_voids_per_node below historical voids keeps reads & forward
     progress valid, transitions ALL OPEN disputes to SUPERSEDED (blocking both
@@ -1857,11 +1877,11 @@ def test_item19_lowering_max_voids_supersedes_open_disputes_and_preserves_histor
     _open_dispute(disputer_client, node_id, str(ver1["tx_ids"][0]))
     _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
 
-    _, ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, ver2 = advance_node_to_verified(dir_id, auditor_client=evidencer2_client)
     _open_dispute(disputer_client, node_id, str(ver2["tx_ids"][0]))
     _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
 
-    _, ver3 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, ver3 = advance_node_to_verified(dir_id, auditor_client=evidencer3_client)
     ver3_tx = str(ver3["tx_ids"][0])
 
     before_patch = _get_node(proposer_client, node_id)
@@ -1969,7 +1989,7 @@ def test_item19_lowering_max_voids_supersedes_open_disputes_and_preserves_histor
     assert relower_resp.status == 200, relower_resp.text()
 
     advance_node_to_evidenced(dir_id, evidencer_client=evidencer_client)
-    _, acc_res = advance_node_to_accepted(dir_id, reviewer_client=reviewer_client)
+    acc_res = _accept_after_rollback(dir_id, reviewer_client, evidencer3_client)
     assert acc_res["effective_stage"] == "ACCEPTED"
 
     final_node = _get_node(proposer_client, node_id)
@@ -2002,6 +2022,8 @@ def test_h1_nested_rollback_redo_preserves_outer_appeal_cooldown(
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
     anon_client: ApiClient,
+    evidencer2_client: ApiClient,
+    evidencer3_client: ApiClient,
 ) -> None:
     """H1: undo(acc) -> undo(evid) -> redo(evid) must NOT erase acc's cooldown."""
     direction = register_active_direction(
@@ -2048,7 +2070,7 @@ def test_h1_nested_rollback_redo_preserves_outer_appeal_cooldown(
     after_nested = _get_node(proposer_client, node_id)
     assert after_nested["cooldown_until"] is not None
     blocked = claim_lease(
-        reviewer_client,
+        evidencer2_client,
         "ACCEPTANCE_REVIEW",
         direction_ids=[dir_id],
         worker_id="h1-early-reviewer",
@@ -2057,7 +2079,7 @@ def test_h1_nested_rollback_redo_preserves_outer_appeal_cooldown(
 
     # After the 600s outer cooldown elapses, fresh acceptance succeeds.
     advance_clock(anon_client, 600.0)
-    _, acc_res = advance_node_to_accepted(dir_id, reviewer_client=reviewer_client)
+    acc_res = _accept_after_rollback(dir_id, evidencer2_client, evidencer3_client)
     assert acc_res["effective_stage"] == "ACCEPTED"
 
 
@@ -2155,6 +2177,7 @@ def test_m1_stage_rollback_clears_prior_release_backoff(
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
     anon_client: ApiClient,
+    evidencer2_client: ApiClient,
 ) -> None:
     """M1: Prior RELEASE retry_after_sec backoff must not survive a stage rollback."""
     direction = register_active_direction(admin_client, appeal_cooldown_sec=0.0)
@@ -2192,7 +2215,7 @@ def test_m1_stage_rollback_clears_prior_release_backoff(
     assert undo_ver["effective_stage"] == "PROPOSAL"
 
     advance_clock(anon_client, 5.0)
-    _, ver2 = advance_node_to_verified(dir_id, auditor_client=auditor_client)
+    _, ver2 = advance_node_to_verified(dir_id, auditor_client=evidencer2_client)
     assert ver2["effective_stage"] == "VERIFIED"
 
     # Fresh VERIFIED attempt MUST be immediately claimable (old 600s backoff cleared).

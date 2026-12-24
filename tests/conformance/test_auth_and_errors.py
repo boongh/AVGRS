@@ -834,6 +834,7 @@ def test_h6_cursor_pagination_survives_dispute_resolution_without_skipping(
         json_body={
             "claim_token": d_lease["claim_token"],
             "verdict": "DISMISS",
+            "dismissal_kind": "GOOD_FAITH",
             "reason_code": "H6_DISMISSED",
             "adjudication_receipt": {"note": "Resolve page 1 dispute"},
         },

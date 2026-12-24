@@ -918,11 +918,16 @@ class TestLeaseOperationsAndIdempotency:
             disp_item.lease_id,
             claim_token=disp_item.claim_token,
             verdict=DisputeVerdict.DISMISS,
+            dismissal_kind="GOOD_FAITH",
             reason_code="INSUFFICIENT_EVIDENCE",
             adjudication_receipt={"notes": "ok"},
         )
         assert disp_res.dispute_status is DisputeStatus.DISMISSED
         assert len(mock_server.submissions) == 4
+        body = mock_server.submissions[-1]["body"]
+        assert isinstance(body, dict)
+        assert body["dismissal_kind"] == "GOOD_FAITH"
+        assert "frivolous" not in body
 
 
 # ---------------------------------------------------------------------------

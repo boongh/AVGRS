@@ -354,6 +354,7 @@ def test_direction_scoped_admin_claim_and_me_parity(tmp_path: Path) -> None:
         idempotency_key="d1-disp",
         payload={
             "verdict": DisputeVerdict.DISMISS,
+            "dismissal_kind": "GOOD_FAITH",
             "reason_code": "OK",
             "adjudication_receipt": {"ok": True},
         },

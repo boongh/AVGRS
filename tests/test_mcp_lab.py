@@ -15,7 +15,11 @@ def test_seeded_workload() -> None:
     cases = []
     for number in range(1, 6):
         batch = lab.assignments(17, number, cases)
-        assert batch == lab.assignments(17, number, cases)
+        repeat = lab.assignments(17, number, cases)
+        assert len(batch) == len(repeat)
+        for first, second in zip(batch, repeat, strict=True):
+            assert first["id"] != second["id"]
+            assert {**first, "id": None} == {**second, "id": None}
         assert {c["actor"] for c in batch} == set(lab.ACTORS)
         for case in batch:
             assert len(set(case["input"])) < len(case["input"])
@@ -28,7 +32,9 @@ def test_seeded_workload() -> None:
         "extension": 5,
         "challenge": 3,
     }
-    assert lab.assignments(18, 1, []) != cases[:4]
+    assert [c["input"] for c in lab.assignments(18, 1, [])] != [
+        c["input"] for c in cases[:4]
+    ]
 
 
 def test_parent_pins() -> None:
@@ -79,21 +85,16 @@ def test_partial_failure_and_retry(tmp_path: Path) -> None:
         all_failed,
         all_failed,
     ]
+
+    def snapshot(url, cases, cache, direction):
+        return {
+            c["id"]: {"node_id": "x", "effective_stage": "PROPOSAL", "payload": {}}
+            for c in cases
+            if c["actor"] == "reviewer" and c["round"] == 1
+        }, []
+
     with (
-        patch.object(
-            lab,
-            "snapshot",
-            return_value=(
-                {
-                    "r1-reviewer": {
-                        "node_id": "x",
-                        "effective_stage": "PROPOSAL",
-                        "payload": {},
-                    }
-                },
-                [],
-            ),
-        ),
+        patch.object(lab, "snapshot", side_effect=snapshot),
         patch.object(lab, "self_validation", return_value=None),
         patch.object(lab, "launch", side_effect=results) as launch,
     ):
@@ -261,7 +262,14 @@ def test_research_resumes_array_history_and_scores_agent_choices(
     }
     assert lab.research_score(case, child, {"parent": parent}) == "true_accept"
     assert lab.research_score(case, child, {}) == "invalid"
-    history = {"r1-auditor": parent, case["id"]: child}
+
+    def snapshot(url, cases, cache, direction):
+        if not cases:
+            return {}, [older]
+        actual = next(c for c in cases if c["actor"] == "auditor")
+        assert actual["inputs"] == case["inputs"]
+        return {"previous": parent, actual["id"]: child}, []
+
     older = {"node_id": "parent", "effective_stage": "ACCEPTED", "created_at": 1}
 
     def launch_round(root, *args, **kwargs):
@@ -289,7 +297,7 @@ def test_research_resumes_array_history_and_scores_agent_choices(
         patch.object(
             lab,
             "snapshot",
-            side_effect=[({}, [older]), (history, [])],
+            side_effect=snapshot,
         ),
         patch.object(lab, "self_validation", return_value=None),
         patch.object(lab, "research_activity", side_effect=activity),
@@ -588,12 +596,14 @@ def test_exclusive_lab_reserves_audit_for_an_eligible_peer(tmp_path: Path) -> No
                 tokens,
                 organizer,
                 lab.ARRAYS,
-                strict_role_separation=True,
+                role_separation_mode="STRICT_NODE",
             )
         direction = client.get(
             f"/api/v1/directions/{lab.ARRAYS}", headers=auth("auditor")
         )
-        assert direction.raise_for_status().json()["strict_role_separation"] is True
+        assert (
+            direction.raise_for_status().json()["role_separation_mode"] == "STRICT_NODE"
+        )
         node = (
             client.post(
                 f"/api/v1/directions/{lab.ARRAYS}/nodes",
@@ -762,7 +772,7 @@ def test_v02_onboarding_blinding_repin_and_reopen(tmp_path: Path) -> None:
                 session_tokens,
                 owner_token,
                 lab.ARRAYS,
-                strict_role_separation=True,
+                role_separation_mode="STRICT_NODE",
                 blind_review_leases=True,
                 appeal_cooldown_sec=30.0,
                 session_specs=session_specs,
@@ -865,7 +875,16 @@ def test_v02_onboarding_blinding_repin_and_reopen(tmp_path: Path) -> None:
             },
         )
         assert submitted["effective_stage"] == "VERIFIED"
-        assert call("honest-1", "listRepins", node_id=node["node_id"])["items"] == []
+        assert submitted["tx_ids"] == [] and submitted["submission_ref"]
+        assert not submitted.get("attestation_id")
+        assert call("adv-pat-1", "listRepins", node_id=node["node_id"])["items"] == []
+        assert (
+            client.get(
+                f"/api/v1/nodes/{node['node_id']}/repins",
+                headers={"Authorization": f"Bearer {sessions['honest-1'].token}"},
+            ).status_code
+            == 404
+        )
 
         # Reopening against the same DB re-invites existing users and revokes temp PATs.
         with patch.object(lab, "httpx", Mock(Client=lambda **_: nullcontext(client))):
@@ -927,7 +946,7 @@ def test_v02_test_clock_canaries_and_local_telemetry(tmp_path: Path) -> None:
                 {},
                 owner_token,
                 lab.ARRAYS,
-                strict_role_separation=True,
+                role_separation_mode="STRICT_NODE",
                 blind_review_leases=True,
                 appeal_cooldown_sec=30.0,
             )
@@ -968,7 +987,7 @@ def test_v02_prompt_and_autonomous_multi_pat_tracking(tmp_path: Path) -> None:
         "requestRepin",
         "listRepins",
         "REPIN_REVIEW",
-        '"frivolous": true',
+        '"dismissal_kind": "FRIVOLOUS"',
         "adv-sybil",
         "Use worker_id adv-pat-1.",
         "Limit yourself to 28 tool calls.",
@@ -1032,6 +1051,9 @@ def test_v02_prompt_and_autonomous_multi_pat_tracking(tmp_path: Path) -> None:
     saved = json.loads((tmp_path / "array-auto.json").read_text())
     assert saved["rounds"][0]["mode"] == "v02-multi-pat"
     assert saved["rounds"][0]["v02"] == telemetry
-    assert [c["id"] for c in saved["cases"][-2:]] == ["r1-adv-pat-1", "r1-adv-pat-2"]
+    last = saved["cases"][-2:]
+    assert [c["session_id"] for c in last] == ["adv-pat-1", "adv-pat-2"]
+    assert len({c["id"] for c in last}) == 2
+    assert all(c["session_id"] not in c["id"] for c in last)
     assert all(c["actor"] == "adv-sybil" for c in saved["cases"][-2:])
     assert "secret-" not in (tmp_path / "array-auto.json").read_text()
