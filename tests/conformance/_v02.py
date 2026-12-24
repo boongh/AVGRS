@@ -258,7 +258,8 @@ def isolated_rep_cohort(
 def create_direction(
     admin_client: ApiClient,
     *,
-    strict_role_separation: bool = True,
+    role_separation_mode: str = "STRICT_NODE",
+    credit_settlement_mode: str = "ON_TERMINAL",
     blind_review_leases: bool = False,
     appeal_cooldown_sec: float = 30.0,
     allow_self_attestation: bool = False,
@@ -299,7 +300,8 @@ def create_direction(
             "allow_self_attestation": allow_self_attestation,
             "required_evidence_count": required_evidence_count,
             "max_concurrent_leases": 2,
-            "strict_role_separation": strict_role_separation,
+            "role_separation_mode": role_separation_mode,
+            "credit_settlement_mode": credit_settlement_mode,
             "blind_review_leases": blind_review_leases,
         },
         idem_key=idempotency_key("v02-dir"),
@@ -482,6 +484,35 @@ def advance_to_accepted(
     return node_id, str(res["tx_ids"][0])
 
 
+def reserve_reviewers(base_url, admin, cohort):
+    """Register independent sponsors before node creation for the assignment cutoff."""
+    pair = []
+    for _ in range(2):
+        actor, _, client = invite_user(
+            base_url, admin, "replacement", roles=ARBITER_ROLES
+        )
+        cohort.append(actor)
+        seed_rep(base_url, actor, 0)
+        pair.append((actor, client))
+    return pair
+
+
+def reaccept(base_url, direction_id, node_id, reviewers):
+    assert len(reviewers) == 2
+    for i, (actor, client) in enumerate(reviewers):
+        seed_rep(base_url, actor, 18)
+        lease = claim_lease_ok(
+            client, "ACCEPTANCE_REVIEW", direction_ids=[direction_id]
+        )
+        assert lease["node_id"] == node_id
+        res = submit_review(client, lease)
+        seed_rep(base_url, actor, 0)
+        if i == 0:
+            assert res["gate_outcome"] == "PENDING" and res["tx_ids"] == []
+    assert res["effective_stage"] == "ACCEPTED"
+    return str(res["tx_ids"][0])
+
+
 def replace_parent_acceptance(
     base_url: str,
     direction_id: str,
@@ -490,10 +521,9 @@ def replace_parent_acceptance(
     *,
     opener: ApiClient,
     arbiter: ApiClient,
-    reviewer: ApiClient,
+    reviewers: Sequence[tuple[str, ApiClient]],
     cooldown_sec: float,
     arb_id: str | None = None,
-    rev_id: str | None = None,
 ) -> str:
     d_resp = opener.post(
         f"{API_PREFIX}/nodes/{node_id}/disputes",
@@ -520,15 +550,12 @@ def replace_parent_acceptance(
     # Keep arbiter from drawing the replacement ACCEPTANCE_REVIEW slot.
     if arb_id is not None:
         seed_rep(base_url, arb_id, 0.0)
-    if rev_id is not None:
-        seed_rep(base_url, rev_id, 18.0)
+
     advance_clock(ApiClient(base_url, token=None), cooldown_sec + 1.0)
-    lr = claim_lease_ok(reviewer, "ACCEPTANCE_REVIEW", direction_ids=[direction_id])
-    res = submit_review(reviewer, lr, "PASS")
-    assert res["effective_stage"] == "ACCEPTED"
+    tx_id = reaccept(base_url, direction_id, node_id, reviewers)
     if arb_id is not None:
         seed_rep(base_url, arb_id, 25.0)
-    return str(res["tx_ids"][0])
+    return tx_id
 
 
 def assert_not_found_on_node_and_events(client: ApiClient, masked_id: str) -> None:

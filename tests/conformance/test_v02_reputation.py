@@ -28,6 +28,7 @@ from ._http import (
     ApiClient,
     advance_clock,
     claim_lease_ok,
+    get_clock,
     idempotency_key,
 )
 from ._v02 import (
@@ -45,6 +46,7 @@ from ._v02 import (
     replace_parent_acceptance,
     require_v02_canary,
     require_v02_swarm,
+    reserve_reviewers,
     seed_rep,
     submit_audit,
     submit_evidence,
@@ -89,7 +91,7 @@ def _submit_dispute(
     verdict: str,
     reason_code: str,
     *,
-    frivolous: bool | None = None,
+    dismissal_kind: str | None = None,
 ) -> dict[str, object]:
     body: dict[str, object] = {
         "claim_token": lease["claim_token"],
@@ -97,8 +99,8 @@ def _submit_dispute(
         "reason_code": reason_code,
         "adjudication_receipt": {"checked": True},
     }
-    if frivolous is not None:
-        body["frivolous"] = frivolous
+    if dismissal_kind is not None:
+        body["dismissal_kind"] = dismissal_kind
     resp = client.post(
         f"{API_PREFIX}/leases/{lease['lease_id']}/submit",
         json_body=body,
@@ -119,8 +121,11 @@ def test_snapshot_cutoffs_node_dispute_and_repin() -> None:
         a2_id, _, a2 = register_user(base_url, "sc-2")
         cohort.extend([a1_id, a2_id])
         seed_rep(base_url, a1_id, 0.0)
-        seed_rep(base_url, a2_id, 10.0)
+        seed_rep(base_url, a2_id, 0.0)
 
+        runner_id, _, runner = register_user(base_url, "runner")
+        cohort.append(runner_id)
+        seed_rep(base_url, runner_id, 0)
         # node.created_at cutoff: a3 joins AFTER node creation.
         node = create_node(a1, dir_id, "snap-node")
         advance_clock(anon, 10.0)
@@ -129,15 +134,17 @@ def test_snapshot_cutoffs_node_dispute_and_repin() -> None:
         seed_rep(base_url, a3_id, 25.0)
 
         assert claim_optional(a3, "SEMANTIC_AUDIT", dir_id) is None
+        seed_rep(base_url, a2_id, 10.0)
         la = claim_lease_ok(a2, "SEMANTIC_AUDIT", direction_ids=[dir_id])
         aud_tx = str(submit_audit(a2, la, "PASS")["tx_ids"][0])
 
         # EVIDENCE_RUN stays open; ACCEPTANCE_REVIEW still uses node.created_at.
-        le = claim_lease_ok(a3, "EVIDENCE_RUN", direction_ids=[dir_id])
-        submit_evidence(a3, le, 1.0)
+        le = claim_lease_ok(runner, "EVIDENCE_RUN", direction_ids=[dir_id])
+        submit_evidence(runner, le, 1.0)
         assert claim_optional(a3, "ACCEPTANCE_REVIEW", dir_id) is None
 
         # dispute.opened_at cutoff: a3 CAN draw, a4 (joined later) gets 204.
+        seed_rep(base_url, a3_id, 0)
         advance_clock(anon, 5.0)
         d_resp = a1.post(
             f"{API_PREFIX}/nodes/{node['node_id']}/disputes",
@@ -153,6 +160,7 @@ def test_snapshot_cutoffs_node_dispute_and_repin() -> None:
         cohort.append(a4_id)
         seed_rep(base_url, a4_id, 25.0)
         assert claim_optional(a4, "DISPUTE_REVIEW", dir_id) is None
+        seed_rep(base_url, a3_id, 25.0)
         assert claim_optional(a3, "DISPUTE_REVIEW", dir_id) is not None
 
 
@@ -162,6 +170,7 @@ def test_repin_snapshot_cutoff_uses_repin_created_at() -> None:
     with isolated_rep_cohort(base_url, admin, pause_admin=True) as cohort:
         direction = create_direction(admin, appeal_cooldown_sec=30.0)
         dir_id = str(direction["direction_id"])
+        replacements = reserve_reviewers(base_url, admin, cohort)
 
         ids = {}
         clis = {}
@@ -206,10 +215,9 @@ def test_repin_snapshot_cutoff_uses_repin_created_at() -> None:
             a_old,
             opener=clis["rp-p"],
             arbiter=disp_cli,
-            reviewer=clis["rp-r"],
+            reviewers=replacements,
             cooldown_sec=30.0,
             arb_id=disp_id,
-            rev_id=ids["rp-r"],
         )
         seed_rep(base_url, ids["rp-r"], 0.0)
         seed_rep(base_url, disp_id, 0.0)
@@ -218,7 +226,7 @@ def test_repin_snapshot_cutoff_uses_repin_created_at() -> None:
         advance_clock(anon, 10.0)
         a5_id, _, a5 = invite_user(base_url, admin, "rp-5", roles=ARBITER_ROLES)
         cohort.append(a5_id)
-        seed_rep(base_url, a5_id, 50.0)
+        seed_rep(base_url, a5_id, 0)
         advance_clock(anon, 5.0)
         r_resp = clis["rp-p"].post(
             f"{API_PREFIX}/nodes/{b_id}/repins",
@@ -236,6 +244,7 @@ def test_repin_snapshot_cutoff_uses_repin_created_at() -> None:
         cohort.append(a6_id)
         seed_rep(base_url, a6_id, 50.0)
         assert claim_optional(a6, "REPIN_REVIEW", dir_id) is None
+        seed_rep(base_url, a5_id, 50)
         assert claim_optional(a5, "REPIN_REVIEW", dir_id) is not None
 
 
@@ -244,6 +253,7 @@ def test_role_tier_gates_and_separate_repin_min_rep_knob() -> None:
     with isolated_rep_cohort(base_url, admin, pause_admin=True) as cohort:
         direction = create_direction(admin, appeal_cooldown_sec=30.0)
         dir_id = str(direction["direction_id"])
+        replacements = reserve_reviewers(base_url, admin, cohort)
 
         prop_id, _, prop = register_user(base_url, "tier-p")
         low_id, _, low = register_user(base_url, "tier-low")
@@ -263,9 +273,9 @@ def test_role_tier_gates_and_separate_repin_min_rep_knob() -> None:
         submit_audit(mid, la, "PASS")
         le = claim_lease_ok(low, "EVIDENCE_RUN", direction_ids=[dir_id])
         submit_evidence(low, le, 1.0)
-        # mid (rep=10) cannot draw ACCEPTANCE_REVIEW (< review_min_rep=15).
-        assert claim_optional(mid, "ACCEPTANCE_REVIEW", dir_id) is None
-
+        # Use a fresh sponsor. Strict separation already excludes the auditor.
+        seed_rep(base_url, rev_id, 10.0)
+        assert claim_optional(rev, "ACCEPTANCE_REVIEW", dir_id) is None
         seed_rep(base_url, mid_id, 0.0)
         seed_rep(base_url, rev_id, 18.0)
         lr = claim_lease_ok(rev, "ACCEPTANCE_REVIEW", direction_ids=[dir_id])
@@ -294,10 +304,9 @@ def test_role_tier_gates_and_separate_repin_min_rep_knob() -> None:
             a_old,
             opener=prop,
             arbiter=arb,
-            reviewer=rev,
+            reviewers=replacements,
             cooldown_sec=30.0,
             arb_id=arb_id,
-            rev_id=rev_id,
         )
         seed_rep(base_url, arb_id, 30.0)
         seed_rep(base_url, rev_id, 0.0)
@@ -374,7 +383,9 @@ def test_delayed_settlement_pair_decay_epoch_reset_dispute_hold_and_release() ->
     base_url, admin = require_v02_swarm()
     anon = ApiClient(base_url, token=None)
     with isolated_rep_cohort(base_url, admin, pause_admin=True) as cohort:
-        direction = create_direction(admin)
+        direction = create_direction(
+            admin, credit_settlement_mode="TIMER_WITH_CLAWBACK"
+        )
         dir_id = str(direction["direction_id"])
 
         prop_id, _, prop = register_user(base_url, "ds-p")
@@ -387,6 +398,8 @@ def test_delayed_settlement_pair_decay_epoch_reset_dispute_hold_and_release() ->
         seed_rep(base_url, arb_id, 0.0)
         seed_rep(base_url, aud_id, 10.0)
 
+        # Earn both credits in one 300s epoch, even with a shared test clock.
+        advance_clock(anon, 300 - float(get_clock(anon)["now"]) % 300)
         # First audit does not credit rep immediately.
         create_node(prop, dir_id, "ds-1")
         l1 = claim_lease_ok(aud, "SEMANTIC_AUDIT", direction_ids=[dir_id])
@@ -400,7 +413,7 @@ def test_delayed_settlement_pair_decay_epoch_reset_dispute_hold_and_release() ->
         rep_after_1 = get_rep(aud)
         assert rep_after_1 is not None
         gain_1 = rep_after_1 - 10.0
-        assert 0.0 < gain_1 <= 5.0  # epoch_gain_cap=5.0
+        assert gain_1 == pytest.approx(4.0)  # base_rep_gain
 
         # Repeat audit with same creator settles with smaller gain (1 / (1 + c_pair)).
         tx2 = str(submit_audit(aud, l2, "PASS")["tx_ids"][0])
@@ -420,13 +433,13 @@ def test_delayed_settlement_pair_decay_epoch_reset_dispute_hold_and_release() ->
         # DISMISS releases the hold; next claim flushes the smaller pair-decayed gain.
         seed_rep(base_url, arb_id, 25.0)
         ld = claim_lease_ok(arb, "DISPUTE_REVIEW", direction_ids=[dir_id])
-        _submit_dispute(arb, ld, "DISMISS", "OK")
+        _submit_dispute(arb, ld, "DISMISS", "OK", dismissal_kind="GOOD_FAITH")
         seed_rep(base_url, arb_id, 0.0)
         claim_optional(aud, "SEMANTIC_AUDIT", dir_id)
         rep_after_2 = get_rep(aud)
         assert rep_after_2 is not None
         gain_2 = rep_after_2 - rep_after_1
-        assert 0.0 < gain_2 < gain_1
+        assert gain_2 == pytest.approx(1.0)  # 5.0 epoch cap minus 4.0 reserved
 
         # Advancing past epoch_duration_sec (300s) resets epoch gain cap.
         advance_clock(anon, 301.0)
@@ -443,7 +456,11 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
     base_url, admin = require_v02_swarm()
     anon = ApiClient(base_url, token=None)
     with isolated_rep_cohort(base_url, admin, pause_admin=True) as cohort:
-        direction = create_direction(admin, appeal_cooldown_sec=30.0)
+        direction = create_direction(
+            admin,
+            appeal_cooldown_sec=30.0,
+            credit_settlement_mode="TIMER_WITH_CLAWBACK",
+        )
         dir_id = str(direction["direction_id"])
 
         prop_id, _, prop = register_user(base_url, "ur-p")
@@ -458,6 +475,11 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
         seed_rep(base_url, a2_id, 0.0)
         seed_rep(base_url, arb_id, 0.0)
 
+        appeal_id, _, appeal = invite_user(
+            base_url, admin, "appeal", roles=ARBITER_ROLES
+        )
+        cohort.append(appeal_id)
+        seed_rep(base_url, appeal_id, 0)
         # (a) Unsettled credit overturned before maturity -> stays unsettled past
         # original settle_window_sec, then Redo lets next flush settle immediately.
         n1 = str(create_node(prop, dir_id, "ur-1")["node_id"])
@@ -480,7 +502,7 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
         assert rep_after_undo is not None and rep_after_undo < 20.0
 
         advance_clock(anon, 61.0)
-        claim_optional(a1, "SEMANTIC_AUDIT", dir_id)
+        claim_optional(a2, "SEMANTIC_AUDIT", dir_id)
         assert get_rep(a1) == pytest.approx(rep_after_undo)
 
         # Redo restores the slash AND original settle_at is already mature.
@@ -492,24 +514,27 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
                 "rationale": "Redo after maturity.",
             },
         )
-        ld2 = claim_lease_ok(arb, "DISPUTE_REVIEW", direction_ids=[dir_id])
-        _submit_dispute(arb, ld2, "UPHOLD_ROLLBACK", "REDO1")
-        claim_optional(a1, "SEMANTIC_AUDIT", dir_id)
+        seed_rep(base_url, appeal_id, 25)
+        ld2 = claim_lease_ok(appeal, "DISPUTE_REVIEW", direction_ids=[dir_id])
+        _submit_dispute(appeal, ld2, "UPHOLD_ROLLBACK", "REDO1")
+        seed_rep(base_url, appeal_id, 0)
+        claim_optional(a2, "SEMANTIC_AUDIT", dir_id)
         rep_settled = get_rep(a1)
         assert rep_settled is not None and rep_settled > 20.0
 
         # Repeat flush must NOT double-settle.
-        claim_optional(a1, "SEMANTIC_AUDIT", dir_id)
+        claim_optional(a2, "SEMANTIC_AUDIT", dir_id)
         assert get_rep(a1) == pytest.approx(rep_settled)
 
         # (b) Already-settled credit overturned on a fresh node (stays within
-        # max_void_depth=3): Undo slashes; Redo restores exact balance (no re-settle).
+        # max_void_depth=3): Undo claws back then slashes. Redo restores both.
         seed_rep(base_url, arb_id, 0.0)
+        advance_clock(anon, 31.0)  # Clear the profile's rollback cooldown.
         n2 = str(create_node(prop, dir_id, "ur-2")["node_id"])
         l2 = claim_lease_ok(a1, "SEMANTIC_AUDIT", direction_ids=[dir_id])
         aud2_tx = str(submit_audit(a1, l2, "PASS")["tx_ids"][0])
         advance_clock(anon, 61.0)
-        claim_optional(a1, "SEMANTIC_AUDIT", dir_id)
+        claim_optional(a2, "SEMANTIC_AUDIT", dir_id)
         rep_settled2 = get_rep(a1)
         assert rep_settled2 is not None and rep_settled2 > rep_settled
         seed_rep(base_url, arb_id, 25.0)
@@ -527,7 +552,7 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
         undo2_tx = str(
             _submit_dispute(arb, ld3, "UPHOLD_ROLLBACK", "UNDO2")["tx_ids"][0]
         )
-        assert (get_rep(a1) or 0.0) < rep_settled2
+        assert get_rep(a1) == pytest.approx(rep_settled - max(2.0, 0.15 * rep_settled))
         r_r2 = disp.post(
             f"{API_PREFIX}/nodes/{n2}/disputes",
             json_body={
@@ -537,14 +562,17 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
             },
         )
         assert r_r2.status == 201, r_r2.text()
-        ld4 = claim_lease_ok(arb, "DISPUTE_REVIEW", direction_ids=[dir_id])
-        _submit_dispute(arb, ld4, "UPHOLD_ROLLBACK", "REDO2")
-        claim_optional(a1, "SEMANTIC_AUDIT", dir_id)
+        seed_rep(base_url, appeal_id, 25)
+        ld4 = claim_lease_ok(appeal, "DISPUTE_REVIEW", direction_ids=[dir_id])
+        _submit_dispute(appeal, ld4, "UPHOLD_ROLLBACK", "REDO2")
+        seed_rep(base_url, appeal_id, 0)
+        claim_optional(a2, "SEMANTIC_AUDIT", dir_id)
         assert get_rep(a1) == pytest.approx(rep_settled2)
 
         # (c) Slashing an unrelated disputed tx flushes a matured undisputed tx
         # submitted AFTER DISPUTE_REVIEW was already claimed.
         seed_rep(base_url, arb_id, 0.0)
+        advance_clock(anon, 31.0)
         n_bad = str(create_node(prop, dir_id, "ur-bad")["node_id"])
         lb = claim_lease_ok(a1, "SEMANTIC_AUDIT", direction_ids=[dir_id])
         bad_tx = str(submit_audit(a1, lb, "PASS")["tx_ids"][0])
@@ -566,9 +594,10 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
         create_node(prop, dir_id, "ur-good2")
         lg2 = claim_lease_ok(a2, "SEMANTIC_AUDIT", direction_ids=[dir_id])
         submit_audit(a2, lg2, "PASS")
-        advance_clock(anon, 61.0)
-        # Re-raise a1 before slash so we observe net slash without settlement.
+        # Restore the submitter's arbitration tier before the credits mature.
+        seed_rep(base_url, arb_id, 25.0)
         seed_rep(base_url, a1_id, 20.0)
+        advance_clock(anon, 61.0)
         _submit_dispute(arb, ld_bad, "UPHOLD_ROLLBACK", "BAD")
         assert (get_rep(a2) or 0.0) > 10.0
         assert (get_rep(a1) or 0.0) < 20.0
@@ -577,9 +606,8 @@ def test_pending_credit_undo_redo_and_lazy_flush_on_unrelated_slash() -> None:
 def test_s1_s3_slashing_restore_floor_double_slash_and_frivolous_dismiss() -> None:
     base_url, admin = require_v02_swarm()
     with isolated_rep_cohort(base_url, admin, pause_admin=True) as cohort:
-        direction = create_direction(
-            admin, blind_review_leases=True, appeal_cooldown_sec=30.0
-        )
+        # Independent challengers need access to the active audit transactions.
+        direction = create_direction(admin, appeal_cooldown_sec=30.0)
         dir_id = str(direction["direction_id"])
 
         prop_id, _, prop = register_user(base_url, "sl-p")
@@ -593,6 +621,15 @@ def test_s1_s3_slashing_restore_floor_double_slash_and_frivolous_dismiss() -> No
         for aid in (prop_id, aud_id, ev_id, rev_id, d1_id, d2_id, arb_id):
             seed_rep(base_url, aid, 0.0)
 
+        appeal_id, _, appeal = invite_user(
+            base_url, admin, "sl-appeal", roles=ARBITER_ROLES
+        )
+        final_id, _, final = invite_user(
+            base_url, admin, "sl-final", roles=ARBITER_ROLES
+        )
+        cohort.extend([appeal_id, final_id])
+        seed_rep(base_url, appeal_id, 0)
+        seed_rep(base_url, final_id, 0)
         # S1: reviewer seeded at 35.0 rubber-stamps -> UPHOLD_KILL slashes sharply.
         n1 = str(create_node(prop, dir_id, "s1-bad")["node_id"])
         seed_rep(base_url, aud_id, 10.0)
@@ -622,7 +659,7 @@ def test_s1_s3_slashing_restore_floor_double_slash_and_frivolous_dismiss() -> No
             35.0 - max(2.0, 35.0 * 0.45), rel=1e-6
         )
 
-        # Good-faith DISMISS (frivolous omitted) = 0 slash; frivolous=True slashes.
+        # GOOD_FAITH costs zero and FRIVOLOUS incurs the configured slash.
         # (Use a fresh active node so we do not depend on disputing a REJECTED node.)
         seed_rep(base_url, rev_id, 0.0)
         n_gf = str(create_node(prop, dir_id, "gf-node")["node_id"])
@@ -644,7 +681,9 @@ def test_s1_s3_slashing_restore_floor_double_slash_and_frivolous_dismiss() -> No
             },
         )
         ld_gf = claim_lease_ok(arb, "DISPUTE_REVIEW", direction_ids=[dir_id])
-        _submit_dispute(arb, ld_gf, "DISMISS", "GOOD_FAITH")
+        _submit_dispute(
+            arb, ld_gf, "DISMISS", "GOOD_FAITH", dismissal_kind="GOOD_FAITH"
+        )
         assert get_rep(d1) == pytest.approx(30.0)
 
         d2.post(
@@ -655,11 +694,12 @@ def test_s1_s3_slashing_restore_floor_double_slash_and_frivolous_dismiss() -> No
                 "rationale": "Baseless.",
             },
         )
-        ld_fr = claim_lease_ok(arb, "DISPUTE_REVIEW", direction_ids=[dir_id])
-        _submit_dispute(arb, ld_fr, "DISMISS", "SPAM", frivolous=True)
+        seed_rep(base_url, appeal_id, 25)
+        ld_fr = claim_lease_ok(appeal, "DISPUTE_REVIEW", direction_ids=[dir_id])
+        _submit_dispute(appeal, ld_fr, "DISMISS", "SPAM", dismissal_kind="FRIVOLOUS")
+        seed_rep(base_url, appeal_id, 0)
         d2_after = get_rep(d2)
-        assert d2_after is not None and 0.0 < d2_after < 30.0
-        assert (30.0 - d2_after) < (30.0 * 0.45)
+        assert d2_after == pytest.approx(27.0)  # max(min_slash, 0.1 * 30)
 
         # RESTORE 0.0-floor clamping + double-slash net balance guard.
         seed_rep(base_url, d1_id, 0.0)
@@ -693,8 +733,9 @@ def test_s1_s3_slashing_restore_floor_double_slash_and_frivolous_dismiss() -> No
                 "rationale": "Restore exact 1.0, never mint min_slash=2.0.",
             },
         )
-        lr1 = claim_lease_ok(arb, "DISPUTE_REVIEW", direction_ids=[dir_id])
-        _submit_dispute(arb, lr1, "UPHOLD_ROLLBACK", "R1")
+        seed_rep(base_url, appeal_id, 25)
+        lr1 = claim_lease_ok(appeal, "DISPUTE_REVIEW", direction_ids=[dir_id])
+        _submit_dispute(appeal, lr1, "UPHOLD_ROLLBACK", "R1")
         assert get_rep(aud) == pytest.approx(1.0)
 
         # Second Undo drops back to 0.0 (no negative or stacked balance drift).
@@ -706,6 +747,7 @@ def test_s1_s3_slashing_restore_floor_double_slash_and_frivolous_dismiss() -> No
                 "rationale": "Second undo.",
             },
         )
-        lu2 = claim_lease_ok(arb, "DISPUTE_REVIEW", direction_ids=[dir_id])
-        _submit_dispute(arb, lu2, "UPHOLD_ROLLBACK", "U2")
+        seed_rep(base_url, final_id, 25)
+        lu2 = claim_lease_ok(final, "DISPUTE_REVIEW", direction_ids=[dir_id])
+        _submit_dispute(final, lu2, "UPHOLD_ROLLBACK", "U2")
         assert get_rep(aud) == pytest.approx(0.0)

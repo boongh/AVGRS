@@ -90,7 +90,7 @@ def _dir_payload(direction_id: str, *, appeal_cooldown_sec: float = 60.0) -> dic
         },
         "appeal_cooldown_sec": appeal_cooldown_sec,
         "allow_self_attestation": False,
-        "strict_role_separation": True,
+        "role_separation_mode": "STRICT_NODE",
     }
 
 
@@ -101,6 +101,10 @@ def _make_actors() -> dict[str, Actor]:
         "auditor-a",
         "evid-a",
         "rev-a",
+        "replacement-1",
+        "replacement-2",
+        "replacement-3",
+        "replacement-4",
         "proposer-b",
         "auditor-b",
         "evid-b",
@@ -182,10 +186,13 @@ def _reconcile_actor_rep(store: SqliteStateStore, sponsor_actor_id: str) -> floa
         (sponsor_actor_id,),
     ).fetchall()
     for kind, delta, actual_slashed in rows:
-        if kind in {"INIT", "CREDIT_SETTLED", "CANARY_CREDIT", "RESTORE"}:
-            total += float(delta)
-        elif kind in {"SLASH", "FRIVOLOUS_DISPUTE_SLASH", "CANARY_SLASH"}:
-            total -= float(actual_slashed)
+        if kind not in {
+            "CREDIT_PENDING",
+            "CREDIT_VOIDED",
+            "BOUNTY_PENDING",
+            "BOUNTY_VOIDED",
+        }:
+            total += float(delta) - float(actual_slashed)
     return total
 
 
@@ -267,8 +274,7 @@ def _replace_parent_acceptance(
     *,
     opener: Actor,
     admin: Actor,
-    evidencer: Actor,
-    reviewer: Actor,
+    reviewers: tuple[Actor, Actor],
     cooldown_sec: float,
 ) -> str:
     svc.open_dispute(
@@ -297,22 +303,30 @@ def _replace_parent_acceptance(
         },
     )
     clock.advance(cooldown_sec + 1.0)
-    lr = svc.claim_lease(
-        reviewer,
-        work_kind=WorkKind.ACCEPTANCE_REVIEW,
-        worker_id="wr2",
-        direction_ids=[direction_id],
-    )
-    assert lr is not None
-    res = svc.submit_lease(
-        reviewer,
-        lr.lease.lease_id,
-        claim_token=lr.lease.claim_token,
-        idempotency_key=f"reaccept-{node_id}",
-        payload={"verdict": AuditVerdict.PASS.value, "review_receipt": {"ok": True}},
-    )
-    assert evidencer.actor_id
-    return res.tx_ids[0]
+    return _reaccept(svc, direction_id, node_id, reviewers)
+
+
+def _reaccept(svc, direction_id, node_id, reviewers):
+    for index, reviewer in enumerate(reviewers):
+        claim = svc.claim_lease(
+            reviewer,
+            work_kind=WorkKind.ACCEPTANCE_REVIEW,
+            worker_id=reviewer.actor_id,
+            direction_ids=[direction_id],
+        )
+        assert claim is not None and claim.lease.node_id == node_id
+        result = svc.submit_lease(
+            reviewer,
+            claim.lease.lease_id,
+            claim_token=claim.lease.claim_token,
+            idempotency_key=f"reaccept-{node_id}-{reviewer.actor_id}",
+            payload={"verdict": "PASS", "review_receipt": {"ok": True}},
+        )
+        if not index:
+            assert result.gate_outcome.value == "PENDING"
+            assert not result.tx_ids
+    assert result.effective_stage is NodeStage.ACCEPTED
+    return result.tx_ids[0]
 
 
 class TestRepinReviewContractAndKnob:
@@ -321,13 +335,36 @@ class TestRepinReviewContractAndKnob:
         assert GateType.REPIN == "REPIN"
 
     def test_separate_repin_min_rep_knob_gates_repin_independently(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch
     ):
         actors = _make_actors()
+        # Pin only the setup draws. The re-pin uses the real scheduler with
+        # everyone initially below the re-pin tier.
+        original = AssignedLeaseScheduler.draw_sponsor
+        setup = iter(
+            (
+                "auditor-a",
+                "rev-a",
+                "auditor-b",
+                "rev-b",
+                "admin",
+                "replacement-1",
+                "replacement-2",
+            )
+        )
+
+        def draw(self, item_id, work_kind, now, eligible):
+            if work_kind == WorkKind.REPIN_REVIEW:
+                return original(self, item_id, work_kind, now, eligible)
+            winner = next(setup)
+            assert winner in eligible
+            return winner
+
+        monkeypatch.setattr(AssignedLeaseScheduler, "draw_sponsor", draw)
         # Higher repin_min_rep (40) than dispute_min_rep (20).
         rep_cfg = ReputationConfig(dispute_min_rep=20.0, repin_min_rep=40.0)
         svc, store, clock, _ = _make_service(tmp_path, actors, rep_config=rep_cfg)
-        _seed_all_rep(store, actors, rep=50.0, created_at=clock.now() - 10)
+        _seed_all_rep(store, actors, rep=30.0, created_at=clock.now() - 10)
         d = svc.create_direction(
             actors["admin"], _dir_payload("dir-knob", appeal_cooldown_sec=30.0)
         )
@@ -360,8 +397,7 @@ class TestRepinReviewContractAndKnob:
             a_old,
             opener=actors["requester"],
             admin=actors["admin"],
-            evidencer=actors["evid-a"],
-            reviewer=actors["rev-a"],
+            reviewers=(actors["replacement-1"], actors["replacement-2"]),
             cooldown_sec=30.0,
         )
         svc.request_repin(
@@ -415,7 +451,8 @@ class TestRepinReviewContractAndKnob:
         for blocked_id in (
             "proposer-b",  # B.created_by (and its sponsored bot)
             "proposer-a",  # a_7 author
-            "rev-a",  # a_7 approver
+            "replacement-1",  # both a_7 approvers
+            "replacement-2",
             "requester",  # repin requester
         ):
             err = lease_actor_eligibility_error(
@@ -426,7 +463,9 @@ class TestRepinReviewContractAndKnob:
                 prior_attestations=(),
                 created_by="proposer-b",
                 opened_by="requester",
-                target_actors=frozenset({"proposer-a", "rev-a"}),
+                target_actors=frozenset(
+                    {"proposer-a", "replacement-1", "replacement-2"}
+                ),
             )
             assert err is not None
             assert err[0] is ApiErrorCode.SELF_ATTESTATION_FORBIDDEN
@@ -488,8 +527,7 @@ class TestRepinReviewContractAndKnob:
             a_old,
             opener=actors["requester"],
             admin=actors["admin"],
-            evidencer=actors["evid-a"],
-            reviewer=actors["rev-a"],
+            reviewers=(actors["replacement-1"], actors["replacement-2"]),
             cooldown_sec=30.0,
         )
 
@@ -712,8 +750,7 @@ class TestRepinRequestLifecycleAndRaces:
             a_old,
             opener=actors["requester"],
             admin=actors["admin"],
-            evidencer=actors["evid-a"],
-            reviewer=actors["rev-a"],
+            reviewers=(actors["replacement-1"], actors["replacement-2"]),
             cooldown_sec=30.0,
         )
 
@@ -834,8 +871,7 @@ class TestRepinRequestLifecycleAndRaces:
             a_old,
             opener=actors["requester"],
             admin=actors["admin"],
-            evidencer=actors["evid-a"],
-            reviewer=actors["rev-a"],
+            reviewers=(actors["replacement-1"], actors["replacement-2"]),
             cooldown_sec=30.0,
         )
 
@@ -864,14 +900,14 @@ class TestRepinRequestLifecycleAndRaces:
             rationale="Invalidate target mid-review.",
         )
         ld = svc.claim_lease(
-            actors["admin"],
+            actors["repin-arbiter-2"],
             work_kind=WorkKind.DISPUTE_REVIEW,
             worker_id="adm-r1",
             direction_ids=[d.direction_id],
         )
         assert ld is not None
         svc.submit_lease(
-            actors["admin"],
+            actors["repin-arbiter-2"],
             ld.lease.lease_id,
             claim_token=ld.lease.claim_token,
             idempotency_key="race-undo-a7",
@@ -904,23 +940,12 @@ class TestRepinRequestLifecycleAndRaces:
         # Race 2: restore a_7, open fresh re-pin, roll back B mid-review ->
         # submit returns 409 STAGE_INVALIDATED and marks request SUPERSEDED.
         clock.advance(31.0)
-        lr_a = svc.claim_lease(
-            actors["rev-a"],
-            work_kind=WorkKind.ACCEPTANCE_REVIEW,
-            worker_id="rev-a2",
-            direction_ids=[d.direction_id],
+        a_new2 = _reaccept(
+            svc,
+            d.direction_id,
+            a_id,
+            (actors["replacement-3"], actors["replacement-4"]),
         )
-        assert lr_a is not None
-        a_new2 = svc.submit_lease(
-            actors["rev-a"],
-            lr_a.lease.lease_id,
-            claim_token=lr_a.lease.claim_token,
-            idempotency_key="race-reaccept-a",
-            payload={
-                "verdict": AuditVerdict.PASS.value,
-                "review_receipt": {"ok": True},
-            },
-        ).tx_ids[0]
         # Concurrent duplicate OPEN requests race on the same tuple:
         # exactly one succeeds and the loser fails with 409.
         barrier = threading.Barrier(2)

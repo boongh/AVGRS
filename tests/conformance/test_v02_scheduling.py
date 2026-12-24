@@ -77,7 +77,8 @@ def test_blinding_masks_audit_and_acceptance_and_404s_direct_lookup() -> None:
         assert aud_node.get("created_by") in (None, "")
         assert_not_found_on_node_and_events(aud_cli, masked_aud_id)
 
-        submit_audit(aud_cli, aud_lease, "PASS")
+        receipt = submit_audit(aud_cli, aud_lease, "PASS")
+        assert receipt["tx_ids"] == [] and receipt["submission_ref"]
         assert (
             admin.get(f"{API_PREFIX}/nodes/{real_id}").json_dict()["effective_stage"]
             == "VERIFIED"
@@ -141,7 +142,6 @@ def test_work_kind_queue_independence() -> None:
         eligible = [c for _, c in actors[1:]]
 
         n1 = str(create_node(creator, dir_id, "one")["node_id"])
-        create_node(creator, dir_id, "two")
 
         aud_cli, aud_lease = claim_until_hit(eligible, "SEMANTIC_AUDIT", dir_id)[0]
         submit_audit(aud_cli, aud_lease, "PASS")
@@ -153,10 +153,11 @@ def test_work_kind_queue_independence() -> None:
         assert str(rev_lease["node_id"]) == n1
 
         # Completing an unrelated SEMANTIC_AUDIT must not disturb rev_lease.
+        create_node(creator, dir_id, "two")
         other_hits = claim_until_hit(eligible, "SEMANTIC_AUDIT", dir_id)
-        if other_hits:
-            oa, oc = other_hits[0]
-            submit_audit(oa, oc, "PASS")
+        assert len(other_hits) == 1
+        oa, oc = other_hits[0]
+        submit_audit(oa, oc, "PASS")
         renew = rev_cli.post(
             f"{API_PREFIX}/leases/{rev_lease['lease_id']}/renew",
             json_body={"claim_token": rev_lease["claim_token"], "extend_sec": 60.0},
@@ -170,15 +171,15 @@ def test_release_backoff_is_capped_and_hides_item_during_cap() -> None:
     with isolated_rep_cohort(base_url, admin, pause_admin=True) as cohort:
         direction = create_direction(admin)
         dir_id = str(direction["direction_id"])
-        actors = _register_cohort(base_url, cohort, 3, "bk", rep=0.0)
+        actors = _register_cohort(base_url, cohort, 4, "bk", rep=0.0)
         seed_rep(base_url, actors[1][0], 20.0)
         create_node(actors[0][1], dir_id, "bk-node")
         aud = claim_lease_ok(actors[1][1], "SEMANTIC_AUDIT", direction_ids=[dir_id])
         submit_audit(actors[1][1], aud, "PASS")
 
-        ev = claim_lease_ok(actors[1][1], "EVIDENCE_RUN", direction_ids=[dir_id])
+        ev = claim_lease_ok(actors[3][1], "EVIDENCE_RUN", direction_ids=[dir_id])
         now = float(get_clock(anon)["now"])
-        rel = actors[1][1].post(
+        rel = actors[3][1].post(
             f"{API_PREFIX}/leases/{ev['lease_id']}/release",
             json_body={
                 "claim_token": ev["claim_token"],
@@ -260,7 +261,7 @@ def test_sponsor_level_proposal_admission_cap_returns_429() -> None:
 def test_exhausted_eligibility_pool_fails_closed_no_silent_relaxation() -> None:
     base_url, admin = require_v02_swarm()
     with isolated_rep_cohort(base_url, admin, pause_admin=False) as cohort:
-        direction = create_direction(admin, strict_role_separation=True)
+        direction = create_direction(admin, role_separation_mode="STRICT_NODE")
         dir_id = str(direction["direction_id"])
         solo_id, _, solo = register_user(base_url, "solo")
         cohort.append(solo_id)
@@ -349,10 +350,10 @@ def test_s4_appeal_cooldown_blocks_race_to_seal_after_rollback() -> None:
     anon = ApiClient(base_url, token=None)
     with isolated_rep_cohort(base_url, admin, pause_admin=True) as cohort:
         direction = create_direction(
-            admin, strict_role_separation=True, appeal_cooldown_sec=90.0
+            admin, role_separation_mode="STRICT_NODE", appeal_cooldown_sec=90.0
         )
         dir_id = str(direction["direction_id"])
-        workers = _register_cohort(base_url, cohort, 5, "s4", rep=0.0)
+        workers = _register_cohort(base_url, cohort, 6, "s4", rep=0.0)
         arb_id, _, arb = invite_user(base_url, admin, "s4-arb", roles=ARBITER_ROLES)
         cohort.append(arb_id)
         seed_rep(base_url, arb_id, 0.0)
@@ -391,12 +392,11 @@ def test_s4_appeal_cooldown_blocks_race_to_seal_after_rollback() -> None:
         )
         assert undo.status == 200, undo.text()
         seed_rep(base_url, arb_id, 0.0)
-        # workers[3] was slashed below review_min_rep (20 -> 11); verify cooldown
-        # blocks even a fresh eligible reviewer (workers[4]) until 90s elapse.
-        seed_rep(base_url, workers[4][0], 20.0)
-        assert claim_optional(workers[4][1], "ACCEPTANCE_REVIEW", dir_id) is None
+        # Neither the overturned reviewer nor the opener can test the time boundary.
+        seed_rep(base_url, workers[5][0], 20.0)
+        assert claim_optional(workers[5][1], "ACCEPTANCE_REVIEW", dir_id) is None
         advance_clock(anon, 91.0)
-        assert claim_optional(workers[4][1], "ACCEPTANCE_REVIEW", dir_id) is not None
+        assert claim_optional(workers[5][1], "ACCEPTANCE_REVIEW", dir_id) is not None
 
 
 def test_s5_fair_share_serves_solo_ahead_of_high_backlog_lab() -> None:

@@ -30,9 +30,11 @@ from ._v02 import (
     get_rep,
     invite_user,
     isolated_rep_cohort,
+    reaccept,
     register_user,
     replace_parent_acceptance,
     require_v02_swarm,
+    reserve_reviewers,
     seed_rep,
     submit_audit,
     submit_evidence,
@@ -75,7 +77,7 @@ def _setup_replaced_parent_graph(base_url: str, admin: ApiClient, cohort: list[s
     """Build A (replaced a_old -> a_new), child B pinning a_old, and grandchild C."""
     direction = create_direction(
         admin,
-        strict_role_separation=True,
+        role_separation_mode="STRICT_NODE",
         appeal_cooldown_sec=30.0,
         dispute_ttl=120.0,
     )
@@ -113,6 +115,8 @@ def _setup_replaced_parent_graph(base_url: str, admin: ApiClient, cohort: list[s
     arb_id, arb_cli = _inv("rp-arb")
     disp_arb_id, disp_arb = _inv("rp-darb")
 
+    replacements = reserve_reviewers(base_url, admin, cohort)
+    next_pair = reserve_reviewers(base_url, admin, cohort)
     # Isolate each stage's designated worker so exclusive draws stay deterministic.
     a_id, a_old = _advance_isolated(
         base_url,
@@ -160,10 +164,9 @@ def _setup_replaced_parent_graph(base_url: str, admin: ApiClient, cohort: list[s
         a_old,
         opener=req_cli,
         arbiter=disp_arb,
-        reviewer=rev_a,
+        reviewers=replacements,
         cooldown_sec=30.0,
         arb_id=disp_arb_id,
-        rev_id=rev_a_id,
     )
     # Keep only arb_cli at repin_min_rep (50 >= 40) while disp_arb stays at 25.
     seed_rep(base_url, rev_a_id, 0.0)
@@ -178,8 +181,8 @@ def _setup_replaced_parent_graph(base_url: str, admin: ApiClient, cohort: list[s
         "c_id": c_id,
         "prop_a": prop_a,
         "prop_a_id": prop_a_id,
-        "rev_a": rev_a,
-        "rev_a_id": rev_a_id,
+        "replacements": replacements,
+        "next_pair": next_pair,
         "prop_b": prop_b,
         "prop_b_id": prop_b_id,
         "requester": req_cli,
@@ -310,7 +313,7 @@ def test_repin_approval_heals_descendants_mirror_a2_rollback_slash_and_separatio
         for blocked_id, blocked_cli in (
             (str(g["prop_b_id"]), g["prop_b"]),
             (str(g["prop_a_id"]), g["prop_a"]),
-            (str(g["rev_a_id"]), g["rev_a"]),
+            *g["replacements"],
             (str(g["req_id"]), req_cli),
         ):
             seed_rep(base_url, blocked_id, 50.0)
@@ -390,7 +393,6 @@ def test_repin_invalidation_races_target_or_child_shifted() -> None:
         req_cli: ApiClient = g["requester"]
         arb: ApiClient = g["arbiter"]
         disp_arb: ApiClient = g["disp_arb"]
-        rev_a: ApiClient = g["rev_a"]
         dir_id = str(g["dir_id"])
         a_id = str(g["a_id"])
         b_id = str(g["b_id"])
@@ -431,19 +433,7 @@ def test_repin_invalidation_races_target_or_child_shifted() -> None:
         advance_clock(ApiClient(base_url, token=None), 31.0)
         seed_rep(base_url, str(g["disp_arb_id"]), 0.0)
         seed_rep(base_url, str(g["arb_id"]), 0.0)
-        seed_rep(base_url, str(g["rev_a_id"]), 18.0)
-        lra = claim_lease_ok(rev_a, "ACCEPTANCE_REVIEW", direction_ids=[dir_id])
-        reacc = rev_a.post(
-            f"{API_PREFIX}/leases/{lra['lease_id']}/submit",
-            json_body={
-                "claim_token": lra["claim_token"],
-                "payload": {"verdict": "PASS", "review_receipt": {"ok": True}},
-            },
-            idem_key=idempotency_key("reacc-a"),
-        )
-        assert reacc.status == 200, reacc.text()
-        a_new2 = str(reacc.json_dict()["tx_ids"][0])
-        seed_rep(base_url, str(g["rev_a_id"]), 0.0)
+        a_new2 = reaccept(base_url, dir_id, a_id, g["next_pair"])
         seed_rep(base_url, str(g["disp_arb_id"]), 25.0)
         seed_rep(base_url, str(g["arb_id"]), 50.0)
 
