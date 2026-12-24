@@ -856,6 +856,7 @@ def test_item18_idempotency_replay_after_rollback_and_4xx_not_cached(
     proposer_client: ApiClient,
     auditor_client: ApiClient,
     evidencer_client: ApiClient,
+    evidencer2_client: ApiClient,
     disputer_client: ApiClient,
     arbiter_client: ApiClient,
 ) -> None:
@@ -993,10 +994,10 @@ def test_item18_idempotency_replay_after_rollback_and_4xx_not_cached(
     )
     assert_error(new_key_resp, 409, "STAGE_INVALIDATED")
 
-    # 6. Clarification 2: Failed 4xx response is NOT cached — a valid retry
-    #    using the exact same Idempotency-Key succeeds on a fresh lease!
+    # 6. Rollback excludes the original sponsor from this node. Use a second
+    # sponsor throughout to verify that a 4xx leaves its key available for retry.
     fresh_lease = claim_lease_ok(
-        evidencer_client,
+        evidencer2_client,
         "EVIDENCE_RUN",
         direction_ids=[dir_id],
         worker_id="evid-item18-fresh",
@@ -1004,7 +1005,7 @@ def test_item18_idempotency_replay_after_rollback_and_4xx_not_cached(
     fresh_lease_id = str(fresh_lease["lease_id"])
     retry_key = idempotency_key("evid-item18-4xx-not-cached")
 
-    bad_attempt = evidencer_client.post(
+    bad_attempt = evidencer2_client.post(
         f"{API_PREFIX}/leases/{fresh_lease_id}/submit",
         json_body={
             "claim_token": fresh_lease["claim_token"],
@@ -1025,7 +1026,7 @@ def test_item18_idempotency_replay_after_rollback_and_4xx_not_cached(
         "output_artifacts": [make_artifact_ref("evidence_log", log_meta)],
         "receipt": {"runner": "evid-item18-fresh"},
     }
-    valid_retry = evidencer_client.post(
+    valid_retry = evidencer2_client.post(
         f"{API_PREFIX}/leases/{fresh_lease_id}/submit",
         json_body=valid_retry_body,
         idem_key=retry_key,
@@ -1040,7 +1041,7 @@ def test_item18_idempotency_replay_after_rollback_and_4xx_not_cached(
     assert retry_data["effective_stage"] == "EVIDENCED"
 
     # Replaying the now-committed 200 response with the same key returns it identically.
-    cached_replay = evidencer_client.post(
+    cached_replay = evidencer2_client.post(
         f"{API_PREFIX}/leases/{fresh_lease_id}/submit",
         json_body=valid_retry_body,
         idem_key=retry_key,
