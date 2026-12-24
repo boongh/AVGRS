@@ -95,7 +95,7 @@ def test_one_faulted_vote_cannot_take_back_settled_rep(swarm):
     ],
 )
 def test_consensus_intersects_only_fail_votes(swarm, split, a, b, liable):
-    s = swarm()
+    s = swarm(semantic_slash_lambda=0.25, evidence_slash_lambda=0.3)
     s.direction(required_acceptance_count=2, required_evidence_count=2)
     nid = replicated(s)
     for actor, (scope, indices) in zip(("first", "third"), (a, b), strict=True):
@@ -109,7 +109,14 @@ def test_consensus_intersects_only_fail_votes(swarm, split, a, b, liable):
     assert s.sponsors("SLASH", nid) == liable
     s.flush(10)
     for who in ("runner", "replica", "auditor"):
-        assert (s.rep(who) < 40) if who in liable else (s.rep(who) == 42)
+        if who in liable:
+            loss = 10 if who == "auditor" else 12
+            (row,) = s.ledger("SLASH", who, nid)
+            assert row["actual_slashed"] == loss
+            assert not s.ledger("CREDIT_SETTLED", who, nid)
+            assert s.rep(who) == 40 - loss
+        else:
+            assert s.rep(who) == 40 + s.cfg.base_rep_gain
 
 
 def test_clawback_precedes_slash_and_overturned_cause_restores_both(swarm):

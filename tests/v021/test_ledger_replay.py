@@ -56,3 +56,22 @@ def test_voided_pending_credit_never_changes_replay(swarm):
     assert_replay(s)
     s.flush(10)
     assert_replay(s)
+
+
+def test_clawback_cannot_overdraw_or_restore_more_than_was_taken(swarm):
+    s = swarm()
+    s.direction()
+    nid = s.accepted()
+    s.flush(10)
+    assert s.rep("first") == 42
+    s.seed("first", 1)
+    undo = s.overturn(nid)
+    (row,) = s.ledger("CREDIT_CLAWBACK", "first", nid)
+    assert row["actual_slashed"] - row["delta"] == 1
+    assert all(r["actual_slashed"] == 0 for r in s.ledger("SLASH", "first", nid))
+    assert s.rep("first") == 0
+    assert_replay(s)
+    s.overturn(nid, undo, actor="other", judge="appeal")
+    s.flush(10)
+    assert s.rep("first") == 1
+    assert_replay(s)

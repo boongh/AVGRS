@@ -147,3 +147,49 @@ def test_an_unavailable_tiebreaker_can_return_before_expiry(swarm):
     s.seed("third", 40)
     assert s.vote("third")["effective_stage"] == "ACCEPTED"
     assert s.node(nid)["effective_stage"] == "ACCEPTED"
+
+
+@pytest.mark.parametrize("assigned", [False, True])
+def test_only_one_acceptance_lease_even_with_parallel_capacity(
+    swarm, monkeypatch, assigned
+):
+    from avgrs.service import AssignedLeaseScheduler
+
+    from ._swarm import AUDIT
+
+    order = iter(["first", "second", "third"])
+
+    def draw(self, item_id, work_kind, now, eligible):
+        actor = "auditor" if work_kind == AUDIT else next(order)
+        assert actor in eligible
+        return actor
+
+    if assigned:
+        monkeypatch.setattr(AssignedLeaseScheduler, "draw_sponsor", draw)
+    s = swarm(assigned=assigned)
+    s.direction(required_acceptance_count=2, max_concurrent_leases=3)
+    nid = s.evidenced()
+    for who, rival, verdict in (
+        ("first", "second", "PASS"),
+        ("second", "third", "FAIL"),
+        ("third", "fresh", "PASS"),
+    ):
+        lease = s.claim(who, VOTE)
+        assert lease["node_id"] == nid
+        s.claim(rival, VOTE, status=204)
+        result = s.submit(who, lease, verdict=verdict, review_receipt={})
+        assert result["gate_outcome"] == ("COMMIT" if who == "third" else "PENDING")
+    assert s.node(nid)["effective_stage"] == "ACCEPTED"
+
+
+def test_own_rollback_discards_pending_acceptance_attempt(swarm):
+    s = swarm()
+    s.direction(required_acceptance_count=2)
+    nid = s.evidenced()
+    assert s.vote("first", "FAIL")["gate_outcome"] == "PENDING"
+    s.overturn(nid)
+    assert s.node(nid)["effective_stage"] == "VERIFIED"
+    s.evidence("replica")
+    assert s.vote("first")["gate_outcome"] == "PENDING"
+    assert s.vote("second")["effective_stage"] == "ACCEPTED"
+    assert s.sponsors("SLASH") == ["runner"]

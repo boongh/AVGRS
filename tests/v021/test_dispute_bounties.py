@@ -26,7 +26,7 @@ def test_bounty_only_shares_actual_slash_after_clawback(swarm, verdict):
 
 
 def test_contested_void_holds_then_forward_seal_keeps_bounty(swarm):
-    s = swarm(bounty_fraction=0.5)
+    s = swarm(bounty_fraction=0.5, acceptance_slash_lambda=0.35)
     s.direction()
     nid = s.accepted()
     void = s.overturn(nid)
@@ -45,7 +45,7 @@ def test_contested_void_holds_then_forward_seal_keeps_bounty(swarm):
     "paid,terminal", [(False, "BOUNTY_VOIDED"), (True, "BOUNTY_CLAWBACK")]
 )
 def test_redo_terminates_only_original_bounty_forever(swarm, paid, terminal):
-    s = swarm(bounty_fraction=0.5)
+    s = swarm(bounty_fraction=0.5, acceptance_slash_lambda=0.35)
     s.direction()
     nid = s.accepted()
     tx = s.node(nid)["head_tx_id"]

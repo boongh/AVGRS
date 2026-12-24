@@ -89,3 +89,63 @@ def test_repin_checks_child_history_and_both_new_parent_signers(swarm, mode):
     for who in ("author", "runner", "auditor", "replica", "other", "second", "third"):
         s.claim(who + "-pat", "REPIN_REVIEW", status=204)
     assert s.claim("fresh", "REPIN_REVIEW")["node_id"] == child
+
+
+@pytest.mark.parametrize("kind,actor", [(AUDIT, "auditor"), (RUN, "runner")])
+def test_voided_upstream_signers_cannot_repeat_their_work(swarm, kind, actor):
+    s = swarm(rollback_slash_cooldown_sec=3)
+    s.direction()
+    nid = s.propose()
+    s.audit()
+    if kind == RUN:
+        s.evidence()
+    s.overturn(nid)
+    s.clock.advance(3)
+    assert s.rep(actor) >= s.cfg.audit_min_rep
+    s.claim(actor + "-pat", kind, status=204)
+    assert s.claim("fresh", kind)["node_id"] == nid
+
+
+def test_escalation_survives_repeated_and_deeper_rollbacks_but_is_node_local(swarm):
+    s = swarm()
+    s.direction()
+    nid = s.accepted()
+    s.overturn(nid)
+    assert s.vote("second")["gate_outcome"] == "PENDING"
+    assert s.vote("third")["effective_stage"] == "ACCEPTED"
+    evidence = s.node(nid)["active_chain"][2]["tx_id"]
+    s.overturn(nid, evidence, actor="other", judge="appeal")
+    s.evidence("replica")
+    assert s.vote("fresh")["gate_outcome"] == "PENDING"
+    assert s.vote("challenger")["effective_stage"] == "ACCEPTED"
+    other = s.propose(actor="other")
+    s.audit()
+    s.evidence("replica")
+    assert s.vote("fresh")["effective_stage"] == "ACCEPTED"
+    assert s.node(other)["effective_stage"] == "ACCEPTED"
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_strict_history_survives_redo_or_forward_seal(swarm, restore):
+    s = swarm(rollback_slash_cooldown_sec=2, dispute_min_rep=10)
+    s.direction(role_separation_mode="STRICT_NODE", required_acceptance_count=2)
+    nid = s.evidenced()
+    s.vote("first", "FAIL")
+    s.vote("second")
+    s.vote("third")
+    undo = s.overturn(nid)
+    s.clock.advance(2)
+    if restore:
+        s.overturn(nid, undo, actor="other", judge="appeal")
+        s.clock.advance(2)
+    else:
+        for actor in ("first", "second", "third", "judge", "challenger"):
+            s.claim(actor + "-pat", VOTE, status=204)
+        s.vote("other")
+        s.vote("appeal")
+    assert s.node(nid)["effective_stage"] == "ACCEPTED"
+    s.dispute(nid, "replica")
+    for actor in ("first", "second", "third", "judge", "challenger", "other", "appeal"):
+        assert s.rep(actor) >= s.cfg.dispute_min_rep
+        s.claim(actor + "-pat", ARBITRATE, status=204)
+    assert s.claim("fresh", ARBITRATE)["node_id"] == nid

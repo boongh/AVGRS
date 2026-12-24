@@ -90,7 +90,12 @@ def reputation_config(**options):
 class Swarm:
     def __init__(self, root, stack, mcp, assigned, reputation):
         self.cfg = reputation_config(
-            **{"settle_window_sec": 10, "epoch_duration_sec": 100, **reputation}
+            **{
+                "settle_window_sec": 10,
+                "epoch_duration_sec": 100,
+                "base_rep_gain": 2,
+                **reputation,
+            }
         )
         self.store = SqliteStateStore(str(root / f"{uuid4()}.sqlite3"))
         self.db = self.store._db

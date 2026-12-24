@@ -267,3 +267,39 @@ def test_assignment_weight_uses_unlocked_rep(swarm, monkeypatch):
     s.claim("auditor", AUDIT)
     assert draws[-1]["challenger"] == 25
     assert draws[-1]["fresh"] == 40
+
+
+def test_global_backstop_escalates_across_distinct_nodes_and_caps(swarm):
+    s = controlled(swarm, dispute_bond_rep=0)
+    s.direction()
+    s.dispute(s.accepted())
+    for delay in (4, 8, 10, 10):
+        dismiss(s)
+        nid = s.accepted()
+        s.clock.advance(delay - 1)
+        s.dispute(nid, "challenger-pat", status=429)
+        s.clock.advance(1)
+        s.dispute(nid)
+
+
+@pytest.mark.parametrize("outcome", ["EXPIRED", "SUPERSEDED"])
+def test_unadjudicated_disputes_neither_increment_nor_reset_streak(swarm, outcome):
+    s = controlled(swarm, dismissal_threshold=2, dispute_bond_rep=0)
+    s.direction(dispute_ttl=8)
+    s.dispute(s.accepted())
+    dismiss(s)
+    nid = s.accepted()
+    if outcome == "SUPERSEDED":
+        s.dispute(nid, "other")
+        lease = s.claim("judge", ARBITRATE)
+    pending = s.dispute(nid)
+    if outcome == "EXPIRED":
+        s.clock.advance(8)
+    else:
+        s.submit(
+            "judge", lease, verdict=KILL, reason_code="BAD", adjudication_receipt={}
+        )
+    assert s.get("/disputes/" + pending["dispute_id"])["status"] == outcome
+    s.dispute(s.accepted(), "challenger-pat")
+    dismiss(s)
+    s.dispute(s.accepted(), status=429)

@@ -33,13 +33,21 @@ def test_expiry_voids_pending_once_without_punishment(swarm):
 
 
 def test_all_evidencers_earn_at_commit_in_same_epoch(swarm):
-    s = swarm(evidence_rep_gain=6)
+    s = swarm(evidence_rep_gain=6, epoch_gain_cap=6)
     s.direction(required_evidence_count=2)
+    # Exhaust the first worker's previous epoch with a different proposer.
+    s.propose(actor="other")
+    s.audit()
+    s.evidence("runner")
+    s.evidence("fresh")
+    s.vote()
+    s.flush(10)
+    assert s.rep("runner") == 46
     nid = s.propose()
     s.audit()
-    s.clock.advance(99)
+    s.clock.advance(89)
     first = s.evidence()
-    assert not s.ledger("CREDIT_PENDING", "runner")
+    assert not s.ledger("CREDIT_PENDING", "runner", nid)
     s.clock.advance(1)
     last = s.evidence("replica")
     for actor, receipt in (("runner", first), ("replica", last)):
@@ -50,7 +58,8 @@ def test_all_evidencers_earn_at_commit_in_same_epoch(swarm):
         assert row["delta"] == 6
     s.vote()
     s.flush(10)
-    assert s.rep("runner") == s.rep("replica") == 46
+    assert s.rep("runner") == 52
+    assert s.rep("replica") == 46
 
 
 def test_evidence_pair_decay_and_no_self_mint(swarm):
@@ -187,3 +196,22 @@ def test_per_direction_timers_and_terminal_hold_are_independent(swarm):
     s.flush(1)
     assert len(s.ledger("CREDIT_SETTLED", "auditor", fast)) == 1
     assert not s.ledger("CREDIT_SETTLED", "auditor", slow)
+
+
+def test_terminal_rollback_restarts_upstream_settlement_window(swarm):
+    s = swarm()
+    s.direction(credit_settlement_mode="ON_TERMINAL")
+    nid = s.accepted()
+    s.clock.advance(9)
+    s.overturn(nid)
+    s.flush(5)
+    assert s.node(nid)["effective_stage"] == "EVIDENCED"
+    assert not s.ledger("CREDIT_SETTLED")
+    s.vote("second")
+    assert s.vote("third")["effective_stage"] == "ACCEPTED"
+    s.flush(9)
+    assert s.rep("auditor") == s.rep("runner") == 40
+    s.flush(1)
+    assert s.rep("auditor") == s.rep("runner") == 42
+    for who in ("auditor", "runner"):
+        assert len(s.ledger("CREDIT_SETTLED", who, nid)) == 1
