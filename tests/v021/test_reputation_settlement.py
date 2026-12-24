@@ -4,7 +4,7 @@ import pytest
 
 from avgrs.core import GateType
 
-from ._swarm import KILL, ROLLBACK
+from ._swarm import AUDIT, KILL, ROLLBACK
 
 
 @pytest.mark.parametrize("verdict", ["PASS", "FAIL"])
@@ -168,3 +168,22 @@ def test_overturning_rejection_reaches_rejecter(swarm, gate, signer):
     s.overturn(nid, actor="other", judge="appeal")
     assert s.rep(signer) < 40
     assert len(s.ledger("SLASH", signer)) == 1
+
+
+def test_per_direction_timers_and_terminal_hold_are_independent(swarm):
+    s = swarm()
+    s.direction(credit_settlement_mode="ON_TERMINAL")
+    slow = s.evidenced()
+    s.direction("timer", credit_settlement_mode="TIMER_WITH_CLAWBACK")
+    fast = s.propose(actor="other", direction="timer")
+    s.submit(
+        "auditor",
+        s.claim("auditor", AUDIT, direction="timer"),
+        verdict="PASS",
+        rubric_receipt={},
+    )
+    s.flush(9)
+    assert not s.ledger("CREDIT_SETTLED", "auditor")
+    s.flush(1)
+    assert len(s.ledger("CREDIT_SETTLED", "auditor", fast)) == 1
+    assert not s.ledger("CREDIT_SETTLED", "auditor", slow)

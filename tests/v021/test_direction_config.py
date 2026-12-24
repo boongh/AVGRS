@@ -66,7 +66,7 @@ def test_policy_is_creation_only(swarm, field, value):
     assert s.get("/directions/explicit")[field] == value
 
 
-def test_evidence_gain_follows_custom_base(swarm):
+def test_evidence_gain_follows_custom_base():
     cfg = reputation_config(base_rep_gain=7)
     assert getattr(cfg, "evidence_rep_gain", None) == 7
 

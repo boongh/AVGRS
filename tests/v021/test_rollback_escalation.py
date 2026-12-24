@@ -58,11 +58,12 @@ def test_redo_clears_only_rollback_exclusion(swarm, mode):
 
 @pytest.mark.parametrize("mode", ["DOER_CHECKER", "STRICT_NODE"])
 def test_repin_checks_child_history_and_both_new_parent_signers(swarm, mode):
-    s = swarm()
+    s = swarm(rollback_slash_cooldown_sec=2)
     s.direction(role_separation_mode=mode, appeal_cooldown_sec=2)
     parent = s.accepted()
     old = s.node(parent)
-    child = s.accepted(parent=old)
+    child = s.evidenced(parent=old)
+    s.vote("replica")
     s.overturn(parent)
     s.clock.advance(2)
     s.vote("second")
@@ -79,6 +80,6 @@ def test_repin_checks_child_history_and_both_new_parent_signers(swarm, mode):
         },
         status=201,
     )
-    for who in ("author", "runner", "auditor", "first", "other", "second", "third"):
+    for who in ("author", "runner", "auditor", "replica", "other", "second", "third"):
         s.claim(who + "-pat", "REPIN_REVIEW", status=204)
     assert s.claim("fresh", "REPIN_REVIEW")["node_id"] == child

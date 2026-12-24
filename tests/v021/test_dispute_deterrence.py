@@ -155,7 +155,7 @@ def test_backstop_counts_across_nodes_then_rolls_off(swarm):
 
 @pytest.mark.parametrize("verdict", [ROLLBACK, KILL])
 def test_upheld_refunds_and_resets_streak_immediately(swarm, verdict):
-    s = controlled(swarm)
+    s = controlled(swarm, review_min_rep=15)
     s.direction()
     s.seed("challenger", 20)
     s.dispute(s.accepted())
@@ -163,13 +163,17 @@ def test_upheld_refunds_and_resets_streak_immediately(swarm, verdict):
     s.clock.advance(4)
     nid = s.accepted()
     another = s.accepted()
+    last = s.accepted()
+    s.evidenced()
     s.dispute(nid)
     assert s.rep("challenger") == 20
+    s.claim("challenger", VOTE, status=204)
     s.dispute(another, "challenger-pat", status=403)
     s.decide(verdict)
     assert s.rep("challenger") == 20
+    s.claim("challenger", VOTE)
     s.dispute(another)
-    s.dispute(s.accepted())
+    s.dispute(last)
 
 
 @pytest.mark.parametrize("resolution", ["EXPIRED", "SUPERSEDED", "GOOD_FAITH"])

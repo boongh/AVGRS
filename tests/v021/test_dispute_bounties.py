@@ -73,3 +73,17 @@ def test_bounty_respects_epoch_cap(swarm):
     s.overturn(s.accepted())
     s.flush(10)
     assert s.rep("challenger") == 43
+
+
+def test_forward_seal_before_maturity_preserves_earned_bounty(swarm):
+    s = swarm(bounty_fraction=0.5, acceptance_slash_lambda=0.25)
+    s.direction()
+    nid = s.accepted()
+    s.overturn(nid)
+    s.vote("second")
+    s.vote("third")
+    assert s.node(nid)["effective_stage"] == "ACCEPTED"
+    assert not s.node(nid)["redo_stack"]["last_void_tx_id"]
+    assert s.rep("challenger") == 40
+    s.flush(10)
+    assert s.rep("challenger") == 45

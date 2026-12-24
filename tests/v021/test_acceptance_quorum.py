@@ -103,10 +103,11 @@ def test_wait_for_tiebreaker_until_normal_expiry(swarm):
 
 def test_pending_vote_survives_ancestor_quarantine(swarm):
     s = swarm()
-    s.direction(required_acceptance_count=2)
+    # Keep the reverted parent out of the vote queue during the quarantine.
+    s.direction(required_acceptance_count=2, appeal_cooldown_sec=30)
     parent = s.evidenced()
-    s.vote()
-    s.vote("second")
+    s.vote("replica")
+    s.vote("fresh")
     child = s.evidenced(parent=s.node(parent))
     assert s.vote()["gate_outcome"] == "PENDING"
     held = s.claim("second", VOTE)
@@ -132,3 +133,17 @@ def test_dissent_is_still_history_for_dispute_review(swarm):
     for actor in ("first", "second", "third"):
         s.claim(actor, ARBITRATE, status=204)
     s.decide()
+
+
+def test_an_unavailable_tiebreaker_can_return_before_expiry(swarm):
+    s = swarm()
+    s.direction(required_acceptance_count=2, role_separation_mode="STRICT_NODE")
+    nid = s.evidenced()
+    s.vote()
+    assert s.vote("second", "FAIL")["gate_outcome"] == "PENDING"
+    s.seed("third", 0)
+    s.claim("third", VOTE, status=204)
+    s.clock.advance(5)
+    s.seed("third", 40)
+    assert s.vote("third")["effective_stage"] == "ACCEPTED"
+    assert s.node(nid)["effective_stage"] == "ACCEPTED"

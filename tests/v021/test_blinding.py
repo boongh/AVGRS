@@ -140,3 +140,19 @@ def test_canary_leases_never_enter_observability(swarm, endpoint):
     after = s.get(path, "admin")
     assert canary["canary_id"] not in json.dumps(after)
     assert after == before
+
+
+def test_blinded_pending_vote_and_commit_get_distinct_opaque_receipts(swarm):
+    s = swarm()
+    s.direction(blind_review_leases=True, required_acceptance_count=2)
+    nid = s.evidenced()
+    first = s.vote()
+    assert first["gate_outcome"] == "PENDING"
+    second = s.vote("second")
+    assert second["gate_outcome"] == "COMMIT"
+    for result in (first, second):
+        assert result["tx_ids"] == []
+        assert not result.get("attestation_id")
+        assert result.get("submission_ref")
+        assert nid not in json.dumps(result)
+    assert first["submission_ref"] != second["submission_ref"]

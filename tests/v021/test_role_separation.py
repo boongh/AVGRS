@@ -103,3 +103,27 @@ def test_submit_rechecks_strict_eligibility_after_sibling_opens_dispute(swarm):
     assert err["error"]["code"] == "SELF_ATTESTATION_FORBIDDEN"
     assert s.node(nid)["effective_stage"] == "EVIDENCED"
     assert not s.ledger("CREDIT_PENDING", "first")
+
+
+def test_assigned_reviews_fail_closed_until_two_independent_sponsors_qualify(swarm):
+    from ._swarm import WORKERS
+
+    s = swarm(assigned=True)
+    s.direction(role_separation_mode="STRICT_NODE", required_acceptance_count=2)
+    for actor in WORKERS:
+        if actor not in {"author", "auditor", "runner"}:
+            s.seed(actor, 0)
+    # Select the auditor deterministically by leaving one eligible sponsor.
+    s.seed("runner", 0)
+    nid = s.propose()
+    s.audit()
+    s.seed("runner", 40)
+    s.evidence()
+    for actor in ("runner", "auditor", "author", "first"):
+        s.claim(actor, VOTE, status=204)
+    s.seed("first", 40)
+    assert s.vote("first")["gate_outcome"] == "PENDING"
+    s.claim("first-pat", VOTE, status=204)
+    assert s.node(nid)["effective_stage"] == "EVIDENCED"
+    s.seed("second", 40)
+    assert s.vote("second")["effective_stage"] == "ACCEPTED"
