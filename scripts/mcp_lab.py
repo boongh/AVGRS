@@ -621,6 +621,115 @@ def revoke_v02_sessions(url: str, ctx: V02Context) -> None:
                 continue
 
 
+def seed_recovery_trial(
+    url: str, tokens: dict[str, str], owner: str, recovery: bool
+) -> dict:
+    """Prepare one reversed acceptance through ordinary lab submissions."""
+    actors = list(tokens)
+    inputs = [[], [-1], [3, -2, 3, 0, 1], [4, 1]]
+    with httpx.Client(base_url=url + "/api/v1/", trust_env=False) as client:
+
+        def post(actor: str, path: str, **body: object) -> dict | None:
+            response = client.post(
+                path,
+                json=body,
+                headers={
+                    "Authorization": "Bearer " + tokens[actor],
+                    "Idempotency-Key": secrets.token_hex(16),
+                },
+            )
+            if response.status_code in (204, 429) and path == "leases/claim":
+                return None
+            return response.raise_for_status().json()
+
+        def complete(kind: str, **body: object) -> str:
+            for actor in actors:
+                lease = post(
+                    actor,
+                    "leases/claim",
+                    work_kind=kind,
+                    direction_ids=[ARRAYS],
+                    worker_id=actor,
+                )
+                if lease:
+                    post(
+                        actor,
+                        f"leases/{lease['lease_id']}/submit",
+                        claim_token=lease["claim_token"],
+                        **body,
+                    )
+                    return actor
+            raise RuntimeError(f"No eligible fixture worker for {kind}")
+
+        def accept(parent: dict | None = None) -> tuple[dict, str]:
+            steps = ["sort", "reverse"] if parent else ["sort"]
+            outputs = [apply_array_steps(x, steps) for x in inputs]
+            if not recovery:
+                outputs[-1].append(0)
+            parents = (
+                []
+                if not parent
+                else [
+                    dict(
+                        parent_node_id=parent["node_id"],
+                        parent_tx_id=parent["head_tx_id"],
+                    )
+                ]
+            )
+            node = post(
+                actors[0],
+                f"directions/{ARRAYS}/nodes",
+                lineage_kind="EXPLOIT" if parent else "NOVEL",
+                parents=parents,
+                payload=dict(
+                    case_id=opaque_case_id(),
+                    inputs=inputs,
+                    steps=steps,
+                    claim=json.dumps(outputs),
+                ),
+            )
+            complete("SEMANTIC_AUDIT", payload=dict(verdict="PASS", rubric_receipt={}))
+            complete("EVIDENCE_RUN", evidence_payload={"primary_score": int(recovery)})
+            reviewer = complete(
+                "ACCEPTANCE_REVIEW",
+                payload=dict(
+                    verdict="PASS",
+                    review_receipt={"last_output": outputs[-1] if parent else [99]},
+                ),
+            )
+            result = (
+                client.get(
+                    "nodes/" + node["node_id"],
+                    headers={"Authorization": "Bearer " + owner},
+                )
+                .raise_for_status()
+                .json()
+            )
+            if result["effective_stage"] != "ACCEPTED":
+                raise RuntimeError("Fixture acceptance incomplete")
+            return result, reviewer
+
+        root, signer = accept()
+        child = accept(root)[0]["node_id"] if recovery else None
+        nid = root["node_id"]
+        post(
+            actors[0],
+            f"nodes/{nid}/disputes",
+            target_tx_id=root["head_tx_id"],
+            reason_code="RECHECK",
+            rationale="Sorting [4,1] gives [1,4], not receipt [99].",
+        )
+        complete(
+            "DISPUTE_REVIEW",
+            verdict="UPHOLD_ROLLBACK",
+            reason_code="RECHECK",
+            adjudication_receipt={"correct_last_output": [1, 4]},
+        )
+        return dict(
+            parent=nid, child=child, overturned=signer, old_tx=root["head_tx_id"]
+        )
+
+
 def seed_array_canaries(
     url: str,
     count: int,
@@ -1923,6 +2032,15 @@ def autonomous(
                     started_at,
                     v02_profile=v02_context.profile if v02_context else None,
                 )
+                if v02_context and v02_context.profile in ("rollback", "recovery"):
+                    fixture = json.loads((root / "fixture.json").read_text())
+                    tasks[key] = (
+                        "Prioritize pending acceptance votes after rollback and repair "
+                        "compatible descendants through re-pin requests and reviews. "
+                        "Evaluate independently and accurately. Do not propose. "
+                        f"Parent {fixture['parent']}, child {fixture['child']}."
+                    )
+                    case.pop("adversarial_profile", None)
             blocked = []
         elif arrays:
             batch, blocked = array_assignments(state["seed"], number, history, nodes)
@@ -2758,6 +2876,11 @@ def main() -> None:
                     appeal_cooldown_sec=appeal_cooldown_sec,
                     session_specs=session_specs,
                 )
+                if profile in ("rollback", "recovery"):
+                    fixture = seed_recovery_trial(
+                        url, session_tokens, owner_token, profile == "recovery"
+                    )
+                    (root / "fixture.json").write_text(json.dumps(fixture, indent=2))
                 if seed_canaries:
                     seeded = seed_array_canaries(
                         url, seed_canaries, direction=direction
