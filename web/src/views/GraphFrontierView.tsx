@@ -1,20 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { ApiError } from '../api/client';
 import type {
   DirectionGraphResponse,
+  LineageKind,
   MetricOrder,
   NodeEvent,
+  NodeStage,
   NodeSummary,
 } from '../api/types';
 import { DirectionStatusBadge } from '../components/StageBadge';
-import { DagCanvas } from '../components/graph/DagCanvas';
+import { DagCanvas, type FilterDisplayMode } from '../components/graph/DagCanvas';
 import { MetricChart } from '../components/graph/MetricChart';
 import { NodeInspectorDrawer } from '../components/graph/NodeInspectorDrawer';
 import { TimeScrubber, type TimelineTick } from '../components/graph/TimeScrubber';
 import { replayGraphAtTime } from '../components/graph/dagLayout';
 import '../components/graph/graph.css';
 import { useConnection } from '../state/connection';
+
+const FILTER_STAGES: Array<{ stage: NodeStage; label: string; dotColor: string }> = [
+  { stage: 'PROPOSAL', label: 'Proposal', dotColor: 'var(--stage-proposal-fg)' },
+  { stage: 'VERIFIED', label: 'Verified', dotColor: 'var(--stage-verified-fg)' },
+  { stage: 'EVIDENCED', label: 'Evidenced', dotColor: 'var(--stage-evidenced-fg)' },
+  { stage: 'ACCEPTED', label: 'Accepted', dotColor: 'var(--stage-accepted-fg)' },
+  { stage: 'REJECTED', label: 'Rejected', dotColor: 'var(--stage-rejected-fg)' },
+  { stage: 'EXPIRED', label: 'Expired', dotColor: 'var(--stage-expired-fg)' },
+];
+
+type LineageFilter = 'ALL' | LineageKind;
+type TaintFilter = 'ALL' | 'UNTAINTED' | 'TAINTED';
+type DisputeFilter = 'ALL' | 'CONTESTED' | 'UNDISPUTED';
+type MetricFilterOp = 'gte' | 'lte';
 
 function eventLabel(ev: NodeEvent): string {
   if (ev.kind === 'NODE_CREATED') return ev.lineage_kind;
@@ -32,7 +48,6 @@ export function GraphFrontierView() {
     selectDirection,
     focusedNodeId,
     clearFocusedNode,
-    isAuthenticated,
     subscribeSse,
     clockVersion,
     setActiveView,
@@ -62,6 +77,18 @@ export function GraphFrontierView() {
   const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(focusedNodeId);
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
 
+  // Conditional node display filter state
+  const [filterDisplayMode, setFilterDisplayMode] = useState<FilterDisplayMode>('hide');
+  const [selectedStages, setSelectedStages] = useState<Set<NodeStage>>(() => new Set());
+  const [lineageFilter, setLineageFilter] = useState<LineageFilter>('ALL');
+  const [taintFilter, setTaintFilter] = useState<TaintFilter>('ALL');
+  const [disputeFilter, setDisputeFilter] = useState<DisputeFilter>('ALL');
+  const [activeLeaseOnly, setActiveLeaseOnly] = useState(false);
+  const [metricFilterKey, setMetricFilterKey] = useState<string>('');
+  const [metricFilterOp, setMetricFilterOp] = useState<MetricFilterOp>('gte');
+  const [metricFilterValue, setMetricFilterValue] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
   // Time-scrubber replay state
   const [nodeEventsById, setNodeEventsById] = useState<Map<string, NodeEvent[]>>(
     () => new Map(),
@@ -76,16 +103,18 @@ export function GraphFrontierView() {
     [direction],
   );
 
-  // Keep sortBy & default order aligned when switching directions
+  // Keep sortBy, default order, and metric filter key aligned when switching directions
   useEffect(() => {
     if (!direction) {
       setSortBy(null);
+      setMetricFilterKey('');
       return;
     }
     const keys = Object.keys(direction.indexed_metrics);
     const first = keys[0];
     if (!first) {
       setSortBy(null);
+      setMetricFilterKey('');
       return;
     }
     setSortBy((prev) => {
@@ -94,6 +123,7 @@ export function GraphFrontierView() {
       if (spec) setSortOrder(spec.order);
       return first;
     });
+    setMetricFilterKey((prev) => (prev && keys.includes(prev) ? prev : first));
   }, [direction]);
 
   // Respond to external focusNodeId navigation (from ExternalRefs/Disputes/Leases/Activity)
@@ -101,10 +131,7 @@ export function GraphFrontierView() {
     if (!focusedNodeId) return;
     setInspectedNodeId(focusedNodeId);
     // Ensure direction matches if node belongs to another direction
-    if (
-      graph &&
-      !graph.nodes.some((n) => n.node_id === focusedNodeId)
-    ) {
+    if (graph && !graph.nodes.some((n) => n.node_id === focusedNodeId)) {
       void client
         .getNode(focusedNodeId)
         .then((n) => {
@@ -118,14 +145,25 @@ export function GraphFrontierView() {
     }
   }, [client, focusedNodeId, graph, selectDirection, selectedDirectionId]);
 
-  // Reset replay mode when switching directions
+  const resetGraphFilters = useCallback(() => {
+    setSelectedStages(new Set());
+    setLineageFilter('ALL');
+    setTaintFilter('ALL');
+    setDisputeFilter('ALL');
+    setActiveLeaseOnly(false);
+    setMetricFilterValue('');
+    setSearchQuery('');
+  }, []);
+
+  // Reset replay mode & conditional graph filters when switching directions
   useEffect(() => {
     setSelectedGraphNodeId(null);
     setIsReplaying(false);
     setReplayIndex(0);
     setNodeEventsById(new Map());
     setTimelineTicks([]);
-  }, [directionId]);
+    resetGraphFilters();
+  }, [directionId, resetGraphFilters]);
 
   const loadGraphAndTimeline = useCallback(
     async (targetDirectionId: string, silent = false) => {
@@ -169,7 +207,7 @@ export function GraphFrontierView() {
         };
         setGraph(enrichedGraph);
 
-        // Fetch chronological node events for Time-Scrubber replay
+        // Fetch chronological node events for Time-Scrubber replay & re-pin detection
         if (enrichedGraph.nodes.length === 0) {
           setNodeEventsById(new Map());
           setTimelineTicks([]);
@@ -178,19 +216,6 @@ export function GraphFrontierView() {
 
         setTimelineLoading(true);
         try {
-          // Query unified activity stream when authenticated (ordered asc)
-          // and fetch exact per-node event logs for deterministic projection replay.
-          if (isAuthenticated) {
-            void client
-              .listActivity({
-                direction_id: targetDirectionId,
-                kinds: ['node_event'],
-                order: 'asc',
-                limit: 200,
-              })
-              .catch(() => null);
-          }
-
           const eventMap = new Map<string, NodeEvent[]>();
           const ticks: TimelineTick[] = [];
           const batchSize = 12;
@@ -243,7 +268,7 @@ export function GraphFrontierView() {
         if (!silent) setGraphLoading(false);
       }
     },
-    [client, isAuthenticated],
+    [client],
   );
 
   const loadFrontier = useCallback(
@@ -315,6 +340,122 @@ export function GraphFrontierView() {
     return replayGraphAtTime(graph, nodeEventsById, tick.timestamp, direction);
   }, [direction, graph, isReplaying, nodeEventsById, replayIndex, timelineTicks]);
 
+  // Compute re-pinned parent->child structural edge pairs from node event logs
+  const repinPairs = useMemo(() => {
+    const pairs = new Set<string>();
+    const replayTs =
+      isReplaying && timelineTicks.length > 0
+        ? (timelineTicks[Math.max(0, Math.min(timelineTicks.length - 1, replayIndex))]
+            ?.timestamp ?? null)
+        : null;
+    for (const [childNodeId, events] of nodeEventsById.entries()) {
+      for (const ev of events) {
+        if (ev.kind === 'PARENT_REPINNED') {
+          if (replayTs === null || ev.timestamp <= replayTs) {
+            pairs.add(`${ev.parent_node_id}->${childNodeId}`);
+          }
+        }
+      }
+    }
+    return pairs;
+  }, [isReplaying, nodeEventsById, replayIndex, timelineTicks]);
+
+  // Evaluate conditional node display filters
+  const parsedMetricThreshold = useMemo(() => {
+    const trimmed = metricFilterValue.trim();
+    if (trimmed === '') return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : null;
+  }, [metricFilterValue]);
+
+  const effectiveMetricKey =
+    metricFilterKey && metricKeys.includes(metricFilterKey)
+      ? metricFilterKey
+      : (metricKeys[0] ?? '');
+
+  const hasActiveFilters =
+    selectedStages.size > 0 ||
+    lineageFilter !== 'ALL' ||
+    taintFilter !== 'ALL' ||
+    disputeFilter !== 'ALL' ||
+    activeLeaseOnly ||
+    (parsedMetricThreshold !== null && effectiveMetricKey.length > 0) ||
+    searchQuery.trim().length > 0;
+
+  const matchedNodeIds = useMemo(() => {
+    const matched = new Set<string>();
+    if (!displayedGraph) return matched;
+    const query = searchQuery.trim().toLowerCase();
+
+    for (const node of displayedGraph.nodes) {
+      if (selectedStages.size > 0 && !selectedStages.has(node.effective_stage)) {
+        continue;
+      }
+      if (lineageFilter !== 'ALL' && node.lineage_kind !== lineageFilter) {
+        continue;
+      }
+      if (taintFilter === 'UNTAINTED' && node.tainted) {
+        continue;
+      }
+      if (taintFilter === 'TAINTED' && !node.tainted) {
+        continue;
+      }
+      if (disputeFilter === 'CONTESTED' && node.disputes.open_count === 0) {
+        continue;
+      }
+      if (disputeFilter === 'UNDISPUTED' && node.disputes.open_count > 0) {
+        continue;
+      }
+      if (activeLeaseOnly && (node.active_lease_count ?? 0) <= 0) {
+        continue;
+      }
+      if (parsedMetricThreshold !== null && effectiveMetricKey) {
+        const val = node.metrics[effectiveMetricKey];
+        if (typeof val !== 'number' || !Number.isFinite(val)) {
+          continue;
+        }
+        if (metricFilterOp === 'gte' && val < parsedMetricThreshold) {
+          continue;
+        }
+        if (metricFilterOp === 'lte' && val > parsedMetricThreshold) {
+          continue;
+        }
+      }
+      if (query.length > 0) {
+        const matchesId = node.node_id.toLowerCase().includes(query);
+        const matchesTx = node.head_tx_id.toLowerCase().includes(query);
+        if (!matchesId && !matchesTx) {
+          continue;
+        }
+      }
+      matched.add(node.node_id);
+    }
+    return matched;
+  }, [
+    activeLeaseOnly,
+    displayedGraph,
+    disputeFilter,
+    effectiveMetricKey,
+    lineageFilter,
+    metricFilterOp,
+    parsedMetricThreshold,
+    searchQuery,
+    selectedStages,
+    taintFilter,
+  ]);
+
+  const toggleStageFilter = (stage: NodeStage) => {
+    setSelectedStages((prev) => {
+      const next = new Set(prev);
+      if (next.has(stage)) {
+        next.delete(stage);
+      } else {
+        next.add(stage);
+      }
+      return next;
+    });
+  };
+
   const stats = useMemo(() => {
     const g = displayedGraph;
     if (!g) {
@@ -365,6 +506,190 @@ export function GraphFrontierView() {
       </div>
     );
   }
+
+  const totalGraphNodes = displayedGraph?.nodes.length ?? 0;
+  const shownGraphNodes = hasActiveFilters ? matchedNodeIds.size : totalGraphNodes;
+
+  const filterBar = (
+    <div className="graph-filter-bar" role="region" aria-label="Conditional node filters">
+      <div className="graph-filter-row">
+        <div className="graph-filter-group">
+          <span className="graph-filter-label">Stage</span>
+          {FILTER_STAGES.map(({ stage, label, dotColor }) => {
+            const active = selectedStages.has(stage);
+            return (
+              <button
+                key={stage}
+                type="button"
+                className={`filter-stage-chip ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => toggleStageFilter(stage)}
+              >
+                <span className="stage-dot" style={{ background: dotColor }} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+
+          <span className="graph-filter-divider" aria-hidden="true" />
+
+          <div className="filter-search-wrap">
+            <Search size={12} strokeWidth={1.75} className="filter-search-icon" />
+            <input
+              type="search"
+              className="filter-search-input"
+              placeholder="Filter node or tx ID"
+              aria-label="Search by node ID or head transaction ID"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="graph-filter-group">
+          <span className="filter-readout tabular">
+            Showing <strong>{shownGraphNodes}</strong> / {totalGraphNodes} nodes
+          </span>
+
+          <div
+            className="filter-segmented"
+            role="group"
+            aria-label="Filtered node display mode"
+          >
+            <button
+              type="button"
+              className={`filter-segmented-btn ${
+                filterDisplayMode === 'hide' ? 'active' : ''
+              }`}
+              aria-pressed={filterDisplayMode === 'hide'}
+              onClick={() => setFilterDisplayMode('hide')}
+            >
+              Hide
+            </button>
+            <button
+              type="button"
+              className={`filter-segmented-btn ${
+                filterDisplayMode === 'dim' ? 'active' : ''
+              }`}
+              aria-pressed={filterDisplayMode === 'dim'}
+              onClick={() => setFilterDisplayMode('dim')}
+            >
+              Dim
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-xs"
+            disabled={!hasActiveFilters}
+            onClick={resetGraphFilters}
+          >
+            <RotateCcw size={12} strokeWidth={1.5} />
+            <span>Reset</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="graph-filter-row">
+        <div className="graph-filter-group">
+          <span className="graph-filter-label">Lineage</span>
+          <div className="filter-segmented" role="group" aria-label="Filter by lineage kind">
+            {(['ALL', 'NOVEL', 'EXPLOIT', 'COMBINED'] as LineageFilter[]).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className={`filter-segmented-btn ${
+                  lineageFilter === kind ? 'active' : ''
+                }`}
+                aria-pressed={lineageFilter === kind}
+                onClick={() => setLineageFilter(kind)}
+              >
+                {kind === 'ALL' ? 'All' : kind}
+              </button>
+            ))}
+          </div>
+
+          <span className="graph-filter-divider" aria-hidden="true" />
+
+          <label className="graph-filter-group" style={{ gap: 4 }}>
+            <span className="graph-filter-label">Taint</span>
+            <select
+              className="filter-compact-select"
+              aria-label="Filter by taint status"
+              value={taintFilter}
+              onChange={(e) => setTaintFilter(e.target.value as TaintFilter)}
+            >
+              <option value="ALL">All</option>
+              <option value="UNTAINTED">Untainted</option>
+              <option value="TAINTED">Tainted</option>
+            </select>
+          </label>
+
+          <label className="graph-filter-group" style={{ gap: 4 }}>
+            <span className="graph-filter-label">Disputes</span>
+            <select
+              className="filter-compact-select"
+              aria-label="Filter by dispute status"
+              value={disputeFilter}
+              onChange={(e) => setDisputeFilter(e.target.value as DisputeFilter)}
+            >
+              <option value="ALL">All</option>
+              <option value="CONTESTED">Contested</option>
+              <option value="UNDISPUTED">Undisputed</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className={`filter-stage-chip ${activeLeaseOnly ? 'active' : ''}`}
+            aria-pressed={activeLeaseOnly}
+            onClick={() => setActiveLeaseOnly((v) => !v)}
+          >
+            <span>Has active lease</span>
+          </button>
+
+          {metricKeys.length > 0 ? (
+            <>
+              <span className="graph-filter-divider" aria-hidden="true" />
+              <div className="graph-filter-group" style={{ gap: 4 }}>
+                <span className="graph-filter-label">Metric</span>
+                <select
+                  className="filter-compact-select mono"
+                  aria-label="Metric for threshold filter"
+                  value={effectiveMetricKey}
+                  onChange={(e) => setMetricFilterKey(e.target.value)}
+                >
+                  {metricKeys.map((key) => (
+                    <option key={key} value={key}>
+                      {key}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="filter-compact-select mono"
+                  aria-label="Metric comparison operator"
+                  value={metricFilterOp}
+                  onChange={(e) => setMetricFilterOp(e.target.value as MetricFilterOp)}
+                >
+                  <option value="gte">≥</option>
+                  <option value="lte">≤</option>
+                </select>
+                <input
+                  type="number"
+                  step="any"
+                  className="filter-metric-input"
+                  placeholder="0.70"
+                  aria-label="Metric threshold value"
+                  value={metricFilterValue}
+                  onChange={(e) => setMetricFilterValue(e.target.value)}
+                />
+              </div>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="observatory-grid">
@@ -456,7 +781,7 @@ export function GraphFrontierView() {
         </div>
       ) : null}
 
-      {/* Centerpiece Interactive DAG + Time-Scrubber */}
+      {/* Centerpiece Interactive DAG + Conditional Filter Bar + Time-Scrubber */}
       <div className="panel dag-panel">
         {displayedGraph ? (
           <DagCanvas
@@ -465,6 +790,11 @@ export function GraphFrontierView() {
             primaryMetricName={sortBy ?? metricKeys[0] ?? null}
             defaultMaxLeases={direction.max_concurrent_leases}
             replayMode={isReplaying}
+            repinPairs={repinPairs}
+            matchedNodeIds={matchedNodeIds}
+            filterActive={hasActiveFilters}
+            filterDisplayMode={filterDisplayMode}
+            filterBar={filterBar}
             onSelectNode={setSelectedGraphNodeId}
             onInspectNode={setInspectedNodeId}
           />

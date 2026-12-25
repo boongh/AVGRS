@@ -15,6 +15,15 @@ const COL_GAP = 88;
 const ROW_GAP = 32;
 const CANVAS_PAD = 48;
 
+const NETWORK_PAD_X = 28;
+const NETWORK_PAD_Y = 24;
+const COLLISION_W = NODE_WIDTH + NETWORK_PAD_X;
+const COLLISION_H = NODE_HEIGHT + NETWORK_PAD_Y;
+const TARGET_STRUCT_DIST = NODE_WIDTH + 95;
+const TARGET_INFO_DIST = NODE_WIDTH + 115;
+
+export type GraphLayoutMode = 'network' | 'layered';
+
 export interface LayoutNode {
   node: GraphNodeSummary;
   rank: number;
@@ -33,10 +42,165 @@ export interface DagLayoutResult {
   maxRank: number;
 }
 
+export interface DagLayoutOptions {
+  mode?: GraphLayoutMode;
+  previousPositions?: Map<string, { x: number; y: number }>;
+  informationalEdges?: InformationalEdgeRecord[];
+}
+
+export interface RectBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface RectBorderSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  midX: number;
+  midY: number;
+  angleDeg: number;
+  length: number;
+}
+
+/**
+ * Deterministic 32-bit FNV-1a hash for seeded placement without external deps.
+ */
+function fnv1a32(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Deterministic Mulberry32 PRNG returning values in [0, 1).
+ */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Computes a straight line segment connecting the borders of two rectangular
+ * cards along their center-to-center ray (or a parallel line shifted by
+ * `offset` pixels perpendicularly so parallel edges never overlap).
+ *
+ * `padding` leaves a small gap outside the card border (default 2px) so
+ * arrowheads kiss the card border cleanly without overlapping border stroke.
+ */
+export function computeRectBorderSegment(
+  source: RectBox,
+  target: RectBox,
+  offset = 0,
+  padding = 2,
+): RectBorderSegment {
+  const sx = source.x + source.width / 2;
+  const sy = source.y + source.height / 2;
+  const tx = target.x + target.width / 2;
+  const ty = target.y + target.height / 2;
+
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist < 1e-4) {
+    return {
+      x1: sx,
+      y1: sy,
+      x2: tx,
+      y2: ty,
+      midX: sx,
+      midY: sy,
+      angleDeg: 0,
+      length: 0,
+    };
+  }
+
+  const ux = dx / dist;
+  const uy = dy / dist;
+  // Unit perpendicular vector (90deg CCW)
+  const px = -uy;
+  const py = ux;
+
+  const intersectBorder = (
+    cx: number,
+    cy: number,
+    w: number,
+    h: number,
+    rx: number,
+    ry: number,
+  ): { x: number; y: number } => {
+    const hw = w / 2 + padding;
+    const hh = h / 2 + padding;
+    // Clamp parallel offset inside 85% of the rectangle half-extents
+    const ox = Math.max(-hw * 0.85, Math.min(hw * 0.85, offset * px));
+    const oy = Math.max(-hh * 0.85, Math.min(hh * 0.85, offset * py));
+
+    let txExit = Number.POSITIVE_INFINITY;
+    if (rx > 1e-6) {
+      txExit = (hw - ox) / rx;
+    } else if (rx < -1e-6) {
+      txExit = (-hw - ox) / rx;
+    }
+
+    let tyExit = Number.POSITIVE_INFINITY;
+    if (ry > 1e-6) {
+      tyExit = (hh - oy) / ry;
+    } else if (ry < -1e-6) {
+      tyExit = (-hh - oy) / ry;
+    }
+
+    const tExit = Math.max(0, Math.min(txExit, tyExit));
+    return {
+      x: cx + ox + rx * tExit,
+      y: cy + oy + ry * tExit,
+    };
+  };
+
+  let p1 = intersectBorder(sx, sy, source.width, source.height, ux, uy);
+  let p2 = intersectBorder(tx, ty, target.width, target.height, -ux, -uy);
+
+  // Guard against inverted segments if cards were manually dragged into overlap
+  const segDx = p2.x - p1.x;
+  const segDy = p2.y - p1.y;
+  if (segDx * ux + segDy * uy < 0) {
+    const mx = (sx + tx) / 2 + offset * px;
+    const my = (sy + ty) / 2 + offset * py;
+    p1 = { x: mx, y: my };
+    p2 = { x: mx, y: my };
+  }
+
+  const finalDx = p2.x - p1.x;
+  const finalDy = p2.y - p1.y;
+  const length = Math.hypot(finalDx, finalDy);
+
+  return {
+    x1: p1.x,
+    y1: p1.y,
+    x2: p2.x,
+    y2: p2.y,
+    midX: (p1.x + p2.x) / 2,
+    midY: (p1.y + p2.y) / 2,
+    angleDeg: (Math.atan2(finalDy, finalDx) * 180) / Math.PI,
+    length,
+  };
+}
+
 export function routeInformationalEdge(source: LayoutNode, target: LayoutNode) {
   if (source.rank === target.rank) {
     // Keep links between stacked cards in the gutter so the full path stays visible.
-    const direction = Math.sign(target.y - source.y);
+    const direction = Math.sign(target.y - source.y) || 1;
     const x = direction > 0 ? source.x + source.width : source.x;
     const y1 = source.y + source.height / 2;
     const y2 = target.y + target.height / 2;
@@ -143,7 +307,7 @@ export function computeStructuralDepths(
  * Deterministic left-to-right layered topological DAG layout with
  * parent-barycenter vertical ordering to minimize edge crossings.
  */
-export function computeDagLayout(
+export function computeLayeredLayout(
   nodes: GraphNodeSummary[],
   structuralEdges: StructuralEdgeRecord[],
 ): DagLayoutResult {
@@ -246,6 +410,440 @@ export function computeDagLayout(
     height: Math.max(360, totalHeight),
     maxRank,
   };
+}
+
+/**
+ * Deterministic, seeded 2D force-directed network layout with rectangle-aware
+ * AABB collision resolution, widescreen (~16:9) aspect gravity, and optional
+ * warm-start settling from previous positions.
+ */
+export function computeNetworkLayout(
+  nodes: GraphNodeSummary[],
+  structuralEdges: StructuralEdgeRecord[],
+  options?: Omit<DagLayoutOptions, 'mode'>,
+): DagLayoutResult {
+  if (nodes.length === 0) {
+    return {
+      nodes: [],
+      nodeMap: new Map(),
+      width: 640,
+      height: 360,
+      maxRank: 0,
+    };
+  }
+
+  const depths = computeStructuralDepths(nodes, structuralEdges);
+  let maxRank = 0;
+  for (const d of depths.values()) {
+    if (d > maxRank) maxRank = d;
+  }
+
+  // Deterministic ordering by created_at then node_id
+  const ordered = [...nodes].sort(
+    (a, b) => a.created_at - b.created_at || a.node_id.localeCompare(b.node_id),
+  );
+  const n = ordered.length;
+
+  if (n === 1) {
+    const only = ordered[0]!;
+    const ln: LayoutNode = {
+      node: only,
+      rank: depths.get(only.node_id) ?? 0,
+      row: 0,
+      x: CANVAS_PAD,
+      y: CANVAS_PAD,
+      width: NODE_WIDTH,
+      height: NODE_HEIGHT,
+    };
+    return {
+      nodes: [ln],
+      nodeMap: new Map([[only.node_id, ln]]),
+      width: Math.max(640, CANVAS_PAD * 2 + NODE_WIDTH),
+      height: Math.max(360, CANVAS_PAD * 2 + NODE_HEIGHT),
+      maxRank,
+    };
+  }
+
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    indexById.set(ordered[i]!.node_id, i);
+  }
+
+  // Build deduplicated undirected spring edge lists & adjacency for components
+  const structPairs: Array<[number, number]> = [];
+  const structPairKeys = new Set<string>();
+  const adj: number[][] = Array.from({ length: n }, () => []);
+
+  for (const e of structuralEdges) {
+    const u = indexById.get(e.parent_node_id);
+    const v = indexById.get(e.child_node_id);
+    if (u === undefined || v === undefined || u === v) continue;
+    const key = u < v ? `${u}|${v}` : `${v}|${u}`;
+    if (structPairKeys.has(key)) continue;
+    structPairKeys.add(key);
+    structPairs.push([u, v]);
+    adj[u]!.push(v);
+    adj[v]!.push(u);
+  }
+
+  const infoPairs: Array<[number, number]> = [];
+  const infoPairKeys = new Set<string>();
+  for (const e of options?.informationalEdges ?? []) {
+    if (!e.active) continue;
+    const u = indexById.get(e.source_node_id);
+    const v = indexById.get(e.target_node_id);
+    if (u === undefined || v === undefined || u === v) continue;
+    const key = u < v ? `${u}|${v}` : `${v}|${u}`;
+    if (structPairKeys.has(key) || infoPairKeys.has(key)) continue;
+    infoPairKeys.add(key);
+    infoPairs.push([u, v]);
+    adj[u]!.push(v);
+    adj[v]!.push(u);
+  }
+
+  // Connected components (for stronger inter-component repulsion and balanced cold seeding)
+  const compId = new Int32Array(n).fill(-1);
+  const components: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    if (compId[i] !== -1) continue;
+    const cid = components.length;
+    const members: number[] = [];
+    const queue: number[] = [i];
+    compId[i] = cid;
+    let qIdx = 0;
+    while (qIdx < queue.length) {
+      const cur = queue[qIdx++]!;
+      members.push(cur);
+      for (const nb of adj[cur]!) {
+        if (compId[nb] === -1) {
+          compId[nb] = cid;
+          queue.push(nb);
+        }
+      }
+    }
+    components.push(members);
+  }
+
+  // Track center coordinates (cx, cy) for every node
+  const cx = new Float64Array(n);
+  const cy = new Float64Array(n);
+  const prevPositions = options?.previousPositions;
+  const hasPrev = new Uint8Array(n);
+  let matchedPrevCount = 0;
+
+  if (prevPositions && prevPositions.size > 0) {
+    let sumX = 0;
+    let sumY = 0;
+    for (let i = 0; i < n; i++) {
+      const p = prevPositions.get(ordered[i]!.node_id);
+      if (p) {
+        cx[i] = p.x + NODE_WIDTH / 2;
+        cy[i] = p.y + NODE_HEIGHT / 2;
+        hasPrev[i] = 1;
+        sumX += cx[i]!;
+        sumY += cy[i]!;
+        matchedPrevCount += 1;
+      }
+    }
+    // Re-center known nodes around origin so gravity acts symmetrically
+    if (matchedPrevCount > 0) {
+      const meanX = sumX / matchedPrevCount;
+      const meanY = sumY / matchedPrevCount;
+      for (let i = 0; i < n; i++) {
+        if (hasPrev[i]) {
+          cx[i] = cx[i]! - meanX;
+          cy[i] = cy[i]! - meanY;
+        }
+      }
+    }
+  }
+
+  if (matchedPrevCount === 0) {
+    // Cold start: arrange components across a balanced ~16:9 grid, and spread
+    // members inside each component along a gentle 2D arc/constellation.
+    const numComps = components.length;
+    const gridCols = Math.max(1, Math.ceil(Math.sqrt(numComps * 1.55)));
+    const gridRows = Math.ceil(numComps / gridCols);
+    const cellW = COLLISION_W + 90;
+    const cellH = COLLISION_H + 80;
+
+    for (let c = 0; c < numComps; c++) {
+      const members = components[c]!;
+      const col = c % gridCols;
+      const row = Math.floor(c / gridCols);
+      const baseX = (col - (gridCols - 1) / 2) * cellW;
+      const baseY = (row - (gridRows - 1) / 2) * cellH;
+
+      if (members.length === 1) {
+        const idx = members[0]!;
+        const rand = mulberry32(fnv1a32(ordered[idx]!.node_id));
+        cx[idx] = baseX + (rand() - 0.5) * 28;
+        cy[idx] = baseY + (rand() - 0.5) * 18;
+      } else {
+        // Sort members by structural depth then creation order
+        const sortedMembers = [...members].sort((ia, ib) => {
+          const da = depths.get(ordered[ia]!.node_id) ?? 0;
+          const db = depths.get(ordered[ib]!.node_id) ?? 0;
+          return da - db || ia - ib;
+        });
+
+        // Place along a golden-angle / meandering 2D curve to avoid 1D chains
+        const goldenAngle = 2.399963229728653;
+        for (let k = 0; k < sortedMembers.length; k++) {
+          const idx = sortedMembers[k]!;
+          const rand = mulberry32(fnv1a32(ordered[idx]!.node_id));
+          const depth = depths.get(ordered[idx]!.node_id) ?? 0;
+          const radius = k === 0 ? 0 : Math.sqrt(k) * (TARGET_STRUCT_DIST * 0.58);
+          const angle = k * goldenAngle + depth * 0.35 + (rand() - 0.5) * 0.25;
+          cx[idx] = baseX + Math.cos(angle) * radius * 1.28;
+          cy[idx] = baseY + Math.sin(angle) * radius * 0.78;
+        }
+      }
+    }
+  } else if (matchedPrevCount < n) {
+    // Partial warm start: seed newly added nodes near placed neighbors or outer ring
+    let maxRadius = TARGET_STRUCT_DIST;
+    for (let i = 0; i < n; i++) {
+      if (hasPrev[i]) {
+        const r = Math.hypot(cx[i]!, cy[i]!);
+        if (r > maxRadius) maxRadius = r;
+      }
+    }
+
+    for (let i = 0; i < n; i++) {
+      if (hasPrev[i]) continue;
+      const rand = mulberry32(fnv1a32(ordered[i]!.node_id));
+      const angle = rand() * Math.PI * 2;
+      let nbX = 0;
+      let nbY = 0;
+      let nbCount = 0;
+      for (const nb of adj[i]!) {
+        if (hasPrev[nb]) {
+          nbX += cx[nb]!;
+          nbY += cy[nb]!;
+          nbCount += 1;
+        }
+      }
+      if (nbCount > 0) {
+        cx[i] = nbX / nbCount + Math.cos(angle) * TARGET_STRUCT_DIST * 0.9;
+        cy[i] = nbY / nbCount + Math.sin(angle) * TARGET_STRUCT_DIST * 0.65;
+      } else {
+        const r = maxRadius + COLLISION_W * 0.55;
+        cx[i] = Math.cos(angle) * r * 1.2;
+        cy[i] = Math.sin(angle) * r * 0.75;
+      }
+    }
+  }
+
+  // Force simulation parameters
+  const isFullWarm = matchedPrevCount === n;
+  const isPartialWarm = matchedPrevCount > 0 && matchedPrevCount < n;
+  const baseIterations = n > 120 ? 140 : 210;
+  const iterations = isFullWarm ? 36 : isPartialWarm ? 72 : baseIterations;
+
+  const K_SPRING = 0.068;
+  const K_INFO_SPRING = 0.016;
+  const K_REPULSION = 54000;
+  const INTER_COMP_REP_MULT = 1.38;
+  const GRAVITY_X = 0.0042;
+  const GRAVITY_Y = GRAVITY_X * 1.62; // ~16:9 widescreen aspect bias
+
+  const fx = new Float64Array(n);
+  const fy = new Float64Array(n);
+  const vx = new Float64Array(n);
+  const vy = new Float64Array(n);
+
+  const initialMaxStep = isFullWarm ? 10 : isPartialWarm ? 26 : 56;
+  const damping = 0.82;
+
+  const resolveCollisions = (marginExtra: number): boolean => {
+    let anyOverlap = false;
+    const minW = COLLISION_W + marginExtra;
+    const minH = COLLISION_H + marginExtra;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let dx = cx[j]! - cx[i]!;
+        let dy = cy[j]! - cy[i]!;
+        if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) {
+          const angle = ((i * 31 + j * 17) % 360) * (Math.PI / 180);
+          dx = Math.cos(angle) * 1.5;
+          dy = Math.sin(angle) * 1.5;
+        }
+        const overlapX = minW - Math.abs(dx);
+        const overlapY = minH - Math.abs(dy);
+        if (overlapX > 0 && overlapY > 0) {
+          anyOverlap = true;
+          // Push apart along the axis requiring smaller relative displacement
+          if (overlapX < overlapY) {
+            const push = (overlapX * 0.5) * (dx >= 0 ? 1 : -1);
+            cx[i] = cx[i]! - push;
+            cx[j] = cx[j]! + push;
+          } else {
+            const push = (overlapY * 0.5) * (dy >= 0 ? 1 : -1);
+            cy[i] = cy[i]! - push;
+            cy[j] = cy[j]! + push;
+          }
+        }
+      }
+    }
+    return anyOverlap;
+  };
+
+  for (let iter = 0; iter < iterations; iter++) {
+    fx.fill(0);
+    fy.fill(0);
+
+    // 1. Inverse-square repulsion between all node pairs
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let dx = cx[j]! - cx[i]!;
+        let dy = cy[j]! - cy[i]!;
+        const distSq = Math.max(dx * dx + dy * dy, 64);
+        const dist = Math.sqrt(distSq);
+        if (dist < 1e-4) {
+          dx = 1;
+          dy = 0;
+        }
+        const sameComp = compId[i] === compId[j];
+        const rep =
+          (K_REPULSION * (sameComp ? 1 : INTER_COMP_REP_MULT)) / distSq;
+        const rx = (dx / dist) * rep;
+        const ry = (dy / dist) * rep;
+        fx[i] = fx[i]! - rx;
+        fy[i] = fy[i]! - ry;
+        fx[j] = fx[j]! + rx;
+        fy[j] = fy[j]! + ry;
+      }
+    }
+
+    // 2. Structural edge attraction/restoration springs
+    for (let eIdx = 0; eIdx < structPairs.length; eIdx++) {
+      const [u, v] = structPairs[eIdx]!;
+      const dx = cx[v]! - cx[u]!;
+      const dy = cy[v]! - cy[u]!;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const force = K_SPRING * (dist - TARGET_STRUCT_DIST);
+      const sx = (dx / dist) * force;
+      const sy = (dy / dist) * force;
+      fx[u] = fx[u]! + sx;
+      fy[u] = fy[u]! + sy;
+      fx[v] = fx[v]! - sx;
+      fy[v] = fy[v]! - sy;
+    }
+
+    // 3. Lighter springs on active informational edges
+    for (let eIdx = 0; eIdx < infoPairs.length; eIdx++) {
+      const [u, v] = infoPairs[eIdx]!;
+      const dx = cx[v]! - cx[u]!;
+      const dy = cy[v]! - cy[u]!;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const force = K_INFO_SPRING * (dist - TARGET_INFO_DIST);
+      const sx = (dx / dist) * force;
+      const sy = (dy / dist) * force;
+      fx[u] = fx[u]! + sx;
+      fy[u] = fy[u]! + sy;
+      fx[v] = fx[v]! - sx;
+      fy[v] = fy[v]! - sy;
+    }
+
+    // 4. Aspect-ratio gentle gravity toward (0, 0)
+    for (let i = 0; i < n; i++) {
+      fx[i] = fx[i]! - cx[i]! * GRAVITY_X;
+      fy[i] = fy[i]! - cy[i]! * GRAVITY_Y;
+    }
+
+    // 5. Integrate velocities with cooling step cap
+    const progress = iter / Math.max(1, iterations - 1);
+    const maxStep = initialMaxStep * (1 - 0.85 * progress);
+    for (let i = 0; i < n; i++) {
+      let nvx = (vx[i]! + fx[i]!) * damping;
+      let nvy = (vy[i]! + fy[i]!) * damping;
+      const mag = Math.hypot(nvx, nvy);
+      if (mag > maxStep) {
+        const s = maxStep / mag;
+        nvx *= s;
+        nvy *= s;
+      }
+      vx[i] = nvx;
+      vy[i] = nvy;
+      cx[i] = cx[i]! + nvx;
+      cy[i] = cy[i]! + nvy;
+    }
+
+    // 6. Iterative AABB rectangle collision resolution
+    resolveCollisions(0);
+  }
+
+  // Final cleanup passes so rectangular node cards never overlap
+  for (let pass = 0; pass < 24; pass++) {
+    const hadOverlap = resolveCollisions(0.5);
+    if (!hadOverlap) break;
+  }
+
+  // Normalize coordinates so minX = CANVAS_PAD and minY = CANVAS_PAD
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+
+  for (let i = 0; i < n; i++) {
+    const left = cx[i]! - NODE_WIDTH / 2;
+    const top = cy[i]! - NODE_HEIGHT / 2;
+    if (left < minX) minX = left;
+    if (top < minY) minY = top;
+    if (left + NODE_WIDTH > maxX) maxX = left + NODE_WIDTH;
+    if (top + NODE_HEIGHT > maxY) maxY = top + NODE_HEIGHT;
+  }
+
+  const shiftX = CANVAS_PAD - minX;
+  const shiftY = CANVAS_PAD - minY;
+
+  const layoutNodes: LayoutNode[] = [];
+  const nodeMap = new Map<string, LayoutNode>();
+
+  for (let i = 0; i < n; i++) {
+    const node = ordered[i]!;
+    const x = Math.round((cx[i]! - NODE_WIDTH / 2 + shiftX) * 10) / 10;
+    const y = Math.round((cy[i]! - NODE_HEIGHT / 2 + shiftY) * 10) / 10;
+    const ln: LayoutNode = {
+      node,
+      rank: depths.get(node.node_id) ?? 0,
+      row: i,
+      x,
+      y,
+      width: NODE_WIDTH,
+      height: NODE_HEIGHT,
+    };
+    layoutNodes.push(ln);
+    nodeMap.set(node.node_id, ln);
+  }
+
+  const width = Math.max(640, Math.ceil(maxX - minX + CANVAS_PAD * 2));
+  const height = Math.max(360, Math.ceil(maxY - minY + CANVAS_PAD * 2));
+
+  return {
+    nodes: layoutNodes,
+    nodeMap,
+    width,
+    height,
+    maxRank,
+  };
+}
+
+/**
+ * Computes graph layout in either 2D force-directed `'network'` mode (default)
+ * or left-to-right topological `'layered'` mode.
+ */
+export function computeDagLayout(
+  nodes: GraphNodeSummary[],
+  structuralEdges: StructuralEdgeRecord[],
+  options?: DagLayoutOptions,
+): DagLayoutResult {
+  const mode: GraphLayoutMode = options?.mode ?? 'network';
+  if (mode === 'layered') {
+    return computeLayeredLayout(nodes, structuralEdges);
+  }
+  return computeNetworkLayout(nodes, structuralEdges, options);
 }
 
 /**

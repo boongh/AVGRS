@@ -232,11 +232,214 @@
 }
 
 .dag-node-group {
-  cursor: pointer;
+  cursor: grab;
+}
+
+.dag-node-group.node-dragging {
+  cursor: grabbing;
 }
 
 .dag-node-group:focus {
   outline: none;
+}
+
+/* Conditional Node Filter Bar */
+.graph-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.graph-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.graph-filter-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.graph-filter-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.graph-filter-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-subtle);
+  margin: 0 2px;
+}
+
+.filter-stage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.filter-stage-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.filter-stage-chip.active {
+  border-color: var(--accent-border);
+  background: var(--bg-active);
+  color: var(--accent);
+}
+
+.filter-readout {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.filter-readout strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.filter-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.filter-search-icon {
+  position: absolute;
+  left: 8px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.filter-search-input {
+  height: 26px;
+  width: 176px;
+  padding: 2px 8px 2px 26px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.filter-search-input:hover {
+  border-color: var(--border-strong);
+}
+
+.filter-search-input:focus {
+  border-color: var(--accent);
+}
+
+.filter-compact-select {
+  height: 26px;
+  width: auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.filter-compact-select:hover {
+  border-color: var(--border-strong);
+}
+
+.filter-compact-select:focus {
+  border-color: var(--accent);
+}
+
+.filter-metric-input {
+  height: 26px;
+  width: 78px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.filter-metric-input:hover {
+  border-color: var(--border-strong);
+}
+
+.filter-metric-input:focus {
+  border-color: var(--accent);
+}
+
+.filter-segmented {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  padding: 2px;
+  gap: 2px;
+}
+
+.filter-segmented-btn {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.filter-segmented-btn:hover {
+  color: var(--text-primary);
+}
+
+.filter-segmented-btn.active {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.legend-line-repinned {
+  background: transparent;
+  border-top: 2px dashed var(--accent);
+  height: 0;
 }
 
 .dag-zoom-controls {
