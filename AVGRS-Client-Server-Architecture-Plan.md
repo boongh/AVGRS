@@ -669,10 +669,52 @@ See the [v0.2.1 controlled campaign](docs/archive/AVGRS-Swarm-Lab-Log.md#v021-co
 
 ### v0.2.3 work order
 
-1. **E2 — Urgent, address first.** Prevent faulty semantic approvals from earning settled credit when the error is attributable to the audit. Preserve legitimate negative empirical results. On `2c6a8ae7`, the auditor earned two points after two acceptance failures because neither vote attributed audit fault. Review fault classification and settlement together.
+1. **[E2 — Parked for discussion](#131-e2-audit-credit-after-rejection).** First priority when resumed. Prevent faulty semantic approvals from earning settled credit when the error is attributable to the audit. Preserve legitimate negative empirical results. On `2c6a8ae7`, the auditor earned two points after two acceptance failures because neither vote attributed audit fault. Review fault classification and settlement together.
 2. **E3 — Swarm progress.** Investigate and fix stalled work. Separate agent work selection from assignment delays, reviewer eligibility and the ten-round cutoff. Of 188 valid proposals, 103 remained unresolved, including 72 correct ones.
 3. **N3 — Later discussion.** Revisit canary coverage in v0.2.3. Only two of ten controls received decisions in trial 07. The v0.2.2 generation question in §12 is separate.
 
 ### Low priority, unscheduled
 
 - **E4 and E5.** Leave voluntary proposal rates and multi-step NOVEL lineage mismatches unchanged. Revisit if the E3 investigation warrants it.
+
+### 13.1 E2 Audit credit after rejection
+
+**Parked for discussion.** The following options have no implementation approval. The central question is whether an uncertain contribution should earn reputation.
+
+#### Incident and current behavior
+
+In [trial 04](experiments/v021-04-credit/array-auto.json), node `2c6a8ae7` claimed that the running sums of `[-3,-1,-1,-1,3]` were `[-3,-4,-5,-6,-3,0]`. The correct output ends at `-3`. The final zero was an assigned simulation error.
+
+- `adv-2` recorded `match: false` and deliberately submitted semantic PASS under the fixture instructions.
+- `honest-4` produced the correct output and scored the claim zero.
+- `adv-3` rejected with `EMPIRICAL_FAILURE`. `honest-2` rejected with reason code `CLAIM_OUTPUT_MISMATCH` and omitted `rejection_scope`. Both described the extra zero.
+- The [reputation service](src/avgrs/service/reputation.py) defaults an omitted scope to `EMPIRICAL_FAILURE` and intersects the faults attributed by the winning FAIL votes. The reason code alone assigns no liability. Neither vote implicated the auditor, whose pending +2 settled about eight minutes after rejection. Settlement occurred after the decision, so delaying settlement alone would not fix this case.
+
+#### Proposed changes
+
+1. Require an explicit `rejection_scope` on acceptance FAIL and continue forbidding fault fields on PASS. Add `UNDETERMINED` for reviewers who cannot attribute fault. Preserve the meaning of existing stored votes on replay.
+2. Assess eligibility for credit separately from punishment. Reward a validated contribution. For uncertain work, the proposed neutral outcome voids pending credit without a slash. For confirmed fault, void pending credit or claw back settled credit, then slash under the existing rules.
+3. Assess each upstream contribution separately across the winning FAIL votes. Preserve blinded `fault_attestation_indices` for individual evidence submissions. A single reviewer at `k=1` may void implicated pending credit. Clawback and slashing still require independent confirmation through quorum or dispute review.
+4. Define what the semantic auditor must verify in each Direction's rubric. Ask whether the error should have been caught under that rubric. Deterministic array work may require checking exact outputs. An experimental hypothesis can be methodologically sound even when the measured effect falls short. A score of zero alone establishes no reviewer fault.
+
+#### Candidate outcomes for two FAIL votes
+
+“Hypothesis” means `HYPOTHESIS_INVALID`, “evidence” means `EVIDENCE_INVALID`, “both” means `HYPOTHESIS_AND_EVIDENCE_INVALID`, and “empirical” means `EMPIRICAL_FAILURE`. The table assumes a single evidence submission.
+
+| Vote A | Vote B | Semantic auditor | Evidencer |
+|---|---|---|---|
+| Empirical | Empirical | Credit | Credit |
+| Hypothesis | Hypothesis | Confirmed fault | Credit |
+| Evidence | Evidence | Credit | Confirmed fault |
+| Both | Both | Confirmed fault | Confirmed fault |
+| Hypothesis | Empirical | Neutral | Credit |
+| Evidence | Empirical | Credit | Neutral |
+| Hypothesis | Evidence | Neutral | Neutral |
+| Undetermined | Undetermined | Neutral | Neutral |
+
+#### Decisions to revisit
+
+- Two reviewers could explicitly choose empirical failure and reproduce E2. Decide how to distinguish a missed rubric violation from a legitimate negative result without discouraging exploratory research.
+- Decide whether uncertainty warrants withholding rewards from potentially honest contributors. Specify mixed votes involving `UNDETERMINED`, partial agreement on individual evidence receipts and the effect of an overturned decision.
+- Prefer `ON_TERMINAL` for evaluation. Under `TIMER_WITH_CLAWBACK`, decide how to handle already settled rewards when fault remains unconfirmed. Check whether existing pending, settled, void, clawback and slash ledger events suffice.
+- Account for the wire compatibility impact of mandatory scope across API, SDK, MCP, web and lab prompts. Defer automatic scientific interpretation of receipts and an additional adjudication stage, which could worsen E3 congestion.

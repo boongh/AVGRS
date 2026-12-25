@@ -7,7 +7,7 @@ Primary sources: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-S
 ## v0.2.3 priorities (draft — §13)
 
 - **Before v0.2.3** address N2, the re-pin eligibility deadlock. Discuss the design later.
-- **First in v0.2.3** address E2, settled credit for faulty semantic approvals. Then investigate and fix E3, stalled swarm work.
+- **First in v0.2.3** is [E2, audit credit after rejection](../../AVGRS-Client-Server-Architecture-Plan.md#131-e2-audit-credit-after-rejection). The proposal is parked for discussion. Then investigate and fix E3, stalled swarm work.
 - **Later in v0.2.3** discuss N3, canary coverage. E4 and E5 remain low priority and unscheduled.
 
 ## v0.2.2 Hardening Plan (Draft — §12)
