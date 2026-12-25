@@ -6,6 +6,7 @@ import {
   GitBranch,
   Plus,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   XCircle,
 } from 'lucide-react';
@@ -263,6 +264,29 @@ export function DirectionsView() {
   const selectedSummary = selectedDirection
     ? stageSummaries[selectedDirection.direction_id]
     : undefined;
+
+  const roleSeparationMode = selectedDirection?.role_separation_mode ?? 'NONE';
+  const proposerCanEvidence = selectedDirection?.proposer_can_evidence ?? true;
+  const requiredAcceptanceCount = selectedDirection?.required_acceptance_count ?? 1;
+  const creditSettlementMode =
+    selectedDirection?.credit_settlement_mode ?? 'ON_TERMINAL';
+  const blindReviewLeases = selectedDirection?.blind_review_leases ?? false;
+  const rejectedUnsealDelaySec = selectedDirection?.rejected_unseal_delay_sec ?? 0;
+  const blindRedactedPointers = selectedDirection?.blind_redacted_pointers ?? [];
+
+  const handleSelectSuperseded = (supersededId: string) => {
+    const target = directions.find((d) => d.direction_id === supersededId);
+    if (target) {
+      if (statusFilter !== 'ALL' && target.status !== statusFilter) {
+        setStatusFilter('ALL');
+      }
+      if (runnerFilter && target.execution_profile.runner_type !== runnerFilter) {
+        setRunnerFilter('');
+      }
+    }
+    setActiveDirectionId(supersededId);
+    selectDirection(supersededId, false);
+  };
 
   return (
     <div className="observatory-grid">
@@ -647,6 +671,152 @@ export function DirectionsView() {
                       depth {selectedDirection.max_void_depth}, total{' '}
                       {selectedDirection.max_voids_per_node}
                     </span>
+                  </div>
+                </div>
+
+                {/* Hardening and governance policy */}
+                <div
+                  style={{
+                    marginTop: 12,
+                    paddingTop: 12,
+                    borderTop: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <ShieldCheck size={14} strokeWidth={1.5} className="text-muted" />
+                    <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                      Hardening and governance policy
+                    </span>
+                  </div>
+                  <div className="kv-grid">
+                    <div className="kv-item">
+                      <span className="kv-label">Role separation mode</span>
+                      <span className="kv-value">
+                        <span
+                          className={`badge mono ${
+                            roleSeparationMode === 'STRICT_NODE'
+                              ? 'badge-accent'
+                              : roleSeparationMode === 'DOER_CHECKER'
+                                ? 'badge-stage-VERIFIED'
+                                : ''
+                          }`}
+                        >
+                          {roleSeparationMode}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="kv-item">
+                      <span className="kv-label">Proposer can evidence</span>
+                      <span className="kv-value">
+                        <span
+                          className={`badge ${
+                            proposerCanEvidence ? '' : 'badge-tainted'
+                          }`}
+                        >
+                          {proposerCanEvidence ? 'Allowed' : 'Disallowed'}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="kv-item">
+                      <span className="kv-label">Acceptance quorum</span>
+                      <span className="kv-value">
+                        <span
+                          className={`badge mono ${
+                            requiredAcceptanceCount === 2 ? 'badge-accent' : ''
+                          }`}
+                        >
+                          k = {requiredAcceptanceCount}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="kv-item">
+                      <span className="kv-label">Credit settlement mode</span>
+                      <span className="kv-value">
+                        <span
+                          className={`badge mono ${
+                            creditSettlementMode === 'TIMER_WITH_CLAWBACK'
+                              ? 'badge-tainted'
+                              : ''
+                          }`}
+                        >
+                          {creditSettlementMode}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="kv-item">
+                      <span className="kv-label">Blind review leases</span>
+                      <span className="kv-value">
+                        <span
+                          className={`badge ${blindReviewLeases ? 'badge-accent' : ''}`}
+                        >
+                          {blindReviewLeases ? 'Enabled' : 'Disabled'}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="kv-item">
+                      <span className="kv-label">Rejected unseal delay</span>
+                      <span className="kv-value mono">
+                        {rejectedUnsealDelaySec > 0
+                          ? formatDuration(rejectedUnsealDelaySec)
+                          : 'Immediate (0s)'}
+                      </span>
+                    </div>
+                    <div className="kv-item">
+                      <span className="kv-label">Self-attestation</span>
+                      <span className="kv-value">
+                        <span
+                          className={`badge ${
+                            selectedDirection.allow_self_attestation ? 'badge-warn' : ''
+                          }`}
+                        >
+                          {selectedDirection.allow_self_attestation
+                            ? 'Allowed'
+                            : 'Forbidden'}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="kv-item">
+                      <span className="kv-label">Blind redacted pointers</span>
+                      <span className="kv-value">
+                        {blindRedactedPointers.length > 0 ? (
+                          <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
+                            {blindRedactedPointers.map((ptr, idx) => (
+                              <span key={`${ptr}-${idx}`} className="badge mono">
+                                {ptr || '""'}
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          <span className="text-muted">None</span>
+                        )}
+                      </span>
+                    </div>
+                    {selectedDirection.supersedes_direction_id ? (
+                      <div className="kv-item">
+                        <span className="kv-label">Supersedes direction</span>
+                        <span className="kv-value">
+                          <button
+                            type="button"
+                            className="link-btn"
+                            title={`Inspect superseded direction ${selectedDirection.supersedes_direction_id}`}
+                            onClick={() =>
+                              handleSelectSuperseded(
+                                selectedDirection.supersedes_direction_id!,
+                              )
+                            }
+                          >
+                            {selectedDirection.supersedes_direction_id}
+                          </button>
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 

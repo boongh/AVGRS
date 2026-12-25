@@ -140,6 +140,12 @@ function readDetailStringArray(details: Record<string, unknown>, key: string): s
   return [];
 }
 
+function dismissalKindBadgeClass(kind: string): string {
+  if (kind === 'FRIVOLOUS') return 'badge badge-danger mono';
+  if (kind === 'GOOD_FAITH') return 'badge badge-ok mono';
+  return 'badge mono';
+}
+
 function frictionSseToActivity(evt: FrictionSsePayload): ActivityItem {
   const details: JsonObject = {
     kind: evt.kind,
@@ -663,6 +669,8 @@ export function ActivityAuditView() {
                     'reason_code',
                     'error_code',
                   ]);
+                  const dismissalKind = readDetailString(detailsObj, ['dismissal_kind']);
+                  const rejectionScope = readDetailString(detailsObj, ['rejection_scope']);
                   const configDiffs =
                     item.kind === 'direction_event'
                       ? extractConfigDiffs(item.details ?? {})
@@ -765,7 +773,19 @@ export function ActivityAuditView() {
                           </div>
                         </td>
                         <td>
-                          <span style={{ fontSize: 13 }}>{item.summary}</span>
+                          <div className="ops-row-inline" style={{ gap: 6 }}>
+                            <span style={{ fontSize: 13 }}>{item.summary}</span>
+                            {dismissalKind ? (
+                              <span className={dismissalKindBadgeClass(dismissalKind)}>
+                                {dismissalKind}
+                              </span>
+                            ) : null}
+                            {rejectionScope ? (
+                              <span className="badge badge-tainted mono">
+                                {rejectionScope}
+                              </span>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
 
@@ -846,6 +866,28 @@ export function ActivityAuditView() {
                                       style={{ fontSize: 12 }}
                                     >
                                       {reasonText}
+                                    </span>
+                                  </div>
+                                ) : null}
+                                {dismissalKind ? (
+                                  <div className="kv-item">
+                                    <span className="kv-label">Dismissal kind</span>
+                                    <span className="kv-value">
+                                      <span
+                                        className={dismissalKindBadgeClass(dismissalKind)}
+                                      >
+                                        {dismissalKind}
+                                      </span>
+                                    </span>
+                                  </div>
+                                ) : null}
+                                {rejectionScope ? (
+                                  <div className="kv-item">
+                                    <span className="kv-label">Rejection scope</span>
+                                    <span className="kv-value">
+                                      <span className="badge badge-tainted mono">
+                                        {rejectionScope}
+                                      </span>
                                     </span>
                                   </div>
                                 ) : null}

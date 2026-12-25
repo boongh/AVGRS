@@ -1,5 +1,43 @@
 import type { CreateDirectionRequest } from '../../api/types';
 
+export const ROLE_SEPARATION_MODES = ['NONE', 'DOER_CHECKER', 'STRICT_NODE'] as const;
+export type RoleSeparationMode = (typeof ROLE_SEPARATION_MODES)[number];
+
+export const CREDIT_SETTLEMENT_MODES = ['ON_TERMINAL', 'TIMER_WITH_CLAWBACK'] as const;
+export type CreditSettlementMode = (typeof CREDIT_SETTLEMENT_MODES)[number];
+
+export const RFC6901_POINTER_RE = /^(?:\/(?:[^~/]|~[01])*)*$/;
+
+export interface HardeningPolicyValues {
+  role_separation_mode: RoleSeparationMode;
+  proposer_can_evidence: boolean;
+  required_acceptance_count: 1 | 2;
+  credit_settlement_mode: CreditSettlementMode;
+  blind_review_leases: boolean;
+  rejected_unseal_delay_sec: number;
+  blind_redacted_pointers: string[];
+}
+
+export const DEFAULT_HARDENING_POLICY: HardeningPolicyValues = {
+  role_separation_mode: 'NONE',
+  proposer_can_evidence: true,
+  required_acceptance_count: 1,
+  credit_settlement_mode: 'ON_TERMINAL',
+  blind_review_leases: false,
+  rejected_unseal_delay_sec: 0,
+  blind_redacted_pointers: [],
+};
+
+export const ADVERSARIAL_HARDENING_POLICY: HardeningPolicyValues = {
+  role_separation_mode: 'STRICT_NODE',
+  proposer_can_evidence: false,
+  required_acceptance_count: 2,
+  credit_settlement_mode: 'TIMER_WITH_CLAWBACK',
+  blind_review_leases: true,
+  rejected_unseal_delay_sec: 3600,
+  blind_redacted_pointers: [],
+};
+
 export interface DirectionTemplate {
   id: 'continual-learning' | 'mini-chess' | 'blank';
   name: string;
@@ -98,6 +136,13 @@ export const DIRECTION_TEMPLATES: readonly DirectionTemplate[] = [
       required_evidence_count: 1,
       max_structural_parents: 2,
       allow_self_attestation: false,
+      role_separation_mode: 'NONE',
+      proposer_can_evidence: true,
+      required_acceptance_count: 1,
+      credit_settlement_mode: 'ON_TERMINAL',
+      blind_review_leases: false,
+      rejected_unseal_delay_sec: 0,
+      blind_redacted_pointers: [],
       metadata: {},
     },
   },
@@ -187,6 +232,13 @@ export const DIRECTION_TEMPLATES: readonly DirectionTemplate[] = [
       required_evidence_count: 1,
       max_structural_parents: 2,
       allow_self_attestation: false,
+      role_separation_mode: 'NONE',
+      proposer_can_evidence: true,
+      required_acceptance_count: 1,
+      credit_settlement_mode: 'ON_TERMINAL',
+      blind_review_leases: false,
+      rejected_unseal_delay_sec: 0,
+      blind_redacted_pointers: [],
       metadata: {},
     },
   },
@@ -233,6 +285,13 @@ export const DIRECTION_TEMPLATES: readonly DirectionTemplate[] = [
       required_evidence_count: 1,
       max_structural_parents: 2,
       allow_self_attestation: false,
+      role_separation_mode: 'NONE',
+      proposer_can_evidence: true,
+      required_acceptance_count: 1,
+      credit_settlement_mode: 'ON_TERMINAL',
+      blind_review_leases: false,
+      rejected_unseal_delay_sec: 0,
+      blind_redacted_pointers: [],
       metadata: {},
     },
   },
@@ -363,6 +422,78 @@ export function validateCreateDirectionPayload(rawJson: string): DirectionValida
           !['median', 'mean', 'min', 'max'].includes(String(s.aggregation))
         ) {
           errors.push(`indexed_metrics.${mName}.aggregation must be median, mean, min, or max`);
+        }
+      }
+    }
+  }
+
+  if (record.strict_role_separation !== undefined) {
+    errors.push(
+      'strict_role_separation is obsolete; use role_separation_mode ("NONE", "DOER_CHECKER", or "STRICT_NODE") instead',
+    );
+  }
+
+  if (
+    record.role_separation_mode !== undefined &&
+    (typeof record.role_separation_mode !== 'string' ||
+      !(ROLE_SEPARATION_MODES as readonly string[]).includes(record.role_separation_mode))
+  ) {
+    errors.push(
+      'role_separation_mode must be one of "NONE", "DOER_CHECKER", or "STRICT_NODE"',
+    );
+  }
+
+  if (
+    record.proposer_can_evidence !== undefined &&
+    typeof record.proposer_can_evidence !== 'boolean'
+  ) {
+    errors.push('proposer_can_evidence must be a boolean');
+  }
+
+  if (
+    record.required_acceptance_count !== undefined &&
+    record.required_acceptance_count !== 1 &&
+    record.required_acceptance_count !== 2
+  ) {
+    errors.push('required_acceptance_count must be 1 or 2');
+  }
+
+  if (
+    record.credit_settlement_mode !== undefined &&
+    (typeof record.credit_settlement_mode !== 'string' ||
+      !(CREDIT_SETTLEMENT_MODES as readonly string[]).includes(record.credit_settlement_mode))
+  ) {
+    errors.push(
+      'credit_settlement_mode must be "ON_TERMINAL" or "TIMER_WITH_CLAWBACK"',
+    );
+  }
+
+  if (
+    record.rejected_unseal_delay_sec !== undefined &&
+    (typeof record.rejected_unseal_delay_sec !== 'number' ||
+      !Number.isFinite(record.rejected_unseal_delay_sec) ||
+      record.rejected_unseal_delay_sec < 0)
+  ) {
+    errors.push('rejected_unseal_delay_sec must be a finite number >= 0');
+  }
+
+  if (
+    record.blind_review_leases !== undefined &&
+    typeof record.blind_review_leases !== 'boolean'
+  ) {
+    errors.push('blind_review_leases must be a boolean');
+  }
+
+  if (record.blind_redacted_pointers !== undefined) {
+    if (!Array.isArray(record.blind_redacted_pointers)) {
+      errors.push('blind_redacted_pointers must be an array of RFC 6901 JSON pointers');
+    } else {
+      for (let i = 0; i < record.blind_redacted_pointers.length; i += 1) {
+        const ptr = record.blind_redacted_pointers[i];
+        if (typeof ptr !== 'string' || !RFC6901_POINTER_RE.test(ptr)) {
+          errors.push(
+            `blind_redacted_pointers[${i}] must be a valid RFC 6901 JSON pointer`,
+          );
         }
       }
     }

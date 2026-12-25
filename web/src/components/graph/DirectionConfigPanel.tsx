@@ -6,6 +6,7 @@ import type {
   UpdateDirectionConfigRequest,
 } from '../../api/types';
 import { useConnection } from '../../state/connection';
+import { formatDuration } from './formatters';
 
 export interface DirectionConfigPanelProps {
   direction: DirectionResponse;
@@ -165,6 +166,14 @@ export function DirectionConfigPanel({
     }
   };
 
+  const roleSeparationMode = direction.role_separation_mode ?? 'NONE';
+  const proposerCanEvidence = direction.proposer_can_evidence ?? true;
+  const requiredAcceptanceCount = direction.required_acceptance_count ?? 1;
+  const creditSettlementMode = direction.credit_settlement_mode ?? 'ON_TERMINAL';
+  const blindReviewLeases = direction.blind_review_leases ?? false;
+  const rejectedUnsealDelaySec = direction.rejected_unseal_delay_sec ?? 0;
+  const blindRedactedPointers = direction.blind_redacted_pointers ?? [];
+
   return (
     <form
       onSubmit={handleSave}
@@ -322,6 +331,86 @@ export function DirectionConfigPanel({
           <div className="kv-item">
             <span className="kv-label">max_structural_parents</span>
             <span className="kv-value mono">{direction.max_structural_parents}</span>
+          </div>
+          <div className="kv-item">
+            <span className="kv-label">Role separation mode</span>
+            <span className="kv-value">
+              <span
+                className={`badge mono ${
+                  roleSeparationMode === 'STRICT_NODE'
+                    ? 'badge-accent'
+                    : roleSeparationMode === 'DOER_CHECKER'
+                      ? 'badge-stage-VERIFIED'
+                      : ''
+                }`}
+              >
+                {roleSeparationMode}
+              </span>
+            </span>
+          </div>
+          <div className="kv-item">
+            <span className="kv-label">Proposer can evidence</span>
+            <span className="kv-value">
+              <span className={`badge ${proposerCanEvidence ? '' : 'badge-tainted'}`}>
+                {proposerCanEvidence ? 'Allowed' : 'Disallowed'}
+              </span>
+            </span>
+          </div>
+          <div className="kv-item">
+            <span className="kv-label">Acceptance quorum (k)</span>
+            <span className="kv-value">
+              <span
+                className={`badge mono ${
+                  requiredAcceptanceCount === 2 ? 'badge-accent' : ''
+                }`}
+              >
+                k = {requiredAcceptanceCount}
+              </span>
+            </span>
+          </div>
+          <div className="kv-item">
+            <span className="kv-label">Credit settlement mode</span>
+            <span className="kv-value">
+              <span
+                className={`badge mono ${
+                  creditSettlementMode === 'TIMER_WITH_CLAWBACK' ? 'badge-tainted' : ''
+                }`}
+              >
+                {creditSettlementMode}
+              </span>
+            </span>
+          </div>
+          <div className="kv-item">
+            <span className="kv-label">Blind review leases</span>
+            <span className="kv-value">
+              <span className={`badge ${blindReviewLeases ? 'badge-accent' : ''}`}>
+                {blindReviewLeases ? 'Enabled' : 'Disabled'}
+              </span>
+            </span>
+          </div>
+          <div className="kv-item">
+            <span className="kv-label">Rejected unseal delay</span>
+            <span className="kv-value mono">
+              {rejectedUnsealDelaySec > 0
+                ? formatDuration(rejectedUnsealDelaySec)
+                : 'Immediate (0s)'}
+            </span>
+          </div>
+          <div className="kv-item">
+            <span className="kv-label">Blind redacted pointers</span>
+            <span className="kv-value">
+              {blindRedactedPointers.length > 0 ? (
+                <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
+                  {blindRedactedPointers.map((ptr, idx) => (
+                    <span key={`${ptr}-${idx}`} className="badge mono">
+                      {ptr || '""'}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="text-muted">None</span>
+              )}
+            </span>
           </div>
         </div>
         <p className="field-hint" style={{ margin: '8px 0 0' }}>
