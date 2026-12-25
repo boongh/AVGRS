@@ -1,8 +1,14 @@
 # Planned & Upcoming Specifications
 
-Primary sources: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) (§9–§12) and the locked TDD contract suite in [tests/v02/](../../tests/v02/) ([tests/v02/README.md](../../tests/v02/README.md)).
+Primary sources: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) (§9–§13) and the locked TDD contract suite in [tests/v02/](../../tests/v02/) ([tests/v02/README.md](../../tests/v02/README.md)).
 
-> **Status update (`2026-12-25`):** Both the v0.2 (§9.1–§9.3) and **v0.2.1 (§11.1–§11.5)** specifications have been implemented in `src/avgrs/` and promoted into the main reference docs: [architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), and [client-sdk.md](client-sdk.md). Remaining unimplemented work consists of the **v0.2.1+ draft ideas (§11.6)**, the **v0.2.2 hardening draft (§12)**, and the **Post-v0.2 Backlog (§10)**.
+> **Status update (`2026-12-25`):** Both the v0.2 (§9.1–§9.3) and **v0.2.1 (§11.1–§11.5)** specifications have been implemented in `src/avgrs/` and promoted into the main reference docs: [architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), and [client-sdk.md](client-sdk.md). Remaining unimplemented work consists of the **v0.2.1+ draft ideas (§11.6)**, the **v0.2.2 hardening draft (§12)**, the **v0.2.3 priorities (§13)**, and the **Post-v0.2 Backlog (§10)**.
+
+## v0.2.3 priorities (draft — §13)
+
+- **Before v0.2.3** address N2, the re-pin eligibility deadlock. Discuss the design later.
+- **First in v0.2.3** address E2, settled credit for faulty semantic approvals. Then investigate and fix E3, stalled swarm work.
+- **Later in v0.2.3** discuss N3, canary coverage. E4 and E5 remain low priority and unscheduled.
 
 ## v0.2.2 Hardening Plan (Draft — §12)
 

@@ -14,7 +14,7 @@ Organized, code-verified reference documentation for the field-agnostic AVGRS co
 | [wire-protocol.md](wire-protocol.md) | Canonical `/api/v1/*` endpoint table (all 46 `ENDPOINT_SPECS`), headers, query parameters, request/response schemas (v0.2.1 `RoleSeparationMode`, `EvidenceWorkContext`, `dismissal_kind`, `rejection_scope`), error envelope & codes, OpenAPI 3.1 parity, `--test-clock` gating, visibility isolation, and `/mcp` parity |
 | [server-and-service.md](server-and-service.md) | `avgrs.service` & `avgrs.server` architecture (incl. `visibility.py`), CLI flags, env vars, CORS, `BearerTokenAuthPolicy` & `SqliteTokenAuthPolicy`, `role_separation_mode` claim/submit eligibility parity, `AssignedLeaseScheduler`, `SqliteReputation`, SQLite/LocalFS/InMemory/EDF/Broadcaster adapters, and verification suites |
 | [client-sdk.md](client-sdk.md) | Pure-stdlib `avgrs.client` contract, frozen DTOs, exceptions, `AvgrsClient` coverage (32 endpoints incl. re-pins & v0.2.1 review options), `LeaseWorker` heartbeat/cancel loop, starter runner/verifier, and HTTP-only `hidden_benchmark` adapter |
-| [planned.md](planned.md) | Graduated v0.2/v0.2.1 status, unimplemented §11.6 draft ideas, §12 v0.2.2 hardening draft (canary generation), and post-v0.2 backlog (§10) |
+| [planned.md](planned.md) | Graduated v0.2/v0.2.1 status, unimplemented §11.6 draft ideas, §12 v0.2.2 hardening draft (canary generation), §13 v0.2.3 priorities, and post-v0.2 backlog (§10) |
 | [CHANGELOG.md](CHANGELOG.md) | Reverse-chronological scoped commit history (implemented core separated from `Planned / Upcoming`) |
 
 ## Module Boundaries & Dependency Direction
@@ -41,7 +41,7 @@ client -> {protocol, core}   (pure stdlib HTTP; zero server/service imports)
 | Service & server REST + MCP (M2-I + v0.1.1 + v0.2 + v0.2.1) | Implemented | Verified by [tests/conformance/](../../tests/conformance/) (incl. optional v0.2/v0.2.1 profiles), [tests/server/](../../tests/server/), and [tests/service/](../../tests/service/) |
 | Client SDK, worker & runners (M3-T / M3-I + v0.2.1 helpers) | Implemented | Pure stdlib; covers 32 endpoints (see [client-sdk.md](client-sdk.md#avgrsclient-endpoint-coverage)) |
 | v0.2 & v0.2.1 swarm auth, re-pins, review, reputation & privacy | Implemented | Documented across the main reference docs; see [server-and-service.md](server-and-service.md#v02-swarm-server) and [tests/conformance/README.md](../../tests/conformance/README.md) |
-| v0.2.1+ draft ideas (§11.6) & v0.2.2 draft (§12 canary generation) | **Planned (not implemented)** | Tracked in [planned.md](planned.md) |
+| v0.2.1+ draft ideas (§11.6), v0.2.2 draft (§12) and v0.2.3 priorities (§13) | **Planned (not implemented)** | Tracked in [planned.md](planned.md) |
 | Production identity, scale swaps & Rust v1.0 (M4) | **Planned (not implemented)** | Tracked in [planned.md](planned.md#post-v02-backlog-10) |
 
 > **Scope note:** This documentation covers only the implemented core client/server/protocol packages, their contract tests, and (isolated in [planned.md](planned.md) and `Planned / Upcoming` in [CHANGELOG.md](CHANGELOG.md)) planned specifications from [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) and [tests/v02/](../../tests/v02/).

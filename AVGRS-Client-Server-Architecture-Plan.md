@@ -658,3 +658,21 @@ Locked design decisions addressing the weaknesses exposed across `adversarial-08
 ## 12. v0.2.2 Hardening Plan (Draft)
 
 - **Canary generation.** Explore how research Directions can generate blinded review tasks with independently verifiable answers even when the underlying hypothesis remains unresolved. Revisit generation methods and validation criteria later.
+
+## 13. v0.2.3 priorities (draft)
+
+See the [v0.2.1 controlled campaign](docs/archive/AVGRS-Swarm-Lab-Log.md#v021-controlled-campaign). These are priorities for discussion. Implementation decisions remain open.
+
+### Before v0.2.3
+
+- **N2 — Re-pin eligibility.** Address the five-sponsor recovery deadlock before v0.2.3. Defer design discussion for now. In trial 06b, every sponsor had an excluded role and request `caf1c919` stayed open.
+
+### v0.2.3 work order
+
+1. **E2 — Urgent, address first.** Prevent faulty semantic approvals from earning settled credit when the error is attributable to the audit. Preserve legitimate negative empirical results. On `2c6a8ae7`, the auditor earned two points after two acceptance failures because neither vote attributed audit fault. Review fault classification and settlement together.
+2. **E3 — Swarm progress.** Investigate and fix stalled work. Separate agent work selection from assignment delays, reviewer eligibility and the ten-round cutoff. Of 188 valid proposals, 103 remained unresolved, including 72 correct ones.
+3. **N3 — Later discussion.** Revisit canary coverage in v0.2.3. Only two of ten controls received decisions in trial 07. The v0.2.2 generation question in §12 is separate.
+
+### Low priority, unscheduled
+
+- **E4 and E5.** Leave voluntary proposal rates and multi-step NOVEL lineage mismatches unchanged. Revisit if the E3 investigation warrants it.
