@@ -26,6 +26,7 @@ from avgrs.protocol.schemas import (
     EndpointSchemaSpec,
     LeaseStatus,
     LineageDirection,
+    RepinStatus,
     WorkKind,
 )
 from avgrs.service import (
@@ -70,6 +71,7 @@ def _query(spec: EndpointSchemaSpec, raw: dict) -> dict:
     status_enum = {
         "Directions": DirectionStatus,
         "Leases": LeaseStatus,
+        "Re-pins": RepinStatus,
     }.get(spec.tag, DisputeStatus)
     enums = {
         "order": MetricOrder,
@@ -357,8 +359,17 @@ _METHODS = {
     "revokeToken": "revoke_token",
     "requestRepin": "request_repin",
     "listRepins": "list_repins",
+    "listAllRepins": "list_repins_global",
     "listActivity": "list_activity",
     "listActors": "list_actors",
+    "adminGetReputation": "admin_get_reputation",
+    "adminListRepLedger": "admin_list_rep_ledger",
+    "adminListRepPairs": "admin_list_rep_pairs",
+    "adminGetCanariesSummary": "admin_get_canaries_summary",
+    "adminGetScheduler": "admin_get_scheduler",
+    "adminListUsers": "admin_list_users",
+    "adminDisableUser": "admin_disable_user",
+    "adminListInvites": "admin_list_invites",
 }
 
 

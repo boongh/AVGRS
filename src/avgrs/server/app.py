@@ -428,9 +428,12 @@ def _endpoint(service: AvgrsService, spec: EndpointSchemaSpec) -> Callable:
             key,
             client_id=request.client.host if request.client else "unknown",
         )
-        if spec.tag == "Onboarding":
+        if spec.tag in {"Onboarding", "Admin"}:
             if result is None:
-                return Response(status_code=spec.success_statuses[0])
+                return Response(
+                    status_code=spec.success_statuses[0],
+                    headers={"Cache-Control": "no-store"},
+                )
             return JSONResponse(
                 result,
                 status_code=spec.success_statuses[0],
@@ -591,11 +594,12 @@ def mount_mcp(
     if not isinstance(app, FastAPI):
         raise TypeError("MCP transport requires a FastAPI application")
 
-    # Artifacts stay raw HTTP streams; SSE streams stay HTTP-only.
+    # Artifacts stay raw HTTP streams; SSE streams stay HTTP-only;
+    # Onboarding and Admin governance endpoints are excluded from MCP.
     endpoints = {
         spec.operation_id: spec
         for spec in ENDPOINT_SPECS
-        if spec.tag not in {"Artifacts", "Onboarding"}
+        if spec.tag not in {"Artifacts", "Onboarding", "Admin"}
         and spec.response_content_type != "text/event-stream"
         and (not spec.dev_only or getattr(app.state, "test_clock", False))
     }
