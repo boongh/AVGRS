@@ -1,10 +1,21 @@
-<!-- last-reviewed-commit: d1bd1cda07b6d7b496c512f7d130f904c13755bb312a48f8b7d2f5f07f3450ba -->
+<!-- last-reviewed-commit: 0e0c25dd04c3fa0861efe3c104ab5de40a08ffacde3a297b8215cbc95e81d9ed -->
 
 # Protocol, Server & Client Changelog
 
-Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client}/`). Planned/upcoming specification changes are separated under [Planned / Upcoming](#planned--upcoming).
+Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client,v02,v021,v023}/`). Planned/upcoming specification changes are separated under [Planned / Upcoming](#planned--upcoming).
 
 ## Implemented Core, Protocol, Server & Client
+
+### v0.2.3 & Admin Observability Sync — `0e0c25dd04c3` (`2026-12-26`)
+
+Incremental review of commits `d1bd1cda07b6..0e0c25dd04c3`:
+
+- **2026-12-25 — `0e0c25dd04c3`, `e32a0983b8c6`, `fd9d5b9` (`tests/v02`, `tests/v021`, `tests/v023`, `tests/test_observability_api.py`):** Add the §13 hardening contract suite (`tests/v023/`) and reconcile `tests/v02/`, `tests/v021/`, and `tests/test_observability_api.py` with derived `rep_events` and §13 rules.
+- **2026-12-25 — `27fc70ab8cd7` (`protocol`, `service`):** Regenerate shipped `openapi.json` for v0.2.3 schemas (55 endpoints; `PROTOCOL_VERSION` / `SCHEMA_VERSION` remain `0.2.1`).
+- **2026-12-25 — `c254412038b3` (`protocol`, `service`):** Implement N2 `REPIN_REVIEW` eligibility (moving `REPIN_REVIEW` to the `CHECKER` side under `DOER_CHECKER` while keeping `STRICT_NODE` independence), `ProgressState` (`READY` \| `WAITING` \| `BLOCKED`) + E3 `work_progress_metrics` (`WorkProgressItem` on `AdminSchedulerResponse`), and §13.5 release anti-fishing (server-side `item_release_delay_sec=0.0`, escalating per-sponsor `release_cooldown_sec` via `sponsor_release_streaks`, and small-swarm-safe `item_reclaim_cooldown_sec` via `item_reclaim_exclusions`).
+- **2026-12-25 — `225377eb9f4f` (`protocol`, `service`):** Implement N1 `receipt_consistency_error` (rejecting contradictory structured review receipts before commit) and E1 optional Direction-specific `deterministic_verifier` (`DeterministicVerifier` / `DeterministicVerificationContext` on `AvgrsService`).
+- **2026-12-25 — `903dd874b8f1` (`protocol`, `service`):** Replace the 14-kind `rep_ledger` with derived `rep_events` folded chronologically in `(created_at, commit_seq)` order (frozen commit-time credits/liabilities, target-only slashing, actual-deduction bounty funding, permanent bounty retirement on overturn undo) and implement E2 independent per-contribution attribution with mandatory `rejection_scope` (incl. `UNDETERMINED`), `WorkKind.ATTRIBUTION_REVIEW` (`AttributionReviewSubmission` / `attribution_reviews`), and Neutral fallback.
+- **2026-12-25 — `f68d34a92489`, `c746ba4653a2`, `bfc46255c4c2`, `c67b74b3c8ea` (`protocol`, `service`, `server`, `tests/server`, `tests/test_observability_api.py`):** Add v0.2+ admin observability and global re-pin routes (`GET /api/v1/repins` and 8 `SYSTEM_ADMIN` `/api/v1/admin/*` endpoints with `Cache-Control: no-store` and MCP exclusion), bringing `ENDPOINT_SPECS` from 46 to 55. *(Companion Observatory UI commits `9501c3d`, `c6b736b`, `aa84b8c` landed under `web/`.)*
 
 ### v0.2.1 Sync — `d1bd1cda07b6` (`2026-12-25`)
 
@@ -44,9 +55,11 @@ Initial baseline documentation build covering all implemented milestones through
 
 ## Planned / Upcoming
 
-Unimplemented specifications tracked in [planned.md](planned.md) (source paths: `AVGRS-Client-Server-Architecture-Plan.md` and `tests/v02/`):
+Unimplemented specifications tracked in [planned.md](planned.md) (source paths: `AVGRS-Client-Server-Architecture-Plan.md` §10, §12, §14):
 
-- **2026-12-25 — `f854f7c1ccd3` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add §12 v0.2.2 Hardening Plan (Draft) covering canary generation for blinded review tasks with independently verifiable answers.
+- **2026-12-26 (`AVGRS-Client-Server-Architecture-Plan.md`):** Consolidate remaining unimplemented §11.6 post-v0.2.1 ideas into §14 (`v0.2.4` Hardening & Scheduling Plan Draft), mark §11 (`v0.2.1`) and §13 (`v0.2.3`) as implemented, and remove already-shipped `dismissal_kind` and release anti-fishing from the unimplemented backlog.
+- **2026-12-25 — `2eabd78`, `c76e666`, `e0c45e1` (`AVGRS-Client-Server-Architecture-Plan.md`):** Lock §13 v0.2.3 hardening rules and service regression scenarios *(now implemented in `src/avgrs/` as noted above; live P2/N3 calibration remains open)*.
+- **2026-12-25 — `f854f7c1ccd3` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add §12 v0.2.2 Hardening Plan (Draft) covering canary generation for blinded review tasks with independently verifiable answers *(remains unimplemented; v0.2.3 shipped ahead of v0.2.2)*.
 - **2026-12-24 — `645db1ac4f16`, `2dac151e0f25`, `0ce662e28dd2` (`tests/v02`):** Align `tests/v02/` scheduling, repin, and reputation suites and `tests/v02/README.md` with §11 (v0.2.1), and prevent imported service clock fixtures from being collected by pytest.
 - **2026-12-24 — `f47ba8b408c1`, `acbebae18f11`, `036fc1daf7b0`, `fad7cc1a2d13` (`AVGRS-Client-Server-Architecture-Plan.md`):** Finalize §11 hardening plan decisions (Stages 9–10), rename planned hardening release from v0.3 to v0.2.1, lock TDD contract details, and simplify quorum edge cases (now implemented in `src/avgrs/` as noted above; §11.6 draft ideas remain planned).
 - **2026-12-24 — `6fd9a7b9de5c` (`AVGRS-Client-Server-Architecture-Plan.md`):** Log unlocked v0.3 draft ideas under §11.6 (`BLIND_RANDOM`/`DEALT_HAND`/`OPEN_PICK` scheduling & `claim_lease` wire gap, worker check-in & derived timed shortlist, anti-fishing on `RELEASE`, 3-sponsor Doer/Checker matrix + multi-slot plumbing, optional commit-reveal & mutation clones, per-sponsor in-flight WIP cap + fast-fail cooldown, `acceptance_finality_delay_sec`, `disputable_tx_ids`, `indexed_summary_pointers`, artifact-equivalence re-pin checks, `REJECTED` visibility toggle, `ARTIFACT_MEDIA_TYPE_MISMATCH` `400`/`409` split, and remaining `AvgrsClient` wrappers).

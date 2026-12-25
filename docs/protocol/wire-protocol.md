@@ -3,8 +3,8 @@
 Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol/schemas.py), [src/avgrs/protocol/errors.py](../../src/avgrs/protocol/errors.py), and [src/avgrs/protocol/openapi.json](../../src/avgrs/protocol/openapi.json).
 
 - **OpenAPI:** `3.1.0` (`jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema`)
-- **Versions:** `PROTOCOL_VERSION = "0.2.1"`, `SCHEMA_VERSION = "0.2.1"`
-- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **46** endpoints in `ENDPOINT_SPECS`.
+- **Versions:** `PROTOCOL_VERSION = "0.2.1"`, `SCHEMA_VERSION = "0.2.1"` *(v0.2.3 §13 & v0.2+ Admin Observability schemas are active under these version constants)*
+- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **55** endpoints in `ENDPOINT_SPECS`.
 - **Constants:** `API_PREFIX = "/api/v1"`, `MAX_ARTIFACT_BYTES = 104_857_600` (100 MiB), `DEFAULT_PAGE_LIMIT = 50`, `MAX_PAGE_LIMIT = 200`, `SHA256_PATTERN = ^[0-9a-f]{64}$`, `DIRECTION_ID_PATTERN = ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`.
 
 ## Canonical HTTP Headers
@@ -17,9 +17,9 @@ Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol
 | `Content-Type` | Both | Request media type (`application/json` or raw stream MIME type on artifacts); immutable stored MIME type on `HEAD`/`GET /artifacts/{sha256}`; `text/event-stream` on SSE. |
 | `Content-Length` | Response | Exact artifact byte size on `HEAD`/`GET /artifacts/{sha256}`. |
 | `ETag` | Response | Quoted SHA-256 digest (`"<sha256>"`) on `HEAD`/`GET /artifacts/{sha256}`. |
-| `Cache-Control` | Response | `immutable` on `HEAD`/`GET /artifacts/{sha256}`; `no-cache` on `GET /events/stream`; `no-store` on `Onboarding` JSON responses. |
+| `Cache-Control` | Response | `immutable` on `HEAD`/`GET /artifacts/{sha256}`; `no-cache` on `GET /events/stream`; `no-store` on `Onboarding` and `Admin` responses. |
 
-## Endpoint Reference (46 Endpoints)
+## Endpoint Reference (55 Endpoints)
 
 Auth legend: **Public** (`auth_required=False`), **Bearer** (`auth_required=True`), **Cond.** (public when `uri` query param is present, Bearer when omitted).
 Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency_required=True`), **Tomb.** (secret-minting tombstone; always `409 IDEMPOTENCY_CONFLICT` on reuse), `—` (none).
@@ -36,8 +36,9 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | `DELETE` | `/api/v1/me/tokens/{token_id}` | `revokeToken` | Bearer | — | `204` | — | — |
 | `POST` | `/api/v1/nodes/{node_id}/repins` | `requestRepin` | Bearer (`REQUEST_REPIN`) | Opt | `201` | `RepinRequest` | `RepinResponse` |
 | `GET` | `/api/v1/nodes/{node_id}/repins` | `listRepins` | Bearer | — | `200` | — | `RepinListResponse` |
+| `GET` | `/api/v1/repins` | `listAllRepins` | Bearer | — | `200` | `direction_id`, `status`, `node_id`, `cursor`, `limit` | `RepinListResponse` |
 
-- All non-`204` `Onboarding` responses send `Cache-Control: no-store`. `POST /api/v1/auth/register` is omitted from the live OpenAPI schema and returns `404` when `ServerConfig.enable_free_registration=False`.
+- All `Onboarding` and `Admin` responses send `Cache-Control: no-store`. `POST /api/v1/auth/register` is omitted from the live OpenAPI schema and returns `404` when `ServerConfig.enable_free_registration=False`.
 - Secret-minting routes (`createInvite`, `acceptInvite`, `registerUser`, `mintToken`) store a non-secret tombstone (`response_body=None`) when an `Idempotency-Key` is provided; reusing that key always returns `409 IDEMPOTENCY_CONFLICT` (even across restarts). Accepting an already-consumed invite also returns `409`.
 - `REPIN_REVIEW` claims populate `repin` on `LeaseClaimResponse`. Submit `RepinReviewSubmission` (`claim_token`, `verdict`, `target_parent_node_id`, `old_parent_tx_id`, `new_parent_tx_id`, `diff_receipt`, optional `reason_code`). Approval appends `PARENT_REPINNED`; negative verdict records `DENIED`; stale target/head returns `409 STAGE_INVALIDATED` and marks the request `SUPERSEDED`. `NodeDetailResponse` includes `effective_parents` folded over active `PARENT_REPINNED` events.
 - Blinded review claims (`blind_review_leases=True`) replace `node_id` and `pinned_tx_id` with `opaque_work_id`, populate `node` with `BlindedNodeResponse`, and redact RFC 6901 `blind_redacted_pointers` from `payload`. `EVIDENCE_RUN` claims use `EvidenceWorkContext` (stripping `output_artifacts`, `metrics`, and `evidence_attestations` when `required_evidence_count >= 2`, and keeping only `{direction_id, payload, input_artifacts, stage_deadline}` when `blind_review_leases=True`). Blinded `submit_lease` responses return `tx_ids: []` and an opaque `submission_ref`. Use the returned `lease_id` and `claim_token` for renew, release, and submit.
@@ -56,7 +57,7 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | `PATCH` | `/api/v1/directions/{direction_id}/config` | `updateDirectionConfig` | Bearer | — | `200` | `UpdateDirectionConfigRequest` | `DirectionResponse` |
 
 **Direction field mutability:**
-- **Immutable (`IMMUTABLE_DIRECTION_FIELDS`, rejected with `400 IMMUTABLE_FIELD`):** `direction_id`, `title`, `hypothesis_schema`, `verification_rubric`, `execution_profile`, `acceptance_criteria`, `indexed_metrics`, `supersedes_direction_id`, `required_evidence_count`, `max_structural_parents`, `max_void_depth`, `allow_self_attestation`, `role_separation_mode`, `proposer_can_evidence`, `required_acceptance_count`, `credit_settlement_mode`, `rejected_unseal_delay_sec`, `blind_redacted_pointers`, `blind_review_leases`. (`strict_role_separation` was removed in `0.2.1` and is rejected with `400`.)
+- **Immutable (`IMMUTABLE_DIRECTION_FIELDS`, rejected with `400 IMMUTABLE_FIELD`):** `direction_id`, `title`, `hypothesis_schema`, `verification_rubric`, `execution_profile`, `acceptance_criteria`, `indexed_metrics`, `supersedes_direction_id`, `required_evidence_count`, `max_structural_parents`, `max_void_depth`, `allow_self_attestation`, `role_separation_mode`, `proposer_can_evidence`, `required_acceptance_count`, `credit_settlement_mode`, `rejected_unseal_delay_sec`, `blind_redacted_pointers`, `blind_review_leases`, `deterministic_verifier`. (`strict_role_separation` was removed in `0.2.1` and is rejected with `400`.)
 - **Mutable (`MUTABLE_DIRECTION_CONFIG_FIELDS`, prospective only):** `stage_ttls`, `appeal_cooldown_sec`, `dispute_ttl`, `max_voids_per_node`, `max_concurrent_leases`, `max_lease_ttl`, `description`, `metadata`.
 - `acceptance_criteria.mode` is locked to `const: "REVIEWER_LEASE"`.
 
@@ -90,8 +91,8 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | `GET` | `/api/v1/leases` | `listLeases` | Bearer | — | `200` | `direction_id`, `work_kind`, `actor_id`, `status`, `cursor`, `limit` | `LeaseListResponse` (`claim_token` always redacted) |
 | `POST` | `/api/v1/leases/claim` | `claimLease` | Bearer | Opt | `200` / `204` | `LeaseClaimRequest` | `LeaseClaimResponse` (or empty `204`) |
 | `POST` | `/api/v1/leases/{lease_id}/renew` | `renewLease` | Bearer | — | `200` | `LeaseRenewRequest` | `LeaseRenewResponse` |
-| `POST` | `/api/v1/leases/{lease_id}/submit` | `submitLease` | Bearer | **Req** | `200` | `LeaseSubmitRequest` (`oneOf`: `SemanticAuditSubmission`, `EvidenceRunSubmission`, `AcceptanceReviewSubmission` [optional `rejection_scope`, `fault_attestation_indices` on `FAIL`], `DisputeReviewSubmission` [required `dismissal_kind: "GOOD_FAITH" \| "FRIVOLOUS"` on `DISMISS`, forbidden on `UPHOLD_*`], `RepinReviewSubmission`, `InlineReviewSubmission`) | `LeaseSubmitResponse` (adds nullable `submission_ref`) |
-| `POST` | `/api/v1/leases/{lease_id}/release` | `releaseLease` | Bearer | — | `200` | `LeaseReleaseRequest` | `LeaseReleaseResponse` |
+| `POST` | `/api/v1/leases/{lease_id}/submit` | `submitLease` | Bearer | **Req** | `200` | `LeaseSubmitRequest` (`oneOf`: `SemanticAuditSubmission`, `EvidenceRunSubmission`, `AcceptanceReviewSubmission` [required `rejection_scope` incl. `UNDETERMINED` + optional `fault_attestation_indices` on `FAIL`, forbidden on `PASS`], `AttributionReviewSubmission` [post-verdict attribution tiebreaker], `DisputeReviewSubmission` [required `dismissal_kind: "GOOD_FAITH" \| "FRIVOLOUS"` on `DISMISS`, forbidden on `UPHOLD_*`], `RepinReviewSubmission`, `InlineReviewSubmission`) | `LeaseSubmitResponse` (adds nullable `submission_ref`) |
+| `POST` | `/api/v1/leases/{lease_id}/release` | `releaseLease` | Bearer | — | `200` | `LeaseReleaseRequest` (`retry_after_sec` kept optional for compatibility, ignored for server-side item availability) | `LeaseReleaseResponse` |
 
 ### Disputes & System
 
@@ -112,6 +113,21 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | `GET` | `/api/v1/actors` | `listActors` | Bearer | — | `200` | `direction_id` | `ActorListResponse` |
 | `GET` | `/api/v1/events/stream` | `streamEvents` | Bearer | — | `200` | — | `text/event-stream` (`event: domain`, `event: friction`, `: keepalive`) |
 
+### Admin Observability & Governance (v0.2+ / v0.2.3)
+
+All `Admin` routes require `SYSTEM_ADMIN` Bearer auth, return `Cache-Control: no-store`, and are excluded from `/mcp`.
+
+| Method | Path | `operationId` | Auth | Idem | Status | Query Params | Response |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/admin/reputation` | `adminGetReputation` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminReputationResponse` (`reputation_config`, `scheduler_config`, `epoch_id`, `sponsors`) |
+| `GET` | `/api/v1/admin/reputation/ledger` | `adminListRepLedger` | Bearer (`SYSTEM_ADMIN`) | — | `200` | `sponsor_actor_id`, `kind`, `node_id`, `cursor`, `limit` | `AdminRepLedgerResponse` |
+| `GET` | `/api/v1/admin/reputation/pairs` | `adminListRepPairs` | Bearer (`SYSTEM_ADMIN`) | — | `200` | `limit` | `AdminRepPairsResponse` |
+| `GET` | `/api/v1/admin/canaries/summary` | `adminGetCanariesSummary` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminCanariesSummaryResponse` (aggregate counts without canary identities) |
+| `GET` | `/api/v1/admin/scheduler` | `adminGetScheduler` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminSchedulerResponse` (`assignments`, `rollback_exclusions`, `pending_quorum`, `attribution_reviews`, `work_progress`) |
+| `GET` | `/api/v1/admin/users` | `adminListUsers` | Bearer (`SYSTEM_ADMIN`) | — | `200` | `invited_by` | `AdminUserListResponse` |
+| `POST` | `/api/v1/admin/users/{actor_id}/disable` | `adminDisableUser` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminDisableUserResponse` |
+| `GET` | `/api/v1/admin/invites` | `adminListInvites` | Bearer (`SYSTEM_ADMIN`) | — | `200` | `created_by` | `AdminInviteListResponse` |
+
 ### Dev/Test-Only Routes (`--test-clock` Hard Guard)
 
 Mounted **only** when `enable_test_clock=True` (`--test-clock` CLI flag); otherwise omitted from both the router (`404`) and the live OpenAPI schema. Marked `x-avgrs-dev-only: true` in `openapi.json`.
@@ -127,7 +143,8 @@ Mounted **only** when `enable_test_clock=True` (`--test-clock` CLI flag); otherw
 
 - `DirectionStatus`: `PENDING_APPROVAL`, `ACTIVE`, `DENIED`, `ARCHIVED`
 - `RoleSeparationMode`: `NONE`, `DOER_CHECKER`, `STRICT_NODE`
-- `WorkKind`: `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`, `REPIN_REVIEW`
+- `ProgressState`: `READY`, `WAITING`, `BLOCKED`
+- `WorkKind`: `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `ATTRIBUTION_REVIEW`, `DISPUTE_REVIEW`, `REPIN_REVIEW`
 - `DisputeStatus`: `OPEN`, `DISMISSED`, `EXPIRED`, `SUPERSEDED`, `UPHELD_ROLLBACK`, `UPHELD_KILL`
 - `RepinStatus`: `OPEN`, `APPROVED`, `DENIED`, `EXPIRED`, `SUPERSEDED`
 - `GateSubmitOutcome`: `PENDING`, `COMMIT`
@@ -190,7 +207,7 @@ When `ServerConfig.enable_mcp=True` (`--mcp`), `mount_mcp` exposes a stateless S
 
 - Tool names equal OpenAPI `operationId`s.
 - Path and query params are top-level arguments; JSON request body is passed under `body`; `POST` tools accept `idempotency_key` (required on `submitLease`).
-- Raw-stream `Artifacts` endpoints, `Onboarding` endpoints, and `text/event-stream` (`streamEvents`) stay HTTP-only.
+- Raw-stream `Artifacts` endpoints, `Onboarding` endpoints, `Admin` endpoints, and `text/event-stream` (`streamEvents`) stay HTTP-only.
 - `dev_only=True` routes (`_test/clock*`, `_test/reputation`, `_test/canaries`) are mounted **only** when `app.state.test_clock` is `True`.
 - `lookupExternalRef` enforces auth when `uri` is omitted, matching REST.
 - Missing or non-string required path parameters return `400 SCHEMA_VALIDATION_FAILED`.
