@@ -787,7 +787,7 @@ def test_friction_ring_buffer_errors_release_and_no_401_leak(tmp_path: Path) -> 
         ]
         assert len(released) == 1
         assert released[0]["lease_id"] == lease["lease_id"]
-        assert released[0]["details"]["retry_after_sec"] == 15.0
+        assert released[0]["details"]["retry_after_sec"] == 0.0
         assert "GPU OOM" in released[0]["details"]["message"]
 
 
@@ -1402,14 +1402,16 @@ def test_me_reputation_extended_summary_and_zero_oracle_leakage(tmp_path: Path) 
                 "UPDATE actor_reputation SET cooldown_until=? WHERE sponsor_actor_id=?",
                 (now + 120.0, "alice"),
             )
-            store._ledger(
-                "alice",
-                "CREDIT_PENDING",
-                now,
+            store._append_rep_event(
+                sponsor_actor_id="alice",
+                rule="TX_ACTIVE",
+                reason="SEMANTIC",
+                created_at=now,
                 node_id=nid,
                 tx_id="blinded-tx-secret",
                 gate=GateType.SEMANTIC,
-                delta=3.5,
+                credit_delta=3.5,
+                slash_amount=0.0,
                 settle_at=now + 3600.0,
             )
 
@@ -2153,14 +2155,14 @@ def test_admin_scheduler_reputation_ledger_and_pairs_snapshot(tmp_path: Path) ->
         # Ledger filtering + cursor pagination
         ledger_all = client.get(
             "/api/v1/admin/reputation/ledger",
-            params={"sponsor_actor_id": "auditor", "kind": "CREDIT_PENDING"},
+            params={"sponsor_actor_id": "auditor", "kind": "SEMANTIC"},
             headers=admin_h,
         )
         assert ledger_all.status_code == 200
         _validate_schema("AdminRepLedgerResponse", ledger_all.json())
         assert len(ledger_all.json()["items"]) >= 1
         assert all(
-            item["sponsor_actor_id"] == "auditor" and item["kind"] == "CREDIT_PENDING"
+            item["sponsor_actor_id"] == "auditor" and item["kind"] == "SEMANTIC"
             for item in ledger_all.json()["items"]
         )
 

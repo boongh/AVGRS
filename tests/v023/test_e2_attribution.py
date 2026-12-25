@@ -25,7 +25,8 @@ def _replicated(s, *, count: int = 2):
 
 
 def test_mandatory_explicit_rejection_scope_on_fail_and_forbid_on_pass(swarm):
-    """§13.4(2): Require explicit rejection_scope on FAIL; forbid fault fields on PASS; support UNDETERMINED."""
+    """§13.4(2): Require explicit rejection_scope on FAIL; forbid fault fields on PASS;
+    support UNDETERMINED."""
     s = swarm()
     s.direction()
     nid = s.evidenced()
@@ -85,7 +86,8 @@ def test_mandatory_explicit_rejection_scope_on_fail_and_forbid_on_pass(swarm):
 def test_e2_two_fail_votes_full_outcome_table_and_neutral_fallback(
     swarm, vote_a, vote_b, aud_state, ev_state, opens_tiebreaker
 ):
-    """§13.4 table: Verdict commits immediately on 2 FAILs; unresolved roles hold then fallback to Neutral."""
+    """§13.4 table: Verdict commits immediately on 2 FAILs; unresolved roles hold then
+    fallback to Neutral."""
     s = swarm(semantic_slash_lambda=0.25, evidence_slash_lambda=0.3)
     s.direction(required_acceptance_count=2)
     nid = s.evidenced()
@@ -93,7 +95,8 @@ def test_e2_two_fail_votes_full_outcome_table_and_neutral_fallback(
     r1 = s.vote("first", "FAIL", rejection_scope=vote_a)
     assert r1["gate_outcome"] == "PENDING"
     r2 = s.vote("second", "FAIL", rejection_scope=vote_b)
-    # Verdict finality: two FAIL votes commit REJECTED immediately regardless of scope split.
+    # Verdict finality: two FAIL votes commit REJECTED immediately regardless of scope
+    # split.
     assert r2["gate_outcome"] == "COMMIT"
     assert r2["effective_stage"] == "REJECTED"
 
@@ -104,7 +107,8 @@ def test_e2_two_fail_votes_full_outcome_table_and_neutral_fallback(
     # Ordinary ACCEPTANCE_REVIEW must never reopen.
     s.claim("third", VOTE, status=204)
 
-    # Check settlement after settle_window (10s) while attribution is still open (deadline > 10s).
+    # Check settlement after settle_window (10s) while attribution is still open
+    # (deadline > 10s).
     s.flush(10)
     expected_mid = {"credit": 42.0, "fault": 30.0, "pending": 40.0, "neutral": 40.0}
     expected_ev_mid = {"credit": 42.0, "fault": 28.0, "pending": 40.0, "neutral": 40.0}
@@ -118,7 +122,8 @@ def test_e2_two_fail_votes_full_outcome_table_and_neutral_fallback(
         s.claim("first-pat", ATTRIBUTION, status=204)
         s.claim("second-pat", ATTRIBUTION, status=204)
 
-        # Inconclusive 3rd vote (UNDETERMINED) resolves all pending contributions to Neutral.
+        # Inconclusive 3rd vote (UNDETERMINED) resolves all pending contributions to
+        # Neutral.
         res = s.attribute("third", UNDETERMINED)
         assert res["gate_outcome"] == "COMMIT"
         assert res["tx_ids"] == []
@@ -137,10 +142,11 @@ def test_e2_two_fail_votes_full_outcome_table_and_neutral_fallback(
 
 
 def test_scenario_pass_hypothesis_empirical_rejects_on_vote_three_no_fourth_vote(swarm):
-    """§13.6: PASS, Hypothesis, Empirical -> reject on vote 3, auditor Neutral, evidencer credited, no 4th vote."""
+    """§13.6: PASS, Hypothesis, Empirical -> reject on vote 3, auditor Neutral,
+    evidencer credited, no 4th vote."""
     s = swarm(semantic_slash_lambda=0.25, evidence_slash_lambda=0.3)
     s.direction(required_acceptance_count=2)
-    nid = s.evidenced()
+    s.evidenced()
 
     assert s.vote("first", "PASS")["gate_outcome"] == "PENDING"
     assert s.vote("second", "FAIL", rejection_scope=HYP)["gate_outcome"] == "PENDING"
@@ -161,8 +167,10 @@ def test_scenario_pass_hypothesis_empirical_rejects_on_vote_three_no_fourth_vote
 def test_scenario_hypothesis_empirical_structural_exhaustion_and_temp_unavailability(
     swarm,
 ):
-    """§13.6: Structural exhaustion resolves Neutral immediately; temporary unavailability waits for deadline."""
-    # Case A: No 3rd structurally eligible sponsor under STRICT_NODE (only 5 sponsors total).
+    """§13.6: Structural exhaustion resolves Neutral immediately; temporary
+    unavailability waits for deadline."""
+    # Case A: No 3rd structurally eligible sponsor under STRICT_NODE (only 5 sponsors
+    # total).
     s_ex = swarm(
         workers=("author", "auditor", "runner", "first", "second"),
         semantic_slash_lambda=0.25,
@@ -173,7 +181,8 @@ def test_scenario_hypothesis_empirical_structural_exhaustion_and_temp_unavailabi
     r2 = s_ex.vote("second", "FAIL", rejection_scope=EMPIRICAL)
     assert r2["effective_stage"] == "REJECTED"
 
-    # Structural exhaustion reported and immediately resolved to Neutral (no open attribution review).
+    # Structural exhaustion reported and immediately resolved to Neutral (no open
+    # attribution review).
     snap = s_ex.scheduler_snapshot()
     assert not s_ex.work_progress(item_id=nid, work_kind=ATTRIBUTION)
     assert any(
@@ -184,7 +193,8 @@ def test_scenario_hypothesis_empirical_structural_exhaustion_and_temp_unavailabi
     assert s_ex.rep("auditor") == pytest.approx(40.0)
     assert s_ex.rep("runner") == pytest.approx(42.0)
 
-    # Case B: A 3rd qualified sponsor exists but is temporarily on cooldown -> WAITING until deadline;
+    # Case B: A 3rd qualified sponsor exists but is temporarily on cooldown -> WAITING
+    # until deadline;
     # at deadline finalizes Neutral and rejects late submission!
     s_wait = swarm(
         workers=("author", "auditor", "runner", "first", "second", "third"),
@@ -231,7 +241,8 @@ def test_scenario_hypothesis_empirical_structural_exhaustion_and_temp_unavailabi
 def test_scenario_both_hypothesis_evidence_confirms_both_across_three_distinct_scopes(
     swarm,
 ):
-    """§13.6: Both, Hypothesis, Evidence -> auditor fault on vote 2, evidence fault on vote 3."""
+    """§13.6: Both, Hypothesis, Evidence -> auditor fault on vote 2, evidence fault
+    on vote 3."""
     s = swarm(semantic_slash_lambda=0.25, evidence_slash_lambda=0.3)
     s.direction(required_acceptance_count=2)
     nid = s.evidenced()
@@ -246,7 +257,8 @@ def test_scenario_both_hypothesis_evidence_confirms_both_across_three_distinct_s
     assert s.rep("auditor") == pytest.approx(30.0)
     assert s.rep("runner") == pytest.approx(40.0)
 
-    # Vote 3 (`EVIDENCE_INVALID`) confirms evidence fault despite three distinct scope labels!
+    # Vote 3 (`EVIDENCE_INVALID`) confirms evidence fault despite three distinct scope
+    # labels!
     res = s.attribute("third", EV)
     assert res["gate_outcome"] == "COMMIT"
     assert res["tx_ids"] == []
@@ -260,7 +272,8 @@ def test_scenario_both_hypothesis_evidence_confirms_both_across_three_distinct_s
 
 
 def test_scenario_evidence_indices_partial_confirmation_across_votes(swarm):
-    """§13.6: Evidence indices [0, 1], [1], then [0] -> index 1 on vote 2, index 0 on vote 3, index 2 keeps credit."""
+    """§13.6: Evidence indices [0, 1], [1], then [0] -> index 1 on vote 2, index 0
+    on vote 3, index 2 keeps credit."""
     s = swarm(semantic_slash_lambda=0.25, evidence_slash_lambda=0.3)
     s.direction(required_acceptance_count=2, required_evidence_count=3)
     nid = _replicated(s, count=3)  # index 0=runner, 1=replica, 2=replica2
@@ -269,12 +282,14 @@ def test_scenario_evidence_indices_partial_confirmation_across_votes(swarm):
     r2 = s.vote("second", "FAIL", rejection_scope=EV, fault_attestation_indices=[1])
     assert r2["effective_stage"] == "REJECTED"
 
-    # Vote 2 confirms fault on index 1 (`replica`) immediately; auditor & index 2 (`replica2`) cleared.
+    # Vote 2 confirms fault on index 1 (`replica`) immediately; auditor & index 2
+    # (`replica2`) cleared.
     assert s.rep("replica") == pytest.approx(28.0)
     assert s.rep("runner") == pytest.approx(40.0)
 
     s.flush(10)
-    # Auditor and untouched evidence index 2 (`replica2`) earn their credit even before vote 3!
+    # Auditor and untouched evidence index 2 (`replica2`) earn their credit even before
+    # vote 3!
     assert s.rep("auditor") == pytest.approx(42.0)
     assert s.rep("replica2") == pytest.approx(42.0)
     # Index 0 (`runner`) is still held at 40 pending vote 3.
@@ -298,7 +313,8 @@ def test_scenario_evidence_indices_partial_confirmation_across_votes(swarm):
 def test_scenario_overturn_during_attribution_cancels_review_and_rejects_stale_submit(
     swarm,
 ):
-    """§13.6: Overturn during attribution cancels the review; stale submission cannot change balances or node."""
+    """§13.6: Overturn during attribution cancels the review; stale submission cannot
+    change balances or node."""
     s = swarm(semantic_slash_lambda=0.25)
     s.direction(required_acceptance_count=2)
     nid = s.evidenced()
@@ -334,7 +350,8 @@ def test_scenario_overturn_during_attribution_cancels_review_and_rejects_stale_s
 def test_scenario_single_hypothesis_vote_at_k1_neutralizes_pending_or_settled_credit(
     swarm, settlement_mode
 ):
-    """§13.6: Single Hypothesis vote at k=1 with auditor +2 -> contributes 0 (even settled), no slash, preserves evidencer & cap/pair usage."""
+    """§13.6: Single Hypothesis vote at k=1 with auditor +2 -> contributes 0 (even
+    settled), no slash, preserves evidencer & cap/pair usage."""
     s = swarm(
         semantic_slash_lambda=0.25,
         epoch_gain_cap=2.0,
@@ -348,7 +365,8 @@ def test_scenario_single_hypothesis_vote_at_k1_neutralizes_pending_or_settled_cr
         assert s.rep("auditor") == pytest.approx(42.0)
         assert s.rep("runner") == pytest.approx(42.0)
 
-    # Single FAIL with HYPOTHESIS_INVALID at k=1 -> immediate Neutral for auditor, Clear for runner.
+    # Single FAIL with HYPOTHESIS_INVALID at k=1 -> immediate Neutral for auditor, Clear
+    # for runner.
     res = s.vote("first", "FAIL", rejection_scope=HYP)
     assert res["effective_stage"] == "REJECTED"
     s.claim("second", ATTRIBUTION, status=204)
@@ -359,14 +377,16 @@ def test_scenario_single_hypothesis_vote_at_k1_neutralizes_pending_or_settled_cr
     # Evidencer keeps +2 credit.
     assert s.rep("runner") == pytest.approx(42.0)
 
-    # Prior epoch_gain_cap (2.0) usage is preserved (not refunded) -> another node in same epoch earns 0 for auditor.
+    # Prior epoch_gain_cap (2.0) usage is preserved (not refunded) -> another node in
+    # same epoch earns 0 for auditor.
     s.accepted(actor="other")
     s.flush(10)
     assert s.rep("auditor") == pytest.approx(40.0)
 
 
 def test_legacy_stored_fail_vote_without_rejection_scope_replays_as_empirical(swarm):
-    """§13.4(2): Preserve the meaning of existing stored votes lacking rejection_scope on replay."""
+    """§13.4(2): Preserve the meaning of existing stored votes lacking
+    rejection_scope on replay."""
     from dataclasses import replace
 
     from avgrs.service.adapters import _dump, _load
@@ -389,7 +409,8 @@ def test_legacy_stored_fail_vote_without_rejection_scope_replays_as_empirical(sw
     )
     s.db.commit()
 
-    # Replaying / folding rep_events preserves EMPIRICAL_FAILURE meaning -> both auditor and runner credited.
+    # Replaying / folding rep_events preserves EMPIRICAL_FAILURE meaning -> both auditor
+    # and runner credited.
     assert s.rep_events(rule="TX_ACTIVE", actor="auditor", node=nid)
     s.flush(10)
     assert s.rep("auditor") == pytest.approx(42.0)

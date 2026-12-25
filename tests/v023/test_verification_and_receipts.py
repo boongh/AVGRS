@@ -20,7 +20,8 @@ from ._swarm import AUDIT, EMPIRICAL, HYP, REPIN, VOTE
 def test_n1_semantic_pass_rejects_contradictory_receipt_without_consuming_lease(
     swarm, contradictory_receipt
 ):
-    """Trial 04 (`2c6a8ae7`): `match: false` paired with `verdict: PASS` must be denied."""
+    """Trial 04 (`2c6a8ae7`): `match: false` paired with `verdict: PASS` must be
+    denied."""
     s = swarm()
     s.direction()
     nid = s.propose(payload={"claim": "[-3,-4,-5,-6,-3,0]"})
@@ -101,7 +102,7 @@ def test_n1_repin_pass_rejects_contradictory_diff_receipt(swarm):
     s.clock.advance(2)
     s.vote("second")
     s.vote("third")
-    repin = s.request(
+    s.request(
         "POST",
         f"/nodes/{child}/repins",
         "other",
@@ -163,7 +164,8 @@ def _running_sum_verifier(ctx) -> str | None:
 def test_e1_deterministic_verifier_blocks_arithmetic_error_without_extra_reviewers(
     swarm,
 ):
-    """Trial 01: Direction-specific verifier rejects faulty PASS with 0 extra reviewers."""
+    """Trial 01: Direction-specific verifier rejects faulty PASS with 0 extra
+    reviewers."""
     s = swarm(deterministic_verifiers={"running_sum_v1": _running_sum_verifier})
 
     # Unknown verifier name is rejected at Direction creation.
@@ -181,7 +183,8 @@ def test_e1_deterministic_verifier_blocks_arithmetic_error_without_extra_reviewe
     )
     assert patch_err["error"]["code"] == "IMMUTABLE_FIELD"
 
-    # Arithmetically wrong claim (extra trailing 0 from trial 04 / arithmetic bug from trial 01).
+    # Arithmetically wrong claim (extra trailing 0 from trial 04 / arithmetic bug from
+    # trial 01).
     bad_nid = s.propose(
         direction="array-auto",
         payload={
@@ -249,7 +252,8 @@ def test_e1_deterministic_verifier_blocks_arithmetic_error_without_extra_reviewe
 
 
 def test_e1_open_ended_direction_remains_purely_judgment_based(swarm):
-    """Directions without deterministic_verifier accept arbitrary scientific claims by judgment."""
+    """Directions without deterministic_verifier accept arbitrary scientific claims by
+    judgment."""
     s = swarm(deterministic_verifiers={"running_sum_v1": _running_sum_verifier})
     s.direction("open-science")
     assert s.get("/directions/open-science")["deterministic_verifier"] is None

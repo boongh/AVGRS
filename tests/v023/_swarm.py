@@ -242,7 +242,9 @@ class Swarm:
         events = self.store.get_node_events(nid)
         view = self.store.get_node(nid, now=self.clock.now())
         direction = self.store.get_direction(view.projected.direction_id)
-        return events, project(events, direction.policy(), self.clock.now() if now is None else now)
+        return events, project(
+            events, direction.policy(), self.clock.now() if now is None else now
+        )
 
     def request(self, method, path, actor=None, body=None, *, status=200, key=None):
         headers = {"Authorization": f"Bearer {actor}"} if actor else {}
@@ -276,7 +278,9 @@ class Swarm:
             status=status,
         )
 
-    def propose(self, actor="author", parent=None, direction="lab", payload=None, **extra):
+    def propose(
+        self, actor="author", parent=None, direction="lab", payload=None, **extra
+    ):
         parents = (
             []
             if parent is None
@@ -319,7 +323,15 @@ class Swarm:
             key=key or uuid4().hex,
         )
 
-    def release(self, actor, lease, *, reason="transient_error", retry_after_sec=None, status=200):
+    def release(
+        self,
+        actor,
+        lease,
+        *,
+        reason="transient_error",
+        retry_after_sec=None,
+        status=200,
+    ):
         body = {"claim_token": lease["claim_token"], "reason": reason}
         if retry_after_sec is not None:
             body["retry_after_sec"] = retry_after_sec
@@ -361,7 +373,9 @@ class Swarm:
             **kwargs,
         )
 
-    def attribute(self, actor, scope, *, indices=None, receipt=None, status=200, lease=None):
+    def attribute(
+        self, actor, scope, *, indices=None, receipt=None, status=200, lease=None
+    ):
         active = lease or self.claim(actor, ATTRIBUTION)
         body = {
             "rejection_scope": scope,
@@ -420,7 +434,9 @@ class Swarm:
 
     def work_progress(self, *, item_id=None, work_kind=None):
         snap = self.scheduler_snapshot()
-        assert "work_progress" in snap, "AdminSchedulerResponse missing v0.2.3 work_progress"
+        assert "work_progress" in snap, (
+            "AdminSchedulerResponse missing v0.2.3 work_progress"
+        )
         return [
             row
             for row in snap["work_progress"]

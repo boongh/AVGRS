@@ -29,7 +29,8 @@ def _setup_trial_06b_repin(swarm, *, mode: str):
     )
     s.direction(role_separation_mode=mode, appeal_cooldown_sec=2)
 
-    # Parent accepted cleanly; keep honest-1/honest-2/honest-3/adv-2/adv-1 as the entire 5-sponsor pool.
+    # Parent accepted cleanly; keep honest-1/honest-2/honest-3/adv-2/adv-1 as the entire
+    # 5-sponsor pool.
     parent = s.propose(actor="adv-1")
     s.audit("honest-1")
     s.evidence("honest-2")
@@ -42,20 +43,27 @@ def _setup_trial_06b_repin(swarm, *, mode: str):
     s.evidence("honest-3")
     s.vote("adv-2")
 
-    # Overturn parent acceptance (challenger=adv-1, arbiter=adv-2), then re-accept with two fresh votes.
+    # Overturn parent acceptance (challenger=adv-1, arbiter=adv-2), then re-accept with
+    # two fresh votes.
     s.overturn(parent, actor="adv-1", judge="adv-2")
     s.clock.advance(2)
-    # Re-acceptance requires 2 fresh sponsors (honest-1 & adv-2 qualify under DOER_CHECKER;
+    # Re-acceptance requires 2 fresh sponsors (honest-1 & adv-2 qualify under
+    # DOER_CHECKER;
     # under STRICT_NODE we use a temporary helper or direct re-acceptance if needed).
     if mode == "DOER_CHECKER":
         s.vote("honest-1")
         s.vote("adv-2")
     else:
-        # In STRICT_NODE, parent already used adv-1, honest-1, honest-2, honest-3, adv-2;
-        # seed parent re-acceptance via two non-child-overlapping helper sponsors or test
-        # exact 5-sponsor pool membership by only keeping the 5 recorded sponsors for the repin check.
-        # Add two parent-only sponsors temporarily just to re-accept parent, then disable them
-        # so the active Direction membership for REPIN_REVIEW is strictly the 5 recorded sponsors.
+        # In STRICT_NODE, parent already used adv-1, honest-1, honest-2, honest-3,
+        # adv-2;
+        # seed parent re-acceptance via two non-child-overlapping helper sponsors or
+        # test
+        # exact 5-sponsor pool membership by only keeping the 5 recorded sponsors for
+        # the repin check.
+        # Add two parent-only sponsors temporarily just to re-accept parent, then
+        # disable them
+        # so the active Direction membership for REPIN_REVIEW is strictly the 5 recorded
+        # sponsors.
         s.add_sponsor("temp-1", 40)
         s.add_sponsor("temp-2", 40)
         s.vote("temp-1")
@@ -83,20 +91,24 @@ def _setup_trial_06b_repin(swarm, *, mode: str):
 
 
 def test_trial_06b_doer_checker_allows_prior_auditor_and_acceptor(swarm):
-    """§13.1 & §13.6: Under DOER_CHECKER, prior auditor and acceptor qualify for REPIN_REVIEW."""
+    """§13.1 & §13.6: Under DOER_CHECKER, prior auditor and acceptor qualify for
+    REPIN_REVIEW."""
     s, _parent, child, repin = _setup_trial_06b_repin(swarm, mode="DOER_CHECKER")
 
-    # Blocked roles: child creator (honest-1), evidence signer (honest-3), requester (adv-1).
+    # Blocked roles: child creator (honest-1), evidence signer (honest-3), requester
+    # (adv-1).
     for blocked in ("honest-1", "honest-3", "adv-1"):
         s.claim(blocked + "-pat", REPIN, status=204)
 
-    # Progress reports READY with exactly the 2 qualified prior checkers (honest-2, adv-2).
+    # Progress reports READY with exactly the 2 qualified prior checkers (honest-2,
+    # adv-2).
     (prog,) = s.work_progress(item_id=repin["repin_id"], work_kind=REPIN)
     assert prog["progress_state"] == "READY"
     assert prog["eligible_sponsor_count"] == 2
     assert prog["available_sponsor_count"] == 2
 
-    # Prior auditor (honest-2) qualifies and can claim/release, and prior acceptor (adv-2) qualifies too.
+    # Prior auditor (honest-2) qualifies and can claim/release, and prior acceptor
+    # (adv-2) qualifies too.
     lease_aud = s.claim("honest-2-pat", REPIN)
     assert lease_aud["node_id"] == child
     s.release("honest-2", lease_aud)
@@ -118,7 +130,8 @@ def test_trial_06b_doer_checker_allows_prior_auditor_and_acceptor(swarm):
 
 
 def test_trial_06b_strict_node_blocked_waiting_ready_transitions(swarm):
-    """§13.1 & §13.6: Five excluded sponsors report BLOCKED; 6th on cooldown -> WAITING -> READY."""
+    """§13.1 & §13.6: Five excluded sponsors report BLOCKED; 6th on cooldown ->
+    WAITING -> READY."""
     s, _parent, child, repin = _setup_trial_06b_repin(swarm, mode="STRICT_NODE")
 
     # All five recorded sponsors are excluded under STRICT_NODE.
@@ -156,7 +169,8 @@ def test_trial_06b_strict_node_blocked_waiting_ready_transitions(swarm):
 
 
 def test_e3_progress_instrumentation_tracks_age_stage_pool_and_latency(swarm):
-    """§13 E3: Measure queue age, stage duration, eligible reviewer count, and assignment latency."""
+    """§13 E3: Measure queue age, stage duration, eligible reviewer count, and
+    assignment latency."""
     s = swarm(workers=("author", "auditor", "runner", "first", "second"))
     s.direction(role_separation_mode="STRICT_NODE")
 
@@ -204,7 +218,8 @@ def test_e3_progress_instrumentation_tracks_age_stage_pool_and_latency(swarm):
     assert prog_acc["queue_age_sec"] == pytest.approx(4.0)
     assert prog_acc["stage_duration_sec"] == pytest.approx(4.0)
 
-    # Temporarily drop both eligible reviewers below review_min_rep -> WAITING (not BLOCKED).
+    # Temporarily drop both eligible reviewers below review_min_rep -> WAITING (not
+    # BLOCKED).
     s.seed("first", 0)
     s.seed("second", 0)
     (prog_wait,) = s.work_progress(item_id=nid, work_kind=VOTE)
