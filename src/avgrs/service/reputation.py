@@ -5,11 +5,14 @@ from __future__ import annotations
 import math
 import sqlite3
 from contextlib import AbstractContextManager
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from avgrs.core import GateType, NodeRejectedEvent, NodeStage, StageAdvancedEvent
+from avgrs.protocol.errors import ApiErrorCode
+from avgrs.protocol.schemas import MAX_PAGE_LIMIT
 
-from .scheduling import ReputationConfig
+from .scheduling import AssignmentSchedulerConfig, ReputationConfig
 
 if TYPE_CHECKING:
     from avgrs.core.types import NodeEvent, ProjectedNode
@@ -49,6 +52,7 @@ class SqliteReputation:
 
     _db: sqlite3.Connection
     reputation_config: ReputationConfig | None = None
+    scheduler_config: AssignmentSchedulerConfig | None = None
 
     if TYPE_CHECKING:
 
@@ -602,3 +606,238 @@ class SqliteReputation:
                 (now, now),
             )
         )
+
+    def get_actor_reputation_summary(
+        self, sponsor_actor_id: str, *, now: float
+    ) -> dict[str, object]:
+        """Return safe, non-oracle self-reputation summary for one sponsor."""
+        with self.transaction(write=False):
+            row = self._db.execute(
+                "SELECT rep,epoch_gain,epoch_id,cooldown_until "
+                "FROM actor_reputation WHERE sponsor_actor_id=?",
+                (sponsor_actor_id,),
+            ).fetchone()
+            if row is None:
+                return {
+                    "sponsor_actor_id": sponsor_actor_id,
+                    "rep": None,
+                    "available_rep": None,
+                    "locked_rep": None,
+                    "epoch_gain": None,
+                    "epoch_gain_cap": None,
+                    "cooldown_until": None,
+                }
+            rep_val = float(row[0])
+            row_epoch_gain = float(row[1])
+            row_epoch_id = int(row[2])
+            row_cooldown = float(row[3])
+            locked = float(self._locked_rep(now).get(sponsor_actor_id, 0.0))
+            available = max(0.0, rep_val - locked)
+            cfg = self.reputation_config
+            if cfg is not None:
+                current_epoch = math.floor(now / cfg.epoch_duration_sec)
+                epoch_gain = row_epoch_gain if row_epoch_id == current_epoch else 0.0
+                epoch_gain_cap: float | None = float(cfg.epoch_gain_cap)
+            else:
+                epoch_gain = row_epoch_gain
+                epoch_gain_cap = None
+            cooldown_until = row_cooldown if row_cooldown > now else None
+            return {
+                "sponsor_actor_id": sponsor_actor_id,
+                "rep": rep_val,
+                "available_rep": available,
+                "locked_rep": locked,
+                "epoch_gain": epoch_gain,
+                "epoch_gain_cap": epoch_gain_cap,
+                "cooldown_until": cooldown_until,
+            }
+
+    def list_admin_reputation(self, *, now: float) -> dict[str, object]:
+        """Return admin reputation overview, configs, and per-sponsor balances."""
+        with self.transaction(write=False):
+            cfg = self.reputation_config
+            sched_cfg = self.scheduler_config
+            current_epoch = (
+                math.floor(now / cfg.epoch_duration_sec) if cfg is not None else None
+            )
+            locked = self._locked_rep(now)
+            window_sec = (cfg or ReputationConfig()).dismissal_window_sec
+            streaks: dict[str, int] = {}
+            streak_broken: set[str] = set()
+            for sponsor, decision in self._db.execute(
+                "SELECT sponsor,decision FROM dispute_policy "
+                "WHERE resolved IS NOT NULL AND resolved>? "
+                "ORDER BY resolved DESC, rowid DESC",
+                (now - window_sec,),
+            ):
+                if sponsor in streak_broken:
+                    continue
+                if decision in ("UPHOLD_ROLLBACK", "UPHOLD_KILL"):
+                    streak_broken.add(sponsor)
+                else:
+                    streaks[sponsor] = streaks.get(sponsor, 0) + 1
+            rows = self._db.execute(
+                "SELECT sponsor_actor_id,rep,epoch_gain,epoch_id,cooldown_until,"
+                "created_at,updated_at FROM actor_reputation "
+                "ORDER BY rep DESC, sponsor_actor_id ASC"
+            ).fetchall()
+            sponsors = []
+            for (
+                sponsor_id,
+                rep_val,
+                row_epoch_gain,
+                row_epoch_id,
+                row_cooldown,
+                created_at,
+                updated_at,
+            ) in rows:
+                rep_f = float(rep_val)
+                locked_f = float(locked.get(sponsor_id, 0.0))
+                available_f = max(0.0, rep_f - locked_f)
+                if current_epoch is not None:
+                    epoch_gain = (
+                        float(row_epoch_gain)
+                        if int(row_epoch_id) == current_epoch
+                        else 0.0
+                    )
+                else:
+                    epoch_gain = float(row_epoch_gain)
+                cooldown_f = float(row_cooldown)
+                sponsors.append(
+                    {
+                        "sponsor_actor_id": str(sponsor_id),
+                        "rep": rep_f,
+                        "locked_rep": locked_f,
+                        "available_rep": available_f,
+                        "epoch_gain": epoch_gain,
+                        "cooldown_until": cooldown_f if cooldown_f > now else None,
+                        "dismissal_streak": streaks.get(sponsor_id, 0),
+                        "created_at": float(created_at),
+                        "updated_at": float(updated_at),
+                    }
+                )
+            return {
+                "reputation_config": asdict(cfg) if cfg is not None else None,
+                "scheduler_config": (
+                    asdict(sched_cfg) if sched_cfg is not None else None
+                ),
+                "epoch_id": current_epoch,
+                "sponsors": sponsors,
+            }
+
+    def list_rep_ledger(
+        self,
+        *,
+        sponsor_actor_id: str | None = None,
+        kind: str | None = None,
+        node_id: str | None = None,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, object]:
+        """Return cursor-paginated append-only reputation ledger entries."""
+        from .handlers import ServiceError
+
+        if not 1 <= limit <= MAX_PAGE_LIMIT:
+            raise ServiceError(
+                code=ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+                message="Invalid page limit",
+            )
+        before_id: int | None = None
+        if cursor is not None:
+            try:
+                before_id = int(cursor)
+                if before_id <= 0 or str(before_id) != cursor:
+                    raise ValueError
+            except ValueError as exc:
+                raise ServiceError(
+                    code=ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+                    message="Invalid cursor for reputation ledger",
+                ) from exc
+        predicates: list[str] = []
+        params: list[object] = []
+        if sponsor_actor_id is not None:
+            predicates.append("sponsor_actor_id=?")
+            params.append(sponsor_actor_id)
+        if kind is not None:
+            predicates.append("kind=?")
+            params.append(kind)
+        if node_id is not None:
+            predicates.append("node_id=?")
+            params.append(node_id)
+        if before_id is not None:
+            predicates.append("id<?")
+            params.append(before_id)
+        where = f"WHERE {' AND '.join(predicates)} " if predicates else ""
+        params.append(limit + 1)
+        with self.transaction(write=False):
+            rows = self._db.execute(
+                "SELECT id,sponsor_actor_id,kind,node_id,tx_id,gate,attestation_id,"
+                "delta,actual_slashed,settle_at,ref_event_id,created_at,cause_tx_id "
+                f"FROM rep_ledger {where}ORDER BY id DESC LIMIT ?",
+                params,
+            ).fetchall()
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+        next_cursor = str(page_rows[-1][0]) if has_more and page_rows else None
+        items = [
+            {
+                "id": int(r[0]),
+                "sponsor_actor_id": str(r[1]),
+                "kind": str(r[2]),
+                "node_id": str(r[3]) if r[3] is not None else None,
+                "tx_id": str(r[4]) if r[4] is not None else None,
+                "gate": str(r[5]) if r[5] is not None else None,
+                "attestation_id": str(r[6]) if r[6] is not None else None,
+                "delta": float(r[7]),
+                "actual_slashed": float(r[8]),
+                "settle_at": float(r[9]) if r[9] is not None else None,
+                "ref_event_id": int(r[10]) if r[10] is not None else None,
+                "created_at": float(r[11]),
+                "cause_tx_id": str(r[12]) if r[12] is not None else None,
+            }
+            for r in page_rows
+        ]
+        return {"items": items, "next_cursor": next_cursor}
+
+    def list_actor_pair_stats(
+        self, *, now: float, limit: int = 200
+    ) -> dict[str, object]:
+        """Return pairwise interaction counts for diminishing-returns diagnostics."""
+        from .handlers import ServiceError
+
+        if not 1 <= limit <= MAX_PAGE_LIMIT:
+            raise ServiceError(
+                code=ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+                message="Invalid page limit",
+            )
+        cfg = self.reputation_config
+        current_epoch = (
+            math.floor(now / cfg.epoch_duration_sec) if cfg is not None else None
+        )
+        with self.transaction(write=False):
+            if current_epoch is not None:
+                rows = self._db.execute(
+                    "SELECT sponsor_a,sponsor_b,count,window_ts "
+                    "FROM actor_pair_stats WHERE window_ts=? "
+                    "ORDER BY count DESC, sponsor_a ASC, sponsor_b ASC LIMIT ?",
+                    (current_epoch, limit),
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT sponsor_a,sponsor_b,count,window_ts "
+                    "FROM actor_pair_stats "
+                    "ORDER BY count DESC, sponsor_a ASC, sponsor_b ASC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return {
+            "epoch_id": current_epoch,
+            "items": [
+                {
+                    "sponsor_a": str(a),
+                    "sponsor_b": str(b),
+                    "count": int(cnt),
+                    "window_ts": int(win),
+                }
+                for a, b, cnt, win in rows
+            ],
+        }

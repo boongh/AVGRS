@@ -57,6 +57,7 @@ from avgrs.protocol.schemas import (
     LeaseStatus,
     LineageDirection,
     MetricAggregation,
+    RepinStatus,
     WorkKind,
 )
 from avgrs.service import adapters
@@ -94,6 +95,7 @@ from avgrs.service.adapters import (
 )
 from avgrs.service.auth import (
     Actor,
+    ActorRole,
     AuthAction,
     AuthPolicy,
     SqliteTokenAuthPolicy,
@@ -637,6 +639,20 @@ class AvgrsService:
             now=now,
         )
         return now
+
+    def _require_system_admin(self, actor: Actor) -> None:
+        if not actor.is_authenticated:
+            raise ServiceError(
+                code=ApiErrorCode.UNAUTHORIZED,
+                status_code=401,
+                message="authentication required",
+            )
+        if actor.scopes is not None or not actor.has_role(ActorRole.SYSTEM_ADMIN):
+            raise ServiceError(
+                code=ApiErrorCode.FORBIDDEN,
+                status_code=403,
+                message="SYSTEM_ADMIN role required",
+            )
 
     def _admin(self, actor: Actor, direction_id: str) -> float:
         now = self._clock.now()
@@ -1525,6 +1541,29 @@ class AvgrsService:
             )
         return self._state_store.list_repins(node_id, now=self._clock.now())
 
+    def list_repins_global(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str | None = None,
+        status: RepinStatus | None = None,
+        node_id: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[RepinRequest]:
+        """`GET /api/v1/repins` — Cross-Direction filterable re-pin listing."""
+        now = self.authorize_observability(actor, direction_id=direction_id)
+        if not isinstance(self._state_store, SqliteStateStore):
+            return CursorPage((), None)
+        return self._state_store.list_all_repins(
+            now=now,
+            direction_id=direction_id,
+            status=status,
+            node_id=node_id,
+            cursor=cursor,
+            limit=limit,
+        )
+
     # -- Dispute Pool & System (Stage 5.2) -----------------------------------------
 
     @_write
@@ -1614,16 +1653,120 @@ class AvgrsService:
             admin_direction_ids=admin_ids,
         )
 
-    def get_my_reputation(self, actor: Actor) -> JsonObject:
-        """`GET /api/v1/me/reputation` — Caller's current reputation balance."""
-        self.authorize_observability(actor)
+    def get_my_reputation(self, actor: Actor) -> dict[str, object]:
+        """`GET /api/v1/me/reputation` — Caller's current reputation summary."""
+        now = self.authorize_observability(actor)
         sponsor = actor.effective_actor_id
-        rep = (
-            self._state_store.get_actor_reputation(sponsor)
-            if isinstance(self._state_store, SqliteStateStore)
-            else None
+        if isinstance(self._state_store, SqliteStateStore):
+            return self._state_store.get_actor_reputation_summary(sponsor, now=now)
+        return {
+            "sponsor_actor_id": sponsor,
+            "rep": None,
+            "available_rep": None,
+            "locked_rep": None,
+            "epoch_gain": None,
+            "epoch_gain_cap": None,
+            "cooldown_until": None,
+        }
+
+    # -- System Admin Governance & Diagnostics (v0.2+ additive) --------------------
+
+    def admin_get_reputation(self, actor: Actor) -> dict[str, object]:
+        """`GET /api/v1/admin/reputation` — Admin reputation overview & configs."""
+        self._require_system_admin(actor)
+        now = self._clock.now()
+        if not isinstance(self._state_store, SqliteStateStore):
+            return {
+                "reputation_config": None,
+                "scheduler_config": None,
+                "epoch_id": None,
+                "sponsors": [],
+            }
+        return self._state_store.list_admin_reputation(now=now)
+
+    def admin_list_rep_ledger(
+        self,
+        actor: Actor,
+        *,
+        sponsor_actor_id: str | None = None,
+        kind: str | None = None,
+        node_id: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> dict[str, object]:
+        """`GET /api/v1/admin/reputation/ledger` — Paginated reputation ledger."""
+        self._require_system_admin(actor)
+        if not isinstance(self._state_store, SqliteStateStore):
+            return {"items": [], "next_cursor": None}
+        return self._state_store.list_rep_ledger(
+            sponsor_actor_id=sponsor_actor_id,
+            kind=kind,
+            node_id=node_id,
+            cursor=cursor,
+            limit=limit,
         )
-        return {"sponsor_actor_id": sponsor, "rep": rep}
+
+    def admin_list_rep_pairs(
+        self, actor: Actor, *, limit: int = 200
+    ) -> dict[str, object]:
+        """`GET /api/v1/admin/reputation/pairs` — Pairwise interaction counts."""
+        self._require_system_admin(actor)
+        now = self._clock.now()
+        if not isinstance(self._state_store, SqliteStateStore):
+            return {"epoch_id": None, "items": []}
+        return self._state_store.list_actor_pair_stats(now=now, limit=limit)
+
+    def admin_get_canaries_summary(self, actor: Actor) -> dict[str, object]:
+        """`GET /api/v1/admin/canaries/summary` — Aggregate canary metrics."""
+        self._require_system_admin(actor)
+        if not isinstance(self._state_store, SqliteStateStore):
+            return {
+                "total_registered": 0,
+                "total_active": 0,
+                "total_canary_slashes": 0,
+                "total_canary_credits": 0,
+                "by_direction": [],
+            }
+        return self._state_store.get_admin_canaries_summary()
+
+    def admin_get_scheduler(self, actor: Actor) -> dict[str, object]:
+        """`GET /api/v1/admin/scheduler` — Assignments, exclusions, & pending quorum."""
+        self._require_system_admin(actor)
+        now = self._clock.now()
+        if not isinstance(self._state_store, SqliteStateStore):
+            return {
+                "assignments": [],
+                "rollback_exclusions": [],
+                "pending_quorum": [],
+            }
+        return self._state_store.get_admin_scheduler_snapshot(now=now)
+
+    def admin_list_users(
+        self, actor: Actor, *, invited_by: str | None = None
+    ) -> dict[str, object]:
+        """`GET /api/v1/admin/users` — List accounts & invitation attribution."""
+        self._require_system_admin(actor)
+        return self._token_policy().list_users_admin(
+            actor=actor, invited_by=invited_by
+        )
+
+    def admin_disable_user(
+        self, actor: Actor, *, actor_id: str
+    ) -> dict[str, object]:
+        """`POST /api/v1/admin/users/{actor_id}/disable` — Disable user account."""
+        self._require_system_admin(actor)
+        return self._token_policy().disable_user(
+            actor=actor, target_actor_id=actor_id
+        )
+
+    def admin_list_invites(
+        self, actor: Actor, *, created_by: str | None = None
+    ) -> dict[str, object]:
+        """`GET /api/v1/admin/invites` — List safe invitation metadata."""
+        self._require_system_admin(actor)
+        return self._token_policy().list_invites_admin(
+            actor=actor, created_by=created_by
+        )
 
     def list_external_refs_directory(
         self,

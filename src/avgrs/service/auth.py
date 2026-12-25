@@ -290,7 +290,8 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                 CREATE TABLE IF NOT EXISTS users(
                   actor_id TEXT PRIMARY KEY, display_name TEXT NOT NULL,
                   roles TEXT NOT NULL, admin_direction_ids TEXT NOT NULL,
-                  created_at REAL NOT NULL, disabled_at REAL);
+                  created_at REAL NOT NULL, disabled_at REAL,
+                  invited_by TEXT);
                 CREATE TABLE IF NOT EXISTS api_tokens(
                   token_id TEXT PRIMARY KEY, actor_id TEXT REFERENCES users(actor_id),
                   token_hash TEXT UNIQUE NOT NULL, label TEXT NOT NULL, scopes TEXT,
@@ -300,10 +301,21 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                   invite_hash TEXT PRIMARY KEY, label TEXT NOT NULL,
                   roles TEXT NOT NULL,
                   existing_actor_id TEXT REFERENCES users(actor_id),
-                  expires_at REAL NOT NULL, used_at REAL);
+                  expires_at REAL NOT NULL, used_at REAL,
+                  created_by TEXT, used_by_actor_id TEXT);
                 CREATE INDEX IF NOT EXISTS api_tokens_by_actor
                   ON api_tokens(actor_id);
             """)
+            invite_cols = {
+                row[1] for row in self._db.execute("PRAGMA table_info(invites)")
+            }
+            if "created_by" not in invite_cols:
+                self._db.execute("ALTER TABLE invites ADD COLUMN created_by TEXT")
+            if "used_by_actor_id" not in invite_cols:
+                self._db.execute("ALTER TABLE invites ADD COLUMN used_by_actor_id TEXT")
+            user_cols = {row[1] for row in self._db.execute("PRAGMA table_info(users)")}
+            if "invited_by" not in user_cols:
+                self._db.execute("ALTER TABLE users ADD COLUMN invited_by TEXT")
 
     @staticmethod
     def _error(code: ApiErrorCode, message: str) -> Never:
@@ -330,13 +342,23 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         display_name: str,
         roles: frozenset[str],
         now: float,
+        *,
+        invited_by: str | None = None,
     ) -> Actor:
         if not actor_id or len(actor_id) > 100 or len(display_name) > 200:
             self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid username")
         try:
             self._db.execute(
-                "INSERT INTO users VALUES(?,?,?,?,?,NULL)",
-                (actor_id, display_name, json.dumps(sorted(roles)), "[]", now),
+                "INSERT INTO users(actor_id,display_name,roles,admin_direction_ids,"
+                "created_at,disabled_at,invited_by) VALUES(?,?,?,?,?,NULL,?)",
+                (
+                    actor_id,
+                    display_name,
+                    json.dumps(sorted(roles)),
+                    "[]",
+                    now,
+                    invited_by,
+                ),
             )
         except sqlite3.IntegrityError:
             self._error(ApiErrorCode.IDEMPOTENCY_CONFLICT, "Username is already taken")
@@ -528,13 +550,16 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
             if existing_actor_id is not None and self._user(existing_actor_id) is None:
                 self._error(ApiErrorCode.NOT_FOUND, "Unknown active account")
             self._db.execute(
-                "INSERT INTO invites VALUES(?,?,?,?,?,NULL)",
+                "INSERT INTO invites(invite_hash,label,roles,existing_actor_id,"
+                "expires_at,used_at,created_by,used_by_actor_id) "
+                "VALUES(?,?,?,?,?,NULL,?,NULL)",
                 (
                     self._secret_hash(code.partition(".")[0], code),
                     label,
                     json.dumps(sorted(roles)),
                     existing_actor_id,
                     expires_at,
+                    created_by.effective_actor_id,
                 ),
             )
         return code
@@ -558,8 +583,8 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         digest = self._secret_hash(invite_code.partition(".")[0], invite_code)
         with self.store.transaction():
             row = self._db.execute(
-                "SELECT roles,existing_actor_id,expires_at,used_at FROM invites "
-                "WHERE invite_hash=?",
+                "SELECT roles,existing_actor_id,expires_at,used_at,created_by "
+                "FROM invites WHERE invite_hash=?",
                 (digest,),
             ).fetchone()
             if row is None or row[2] <= now:
@@ -572,6 +597,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     username,
                     frozenset(json.loads(row[0])),
                     now,
+                    invited_by=row[4],
                 )
             else:
                 actor = self._user(row[1])
@@ -579,8 +605,8 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     self._error(ApiErrorCode.NOT_FOUND, "Account is unavailable")
             _, token = self._mint(actor.actor_id, "Invited", None, None, now)
             self._db.execute(
-                "UPDATE invites SET used_at=? WHERE invite_hash=?",
-                (now, digest),
+                "UPDATE invites SET used_at=?, used_by_actor_id=? WHERE invite_hash=?",
+                (now, actor.actor_id, digest),
             )
             return actor, token
 
@@ -677,11 +703,170 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
             if not result.rowcount:
                 self._error(ApiErrorCode.NOT_FOUND, "Unknown token")
 
-    def disable_user(self, *, actor: Actor, target_actor_id: str) -> None:
+    def disable_user(
+        self, *, actor: Actor, target_actor_id: str
+    ) -> dict[str, object]:
+        from .handlers import ServiceError
+
         now = self._clock.now()
         self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
-        with self.store.transaction():
-            self._db.execute(
-                "UPDATE users SET disabled_at=coalesce(disabled_at,?) WHERE actor_id=?",
-                (now, target_actor_id),
+        if target_actor_id in {actor.actor_id, actor.effective_actor_id}:
+            raise ServiceError(
+                code=ApiErrorCode.INVALID_TRANSITION,
+                status_code=409,
+                message="cannot disable your own account",
             )
+        with self.store.transaction():
+            row = self._db.execute(
+                "SELECT disabled_at FROM users WHERE actor_id=?",
+                (target_actor_id,),
+            ).fetchone()
+            if row is None:
+                raise ServiceError(
+                    code=ApiErrorCode.NOT_FOUND,
+                    status_code=404,
+                    message=f"unknown user {target_actor_id!r}",
+                )
+            disabled_at = float(row[0]) if row[0] is not None else float(now)
+            if row[0] is None:
+                self._db.execute(
+                    "UPDATE users SET disabled_at=coalesce(disabled_at,?) "
+                    "WHERE actor_id=?",
+                    (disabled_at, target_actor_id),
+                )
+            return {"actor_id": target_actor_id, "disabled_at": disabled_at}
+
+    def list_users_admin(
+        self, *, actor: Actor, invited_by: str | None = None
+    ) -> dict[str, object]:
+        now = self._clock.now()
+        self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
+        with self.store.transaction(write=False):
+            totals = self._db.execute(
+                """SELECT
+                     COUNT(*),
+                     SUM(CASE WHEN disabled_at IS NULL THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN disabled_at IS NOT NULL THEN 1 ELSE 0 END)
+                   FROM users"""
+            ).fetchone()
+            total_users = int(totals[0] or 0) if totals else 0
+            active_users = int(totals[1] or 0) if totals else 0
+            disabled_users = int(totals[2] or 0) if totals else 0
+
+            invited_counts = {
+                str(inviter): int(cnt)
+                for inviter, cnt in self._db.execute(
+                    "SELECT invited_by, COUNT(*) FROM users "
+                    "WHERE invited_by IS NOT NULL GROUP BY invited_by"
+                )
+            }
+            active_token_counts = {
+                str(aid): int(cnt)
+                for aid, cnt in self._db.execute(
+                    "SELECT actor_id, COUNT(*) FROM api_tokens "
+                    "WHERE revoked_at IS NULL "
+                    "AND (expires_at IS NULL OR expires_at > ?) "
+                    "GROUP BY actor_id",
+                    (now,),
+                )
+            }
+            if invited_by is not None:
+                rows = self._db.execute(
+                    "SELECT actor_id,display_name,roles,admin_direction_ids,"
+                    "invited_by,created_at,disabled_at FROM users "
+                    "WHERE invited_by=? ORDER BY created_at DESC, actor_id ASC",
+                    (invited_by,),
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT actor_id,display_name,roles,admin_direction_ids,"
+                    "invited_by,created_at,disabled_at FROM users "
+                    "ORDER BY created_at DESC, actor_id ASC"
+                ).fetchall()
+            users = [
+                {
+                    "actor_id": str(actor_id),
+                    "display_name": str(display_name),
+                    "roles": sorted(json.loads(raw_roles)),
+                    "admin_direction_ids": sorted(json.loads(raw_admin_dirs)),
+                    "invited_by": str(inviter) if inviter is not None else None,
+                    "invited_count": invited_counts.get(str(actor_id), 0),
+                    "active_token_count": active_token_counts.get(str(actor_id), 0),
+                    "created_at": float(created_at),
+                    "disabled_at": (
+                        float(disabled_at) if disabled_at is not None else None
+                    ),
+                }
+                for (
+                    actor_id,
+                    display_name,
+                    raw_roles,
+                    raw_admin_dirs,
+                    inviter,
+                    created_at,
+                    disabled_at,
+                ) in rows
+            ]
+            return {
+                "total_users": total_users,
+                "active_users": active_users,
+                "disabled_users": disabled_users,
+                "users": users,
+            }
+
+    def list_invites_admin(
+        self, *, actor: Actor, created_by: str | None = None
+    ) -> dict[str, object]:
+        now = self._clock.now()
+        self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
+        with self.store.transaction(write=False):
+            if created_by is not None:
+                rows = self._db.execute(
+                    "SELECT label,roles,created_by,existing_actor_id,"
+                    "used_by_actor_id,expires_at,used_at FROM invites "
+                    "WHERE created_by=? "
+                    "ORDER BY COALESCE(used_at, expires_at) DESC, rowid DESC",
+                    (created_by,),
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT label,roles,created_by,existing_actor_id,"
+                    "used_by_actor_id,expires_at,used_at FROM invites "
+                    "ORDER BY COALESCE(used_at, expires_at) DESC, rowid DESC"
+                ).fetchall()
+            invites = [
+                {
+                    "label": str(label),
+                    "roles": sorted(json.loads(raw_roles)),
+                    "created_by": (
+                        str(inv_created_by) if inv_created_by is not None else None
+                    ),
+                    "existing_actor_id": (
+                        str(existing_actor_id)
+                        if existing_actor_id is not None
+                        else None
+                    ),
+                    "used_by_actor_id": (
+                        str(used_by_actor_id)
+                        if used_by_actor_id is not None
+                        else None
+                    ),
+                    "expires_at": float(expires_at),
+                    "used_at": float(used_at) if used_at is not None else None,
+                    "status": (
+                        "used"
+                        if used_at is not None
+                        else ("expired" if float(expires_at) <= now else "active")
+                    ),
+                }
+                for (
+                    label,
+                    raw_roles,
+                    inv_created_by,
+                    existing_actor_id,
+                    used_by_actor_id,
+                    expires_at,
+                    used_at,
+                ) in rows
+            ]
+            return {"invites": invites}

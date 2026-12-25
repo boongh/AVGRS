@@ -46,6 +46,7 @@ from avgrs.core import (
     validate_structural_parents,
 )
 from avgrs.core.types import (
+    ACTIVE_STAGES,
     ArtifactRef,
     GateType,
     IndexedMetricSpec,
@@ -3666,6 +3667,192 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             for r in (_load(data),)
         )
         return CursorPage(requests, None)
+
+    @_read
+    def list_all_repins(
+        self,
+        *,
+        now: float,
+        direction_id: str | None = None,
+        status: RepinStatus | None = None,
+        node_id: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> CursorPage[RepinRequest]:
+        """List structural re-pin requests across Directions with visibility filters."""
+        hidden = reader.get().hidden
+        records: list[RepinRequest] = []
+        for (raw,) in self._db.execute("SELECT data FROM repin_requests"):
+            r: RepinRequest = _load(raw)
+            if r.node_id in hidden or r.parent_node_id in hidden:
+                continue
+            if r.status == RepinStatus.OPEN and now >= r.expires_at:
+                r = replace(r, status=RepinStatus.EXPIRED)
+            if direction_id and r.direction_id != direction_id:
+                continue
+            if node_id and r.node_id != node_id:
+                continue
+            if status and r.status != status:
+                continue
+            records.append(r)
+        return _page(
+            records,
+            cursor,
+            limit,
+            ("repins", direction_id, status, node_id),
+            lambda r: (False, -r.created_at, r.repin_id),
+        )
+
+    @_read
+    def get_admin_canaries_summary(self) -> dict[str, object]:
+        """Aggregate canary counts by direction without exposing canary identities."""
+        rows = self._db.execute(
+            """SELECT
+                 n.direction,
+                 COUNT(*),
+                 SUM(CASE WHEN c.active != 0 THEN 1 ELSE 0 END),
+                 SUM(CASE WHEN c.active = 0 THEN 1 ELSE 0 END)
+               FROM canary_items c
+               JOIN nodes n ON n.id = c.node_id
+               GROUP BY n.direction
+               ORDER BY n.direction ASC"""
+        ).fetchall()
+        by_direction = [
+            {
+                "direction_id": str(direction_id),
+                "registered_count": int(registered or 0),
+                "active_count": int(active or 0),
+                "inactive_count": int(inactive or 0),
+            }
+            for direction_id, registered, active, inactive in rows
+        ]
+        total_registered = sum(item["registered_count"] for item in by_direction)
+        total_active = sum(item["active_count"] for item in by_direction)
+        ledger_counts = dict(
+            self._db.execute(
+                """SELECT kind, COUNT(*) FROM rep_ledger
+                   WHERE kind IN ('CANARY_SLASH', 'CANARY_CREDIT')
+                   GROUP BY kind"""
+            ).fetchall()
+        )
+        return {
+            "total_registered": total_registered,
+            "total_active": total_active,
+            "total_canary_slashes": int(ledger_counts.get("CANARY_SLASH", 0)),
+            "total_canary_credits": int(ledger_counts.get("CANARY_CREDIT", 0)),
+            "by_direction": by_direction,
+        }
+
+    @_read
+    def get_admin_scheduler_snapshot(self, *, now: float) -> dict[str, object]:
+        """Return active assignments, rollback exclusions, and pending k>1 quorums."""
+        assignment_rows = self._db.execute(
+            """SELECT item_id, work_kind, slot_idx, assigned_sponsor_id,
+                      opaque_work_id, assigned_at, expires_at, status
+               FROM work_assignments
+               WHERE status IN ('ASSIGNED', 'CLAIMED') AND expires_at > ?
+               ORDER BY assigned_at DESC, item_id ASC, work_kind ASC, slot_idx ASC""",
+            (now,),
+        ).fetchall()
+        assignments = [
+            {
+                "item_id": str(item_id),
+                "work_kind": str(work_kind),
+                "slot_idx": int(slot_idx),
+                "assigned_sponsor_id": str(assigned_sponsor_id),
+                "opaque_work_id": str(opaque_work_id),
+                "assigned_at": float(assigned_at),
+                "expires_at": float(expires_at),
+                "status": str(status),
+            }
+            for (
+                item_id,
+                work_kind,
+                slot_idx,
+                assigned_sponsor_id,
+                opaque_work_id,
+                assigned_at,
+                expires_at,
+                status,
+            ) in assignment_rows
+        ]
+
+        exclusion_rows = self._db.execute(
+            "SELECT node, tx, sponsor FROM rollback_exclusions "
+            "ORDER BY node ASC, tx ASC, sponsor ASC"
+        ).fetchall()
+        rollback_exclusions = [
+            {
+                "node_id": str(node),
+                "tx_id": str(tx),
+                "sponsor_actor_id": str(sponsor),
+            }
+            for node, tx, sponsor in exclusion_rows
+        ]
+
+        pending_by_node: dict[str, list[tuple[int, StageAttestation]]] = {}
+        for nid, epoch, raw in self._db.execute(
+            """SELECT node, epoch, data FROM stage_attestations
+               WHERE tx IS NULL
+                 AND node NOT IN (SELECT node_id FROM canary_items)
+               ORDER BY rowid ASC"""
+        ):
+            att: StageAttestation = _load(raw)
+            if att.gate == GateType.ACCEPTANCE:
+                pending_by_node.setdefault(str(nid), []).append((int(epoch), att))
+
+        pending_quorum: list[dict[str, object]] = []
+        for nid in sorted(pending_by_node):
+            view = self._node(nid, now)
+            if view.projected.effective_stage not in ACTIVE_STAGES:
+                continue
+            matching = [
+                att
+                for epoch, att in pending_by_node[nid]
+                if epoch == view.attempt_epoch
+                and att.pinned_tx_id == view.projected.head_tx_id
+            ]
+            if not matching:
+                continue
+            direction = self._direction(view.projected.direction_id)
+            required_count = (
+                2
+                if view.projected.total_voids
+                else direction.config.required_acceptance_count
+            )
+            pass_count = sum(
+                1 for att in matching if att.payload.get("verdict") == "PASS"
+            )
+            fail_count = sum(
+                1 for att in matching if att.payload.get("verdict") == "FAIL"
+            )
+            pending_quorum.append(
+                {
+                    "node_id": nid,
+                    "direction_id": view.projected.direction_id,
+                    "pinned_tx_id": view.projected.head_tx_id,
+                    "required_acceptance_count": required_count,
+                    "votes_count": len(matching),
+                    "pass_count": pass_count,
+                    "fail_count": fail_count,
+                    "reviewers": [
+                        {
+                            "actor_id": att.actor_id,
+                            "verdict": str(att.payload.get("verdict", "")),
+                            "created_at": float(att.submitted_at),
+                        }
+                        for att in matching
+                    ],
+                }
+            )
+        pending_quorum.sort(
+            key=lambda item: (str(item["direction_id"]), str(item["node_id"]))
+        )
+        return {
+            "assignments": assignments,
+            "rollback_exclusions": rollback_exclusions,
+            "pending_quorum": pending_quorum,
+        }
 
     def _open_repins(self, now: float, direction_id: str) -> Iterator[RepinRequest]:
         for (data,) in self._db.execute(
