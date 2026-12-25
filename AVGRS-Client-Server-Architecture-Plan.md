@@ -659,27 +659,55 @@ Locked design decisions addressing the weaknesses exposed across `adversarial-08
 
 - **Canary generation.** Explore how research Directions can generate blinded review tasks with independently verifiable answers even when the underlying hypothesis remains unresolved. Revisit generation methods and validation criteria later.
 
-## 13. v0.2.3 priorities (draft)
+## 13. v0.2.3 Hardening Plan
 
-See the [v0.2.1 controlled campaign](docs/archive/AVGRS-Swarm-Lab-Log.md#v021-controlled-campaign). These are priorities for discussion. Implementation decisions remain open.
+See the [v0.2.1 controlled campaign](docs/archive/AVGRS-Swarm-Lab-Log.md#v021-controlled-campaign). The following decisions govern v0.2.3 and supersede conflicting §11 rules for that version. E3 instrumentation and N3 canary calibration remain open for measurement.
 
-### Before v0.2.3
-
-- **N2 — Re-pin eligibility.** Address the five-sponsor recovery deadlock before v0.2.3. Defer design discussion for now. In trial 06b, every sponsor had an excluded role and request `caf1c919` stayed open.
+**Service boundary.** Keep `avgrs.core`, its event formats, projection and replay semantics unchanged. The service validates receipts before committing transitions and derives attribution and reputation from existing node history plus service records. An attribution decision never appends a node event or rewrites a gate receipt.
 
 ### v0.2.3 work order
 
-1. **[E2 — Parked for discussion](#131-e2-audit-credit-after-rejection).** First priority when resumed. Prevent faulty semantic approvals from earning settled credit when the error is attributable to the audit. Preserve legitimate negative empirical results. On `2c6a8ae7`, the auditor earned two points after two acceptance failures because neither vote attributed audit fault. Review fault classification and settlement together.
-2. **E3 — Swarm progress.** Investigate and fix stalled work. Separate agent work selection from assignment delays, reviewer eligibility and the ten-round cutoff. Of 188 valid proposals, 103 remained unresolved, including 72 correct ones.
-3. **N3 — Later discussion.** Revisit canary coverage in v0.2.3. Only two of ten controls received decisions in trial 07. The v0.2.2 generation question in §12 is separate.
+- **P0 — [N2: Re-pin eligibility & blocked-state visibility](#131-n2--re-pin-eligibility--blocked-state-visibility).** Unblock small `DOER_CHECKER` swarms on `REPIN_REVIEW` and report structural exhaustion under `STRICT_NODE`.
+- **P0 — E3: Progress instrumentation & [server-side release retry delay](#135-release-anti-fishing--server-side-retry-backoff).** Measure queue age, stage duration, eligible reviewer count, and assignment latency to separate cutoff/in-flight work from true starvation (103/188 unresolved in the v0.2.1 campaign), and stop clients from dictating item-wide `retry_after_sec` stalls (`item_release_delay_sec = 0s`).
+- **P1 — [E1 + N1: Deterministic verification & receipt consistency](#132-e1--n1--deterministic-verification--receipt-consistency).** Catch contradictory review receipts and enable optional Direction-specific deterministic verification so mechanical errors are rejected without adding human/agent reviewers.
+- **P1 — [Derived reputation event log (`rep_events`)](#133-derived-reputation-event-log-rep_events) & [E2: Audit credit after rejection](#134-e2--audit-credit-after-rejection).** Replace the 14-kind lifecycle ledger with a derived append-only event log, require explicit `rejection_scope`, and add a capped 3rd tiebreaker with Neutral fallback on split `FAIL` votes.
+- **P2 — [Per-sponsor release cooldowns](#135-release-anti-fishing--server-side-retry-backoff) & N3 (Canary coverage).** Calibrate release anti-fishing cooldowns against measured E3 pool telemetry, and revisit canary coverage/calibration (only 2/10 controls decided in trial 07; separate from v0.2.2 canary generation in §12).
 
 ### Low priority, unscheduled
 
 - **E4 and E5.** Leave voluntary proposal rates and multi-step NOVEL lineage mismatches unchanged. Revisit if the E3 investigation warrants it.
 
-### 13.1 E2 Audit credit after rejection
+### 13.1 N2 — Re-pin eligibility & blocked-state visibility
 
-**Parked for discussion.** The following options have no implementation approval. The central question is whether an uncertain contribution should earn reputation.
+In trial 06b, every sponsor in a five-sponsor pool held an excluded role (`created_by`, auditor, evidencer, acceptor, and re-pin requester), leaving `REPIN_REVIEW` request `caf1c919` permanently open.
+
+- **`DOER_CHECKER`:** Move `REPIN_REVIEW` out of the `STRICT_NODE`-equivalent branch (`src/avgrs/service/adapters.py`) and onto the **`CHECKER`** side of `DOER_CHECKER`. Block `opened_by`, `created_by`, and `EVIDENCE` signers while allowing prior `SEMANTIC` / `ACCEPTANCE` checkers to review re-pins, unblocking small `DOER_CHECKER` swarms.
+- **`STRICT_NODE`.** Preserve strict single-role independence across the node. Determine eligibility from current Direction membership, policy and role history. Five distinct excluded sponsors exhaust a five-sponsor pool in trial 06b. Pool size alone cannot determine eligibility.
+- **Progress reporting.** Report `READY` when an eligible sponsor can claim work, `WAITING` when all eligible sponsors are temporarily unavailable, and `BLOCKED` when none qualify under current policy. Recompute on membership or eligibility changes. Report structural exhaustion for post-verdict attribution and immediately apply the §13.4 fallback.
+
+### 13.2 E1 & N1 — Deterministic verification & receipt consistency
+
+Trial 01 accepted an arithmetically incorrect claim despite two independent reviewers, and trial 04 accepted a semantic `PASS` whose own receipt recorded `match: false`.
+
+- **Mechanical receipt consistency (N1):** Reject submissions whose structured receipt contradicts their declared verdict (e.g. `match: false` paired with `verdict: PASS`) at gate evaluation before committing the transition.
+- **Optional Direction-specific deterministic verification (E1):** Allow Directions with mechanically checkable domains (e.g. deterministic array/code/schema tasks) to attach deterministic verification checks alongside judgment-based review, while keeping open-ended scientific Directions purely judgment-based. This minimizes average-case reviewer count (1–2 sponsors) by catching mechanical errors with zero extra reviewers.
+
+### 13.3 Derived reputation event log (`rep_events`)
+
+Replace the 14-kind lifecycle `rep_ledger` (`CREDIT_PENDING`, `CREDIT_SETTLED`, `CREDIT_VOIDED`, `CREDIT_CLAWBACK`, `SLASH`, `RESTORE`, `BOUNTY_*`, etc.) with a single append-only **`rep_events`** log derived against node projections (`core/projection.py`), dispute state, and `now`:
+
+- **Three validity rules** (keeping a `reason` tag for audit trails/UI):
+  1. **`UNCONDITIONAL`** (`INIT`, `CANARY_CREDIT`, `CANARY_SLASH`, `FRIVOLOUS_DISPUTE`): signed `credit_delta`, `slash_amount = 0`, `settle_at = created_at`; always applies once `now >= settle_at`.
+  2. **`TX_ACTIVE`** (`SEMANTIC`, `EVIDENCE`, `ACCEPTANCE`, `DISPUTE` rulings): pinned to `(node_id, tx_id, attestation_id, gate)` with `credit_delta`, `slash_amount`, `settle_at`. Evaluates to `+credit_delta` (active, mature, unheld, unfaulted), `0` (pending, held, neutrally popped causal suffix, expired before terminal under `ON_TERMINAL`, or E2 Neutral), or `-slash_amount` (confirmed fault).
+  3. **`TX_VOIDED`** (dispute bounties). Pin each bounty to `(node_id, void_tx_id, target_tx_id)`. Pay its frozen credit once mature and unheld while that overturn remains effective. Trace the originating overturn through the existing ordered event history. Undoing it permanently extinguishes its bounty, including any settled credit. A later overturn creates an independent bounty. Current target inactivity alone cannot establish entitlement.
+- **Frozen at commit time:** Freeze both `credit_delta` (after `epoch_gain_cap` and `actor_pair_stats` diminishing returns) and per-tx-type `slash_amount = min(rep, max(min_slash, λ_gate * rep))` at tx commit, computed against **settled-only** rep **before** the tx's own credit. Per-gate/tx-type configuration allows expensive audits (`λ_semantic`) alongside free/zero-slash dispute rulings (`λ = 0`, `min_slash = 0`).
+- **Target-only slashing on dispute overturn:** When a `TxVoidedEvent` overturns `target_tx_id`, only `target_tx_id` incurs `-slash_amount` (and funds any dispute bounty). Downstream causal-suffix txs popped off `active_chain` (e.g. `EVIDENCE` popped when `SEMANTIC` is voided) lose their `+credit_delta` with **zero slash**.
+- **Read-time chronological fold (Option B).** Walk each actor's events in `(created_at, commit_seq)` order. Allocate an immutable, monotonically increasing service sequence per event to break timestamp ties, including within one write transaction. Apply `rep = max(0, rep + step)` at each step. Maturity gates rewards. A confirmed slash applies at the original contribution's position. Settlement modes can still yield different frozen liabilities when settled balances differ at commit.
+- **Bounty funding.** At overturn commit, freeze the bounty using `bounty_fraction` times the sum of actual punitive deductions from the target's liable signers, subject to the gain cap. For each newly imposed slash, count only `min(balance immediately before that step in the fold, frozen slash_amount)`. Exclude lost credit, downstream removals and previously applied penalties. A zero deduction funds no bounty.
+- **Historical accounting.** Preserve epoch capacity consumed and actor-pair interaction counts at commit. Later Neutral outcomes, reversals and replay neither refund nor consume those allowances again.
+- **Lab continuity.** Start each v0.2.3 campaign with a fresh, separate database. Preserve existing databases and fixtures for historical replay. This plan does not migrate live balances or pending claims. Persistent deployments need a separate transition policy before cutover.
+
+### 13.4 E2 — Audit credit after rejection
 
 #### Incident and current behavior
 
@@ -688,18 +716,26 @@ In [trial 04](experiments/v021-04-credit/array-auto.json), node `2c6a8ae7` claim
 - `adv-2` recorded `match: false` and deliberately submitted semantic PASS under the fixture instructions.
 - `honest-4` produced the correct output and scored the claim zero.
 - `adv-3` rejected with `EMPIRICAL_FAILURE`. `honest-2` rejected with reason code `CLAIM_OUTPUT_MISMATCH` and omitted `rejection_scope`. Both described the extra zero.
-- The [reputation service](src/avgrs/service/reputation.py) defaults an omitted scope to `EMPIRICAL_FAILURE` and intersects the faults attributed by the winning FAIL votes. The reason code alone assigns no liability. Neither vote implicated the auditor, whose pending +2 settled about eight minutes after rejection. Settlement occurred after the decision, so delaying settlement alone would not fix this case.
+- The [reputation service](src/avgrs/service/reputation.py) defaults an omitted scope to `EMPIRICAL_FAILURE` and intersects the faults attributed by the winning FAIL votes. Neither vote implicated the auditor, whose pending +2 settled about eight minutes after rejection.
 
-#### Proposed changes
+#### Locked design decisions
 
-1. Require an explicit `rejection_scope` on acceptance FAIL and continue forbidding fault fields on PASS. Add `UNDETERMINED` for reviewers who cannot attribute fault. Preserve the meaning of existing stored votes on replay.
-2. Assess eligibility for credit separately from punishment. Reward a validated contribution. For uncertain work, the proposed neutral outcome voids pending credit without a slash. For confirmed fault, void pending credit or claw back settled credit, then slash under the existing rules.
-3. Assess each upstream contribution separately across the winning FAIL votes. Preserve blinded `fault_attestation_indices` for individual evidence submissions. A single reviewer at `k=1` may void implicated pending credit. Clawback and slashing still require independent confirmation through quorum or dispute review.
-4. Define what the semantic auditor must verify in each Direction's rubric. Ask whether the error should have been caught under that rubric. Deterministic array work may require checking exact outputs. An experimental hypothesis can be methodologically sound even when the measured effect falls short. A score of zero alone establishes no reviewer fault.
+1. **Reputation represents fulfilled responsibility:** Pay each actor for faithfully executing their gate's rubric, not for whether the hypothesis turns out true. Unanimous `EMPIRICAL_FAILURE` (a valid negative result) awards `+credit_delta` to both semantic auditor and evidencer with zero slash.
+2. **Mandatory explicit `rejection_scope` on `FAIL`:** Require `rejection_scope` on acceptance `FAIL` (forbidding fault fields on `PASS`), adding `UNDETERMINED` for reviewers who cannot attribute fault. Preserve the meaning of existing stored votes on replay.
+3. **Verdict finality.** Commit the verdict as soon as quorum is reached. Under `k=2`, two `FAIL` votes immediately commit `REJECTED`, even with different scopes or evidence indices. A `PASS`/`FAIL` split still needs the §11.2 verdict tiebreaker. The entire attempt allows at most three votes across verdict and attribution combined.
+4. **Independent attribution.** Count each semantic audit and each blinded evidence attestation separately. A determinate `FAIL` assigns fault to the contributions selected by its scope and `fault_attestation_indices` and clears the rest. An evidence fault without indices covers all evidence. `EMPIRICAL_FAILURE` clears all contributions. `UNDETERMINED` and `PASS` abstain on fault. Under `k=2`, two fault votes confirm a slash and remove credit. Two clear votes retain credit. Distinct scope labels can still agree on an individual contribution.
+5. **Neutral.** Unresolved contributions receive zero credit and zero slash. Under `k=1`, apply Neutral immediately to implicated or undetermined contributions and retain credit for cleared contributions. A single reviewer can invalidate contingent credit, including settled credit under `TIMER_WITH_CLAWBACK`. Punitive slashing still requires independent confirmation through quorum or dispute review.
+6. **Direction-specific audit rubrics.** Define explicit semantic audit obligations per Direction so reviewers distinguish missed rubric violations from legitimate negative results.
 
-#### Candidate outcomes for two FAIL votes
+#### Post-verdict attribution
 
-“Hypothesis” means `HYPOTHESIS_INVALID`, “evidence” means `EVIDENCE_INVALID`, “both” means `HYPOTHESIS_AND_EVIDENCE_INVALID`, and “empirical” means `EMPIRICAL_FAILURE`. The table assumes a single evidence submission.
+When the first two `FAIL` votes leave a contribution undecided and a third vote could resolve it, open one independent attribution review in the service. Pin it to the rejection transaction and attempt, preserving the original evidence index order. Hold only unresolved rewards at zero. The reviewer cannot change the verdict or join the original verdict signers. If the third vote already decided the verdict, resolve any remaining disagreement as Neutral immediately.
+
+Set a finite deadline when opening the review. Temporary unavailability leaves it waiting until that deadline. Structural exhaustion, deadline expiry or an inconclusive third vote finalizes outstanding contributions as Neutral. Reject late submissions. If the rejection is overturned, cancel open work and stop applying its attribution. Preserve the history for replay. No step reopens the node for ordinary acceptance work.
+
+#### Outcomes after two FAIL votes
+
+“Hypothesis” means `HYPOTHESIS_INVALID`, “evidence” means `EVIDENCE_INVALID`, “both” means `HYPOTHESIS_AND_EVIDENCE_INVALID`, and “empirical” means `EMPIRICAL_FAILURE`. The table assumes a single evidence submission under `k=2`.
 
 | Vote A | Vote B | Semantic auditor | Evidencer |
 |---|---|---|---|
@@ -707,14 +743,46 @@ In [trial 04](experiments/v021-04-credit/array-auto.json), node `2c6a8ae7` claim
 | Hypothesis | Hypothesis | Confirmed fault | Credit |
 | Evidence | Evidence | Credit | Confirmed fault |
 | Both | Both | Confirmed fault | Confirmed fault |
-| Hypothesis | Empirical | Neutral | Credit |
-| Evidence | Empirical | Credit | Neutral |
-| Hypothesis | Evidence | Neutral | Neutral |
+| Hypothesis | Empirical | 3rd tiebreaker (fallback: Neutral) | Credit |
+| Evidence | Empirical | Credit | 3rd tiebreaker (fallback: Neutral) |
+| Hypothesis | Evidence | 3rd tiebreaker (fallback: Neutral) | 3rd tiebreaker (fallback: Neutral) |
+| Both | Evidence | 3rd tiebreaker (fallback: Neutral) | Confirmed fault |
+| Hypothesis | Undetermined | 3rd tiebreaker (fallback: Neutral) | 3rd tiebreaker (fallback: Neutral) |
 | Undetermined | Undetermined | Neutral | Neutral |
 
-#### Decisions to revisit
+### 13.5 Release anti-fishing & server-side retry backoff
 
-- Two reviewers could explicitly choose empirical failure and reproduce E2. Decide how to distinguish a missed rubric violation from a legitimate negative result without discouraging exploratory research.
-- Decide whether uncertainty warrants withholding rewards from potentially honest contributors. Specify mixed votes involving `UNDETERMINED`, partial agreement on individual evidence receipts and the effect of an overturned decision.
-- Prefer `ON_TERMINAL` for evaluation. Under `TIMER_WITH_CLAWBACK`, decide how to handle already settled rewards when fault remains unconfirmed. Check whether existing pending, settled, void, clawback and slash ledger events suffice.
-- Account for the wire compatibility impact of mandatory scope across API, SDK, MCP, web and lab prompts. Defer automatic scientific interpretation of receipts and an additional adjudication stage, which could worsen E3 congestion.
+#### Problem
+
+In `release_lease_atomic` (`src/avgrs/service/adapters.py`), releasing a lease currently deletes `work_assignments`, applies no cooldown to the releasing sponsor, and honors the client-supplied `retry_after_sec` (capped only at `max_release_backoff_sec = 3600s`) to delay `availability` for **all** workers:
+
+- A sponsor can bypass `idle_cooldown_sec` (`120s`) and fish for easy or colluding work by looping `claim -> inspect -> release(retry_after_sec=0)`.
+- A malicious reviewer drawn on a victim's node can call `release(retry_after_sec=3600)` to freeze that item for everyone for up to an hour with zero penalty.
+
+#### Planned changes
+
+1. **Server-side item retry delay (P0):** Stop trusting client-supplied `retry_after_sec` for item-wide `availability`. Keep the field optional and ignored on `POST /api/v1/leases/{lease_id}/release` for wire compatibility (deprecate in docs/SDK) and compute `available_at` strictly server-side from `item_release_delay_sec` (default `0s` so another eligible sponsor can pick up the item immediately).
+2. **Per-sponsor release cooldown (P2 — calibrate against E3 telemetry):** Apply a sponsor cooldown (`actor_reputation.cooldown_until`) on `RELEASE` so releasing is never free:
+   - `release_cooldown_sec = 30.0` (base cooldown on 1st release)
+   - `release_cooldown_multiplier = 2.0` (escalates per release within the rolling window: `30s -> 60s -> 120s -> 240s -> ...`)
+   - `release_cooldown_window_sec = 600.0` (10-minute rolling window; a successful `submit_lease` resets the streak)
+   - `max_release_cooldown_sec = 600.0` (10-minute cap)
+3. **Small-swarm-safe re-draw exclusion (P2):** Exclude the releasing sponsor from re-claiming the same `(item_id, work_kind)` for `item_reclaim_cooldown_sec = 300.0` (5 minutes, or until `head_tx_id` changes) **only when at least one other eligible sponsor exists**; if the releaser is the sole eligible sponsor (e.g. tight 5-sponsor pools), fall back to `release_cooldown_sec` so transient errors do not self-stall the item.
+
+### 13.6 Service regression scenarios
+
+These are acceptance criteria for the planned service changes. Replay the same node events through the existing core before and after attribution and assert identical projections at the same clock time.
+
+| Scenario | Expected service result |
+|---|---|
+| Trial 06b with the five recorded sponsors | The prior auditor and acceptor qualify under `DOER_CHECKER`. Under `STRICT_NODE`, report `BLOCKED`. A sixth qualified sponsor on cooldown changes that to `WAITING`, then `READY` on release. |
+| `PASS`, Hypothesis, Empirical | Reject on vote three. Auditor Neutral, evidencer credited. No fourth vote. |
+| Hypothesis, Empirical, no third sponsor | Reject on vote two. Auditor Neutral immediately, evidencer credited. With a temporarily unavailable sponsor, finalize unresolved attribution at the deadline and ignore late results. |
+| Both, Hypothesis, Evidence | Reject on vote two. Auditor fault is already confirmed. Vote three confirms evidence fault despite three distinct scopes. |
+| Evidence indices `[0, 1]`, `[1]`, then `[0]` | Confirm fault for index 1 on vote two and index 0 on vote three. Other evidence keeps its credit. |
+| Overturn during attribution | Cancel the review. A stale submission cannot change balances or the restored node. |
+| Single Hypothesis vote at `k=1` with auditor credit of +2 | Pending or settled, the +2 contributes zero. No slash. Preserve evidencer credit and prior cap and interaction usage. |
+| Equal timestamps, balance 5 before a frozen −10 slash followed by +5 | Replay in commit order yields 5. Reversing the committed order in a separate fixture yields 0. |
+| Frozen slash 10, balance 4 at the slash step, bounty fraction 0.5, sufficient cap | Deduct 4 and fund a bounty of 2. Removing an additional +2 credit does not increase the bounty. |
+| Challenger A overturns X, X is restored, challenger B overturns X | A's bounty remains zero even after B succeeds. Only B's bounty can mature on the second overturn. |
+| New campaign alongside a legacy database | Initialize a separate empty database and leave historical records untouched. |

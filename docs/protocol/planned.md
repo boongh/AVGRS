@@ -2,13 +2,18 @@
 
 Primary sources: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) (§9–§13) and the locked TDD contract suite in [tests/v02/](../../tests/v02/) ([tests/v02/README.md](../../tests/v02/README.md)).
 
-> **Status update (`2026-12-25`):** Both the v0.2 (§9.1–§9.3) and **v0.2.1 (§11.1–§11.5)** specifications have been implemented in `src/avgrs/` and promoted into the main reference docs: [architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), and [client-sdk.md](client-sdk.md). Remaining unimplemented work consists of the **v0.2.1+ draft ideas (§11.6)**, the **v0.2.2 hardening draft (§12)**, the **v0.2.3 priorities (§13)**, and the **Post-v0.2 Backlog (§10)**.
+> **Status update (`2026-12-25`):** Both the v0.2 (§9.1–§9.3) and **v0.2.1 (§11.1–§11.5)** specifications have been implemented in `src/avgrs/` and promoted into the main reference docs: [architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), and [client-sdk.md](client-sdk.md). Remaining unimplemented work consists of the **v0.2.1+ draft ideas (§11.6)**, the **v0.2.2 hardening draft (§12)**, the **v0.2.3 hardening plan (§13)**, and the **Post-v0.2 Backlog (§10)**.
 
-## v0.2.3 priorities (draft — §13)
+## v0.2.3 Hardening Plan (§13)
 
-- **Before v0.2.3** address N2, the re-pin eligibility deadlock. Discuss the design later.
-- **First in v0.2.3** is [E2, audit credit after rejection](../../AVGRS-Client-Server-Architecture-Plan.md#131-e2-audit-credit-after-rejection). The proposal is parked for discussion. Then investigate and fix E3, stalled swarm work.
-- **Later in v0.2.3** discuss N3, canary coverage. E4 and E5 remain low priority and unscheduled.
+The service owns these changes. Core events, projection and replay stay unchanged. New lab campaigns use fresh databases. See the [service regression scenarios](../../AVGRS-Client-Server-Architecture-Plan.md#136-service-regression-scenarios) for expected results.
+
+- **P0 — [N2: Re-pin eligibility and blocked states](../../AVGRS-Client-Server-Architecture-Plan.md#131-n2--re-pin-eligibility--blocked-state-visibility).** Allow prior checkers to review re-pins under `DOER_CHECKER`. Distinguish structural exhaustion from temporary unavailability using actual sponsor eligibility.
+- **P0 — E3 instrumentation & [server-side release retry delay](../../AVGRS-Client-Server-Architecture-Plan.md#135-release-anti-fishing--server-side-retry-backoff):** Instrument stage age, eligible pool size, and assignment latency; ignore client-supplied `retry_after_sec` (`item_release_delay_sec = 0s`).
+- **P1 — [E1 + N1: Deterministic verification & receipt consistency](../../AVGRS-Client-Server-Architecture-Plan.md#132-e1--n1--deterministic-verification--receipt-consistency):** Reject contradictory review receipts (e.g. `match: false` + `PASS`) and support optional Direction-specific deterministic checks.
+- **P1 — [Derived reputation](../../AVGRS-Client-Server-Architecture-Plan.md#133-derived-reputation-event-log-rep_events).** Fold `rep_events` in `(created_at, commit_seq)` order. Freeze liabilities and cap usage at commit. Fund bounties from actual target slashes and permanently retire each bounty when its overturn is undone.
+- **P1 — [E2: Audit credit after rejection](../../AVGRS-Client-Server-Architecture-Plan.md#134-e2--audit-credit-after-rejection).** Require explicit `rejection_scope` on `FAIL`. Commit verdicts at quorum and resolve attribution separately per contribution within three total votes. Neutral removes even settled credit without a slash. A single review cannot impose a punitive slash.
+- **P2 — [Release anti-fishing cooldowns](../../AVGRS-Client-Server-Architecture-Plan.md#135-release-anti-fishing--server-side-retry-backoff) & N3:** Calibrate per-sponsor release cooldowns (with small-swarm-safe re-draw exclusion) against E3 telemetry, and revisit canary coverage. E4 and E5 remain unscheduled.
 
 ## v0.2.2 Hardening Plan (Draft — §12)
 
