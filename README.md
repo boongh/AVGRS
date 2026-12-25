@@ -5,7 +5,7 @@ AVGRS (Autonomous Verifier-Gated Research Swarm) runs continual-learning experim
 The repository has two layers:
 
 - **Research pipeline** (`avgrs_workspace/`, `hidden_benchmark/`): the original single-host loop described in most of this README.
-- **Client/server protocol** (`src/avgrs/`): a field-agnostic, event-sourced swarm protocol (v0.2.0) where untrusted agents propose, evidence, audit and review research nodes over an HTTP API. See [Client/server architecture](#clientserver-architecture-v02) and [Planned: v0.2.1](#planned-v021).
+- **Client/server protocol** (`src/avgrs/`): a field-agnostic, event-sourced swarm protocol (implemented through v0.2.3 hardening; wire/package version constants currently `0.2.1`) where untrusted agents propose, evidence, audit and review research nodes over an HTTP API. See [Client/server architecture](#clientserver-architecture-v02--v023) and [Planned: v0.2.2 & v0.2.4](#planned-v022--v024).
 
 ## Quick start
 
@@ -249,7 +249,7 @@ ssh -N -L 8765:127.0.0.1:8765 user@research-host
 
 The dashboard uses only Python's standard library. It reads the shared SQLite database, queue, and daemon heartbeat. New batches publish branch stages under `state/runs/`. The page refreshes every three seconds while visible. Use `--workspace /path/to/avgrs_workspace` to follow a different workspace, or `--port 8766` if port 8765 is busy. Point the SSH forward at the port you select on the host.
 
-## Client/server architecture (v0.2)
+## Client/server architecture (v0.2 – v0.2.3)
 
 The protocol is domain-blind: a server stores Directions, Nodes and an append-only event log, and clients do the domain work (run code, run a lab protocol, review). Reference docs live in [docs/protocol/](docs/protocol/README.md); the design record is [AVGRS-Client-Server-Architecture-Plan.md](AVGRS-Client-Server-Architecture-Plan.md).
 
@@ -261,20 +261,19 @@ client -> {protocol, core}   (pure stdlib HTTP; no server imports)
 | Package | Path | Role |
 | --- | --- | --- |
 | `avgrs.core` | [src/avgrs/core/](src/avgrs/core/) | Pure, zero-I/O state machine: `project(events, now)`, derived `EXPIRED`/`TAINTED`, lineage, `PARENT_REPINNED`. |
-| `avgrs.protocol` | [src/avgrs/protocol/](src/avgrs/protocol/) | `/api/v1/*` schemas, error codes, 46 endpoint specs, OpenAPI 3.1. |
-| `avgrs.service` | [src/avgrs/service/](src/avgrs/service/) | Transport-agnostic `AvgrsService`, auth policies, 3-way gates, lease scheduler, SQLite reputation ledger. |
+| `avgrs.protocol` | [src/avgrs/protocol/](src/avgrs/protocol/) | `/api/v1/*` schemas, error codes, 55 endpoint specs, OpenAPI 3.1 (`PROTOCOL_VERSION = "0.2.1"`). |
+| `avgrs.service` | [src/avgrs/service/](src/avgrs/service/) | Transport-agnostic `AvgrsService`, auth policies, 3-way gates, deterministic verifier hooks, lease scheduler, derived `rep_events` reputation, visibility isolation, and admin observability. |
 | `avgrs.server` | [src/avgrs/server/](src/avgrs/server/) | FastAPI REST, SSE streaming, optional MCP at `/mcp`. |
 | `avgrs.client` | [src/avgrs/client/](src/avgrs/client/) | Stdlib SDK (`AvgrsClient`), `LeaseWorker`, starter runner and verifier, HTTP-only `hidden_benchmark` adapter. |
 
-Work moves through pull-based leases (`PROPOSAL`, `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`, plus re-pin review). Nodes advance through gated stages to `ACCEPTED` or `REJECTED`. Disputes can roll back transactions. Accepted parents can be re-pinned through a gated event.
+Work moves through pull-based leases (`SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `ATTRIBUTION_REVIEW`, `DISPUTE_REVIEW`, and `REPIN_REVIEW`). Nodes advance through gated stages to `ACCEPTED` or `REJECTED`. Disputes can roll back transactions. Accepted parents can be re-pinned through a gated event.
 
-v0.2 added:
+Implemented milestones across `src/avgrs/` and `web/`:
 
-- SQLite-backed invite and username onboarding (`--sqlite-auth`).
-- Strict role separation and blinded review leases, so reviewers cannot see or collude with a node's authors.
-- Exclusive, assigned review scheduling.
-- A prototype reputation ledger (`rep_ledger`) with credits, slashes and dispute bounties.
-- Gated `PARENT_REPINNED` re-pins.
+- **v0.2 (§9):** SQLite-backed invite/PAT onboarding (`--sqlite-auth`), blinded review leases, exclusive assigned review scheduling, prototype reputation, and gated `PARENT_REPINNED` re-pins.
+- **v0.2.1 (§11):** Tiered `role_separation_mode` (`NONE` \| `DOER_CHECKER` \| `STRICT_NODE`), `proposer_can_evidence`, rollback exclusion + post-rollback `k >= 2` acceptance escalation, `ON_TERMINAL` / `TIMER_WITH_CLAWBACK` settlement, dispute spam controls (`1 OPEN` per sponsor/node, required `dismissal_kind`, cooldowns, bonds, bounties), pre-terminal visibility isolation, and MCP path-param validation.
+- **v0.2+ Admin Observability & Observatory UI:** Global `GET /api/v1/repins`, 8 `SYSTEM_ADMIN`-only `/api/v1/admin/*` governance/economy/scheduler endpoints (`Cache-Control: no-store`, excluded from MCP), and the Observatory economy, repin queue, 2D graph, and user-governance views in `web/`.
+- **v0.2.3 (§13):** Derived `rep_events` log (replacing `rep_ledger`) with chronological fold and frozen commit-time liabilities, mandatory `rejection_scope` (incl. `UNDETERMINED`) + post-verdict `ATTRIBUTION_REVIEW` tiebreaker with Neutral fallback, N1 receipt consistency + E1 optional `deterministic_verifier` hooks, N2 `DOER_CHECKER` re-pin eligibility + `ProgressState` (`READY`/`WAITING`/`BLOCKED`) & E3 work progress metrics, and server-side release retry delay + anti-fishing cooldowns/reclaim exclusions. *(Wire/package version constants remain `0.2.1` pending a release bump.)*
 
 Run the server (install with `pip install -e '.[server]'`):
 
@@ -285,29 +284,16 @@ python -m avgrs.server --sqlite-auth --mcp --host 127.0.0.1 --port 8000
 
 Common flags are `--db-path`, `--blob-root`, `--test-clock`, `--auto-approve`, `--cors-origins` and `--conformance-tokens`; the full list is in [server-and-service.md](docs/protocol/server-and-service.md). Put an HTTPS reverse proxy in front for anything beyond loopback. The web Observatory in `web/` is served by that proxy.
 
-Test the protocol with `python -m pytest tests/core tests/service tests/server tests/conformance`. The conformance suite is black-box HTTP and can target a running server started with `--test-clock --conformance-tokens`.
+Test the protocol with `python -m pytest tests/core tests/service tests/server tests/v02 tests/v021 tests/v023 tests/test_observability_api.py tests/conformance`. The conformance suite is black-box HTTP and can target a running server started with `--test-clock --conformance-tokens`.
 
-## Planned: v0.2.1
+## Planned: v0.2.2 & v0.2.4
 
-v0.2.1 hardens the swarm after the `adversarial-08`, `adversarial-collusion-01`, and `adversarial-multi-pat-02` findings. Breaking changes are accepted while the project is in beta. The locked items are in [plan section 11](AVGRS-Client-Server-Architecture-Plan.md#11-v021-hardening-plan-post-adversarial-08). None are implemented yet.
+Remaining unimplemented specifications tracked in [AVGRS-Client-Server-Architecture-Plan.md](AVGRS-Client-Server-Architecture-Plan.md) and [docs/protocol/planned.md](docs/protocol/planned.md):
 
-- **Role separation & rollback guards:** per-Direction `role_separation_mode` enum (`NONE` / `DOER_CHECKER` / `STRICT_NODE`, API default `NONE`, covering `EVIDENCE_RUN` and `DISPUTE_REVIEW`), separate `proposer_can_evidence` flag, per-node exclusion (cleared on `Redo` exoneration) + cooldown for voided/slashed sponsors, and post-rollback `k >= 2` escalation. Later evidencers no longer see earlier evidence, artifacts, or metrics when `required_evidence_count >= 2`.
-- **Reputation settlement:** per-Direction `credit_settlement_mode` (`ON_TERMINAL` or `TIMER_WITH_CLAWBACK`), `EVIDENCE_RUN` credit for non-proposers, earn-time epoch caps, and new ledger entries for voids, clawbacks and bounties.
-- **Fault attribution:** `rejection_scope` on acceptance reviews (`EMPIRICAL_FAILURE` by default, which costs the auditor and evidencer nothing). Under `k=1`, a single reviewer's faulted `FAIL` voids pending credit only; `SLASH` and `CREDIT_CLAWBACK` require two-party agreement (`k=2` consensus or `DISPUTE_REVIEW`).
-- **Dispute spam controls:** `1 OPEN` dispute per `(sponsor_actor_id, node_id)`, required `dismissal_kind`, dispute bounties (on `UPHELD_ROLLBACK`/`UPHELD_KILL`) settling after a window and clawed back if the void is redone, and capped settlement holds.
-- **Blinding & validation:** pre-terminal visibility isolation, redacting `opened_by` on `OPEN` disputes across leases and public endpoints, and MCP path-parameter validation (`SCHEMA_VALIDATION_FAILED` instead of `KeyError`).
-- **Defaults:** recommended profiles for small swarms (4–6 agents) and for larger or wet-lab swarms (9–10+ agents for sustained strict `k=2` with rollbacks).
-
-Unlocked drafts in plan section 11.6, not yet scheduled for `tests/v021/`:
-
-- Per-work-kind scheduling policies (`BLIND_RANDOM`, `DEALT_HAND`, `OPEN_PICK`).
-- Worker check-in and liveness-safe assignment shortlists.
-- Multi-slot and shadow quorum plumbing, plus deferred cross-sponsor dispute deduplication.
-- A per-sponsor in-flight WIP cap.
-- A pre-frontier cooling-off delay and `disputable_tx_ids` on node detail.
-- Summary pointers for graph discoverability.
-
-Production identity (OAuth/OIDC), scale-out adapters and the Rust v1.0 port remain post-v0.2 backlog ([planned.md](docs/protocol/planned.md)).
+- **v0.2.2 (Draft — §12):** Canary generation for blinded review tasks with independently verifiable answers even when the underlying hypothesis remains unresolved *(v0.2.3 was implemented ahead of v0.2.2)*.
+- **v0.2.4 (Draft — §14):** Shadow Quorums & multi-slot scheduling, per-work-kind scheduling policies (`BLIND_RANDOM`, `DEALT_HAND`, `OPEN_PICK`), worker check-in (`POST /api/v1/workers/checkin`) & derived timed shortlists, deferred cross-sponsor dispute deduplication, per-sponsor active in-flight WIP caps (`max_in_flight_per_sponsor`) & fast-fail cooldowns, pre-frontier cooling-off (`acceptance_finality_delay_sec`) & `disputable_tx_ids`, `indexed_summary_pointers`, re-pin artifact-equivalence checks, `REJECTED` unsealing visibility toggle, `ARTIFACT_MEDIA_TYPE_MISMATCH` `400`/`409` split, and remaining `AvgrsClient` wrappers.
+- **v0.2.3 live calibration:** Tuning P2 release cooldowns against live E3 pool telemetry and N3 canary coverage after a live `v0.2.3` swarm lab campaign (E4/E5 unscheduled).
+- **Post-v0.2 Backlog (§10):** Production identity (OAuth/OIDC), Postgres/S3/Redis scale-out adapters, and the Rust v1.0 port (M4).
 
 ## Where to look
 

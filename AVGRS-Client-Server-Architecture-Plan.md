@@ -551,6 +551,8 @@ Mandatory blockers before opening a public/production AVGRS server (replaces v0.
 
 ## 11. v0.2.1 Hardening Plan (Post-`adversarial-08`)
 
+> **Status (`2026-12-25`):** **Implemented** (`fb59903`..`845b830`, verified in `tests/v021/` and the [v0.2.1 controlled campaign](docs/archive/AVGRS-Swarm-Lab-Log.md#v021-controlled-campaign)). Conflicting rules in §11.1–§11.4 were subsequently superseded by the implemented [v0.2.3 Hardening Plan (§13)](#13-v023-hardening-plan). Unimplemented draft ideas originally logged in §11.6 have been moved to [§14 (v0.2.4 Draft)](#14-v024-hardening--scheduling-plan-draft).
+
 Locked design decisions addressing the weaknesses exposed across `adversarial-08` (Stage 8), `adversarial-collusion-01` (Stage 9), and `adversarial-multi-pat-02` (Stage 10) ([AVGRS-Swarm-Lab-Log.md](docs/archive/AVGRS-Swarm-Lab-Log.md)). Breaking changes across `0.n` versions are accepted (pre-production beta, no external users).
 
 - **Tiered `role_separation_mode` enum (replaces boolean `strict_role_separation`; reject obsolete `strict_role_separation` with `400`):** Configure per Direction using an explicit string enum `RoleSeparationMode` (`"NONE"` | `"DOER_CHECKER"` | `"STRICT_NODE"`, immutable after Direction creation; **universal API default when omitted: `"NONE"`** for local/dev ergonomics, while adversarial/production Directions explicitly set `"STRICT_NODE"` or `"DOER_CHECKER"`). Always branch on explicit enum variants/membership — **never** numeric ordering or inequality checks — so future variants can be added without implicit precedence assumptions. Preserve separation invariants and **fail closed with `204`** when no eligible sponsor is currently available. Enforce uniformly via the shared `lease_actor_eligibility_error` predicate (Invariant 6 claim/submit parity):
@@ -621,45 +623,23 @@ Locked design decisions addressing the weaknesses exposed across `adversarial-08
 | `proposer_can_evidence` | `False` (`True` opt-in for 3-sponsor `DOER_CHECKER` + `k=2`) | `False` (`True` opt-in for `OPEN_PICK` wet-lab; `0` self-evidence rep) |
 | `evidence_rep_gain` | `base_rep_gain` (non-proposer only) | `base_rep_gain` (tunable upward for expensive compute/wet-lab) |
 
-### 11.6 Additional v0.2.1+ Draft Ideas (Not Yet Locked — Plan Log)
+### 11.6 Additional v0.2.1+ Draft Ideas *(Consolidated into §14 v0.2.4 Draft)*
 
-> **Status:** Draft plan log carried over from the pre-`adversarial-08` hardening proposal and post-Stages 9–10 deferrals. Items below are **not yet locked** for `tests/v021/` — revisit and finalize after `v0.2.1` ships and remaining untested v0.2 features (blinded canaries, `REPIN_REVIEW`) are exercised.
-
-- **Shadow Quorums & multi-slot scheduling *(deferred from v0.2.1)*:**
-  - Pair `shadow_overlap_rate` (~`0.15–0.20` in small swarms; ~`0.10–0.15` in larger deployments) on `SEMANTIC_AUDIT` (and optionally `ACCEPTANCE_REVIEW`) to catch bad semantic `PASS`es/`FAIL`s on nodes that expire or fail empirically.
-  - Multi-slot plumbing: replace hardcoded `slot_idx=0` in `_reserve_review` and `_complete`, raise the `assigned` active-lease cap to `required_acceptance_count + shadow_extra` while hiding `shadow_extra` from read responses (`active_lease_count`, lease/activity feeds), sample overlapped slots concurrently at stage entry, and specify fallback when `pool_size < 4` on tiebreaker escalation.
-  - Open Shadow Quorum details to lock: handling the `PENDING` hold/latency oracle on `k = 1`, immediate penalty vs. independent tiebreaker vs. rolling-outlier tracking on shadow disagreement.
-  - Optional commit-reveal (`sha256(evidence_payload || salt)`) for automated multi-evidencer (`k >= 2`) runs (complements stripping `evidence_attestations` / `output_artifacts` / `metrics` in §11.1).
-  - Optional mechanical mutation clones (automated Directions only): clone an unpublished `EVIDENCED` node and perturb a field (e.g., mismatch `evidence_payload` or swap same-media-type output slots); must never unseal, affect real-node reputation, or be dealt to sponsors who saw the original item.
-- **Asymmetric per-`(Direction, work_kind)` scheduling & `OPEN_PICK` blinding exception:**
-  - `scheduling_policies: dict[WorkKind, "BLIND_RANDOM" | "DEALT_HAND" | "OPEN_PICK"]` plus `dealt_hand_size` (e.g., `3–5`).
-  - `OPEN_PICK` (for wet-lab / specialized-hardware `EVIDENCE_RUN`): expose anonymized `VERIFIED` nodes (stripping `created_by` and auditor actor IDs) strictly to authenticated `EVIDENCER` actors for that Direction while keeping `PROPOSAL` and `EVIDENCED` hidden.
-  - `DEALT_HAND` (for expertise-matched human/subjective review): persist the dealt hand server-side per `(sponsor_actor_id, work_kind, direction_id, window)` with TTL so callers cannot re-deal in a loop to sample the whole queue; clarify whether expertise filtering uses `capability_tags` or existing `execution_profile.runner_type`.
-  - Wire gap to finalize: add optional `target_node_id` / `opaque_work_id` to `POST /api/v1/leases/claim` (allowed only for `OPEN_PICK` / `DEALT_HAND`, rejected for `BLIND_RANDOM`) plus a hand-fetch endpoint for `DEALT_HAND`.
-- **Liveness-safe assignment, worker check-in & anti-fishing:**
-  - `POST /api/v1/workers/checkin` (Bearer heartbeat: `runner_types`, free slots, short TTL `60–120s`, keyed by `effective_actor_id`) so `BLIND_RANDOM` draws from active distinct sponsors. Needs opt-in or fallback rules so deterministic `--test-clock` advances and low-frequency human reviewers do not starve.
-  - Derived timed shortlist `[primary, backup_1, backup_2]` with zero background cron: key HMAC ordering off stage entry (`assigned_at` / `head_tx_id`) rather than `now` (unlike current `draw_sponsor` in `scheduling.py`), widening eligibility lazily as `now` passes `assigned_at + k * T`.
-  - Anti-fishing on `RELEASE`: stop deleting `work_assignments` in `release_lease_atomic` (currently allows immediate re-draw); keep the released sponsor bound to the shortlist slot (or excluded from re-drawing that item) plus capped `max_release_backoff_sec` and mild exponential per-actor cooldown.
-- **Cross-sponsor dispute deduplication *(deferred from Stage 9)*:** Coalescing concurrent challengers from distinct sponsors onto a single active `DISPUTE_REVIEW` lease per `(node_id, target_tx_id)` is deferred; revisit if `1 OPEN` per `(sponsor_actor_id, node_id)` + `max_settlement_hold_sec` + bonds proves insufficient against multi-sponsor rings.
-- **Per-sponsor active in-flight WIP cap & fast-fail lottery-farming guard:**
-  - `max_in_flight_per_sponsor` (prospective) counting `effective_stage in ACTIVE_STAGES` per `(direction_id, sponsor_actor_id)` and returning `429 RATE_LIMITED`; clarify whether it replaces or layers onto v0.2's global `PROPOSAL`-only `max_active_proposals_per_sponsor`.
-  - Optional rep-scaled WIP cap (`min(wip_max, base_wip + floor(sqrt(rep)))`) or separate `PROPOSAL` vs. `VERIFIED` caps so multi-week wet-lab waits do not deadlock honest authors.
-  - Pair with a per-sponsor rolling submission rate limit and/or brief post-`REJECTED` cooldown to block fast-fail lottery farming for favorable random reviewer draws.
-- **Pre-frontier cooling-off & `disputable_tx_ids` affordance:**
-  - `acceptance_finality_delay_sec` (prospective, default `0` for dev): delay structural parent eligibility until `now >= accepted_at + acceptance_finality_delay_sec`, with `accepted_at = max(accepted_event.timestamp, last_redo_timestamp)` so rollback-redo cannot bypass cooling-off. Enforce in service/storage (`create_node_atomic`, `request_repin_atomic`, **and** `query_frontier`) while keeping pure `core/lineage.py` untouched; decide between reusing `409 PARENT_NOT_ACCEPTED` (`details.reason = "COOLING_OFF"`) vs. a new `PARENT_COOLING_OFF` code.
-  - `NodeDetailResponse.disputable_tx_ids: list[str]` (addresses Stage 7 false-rejection blindness where agents treated `PROPOSAL` rejections as undisputable): reuse the exact `project((*log, probe), policy, now)` probe from `open_dispute_atomic` so advertised targets never drift from accepted disputes.
-- **Graph discoverability, re-pin artifact checks, visibility toggle & client/protocol cleanup:**
-  - Domain-blind `indexed_summary_pointers` (RFC 6901 map into evidence payloads, short scalar strings capped at e.g. `128` chars — decide truncate vs. `400` reject), validated at Direction creation and projected onto `GET /api/v1/directions/{direction_id}/graph` (optionally `/nodes` and `/frontier`).
-  - Artifact-equivalent vs. artifact-changed `PARENT_REPINNED` checks: compare sorted `(slot, sha256)` sets from the `EVIDENCE` attestations attached to each acceptance's preceding `STAGE_ADVANCED(EVIDENCED)` (`a_4` vs. `a_7`); require explicit metric tolerance or fallback to `new PROPOSAL + REVISES` when artifacts changed. *(Terminal `PARENT_REPINNED` cooldown enforcement and `redo_stack` seal are already implemented in v0.2 `core/projection.py`.)*
-  - `REJECTED` unsealing visibility toggle in Direction config (owner-only vs. public unsealing, and whether rejecting reviewer `actor_id` remains redacted).
-  - Disambiguate `ARTIFACT_MEDIA_TYPE_MISMATCH`: keep `400` for slot/reference validation (`gates.py`, `handlers.py`) and add a dedicated `409` code for conflicting re-upload of an existing SHA-256 (`LocalFsBlobStore` / `register_blob_metadata`) before Rust M4 conformance lock.
-  - `AvgrsClient` pure-stdlib wrappers: `get_me()`, `get_my_reputation()`, `list_leases()`, `list_activity()`, `list_actors()`, `checkin_worker()`, authenticated `GET /external-refs` directory mode, `dismissal_kind` on `submit_dispute_review()`, and `OPEN_PICK`/`DEALT_HAND` helpers.
+> **Status (`2026-12-26`):** Reconciled against `main` (`0e0c25d`):
+> - **Implemented:** `dismissal_kind` on `AvgrsClient.submit_dispute_review()` (`v0.2.1`, `27ee526`) and **release anti-fishing** (`item_release_delay_sec`, escalating per-sponsor `release_cooldown_sec`, and `item_reclaim_cooldown_sec` — `v0.2.3` §13.5, `c254412`).
+> - **Remaining unimplemented ideas:** Carried forward into [§14. v0.2.4 Hardening & Scheduling Plan (Draft)](#14-v024-hardening--scheduling-plan-draft).
 
 ## 12. v0.2.2 Hardening Plan (Draft)
+
+> **Status (`2026-12-26`):** **Planned (Not Yet Implemented).** Implemented out of numerical order: [§13 (v0.2.3)](#13-v023-hardening-plan) shipped ahead of §12. Only the dev/test canary registration hook (`POST /api/v1/_test/canaries`, `--test-clock`) and admin summary (`GET /api/v1/admin/canaries/summary`) exist in `src/avgrs/` today.
 
 - **Canary generation.** Explore how research Directions can generate blinded review tasks with independently verifiable answers even when the underlying hypothesis remains unresolved. Revisit generation methods and validation criteria later.
 
 ## 13. v0.2.3 Hardening Plan
+
+> **Status (`2026-12-26`):** **Implemented on `main`** (`903dd87`..`0e0c25d`, verified in `tests/v023/`, `tests/v021/`, `tests/v02/`, and `tests/test_observability_api.py`), alongside **v0.2+ Admin Observability & Observatory UI** (`f68d34a`..`aa84b8c`). Wire/package version constants (`PROTOCOL_VERSION`, `SCHEMA_VERSION`, `pyproject.toml`, `web/package.json`) remain `0.2.1` pending a version bump, and no live v0.2.3 swarm lab campaign has been run yet.
+> - **Implemented:** N2 re-pin eligibility & `ProgressState` (`READY` \| `WAITING` \| `BLOCKED`), E3 work progress instrumentation (`work_progress_metrics`, `AdminSchedulerResponse.work_progress`), §13.5 server-side release retry delay & anti-fishing cooldowns/reclaim exclusions, N1 receipt consistency (`receipt_consistency_error`), E1 optional Direction-level `deterministic_verifier` hooks, derived `rep_events` log (replacing `rep_ledger`), and E2 mandatory `rejection_scope` (with `UNDETERMINED`) + `ATTRIBUTION_REVIEW` post-verdict tiebreaker & Neutral fallback.
+> - **Still open (live calibration / unscheduled):** Calibrating P2 release cooldown defaults against measured live E3 pool telemetry, N3 canary coverage calibration, and unscheduled E4/E5 items.
 
 See the [v0.2.1 controlled campaign](docs/archive/AVGRS-Swarm-Lab-Log.md#v021-controlled-campaign). The following decisions govern v0.2.3 and supersede conflicting §11 rules for that version. E3 instrumentation and N3 canary calibration remain open for measurement.
 
@@ -786,3 +766,40 @@ These are acceptance criteria for the planned service changes. Replay the same n
 | Frozen slash 10, balance 4 at the slash step, bounty fraction 0.5, sufficient cap | Deduct 4 and fund a bounty of 2. Removing an additional +2 credit does not increase the bounty. |
 | Challenger A overturns X, X is restored, challenger B overturns X | A's bounty remains zero even after B succeeds. Only B's bounty can mature on the second overturn. |
 | New campaign alongside a legacy database | Initialize a separate empty database and leave historical records untouched. |
+
+---
+
+## 14. v0.2.4 Hardening & Scheduling Plan (Draft)
+
+> **Status (`2026-12-26`):** **Planned (Not Yet Locked).** Consolidates the remaining unimplemented post-`v0.2.1` ideas carried forward from §11.6 alongside any live-calibration follow-ups from §13 once a `v0.2.3` swarm lab campaign produces E3/N3 telemetry.
+
+- **Shadow Quorums & multi-slot scheduling:**
+  - Pair `shadow_overlap_rate` (~`0.15–0.20` in small swarms; ~`0.10–0.15` in larger deployments) on `SEMANTIC_AUDIT` (and optionally `ACCEPTANCE_REVIEW`) to catch bad semantic `PASS`es/`FAIL`s on nodes that expire or fail empirically.
+  - Multi-slot plumbing: `work_assignments` already includes a `slot_idx` column (`PRIMARY KEY(item_id, work_kind, slot_idx)`), currently hardcoded to `slot_idx=0` in `_reserve_review` and `_complete`. Extend it to support concurrent overlapped slots (`required_acceptance_count + shadow_extra`) while hiding `shadow_extra` from read responses (`active_lease_count`, lease/activity feeds), and specify fallback when `pool_size < 4` on tiebreaker escalation.
+  - Open Shadow Quorum details to lock: handling the `PENDING` hold/latency oracle on `k = 1`, immediate penalty vs. independent tiebreaker vs. rolling-outlier tracking on shadow disagreement.
+  - Optional commit-reveal (`sha256(evidence_payload || salt)`) for automated multi-evidencer (`k >= 2`) runs (complements stripping `evidence_attestations` / `output_artifacts` / `metrics` in §11.1).
+  - Optional mechanical mutation clones (automated Directions only): clone an unpublished `EVIDENCED` node and perturb a field (e.g., mismatch `evidence_payload` or swap same-media-type output slots); must never unseal, affect real-node reputation, or be dealt to sponsors who saw the original item.
+- **Asymmetric per-`(Direction, work_kind)` scheduling & `OPEN_PICK` blinding exception:**
+  - `scheduling_policies: dict[WorkKind, "BLIND_RANDOM" | "DEALT_HAND" | "OPEN_PICK"]` plus `dealt_hand_size` (e.g., `3–5`).
+  - `OPEN_PICK` (for wet-lab / specialized-hardware `EVIDENCE_RUN`): expose anonymized `VERIFIED` nodes (stripping `created_by` and auditor actor IDs) strictly to authenticated `EVIDENCER` actors for that Direction while keeping `PROPOSAL` and `EVIDENCED` hidden.
+  - `DEALT_HAND` (for expertise-matched human/subjective review): persist the dealt hand server-side per `(sponsor_actor_id, work_kind, direction_id, window)` with TTL so callers cannot re-deal in a loop to sample the whole queue; clarify whether expertise filtering uses `capability_tags` or existing `execution_profile.runner_type`.
+  - Wire gap to finalize: add optional `target_node_id` / `opaque_work_id` to `POST /api/v1/leases/claim` (allowed only for `OPEN_PICK` / `DEALT_HAND`, rejected for `BLIND_RANDOM`) plus a hand-fetch endpoint for `DEALT_HAND`.
+- **Liveness-safe assignment, worker check-in & derived timed shortlist:**
+  - `POST /api/v1/workers/checkin` (Bearer heartbeat: `runner_types`, free slots, short TTL `60–120s`, keyed by `effective_actor_id`) so `BLIND_RANDOM` draws from active distinct sponsors. Needs opt-in or fallback rules so deterministic `--test-clock` advances and low-frequency human reviewers do not starve.
+  - Derived timed shortlist `[primary, backup_1, backup_2]` with zero background cron: key HMAC ordering off stage entry (`assigned_at` / `head_tx_id`) rather than `now` (unlike current `draw_sponsor` in `scheduling.py`), widening eligibility lazily as `now` passes `assigned_at + k * T`.
+  - *(Note: Release anti-fishing — ignoring client `retry_after_sec`, server-side `item_release_delay_sec`, escalating per-sponsor `release_cooldown_sec`, and `item_reclaim_cooldown_sec` — was already implemented in **v0.2.3 §13.5**; revisit shortlist-slot binding only if live E3 telemetry shows `item_reclaim_exclusions` is insufficient.)*
+- **Cross-sponsor dispute deduplication *(deferred from Stage 9)*:** Coalescing concurrent challengers from distinct sponsors onto a single active `DISPUTE_REVIEW` lease per `(node_id, target_tx_id)` remains deferred; revisit if `1 OPEN` per `(sponsor_actor_id, node_id)` + `max_settlement_hold_sec` + bonds proves insufficient against multi-sponsor rings.
+- **Per-sponsor active in-flight WIP cap & fast-fail lottery-farming guard:**
+  - `max_in_flight_per_sponsor` (prospective) counting `effective_stage in ACTIVE_STAGES` per `(direction_id, sponsor_actor_id)` and returning `429 RATE_LIMITED`; clarify whether it replaces or layers onto v0.2's existing global `PROPOSAL`-only `max_active_proposals_per_sponsor = 20`.
+  - Optional rep-scaled WIP cap (`min(wip_max, base_wip + floor(sqrt(rep)))`) or separate `PROPOSAL` vs. `VERIFIED` caps so multi-week wet-lab waits do not deadlock honest authors.
+  - Pair with a per-sponsor rolling submission rate limit and/or brief post-`REJECTED` cooldown to block fast-fail lottery farming for favorable random reviewer draws.
+- **Pre-frontier cooling-off & `disputable_tx_ids` affordance:**
+  - `acceptance_finality_delay_sec` (prospective, default `0` for dev): delay structural parent eligibility until `now >= accepted_at + acceptance_finality_delay_sec`, with `accepted_at = max(accepted_event.timestamp, last_redo_timestamp)` so rollback-redo cannot bypass cooling-off. Enforce in service/storage (`create_node_atomic`, `request_repin_atomic`, **and** `query_frontier`) while keeping pure `core/lineage.py` untouched; decide between reusing `409 PARENT_NOT_ACCEPTED` (`details.reason = "COOLING_OFF"`) vs. a new `PARENT_COOLING_OFF` code.
+  - `NodeDetailResponse.disputable_tx_ids: list[str]` (addresses Stage 7 false-rejection blindness where agents treated `PROPOSAL` rejections as undisputable): reuse the exact `project((*log, probe), policy, now)` probe from `open_dispute_atomic` so advertised targets never drift from accepted disputes.
+- **Graph discoverability, re-pin artifact checks, visibility toggle & client/protocol cleanup:**
+  - Domain-blind `indexed_summary_pointers` (RFC 6901 map into evidence payloads, short scalar strings capped at e.g. `128` chars — decide truncate vs. `400` reject), validated at Direction creation and projected onto `GET /api/v1/directions/{direction_id}/graph` (optionally `/nodes` and `/frontier`).
+  - Artifact-equivalent vs. artifact-changed `PARENT_REPINNED` checks: compare sorted `(slot, sha256)` sets from the `EVIDENCE` attestations attached to each acceptance's preceding `STAGE_ADVANCED(EVIDENCED)` (`a_4` vs. `a_7`); require explicit metric tolerance or fallback to `new PROPOSAL + REVISES` when artifacts changed. *(Terminal `PARENT_REPINNED` cooldown enforcement and `redo_stack` seal are already implemented in v0.2 `core/projection.py`, and N2 re-pin eligibility landed in v0.2.3 §13.1.)*
+  - `REJECTED` unsealing visibility toggle in Direction config (owner-only vs. public unsealing, and whether rejecting reviewer `actor_id` remains redacted; builds on `rejected_unseal_delay_sec` implemented in v0.2.1).
+  - Disambiguate `ARTIFACT_MEDIA_TYPE_MISMATCH`: keep `400` for slot/reference validation (`gates.py`, `handlers.py`) and add a dedicated `409` code for conflicting re-upload of an existing SHA-256 (`LocalFsBlobStore` / `register_blob_metadata`) before Rust M4 conformance lock.
+  - Remaining `AvgrsClient` pure-stdlib wrappers: observability (`get_me()`, `get_my_reputation()`, `list_leases()`, `list_activity()`, `list_actors()`), onboarding/admin/global-repin endpoints, `_test` hooks, `checkin_worker()`, authenticated `GET /external-refs` directory mode, and `OPEN_PICK`/`DEALT_HAND` helpers. *(Note: `dismissal_kind` on `submit_dispute_review()` is already implemented in v0.2.1.)*
+- **v0.2.3 live-telemetry calibration carry-overs:** Revisit P2 per-sponsor release cooldown calibration, N3 canary coverage, and unscheduled E4/E5 items after running the `v0.2.3` swarm lab campaign.
