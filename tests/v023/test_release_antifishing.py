@@ -52,7 +52,9 @@ def test_p2_per_sponsor_release_cooldown_escalates_caps_and_resets_on_submit(swa
             "item_reclaim_cooldown_sec": 0.0,
         }
     )
-    s.direction()
+    s.direction(
+        stage_ttls={"proposal_sec": 3600, "verified_sec": 600, "evidenced_sec": 600}
+    )
     s.propose()
 
     expected_cooldowns = [30.0, 60.0, 120.0, 240.0, 480.0, 600.0, 600.0]
@@ -160,8 +162,12 @@ def test_p2_item_reclaim_exclusion_clears_when_head_tx_id_changes(swarm):
     assert s.node(nid)["effective_stage"] == "EVIDENCED"
 
     # Now `first` can claim ACCEPTANCE_REVIEW immediately despite < 300s elapsed!
+    # Rollback escalated required acceptance quorum to k=2, so `first`'s vote is PENDING
+    # and a second independent vote commits ACCEPTED.
     fresh_lease = s.claim("first", VOTE)
     assert fresh_lease["node_id"] == nid
-    assert s.submit(
+    first_sub = s.submit(
         "first", fresh_lease, verdict="PASS", review_receipt={}, reason_code="OK"
-    )["effective_stage"] == "ACCEPTED"
+    )
+    assert first_sub["gate_outcome"] == "PENDING"
+    assert s.vote("challenger")["effective_stage"] == "ACCEPTED"

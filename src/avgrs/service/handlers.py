@@ -1828,7 +1828,15 @@ class AvgrsService:
                 "attribution_reviews": [],
                 "work_progress": [],
             }
-        return self._state_store.get_admin_scheduler_snapshot(now=now)
+        eligible_by_kind: dict[WorkKind, Mapping[str, frozenset[str] | None]] | None = (
+            {kind: self._auth_policy.lease_sponsors(kind) for kind in WorkKind}
+            if hasattr(self._auth_policy, "lease_sponsors")
+            else None
+        )
+        return self._state_store.get_admin_scheduler_snapshot(
+            now=now,
+            eligible_sponsors_by_kind=eligible_by_kind,
+        )
 
     def admin_list_users(
         self, actor: Actor, *, invited_by: str | None = None

@@ -66,6 +66,14 @@ class RoleSeparationMode(StrEnum):
     STRICT_NODE = "STRICT_NODE"
 
 
+class ProgressState(StrEnum):
+    """Derived scheduling progress state for an open work item."""
+
+    READY = "READY"
+    WAITING = "WAITING"
+    BLOCKED = "BLOCKED"
+
+
 class WorkKind(StrEnum):
     """Pull-based lease work kinds across the 4 worker roles."""
 
@@ -2408,7 +2416,7 @@ _V02_COMPONENTS = {
         "resolved_by",
         "verdict_signers",
     ),
-    "WorkProgressEntry": _closed_object(
+    "WorkProgressItem": _closed_object(
         {
             "item_id": {"type": "string", "minLength": 1},
             "node_id": {"type": "string", "minLength": 1},
@@ -2417,10 +2425,13 @@ _V02_COMPONENTS = {
                 "type": "string",
                 "enum": [w.value for w in WorkKind],
             },
-            "stage": {"type": "string", "minLength": 1},
+            "stage": {
+                "type": "string",
+                "enum": [s.value for s in NodeStage],
+            },
             "progress_state": {
                 "type": "string",
-                "enum": ["READY", "WAITING", "BLOCKED"],
+                "enum": [p.value for p in ProgressState],
             },
             "eligible_sponsor_count": {"type": "integer", "minimum": 0},
             "available_sponsor_count": {"type": "integer", "minimum": 0},
@@ -2460,7 +2471,7 @@ _V02_COMPONENTS = {
             },
             "work_progress": {
                 "type": "array",
-                "items": _ref("WorkProgressEntry"),
+                "items": _ref("WorkProgressItem"),
             },
         },
         "assignments",

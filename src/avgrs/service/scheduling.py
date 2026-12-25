@@ -121,6 +121,22 @@ class AssignmentSchedulerConfig:
     idle_cooldown_sec: float = 120.0
     max_release_backoff_sec: float = 3600.0
     max_active_proposals_per_sponsor: int = 20
+    item_release_delay_sec: float = 0.0
+    release_cooldown_sec: float = 30.0
+    release_cooldown_multiplier: float = 2.0
+    release_cooldown_window_sec: float = 600.0
+    max_release_cooldown_sec: float = 600.0
+    item_reclaim_cooldown_sec: float = 300.0
+
+    def __post_init__(self) -> None:
+        for option in fields(self):
+            value = getattr(self, option.name)
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(
+                    "Use finite nonnegative scheduler settings"
+                )
+        if self.release_cooldown_multiplier < 1.0:
+            raise ValueError("release_cooldown_multiplier must be >= 1.0")
 
 
 @dataclass(frozen=True, slots=True)
