@@ -74,6 +74,8 @@ def test_opaque_submission_and_exact_replay(swarm, kind, actor, receipt, verdict
     lease = s.claim(actor, kind)
     assert lease["opaque_work_id"] != nid
     fields = {receipt: {}, "verdict": verdict, "reason_code": "TEST"}
+    if kind == VOTE and verdict == "FAIL":
+        fields["rejection_scope"] = "EMPIRICAL_FAILURE"
     before = s.node(nid)["head_tx_id"]
     response = s.submit(actor, lease, key="repeat", **fields)
     after = s.node(nid)["head_tx_id"]

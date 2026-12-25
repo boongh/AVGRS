@@ -15,7 +15,7 @@ def test_matching_votes_commit_once(swarm, verdict, stage):
     assert first["gate_outcome"] == "PENDING" and first["tx_ids"] == []
     assert s.node(nid)["head_tx_id"] == before["head_tx_id"]
     s.claim("first-pat", VOTE, status=204)
-    assert not s.ledger("CREDIT_PENDING", "first")
+    assert not s.ledger("TX_ACTIVE", "first", nid)
     result = s.vote("second", verdict)
     assert result["gate_outcome"] == "COMMIT" and result["effective_stage"] == stage
     assert len(result["tx_ids"]) == 1
@@ -58,12 +58,14 @@ def test_split_retains_dissent_but_only_majority_bears_outcome(
         for r in s.db.execute("SELECT id FROM stage_attestations WHERE node=?", (nid,))
     }
     winners = {"first", "second", "third"} - {dissenter}
-    credits = s.ledger("CREDIT_PENDING", node=nid)
+    credits = s.ledger("TX_ACTIVE", node=nid)
     assert {
         r["sponsor_actor_id"] for r in credits if r["gate"] == "ACCEPTANCE"
     } == winners
     s.overturn(nid)
-    assert s.sponsors("SLASH") == sorted(winners)
+    for w in winners:
+        assert s.rep(w) < 40
+    assert s.rep(dissenter) == 40
     s.clock.advance(3)
     for actor in winners:
         s.claim(actor, VOTE, status=204)
@@ -97,8 +99,7 @@ def test_wait_for_tiebreaker_until_normal_expiry(swarm):
     assert s.node(nid)["effective_stage"] == "EVIDENCED"
     s.flush(1)
     assert s.node(nid)["effective_stage"] == "EXPIRED"
-    assert s.sponsors("CREDIT_VOIDED") == ["auditor", "runner"]
-    assert not s.ledger("SLASH")
+    assert s.rep("auditor") == 40 and s.rep("runner") == 40
 
 
 def test_pending_vote_survives_ancestor_quarantine(swarm):
@@ -177,7 +178,12 @@ def test_only_one_acceptance_lease_even_with_parallel_capacity(
         lease = s.claim(who, VOTE)
         assert lease["node_id"] == nid
         s.claim(rival, VOTE, status=204)
-        result = s.submit(who, lease, verdict=verdict, review_receipt={})
+        extra = (
+            {"rejection_scope": "EMPIRICAL_FAILURE"} if verdict == "FAIL" else {}
+        )
+        result = s.submit(
+            who, lease, verdict=verdict, review_receipt={}, **extra
+        )
         assert result["gate_outcome"] == ("COMMIT" if who == "third" else "PENDING")
     assert s.node(nid)["effective_stage"] == "ACCEPTED"
 
@@ -192,4 +198,4 @@ def test_own_rollback_discards_pending_acceptance_attempt(swarm):
     s.evidence("replica")
     assert s.vote("first")["gate_outcome"] == "PENDING"
     assert s.vote("second")["effective_stage"] == "ACCEPTED"
-    assert s.sponsors("SLASH") == ["runner"]
+    assert s.rep("runner") < 40 and s.rep("auditor") == 40

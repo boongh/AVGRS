@@ -62,7 +62,7 @@ def test_proposer_carveout_only_permits_evidence(swarm, mode):
     s.audit()
     s.evidence("author-pat")
     s.claim("author", VOTE, status=204)
-    assert not s.ledger("CREDIT_PENDING", "author")
+    assert all(r["credit_delta"] == 0.0 for r in s.ledger("TX_ACTIVE", "author"))
     s.vote()
     s.dispute(nid)
     s.claim("author-pat", ARBITRATE, status=204)
@@ -102,7 +102,7 @@ def test_submit_rechecks_strict_eligibility_after_sibling_opens_dispute(swarm):
     err = s.submit("first", lease, verdict="PASS", review_receipt={}, status=403)
     assert err["error"]["code"] == "SELF_ATTESTATION_FORBIDDEN"
     assert s.node(nid)["effective_stage"] == "EVIDENCED"
-    assert not s.ledger("CREDIT_PENDING", "first")
+    assert not s.ledger("TX_ACTIVE", "first")
 
 
 def test_assigned_reviews_fail_closed_until_two_independent_sponsors_qualify(swarm):

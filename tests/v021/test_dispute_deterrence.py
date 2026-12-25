@@ -59,7 +59,7 @@ def test_dismissal_kind_validation_is_atomic(swarm, verdict, extras):
     payload = dict(verdict=verdict, reason_code="CHECK", adjudication_receipt={})
     s.submit("judge", lease, status=400, **payload, **extras)
     assert s.get("/disputes/" + dispute["dispute_id"])["status"] == "OPEN"
-    assert not s.ledger("FRIVOLOUS_DISPUTE_SLASH")
+    assert not s.ledger("FRIVOLOUS_DISPUTE")
     result = s.submit(
         "judge",
         lease,
@@ -239,8 +239,8 @@ def test_bond_is_part_of_frivolous_penalty(swarm, bond, minimum, ratio, loss):
     s.dispute(s.accepted())
     dismiss(s, "FRIVOLOUS")
     assert s.rep("challenger") == 40 - loss
-    (row,) = s.ledger("FRIVOLOUS_DISPUTE_SLASH", "challenger")
-    assert row["actual_slashed"] == loss
+    (row,) = s.ledger("FRIVOLOUS_DISPUTE", "challenger")
+    assert row["credit_delta"] == -loss
 
 
 def test_assignment_weight_uses_unlocked_rep(swarm, monkeypatch):

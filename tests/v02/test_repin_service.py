@@ -178,22 +178,8 @@ def _seed_all_rep(
 
 
 def _reconcile_actor_rep(store: SqliteStateStore, sponsor_actor_id: str) -> float:
-    """Replay `rep_ledger` in order and return the reconciled reputation balance."""
-    total = 0.0
-    rows = store._db.execute(
-        "SELECT kind, delta, actual_slashed FROM rep_ledger "
-        "WHERE sponsor_actor_id=? ORDER BY id",
-        (sponsor_actor_id,),
-    ).fetchall()
-    for kind, delta, actual_slashed in rows:
-        if kind not in {
-            "CREDIT_PENDING",
-            "CREDIT_VOIDED",
-            "BOUNTY_PENDING",
-            "BOUNTY_VOIDED",
-        }:
-            total += float(delta) - float(actual_slashed)
-    return total
+    """Fold `rep_events` in commit order and return the derived reputation balance."""
+    return store._fold_actor(sponsor_actor_id, store._current_now())[0]
 
 
 def _advance_to_accepted(
@@ -557,11 +543,11 @@ class TestRepinReviewContractAndKnob:
             "new_parent_tx_id": a_new,
             "diff_receipt": {"metrics_compatible": True},
         }
-        # Forced failure mid-commit must roll back event, request, lease, and ledger.
+        # Forced failure mid-commit must roll back event, request, lease, and events.
         store._db.execute(
             "CREATE TRIGGER fail_repin_ledger "
-            "BEFORE INSERT ON rep_ledger "
-            "WHEN NEW.kind = 'CREDIT_PENDING' "
+            "BEFORE INSERT ON rep_events "
+            "WHEN NEW.rule = 'TX_ACTIVE' "
             "BEGIN SELECT RAISE(ABORT, 'forced failure'); END"
         )
         try:
@@ -590,8 +576,8 @@ class TestRepinReviewContractAndKnob:
         )
         assert (
             store._db.execute(
-                "SELECT COUNT(*) FROM rep_ledger "
-                "WHERE sponsor_actor_id='repin-arbiter' AND kind='CREDIT_PENDING'"
+                "SELECT COUNT(*) FROM rep_events "
+                "WHERE sponsor_actor_id='repin-arbiter' AND rule='TX_ACTIVE'"
             ).fetchone()[0]
             == 0
         )
@@ -623,8 +609,8 @@ class TestRepinReviewContractAndKnob:
         )
         assert (
             store._db.execute(
-                "SELECT COUNT(*) FROM rep_ledger "
-                "WHERE sponsor_actor_id='repin-arbiter' AND kind='CREDIT_PENDING'"
+                "SELECT COUNT(*) FROM rep_events "
+                "WHERE sponsor_actor_id='repin-arbiter' AND rule='TX_ACTIVE'"
             ).fetchone()[0]
             == 1
         )
@@ -692,12 +678,12 @@ class TestRepinReviewContractAndKnob:
             svc.get_node(actors["admin"], b_id).projected.cooldown_until
             == clock.now() + 30.0
         )
-        repin_slashes = store._db.execute(
-            "SELECT kind, actual_slashed FROM rep_ledger "
-            "WHERE sponsor_actor_id='repin-arbiter' AND kind='SLASH'"
+        repin_events = store._db.execute(
+            "SELECT rule, slash_amount FROM rep_events "
+            "WHERE sponsor_actor_id='repin-arbiter' AND rule='TX_ACTIVE'"
         ).fetchall()
-        assert len(repin_slashes) == 1
-        assert math.isclose(repin_slashes[0][1], expected_slash, rel_tol=1e-6)
+        assert len(repin_events) == 1
+        assert math.isclose(repin_events[0][1], expected_slash, rel_tol=1e-6)
         assert math.isclose(
             _reconcile_actor_rep(store, "repin-arbiter"), arbiter_rep, rel_tol=1e-6
         )

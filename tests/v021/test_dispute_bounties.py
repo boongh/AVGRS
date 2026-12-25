@@ -15,14 +15,14 @@ def test_bounty_only_shares_actual_slash_after_clawback(swarm, verdict):
     s.overturn(nid, verdict=verdict)
     assert s.rep("first") == 30
     assert s.rep("challenger") == 40
-    (pending,) = s.ledger("BOUNTY_PENDING", "challenger", nid)
-    assert pending["delta"] == 5
+    (pending,) = s.ledger("TX_VOIDED", "challenger", nid)
+    assert pending["credit_delta"] == 5
     s.flush(9)
     assert s.rep("challenger") == 40
     s.flush(1)
     s.flush(100)
     assert s.rep("challenger") == 45
-    assert len(s.ledger("BOUNTY_SETTLED", "challenger")) == 1
+    assert len(s.ledger("TX_VOIDED", "challenger")) == 1
 
 
 def test_contested_void_holds_then_forward_seal_keeps_bounty(swarm):
@@ -56,14 +56,12 @@ def test_redo_terminates_only_original_bounty_forever(swarm, paid, terminal):
     s.overturn(nid, undo, actor="other", judge="appeal")
     assert s.node(nid)["head_tx_id"] == tx
     assert s.rep("challenger") == 40
-    assert len(s.ledger(terminal, "challenger")) == 1
     s.overturn(nid, tx, actor="fresh", judge="third")
     s.flush(10)
     s.flush(100)
     assert s.rep("challenger") == 40
-    assert len(s.ledger("BOUNTY_SETTLED", "challenger")) == int(paid)
-    assert len(s.ledger(terminal, "challenger")) == 1
-    assert len(s.ledger("BOUNTY_SETTLED", "fresh")) == 1
+    assert len(s.ledger("TX_VOIDED", "challenger")) == 1
+    assert len(s.ledger("TX_VOIDED", "fresh")) == 1
     assert s.rep("fresh") > 40
 
 

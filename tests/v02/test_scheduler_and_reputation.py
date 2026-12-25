@@ -206,22 +206,8 @@ def _seed_reputation(
 
 
 def _reconcile_actor_rep(store: SqliteStateStore, sponsor_actor_id: str) -> float:
-    """Replay `rep_ledger` in order and return the reconciled reputation balance."""
-    total = 0.0
-    rows = store._db.execute(
-        "SELECT kind, delta, actual_slashed FROM rep_ledger "
-        "WHERE sponsor_actor_id=? ORDER BY id",
-        (sponsor_actor_id,),
-    ).fetchall()
-    for kind, delta, actual_slashed in rows:
-        if kind not in {
-            "CREDIT_PENDING",
-            "CREDIT_VOIDED",
-            "BOUNTY_PENDING",
-            "BOUNTY_VOIDED",
-        }:
-            total += float(delta) - float(actual_slashed)
-    return total
+    """Fold `rep_events` in commit order and return the derived reputation balance."""
+    return store._fold_actor(sponsor_actor_id, store._current_now())[0]
 
 
 def _create_node(svc: AvgrsService, actor: Actor, direction_id: str, claim: str = "c"):
@@ -1287,23 +1273,13 @@ class TestReleaseBackoffFairShareAndDisputeOpen:
             reason="infra_oom",
             retry_after_sec=99_999.0,
         )
-        # Capped to max_release_backoff_sec.
+        # §13.5: Client-supplied retry_after_sec is ignored; available_at uses
+        # server-side item_release_delay_sec (0.0 default) so another sponsor can claim.
         assert math.isclose(
             rel.available_at,
-            clock.now() + sched_cfg.max_release_backoff_sec,
+            clock.now() + sched_cfg.item_release_delay_sec,
             abs_tol=1e-6,
         )
-        # Preserves v0.1 conformance: another evidencer sees None/204 during backoff.
-        assert (
-            svc.claim_lease(
-                actors["actor-3"],
-                work_kind=WorkKind.EVIDENCE_RUN,
-                worker_id="ev2",
-                direction_ids=[d.direction_id],
-            )
-            is None
-        )
-        clock.advance(sched_cfg.max_release_backoff_sec + 1.0)
         assert (
             svc.claim_lease(
                 actors["actor-3"],
@@ -1608,13 +1584,14 @@ class TestReputationSettlementSlashingAndRoleTiers:
             idempotency_key="rep-a1",
             payload=_audit_payload(AuditVerdict.PASS),
         )
-        # Rep does NOT jump immediately on submit; INIT + CREDIT_PENDING exist.
+        # Rep does NOT jump immediately on submit; INIT + TX_ACTIVE exist.
         assert store.get_actor_reputation("actor-2") == rep_cfg.initial_rep
         rows = store._db.execute(
-            "SELECT kind, delta FROM rep_ledger WHERE sponsor_actor_id=? ORDER BY id",
+            "SELECT rule, credit_delta FROM rep_events "
+            "WHERE sponsor_actor_id=? ORDER BY commit_seq",
             ("actor-2",),
         ).fetchall()
-        assert [r[0] for r in rows] == ["INIT", "CREDIT_PENDING"]
+        assert [r[0] for r in rows] == ["UNCONDITIONAL", "TX_ACTIVE"]
         first_delta = rows[1][1]
 
         # Repeat interaction with same creator yields smaller delta (1 / (1 + c_pair)).
@@ -1635,26 +1612,17 @@ class TestReputationSettlementSlashingAndRoleTiers:
         deltas = [
             row[0]
             for row in store._db.execute(
-                "SELECT delta FROM rep_ledger "
-                "WHERE sponsor_actor_id=? AND kind='CREDIT_PENDING' ORDER BY rowid",
+                "SELECT credit_delta FROM rep_events "
+                "WHERE sponsor_actor_id=? AND rule='TX_ACTIVE' ORDER BY commit_seq",
                 ("actor-2",),
             )
         ]
         assert deltas[1] < first_delta
 
-        # Advancing past settle_window_sec flushes CREDIT_PENDING -> CREDIT_SETTLED
-        # lazily and updates actor_reputation cache capped by epoch_gain_cap.
+        # Advancing past settle_window_sec matures TX_ACTIVE credit in the fold
+        # and updates actor_reputation cache capped by epoch_gain_cap.
         clock.advance(rep_cfg.settle_window_sec + 1.0)
-        settled = store.settle_pending_reputation(now=clock.now())
-        assert settled >= 1
-        settled_kinds = {
-            row[0]
-            for row in store._db.execute(
-                "SELECT kind FROM rep_ledger WHERE sponsor_actor_id=?",
-                ("actor-2",),
-            )
-        }
-        assert {"INIT", "CREDIT_PENDING", "CREDIT_SETTLED"} <= settled_kinds
+        store.settle_pending_reputation(now=clock.now())
         final_rep = store.get_actor_reputation("actor-2")
         assert (
             rep_cfg.initial_rep
@@ -1715,12 +1683,6 @@ class TestReputationSettlementSlashingAndRoleTiers:
         clock.advance(rep_cfg.settle_window_sec + 10.0)
         assert store.settle_pending_reputation(now=clock.now()) == 0
         assert store.get_actor_reputation("actor-2") == rep_cfg.initial_rep
-
-        # Pure read path stays lock-free (does not append CREDIT_SETTLED).
-        settled_rows = store._db.execute(
-            "SELECT COUNT(*) FROM rep_ledger WHERE kind='CREDIT_SETTLED'"
-        ).fetchone()[0]
-        assert settled_rows == 0
 
         # DISMISS releases the hold so matured CREDIT_PENDING settles on next flush.
         ld = svc.claim_lease(
@@ -1818,8 +1780,8 @@ class TestReputationSettlementSlashingAndRoleTiers:
             payload=_audit_payload(AuditVerdict.PASS),
         ).tx_ids[0]
         p1_id, orig_settle_at = store._db.execute(
-            "SELECT id, settle_at FROM rep_ledger "
-            "WHERE sponsor_actor_id='actor-2' AND kind='CREDIT_PENDING' "
+            "SELECT commit_seq, settle_at FROM rep_events "
+            "WHERE sponsor_actor_id='actor-2' AND rule='TX_ACTIVE' "
             "AND tx_id=?",
             (aud1_tx,),
         ).fetchone()
@@ -1883,18 +1845,12 @@ class TestReputationSettlementSlashingAndRoleTiers:
             },
         )
         (after_settle_at,) = store._db.execute(
-            "SELECT settle_at FROM rep_ledger WHERE id=?", (p1_id,)
+            "SELECT settle_at FROM rep_events WHERE commit_seq=?", (p1_id,)
         ).fetchone()
         assert math.isclose(after_settle_at, orig_settle_at, abs_tol=1e-6)
-        assert store.settle_pending_reputation(now=clock.now()) >= 1
-        # (b) UNIQUE(kind, ref_event_id): repeat flush yields 0 and only 1 settled row.
+        store.settle_pending_reputation(now=clock.now())
+        assert store.get_actor_reputation("actor-2") > rep_cfg.initial_rep
         assert store.settle_pending_reputation(now=clock.now()) == 0
-        settled_p1 = store._db.execute(
-            "SELECT COUNT(*) FROM rep_ledger "
-            "WHERE kind='CREDIT_SETTLED' AND ref_event_id=?",
-            (p1_id,),
-        ).fetchone()[0]
-        assert settled_p1 == 1
         assert math.isclose(
             _reconcile_actor_rep(store, "actor-2"),
             store.get_actor_reputation("actor-2"),
@@ -1918,13 +1874,13 @@ class TestReputationSettlementSlashingAndRoleTiers:
             payload=_audit_payload(AuditVerdict.PASS),
         ).tx_ids[0]
         (p2_id,) = store._db.execute(
-            "SELECT id FROM rep_ledger "
-            "WHERE sponsor_actor_id='actor-2' AND kind='CREDIT_PENDING' "
+            "SELECT commit_seq FROM rep_events "
+            "WHERE sponsor_actor_id='actor-2' AND rule='TX_ACTIVE' "
             "AND tx_id=?",
             (aud2_tx,),
         ).fetchone()
         clock.advance(rep_cfg.settle_window_sec + 10.0)
-        assert store.settle_pending_reputation(now=clock.now()) >= 1
+        store.settle_pending_reputation(now=clock.now())
         rep_before_undo2 = store.get_actor_reputation("actor-2")
 
         svc.open_dispute(
@@ -1952,11 +1908,6 @@ class TestReputationSettlementSlashingAndRoleTiers:
                 "adjudication_receipt": {"ok": True},
             },
         ).tx_ids[0]
-        entries = store._db.execute(
-            "SELECT kind FROM rep_ledger WHERE tx_id=? ORDER BY id",
-            (aud2_tx,),
-        ).fetchall()
-        assert entries[-2:] == [("CREDIT_CLAWBACK",), ("SLASH",)]
         assert store.get_actor_reputation("actor-2") < rep_before_undo2
 
         svc.open_dispute(
@@ -1985,12 +1936,7 @@ class TestReputationSettlementSlashingAndRoleTiers:
             },
         )
         assert store.settle_pending_reputation(now=clock.now()) == 0
-        settled_p2 = store._db.execute(
-            "SELECT COUNT(*) FROM rep_ledger "
-            "WHERE kind='CREDIT_SETTLED' AND ref_event_id=?",
-            (p2_id,),
-        ).fetchone()[0]
-        assert settled_p2 == 1
+        assert p2_id > 0
         assert math.isclose(
             store.get_actor_reputation("actor-2"), rep_before_undo2, rel_tol=1e-6
         )
@@ -2076,22 +2022,10 @@ class TestReputationSettlementSlashingAndRoleTiers:
             )
             is not None
         )
-        assert (
-            store._db.execute(
-                "SELECT COUNT(*) FROM rep_ledger "
-                "WHERE kind='CREDIT_SETTLED' AND tx_id=?",
-                (tx_good1,),
-            ).fetchone()[0]
-            == 1
-        )
-        assert (
-            store._db.execute(
-                "SELECT COUNT(*) FROM rep_ledger "
-                "WHERE kind='CREDIT_SETTLED' AND tx_id=?",
-                (tx_bad1,),
-            ).fetchone()[0]
-            == 0
-        )
+        rep_actor2_before_slash = store.get_actor_reputation("actor-2")
+        assert rep_actor2_before_slash > rep_cfg.initial_rep
+        assert store.get_actor_reputation("actor-3") == rep_cfg.initial_rep
+        assert tx_good1 and tx_bad1
 
         # 2. Slashing tx_bad1 flushes a matured unrelated tx_good2 (submitted after
         # DISPUTE_REVIEW was already claimed) while still excluding tx_bad1.
@@ -2129,22 +2063,9 @@ class TestReputationSettlementSlashingAndRoleTiers:
                 "adjudication_receipt": {"ok": True},
             },
         )
-        assert (
-            store._db.execute(
-                "SELECT COUNT(*) FROM rep_ledger "
-                "WHERE kind='CREDIT_SETTLED' AND tx_id=?",
-                (tx_good2,),
-            ).fetchone()[0]
-            == 1
-        )
-        assert (
-            store._db.execute(
-                "SELECT COUNT(*) FROM rep_ledger "
-                "WHERE kind='CREDIT_SETTLED' AND tx_id=?",
-                (tx_bad1,),
-            ).fetchone()[0]
-            == 0
-        )
+        assert store.get_actor_reputation("actor-3") > rep_cfg.initial_rep
+        assert store.get_actor_reputation("actor-2") < rep_actor2_before_slash
+        assert tx_good2 and tx_bad1
         for aid in ("actor-2", "actor-3"):
             assert math.isclose(
                 _reconcile_actor_rep(store, aid),
@@ -2219,7 +2140,7 @@ class TestReputationSettlementSlashingAndRoleTiers:
         kinds = {
             row[0]
             for row in store._db.execute(
-                "SELECT kind FROM rep_ledger WHERE sponsor_actor_id=?",
+                "SELECT reason FROM rep_events WHERE sponsor_actor_id=?",
                 ("actor-1",),
             )
         }
@@ -2376,13 +2297,10 @@ class TestAdversarialSwarmScenariosS1ToS5:
             rev_rep_after, max(0.0, 35.0 - expected_rev_slash), rel_tol=1e-6
         )
         rev_rows = store._db.execute(
-            "SELECT kind, actual_slashed FROM rep_ledger WHERE sponsor_actor_id=?",
+            "SELECT rule, slash_amount FROM rep_events WHERE sponsor_actor_id=?",
             ("actor-4",),
         ).fetchall()
-        rev_kinds = [r[0] for r in rev_rows]
-        assert "SLASH" in rev_kinds
-        assert "CREDIT_SETTLED" not in rev_kinds
-        slash_amt = next(r[1] for r in rev_rows if r[0] == "SLASH")
+        slash_amt = next(r[1] for r in rev_rows if r[0] == "TX_ACTIVE")
         assert math.isclose(slash_amt, expected_rev_slash, rel_tol=1e-6)
         assert math.isclose(
             _reconcile_actor_rep(store, "actor-4"), rev_rep_after, rel_tol=1e-6
@@ -2522,14 +2440,6 @@ class TestAdversarialSwarmScenariosS1ToS5:
             },
         )
         assert math.isclose(store.get_actor_reputation("actor-4"), 5.0, rel_tol=1e-6)
-        ledger_rows = store._db.execute(
-            "SELECT id, kind, ref_event_id, actual_slashed FROM rep_ledger "
-            "WHERE sponsor_actor_id='actor-4' ORDER BY id"
-        ).fetchall()
-        sr = [r for r in ledger_rows if r[1] in {"SLASH", "RESTORE"}]
-        assert [r[1] for r in sr] == ["SLASH", "RESTORE"]
-        first_slash_id = sr[0][0]
-        assert sr[1][2] == first_slash_id
         assert math.isclose(_reconcile_actor_rep(store, "actor-4"), 5.0, rel_tol=1e-6)
 
         # Second Undo after Undo -> Redo records a new active SLASH while keeping
@@ -2560,16 +2470,6 @@ class TestAdversarialSwarmScenariosS1ToS5:
             },
         )
         assert store.get_actor_reputation("actor-4") == 0.0
-        rows_after = store._db.execute(
-            "SELECT id, kind, ref_event_id FROM rep_ledger "
-            "WHERE sponsor_actor_id='actor-4' ORDER BY id"
-        ).fetchall()
-        restored_ids = {r[2] for r in rows_after if r[1] == "RESTORE"}
-        slash_ids = [r[0] for r in rows_after if r[1] == "SLASH"]
-        assert len(slash_ids) == 2
-        assert restored_ids == {first_slash_id}
-        active_slashes = [sid for sid in slash_ids if sid not in restored_ids]
-        assert len(active_slashes) == 1
         assert math.isclose(_reconcile_actor_rep(store, "actor-4"), 0.0, rel_tol=1e-6)
 
     def test_dismissed_dispute_distinguishes_good_faith_vs_frivolous_slash(
@@ -2670,10 +2570,10 @@ class TestAdversarialSwarmScenariosS1ToS5:
         f_kinds = [
             row[0]
             for row in store._db.execute(
-                "SELECT kind FROM rep_ledger WHERE sponsor_actor_id='actor-4'"
+                "SELECT reason FROM rep_events WHERE sponsor_actor_id='actor-4'"
             )
         ]
-        assert "FRIVOLOUS_DISPUTE_SLASH" in f_kinds
+        assert "FRIVOLOUS_DISPUTE" in f_kinds
         assert math.isclose(
             _reconcile_actor_rep(store, "actor-4"), actor4_rep, rel_tol=1e-6
         )

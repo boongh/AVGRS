@@ -86,7 +86,12 @@ def test_repin_checks_child_history_and_both_new_parent_signers(swarm, mode):
         },
         status=201,
     )
-    for who in ("author", "runner", "auditor", "replica", "other", "second", "third"):
+    blocked = (
+        ("author", "runner", "other")
+        if mode == "DOER_CHECKER"
+        else ("author", "runner", "auditor", "replica", "other", "second", "third")
+    )
+    for who in blocked:
         s.claim(who + "-pat", "REPIN_REVIEW", status=204)
     assert s.claim("fresh", "REPIN_REVIEW")["node_id"] == child
 

@@ -159,13 +159,15 @@ class Swarm:
         return self.store.get_actor_reputation(actor)
 
     def ledger(self, kind=None, actor=None, node=None):
-        cur = self.db.execute("SELECT * FROM rep_ledger ORDER BY id")
+        cur = self.db.execute(
+            "SELECT * FROM rep_events ORDER BY created_at ASC, commit_seq ASC"
+        )
         names = [c[0] for c in cur.description]
         return [
             row
             for values in cur
             if (row := dict(zip(names, values, strict=True)))
-            and (kind is None or row["kind"] == kind)
+            and (kind is None or row["reason"] == kind or row["rule"] == kind)
             and (actor is None or row["sponsor_actor_id"] == actor)
             and (node is None or row["node_id"] == node)
         ]
@@ -273,6 +275,8 @@ class Swarm:
         )
 
     def vote(self, actor="first", verdict="PASS", **kwargs):
+        if verdict == "FAIL" and "rejection_scope" not in kwargs:
+            kwargs["rejection_scope"] = "EMPIRICAL_FAILURE"
         return self.submit(
             actor,
             self.claim(actor, VOTE),
