@@ -101,6 +101,8 @@ from avgrs.service.auth import (
     SqliteTokenAuthPolicy,
 )
 from avgrs.service.gates import (
+    DeterministicVerificationContext,
+    DeterministicVerifier,
     GateInput,
     GateOutcome,
     GateRegistry,
@@ -501,6 +503,7 @@ class AvgrsService:
         schema_version: str = SCHEMA_VERSION,
         reputation_config: ReputationConfig | None = None,
         scheduler_config: AssignmentSchedulerConfig | None = None,
+        deterministic_verifiers: Mapping[str, DeterministicVerifier] | None = None,
     ) -> None:
         self._state_store = state_store
         self._blob_store = blob_store
@@ -528,6 +531,9 @@ class AvgrsService:
             else None
         )
         self._release_limiter = adapters.InMemoryRateLimiter()
+        self._deterministic_verifiers: dict[str, DeterministicVerifier] = (
+            dict(deterministic_verifiers) if deterministic_verifiers is not None else {}
+        )
         if isinstance(state_store, SqliteStateStore):
             state_store.reputation_config = self._reputation_config
             state_store.scheduler_config = self._scheduler_config
@@ -677,6 +683,21 @@ class AvgrsService:
             if ref.size_bytes != meta.size_bytes:
                 raise _invalid("Artifact size differs from stored artifact")
 
+    def _run_deterministic_verifier(
+        self,
+        *,
+        verifier_name: str,
+        ctx: DeterministicVerificationContext,
+    ) -> None:
+        verifier = self._deterministic_verifiers.get(verifier_name)
+        if verifier is None:
+            raise _invalid(
+                f"Deterministic verifier {verifier_name!r} is not registered"
+            )
+        error = verifier(ctx)
+        if error is not None:
+            raise _invalid(error or "Deterministic verification failed")
+
     # -- Directions (Stage 5.2) ----------------------------------------------------
 
     @_write
@@ -690,6 +711,12 @@ class AvgrsService:
         """`POST /api/v1/directions` — Register a new Research Direction."""
         now = self._clock.now()
         self._auth_policy.authorize(actor, AuthAction.CREATE_DIRECTION, now=now)
+        verifier_name = payload.get("deterministic_verifier")
+        if verifier_name is not None:
+            if not isinstance(verifier_name, str) or not verifier_name.strip():
+                raise _invalid("deterministic_verifier must be a non-empty string")
+            if verifier_name not in self._deterministic_verifiers:
+                raise _invalid(f"Unknown deterministic_verifier {verifier_name!r}")
         store = self._state_store
         return store.create_direction_atomic(
             _direction(
@@ -1267,6 +1294,27 @@ class AvgrsService:
                 payload=payload,
                 now=now,
             )
+            verifier_name = ctx.direction.config.deterministic_verifier
+            if verifier_name is not None:
+                self._run_deterministic_verifier(
+                    verifier_name=verifier_name,
+                    ctx=DeterministicVerificationContext(
+                        direction=ctx.direction,
+                        projected_node=ctx.node_view.projected,
+                        node_payload=ctx.node_view.payload,
+                        evidence_attestations=ctx.node_view.evidence_attestations,
+                        gate_type=GateType.REPIN,
+                        submission=GateSubmission(
+                            lease_id,
+                            actor.effective_actor_id,
+                            lease.pinned_tx_id,
+                            payload,
+                            tuple(artifact_refs),
+                            tuple(informational_edges),
+                            ctx.dispute,
+                        ),
+                    ),
+                )
             return SubmitLeaseResult(
                 GateSubmitOutcome.COMMIT,
                 result.tx_ids,
@@ -1337,6 +1385,18 @@ class AvgrsService:
                 code=decision.deny_code or ApiErrorCode.INVALID_TRANSITION,
                 message=decision.deny_reason or "Gate denied submission",
                 details=decision.deny_details,
+            )
+        if (verifier_name := ctx.direction.config.deterministic_verifier) is not None:
+            self._run_deterministic_verifier(
+                verifier_name=verifier_name,
+                ctx=DeterministicVerificationContext(
+                    direction=ctx.direction,
+                    projected_node=ctx.node_view.projected,
+                    node_payload=ctx.node_view.payload,
+                    evidence_attestations=ctx.node_view.evidence_attestations,
+                    gate_type=gate_type,
+                    submission=submission,
+                ),
             )
         if decision.outcome == GateOutcome.PENDING:
             result = store.record_pending_attestation_atomic(

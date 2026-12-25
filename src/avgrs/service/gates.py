@@ -117,6 +117,27 @@ class GateInput:
 
 
 @dataclass(frozen=True, slots=True)
+class DeterministicVerificationContext:
+    """Pure context passed to an optional Direction-specific deterministic verifier."""
+
+    direction: DirectionRecord
+    projected_node: ProjectedNode
+    node_payload: JsonObject
+    evidence_attestations: tuple[StageAttestation, ...]
+    gate_type: GateType
+    submission: GateSubmission
+
+
+@runtime_checkable
+class DeterministicVerifier(Protocol):
+    """Callable deterministic verifier returning an error message or `None`."""
+
+    def __call__(self, ctx: DeterministicVerificationContext) -> str | None:
+        """Return an error string to reject the submission, or `None` to allow it."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class GateDecision:
     """Pure 3-way decision returned by a Gate to `AvgrsService`.
 
@@ -321,6 +342,31 @@ def slot_error(
     return None
 
 
+_PASS_BOOLEAN_RECEIPT_FLAGS: tuple[str, ...] = (
+    "match",
+    "passed",
+    "valid",
+    "ok",
+    "compatible",
+)
+
+
+def receipt_consistency_error(
+    verdict: str, receipt: Mapping[str, object]
+) -> str | None:
+    """Return an error message if a structured receipt contradicts `verdict` (N1)."""
+    if verdict == AuditVerdict.PASS:
+        for flag in _PASS_BOOLEAN_RECEIPT_FLAGS:
+            if receipt.get(flag) is False:
+                return f"Receipt field '{flag}' is false for PASS verdict"
+        if receipt.get("verdict") == AuditVerdict.FAIL:
+            return "Receipt verdict 'FAIL' contradicts PASS verdict"
+    elif verdict == AuditVerdict.FAIL:
+        if receipt.get("verdict") == AuditVerdict.PASS:
+            return "Receipt verdict 'PASS' contradicts FAIL verdict"
+    return None
+
+
 def _deny(
     reason: str, code: ApiErrorCode = ApiErrorCode.SCHEMA_VALIDATION_FAILED
 ) -> GateDecision:
@@ -352,10 +398,15 @@ def _review(
 ) -> GateDecision:
     s = g.incoming_submission
     verdict = s.payload.get("verdict")
-    if verdict not in tuple(AuditVerdict) or not isinstance(
-        s.payload.get(receipt), dict
+    receipt_obj = s.payload.get(receipt)
+    if (
+        not isinstance(verdict, str)
+        or verdict not in tuple(AuditVerdict)
+        or not isinstance(receipt_obj, dict)
     ):
         return _deny("Invalid review verdict or receipt")
+    if err := receipt_consistency_error(verdict, receipt_obj):
+        return _deny(err, ApiErrorCode.SCHEMA_VALIDATION_FAILED)
     passed = verdict == AuditVerdict.PASS
     if s.informational_edges and (
         not passed
@@ -538,6 +589,8 @@ class ReviewerLeaseAcceptanceGate:
         ):
             return _deny("Invalid evidence indices")
         decision = _review(g, self.gate_type, "review_receipt", NodeStage.ACCEPTED)
+        if decision.outcome == GateOutcome.DENY:
+            return decision
         required = (
             2
             if g.projected_node.total_voids
@@ -659,6 +712,8 @@ __all__ = [
     "AcceptanceGate",
     "AcceptancePolicyMode",
     "AuditVerdict",
+    "DeterministicVerificationContext",
+    "DeterministicVerifier",
     "DisputeGate",
     "DisputeVerdict",
     "EvidenceGate",
@@ -675,4 +730,5 @@ __all__ = [
     "SingleArbiterDisputeGate",
     "SingleAuditorSemanticGate",
     "aggregate_indexed_metrics",
+    "receipt_consistency_error",
 ]

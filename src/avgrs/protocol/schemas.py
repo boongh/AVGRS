@@ -193,6 +193,7 @@ IMMUTABLE_DIRECTION_FIELDS: frozenset[str] = frozenset(
         "rejected_unseal_delay_sec",
         "blind_redacted_pointers",
         "blind_review_leases",
+        "deterministic_verifier",
     }
 )
 
@@ -799,6 +800,11 @@ CREATE_DIRECTION_REQUEST_SCHEMA: JsonSchema = {
             "items": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
         },
         "blind_review_leases": {"type": "boolean", "default": False},
+        "deterministic_verifier": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "default": None,
+        },
         "metadata": {
             "type": "object",
             "additionalProperties": True,
@@ -923,6 +929,7 @@ DIRECTION_RESPONSE_SCHEMA: JsonSchema = {
             "items": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
         },
         "blind_review_leases": {"type": "boolean"},
+        "deterministic_verifier": {"type": ["string", "null"], "default": None},
         "metadata": {"type": "object", "additionalProperties": True},
     },
 }

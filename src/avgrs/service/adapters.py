@@ -245,6 +245,7 @@ class OperationalConfig:
     rejected_unseal_delay_sec: float = 0
     blind_redacted_pointers: tuple[str, ...] = ()
     blind_review_leases: bool = False
+    deterministic_verifier: str | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -253,6 +254,11 @@ class OperationalConfig:
             or self.rejected_unseal_delay_sec < 0
         ):
             raise ValueError("Invalid Direction policy")
+        if self.deterministic_verifier is not None and (
+            not isinstance(self.deterministic_verifier, str)
+            or not self.deterministic_verifier.strip()
+        ):
+            raise ValueError("Invalid deterministic_verifier")
         mode = RoleSeparationMode(self.role_separation_mode)
         object.__setattr__(self, "role_separation_mode", mode)
         object.__setattr__(
@@ -4257,7 +4263,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         payload: JsonObject,
         now: float,
     ) -> GateCommitResult:
-        from .gates import digest
+        from .gates import digest, receipt_consistency_error
 
         ctx = self.load_lease_submission_context(
             lease_id=lease_id, claim_token=claim_token, now=now
@@ -4274,7 +4280,8 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         reason = payload.get("reason_code")
         receipt = payload.get("diff_receipt")
         if (
-            verdict not in (AuditVerdict.PASS, AuditVerdict.FAIL)
+            not isinstance(verdict, str)
+            or verdict not in (AuditVerdict.PASS, AuditVerdict.FAIL)
             or not isinstance(receipt, dict)
             or (reason is not None and not isinstance(reason, str))
             or payload.get("target_parent_node_id") != request.parent_node_id
@@ -4282,6 +4289,8 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
             or payload.get("new_parent_tx_id") != request.new_parent_tx_id
         ):
             _fail(Code.SCHEMA_VALIDATION_FAILED, "Invalid re-pin receipt")
+        if err := receipt_consistency_error(verdict, receipt):
+            _fail(Code.SCHEMA_VALIDATION_FAILED, err)
         lease = ctx.lease
         att = StageAttestation(
             attestation_id="att_" + lease_id,

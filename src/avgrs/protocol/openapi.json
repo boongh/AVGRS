@@ -5981,6 +5981,14 @@
             "type": "boolean",
             "default": false
           },
+          "deterministic_verifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "default": null
+          },
           "metadata": {
             "type": "object",
             "additionalProperties": true,
@@ -6203,6 +6211,13 @@
           },
           "blind_review_leases": {
             "type": "boolean"
+          },
+          "deterministic_verifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           },
           "metadata": {
             "type": "object",

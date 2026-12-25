@@ -72,6 +72,8 @@ from .gates import (
     AcceptanceGate,
     AcceptancePolicyMode,
     AuditVerdict,
+    DeterministicVerificationContext,
+    DeterministicVerifier,
     DisputeGate,
     DisputeVerdict,
     EvidenceGate,
@@ -88,6 +90,7 @@ from .gates import (
     SingleArbiterDisputeGate,
     SingleAuditorSemanticGate,
     aggregate_indexed_metrics,
+    receipt_consistency_error,
 )
 from .handlers import (
     AvgrsService,
@@ -130,6 +133,8 @@ __all__ = [
     "ClaimLeaseResult",
     "Clock",
     "CursorPage",
+    "DeterministicVerificationContext",
+    "DeterministicVerifier",
     "DirectionEventKind",
     "DirectionEventRecord",
     "DirectionRecord",
@@ -204,4 +209,5 @@ __all__ = [
     "aggregate_indexed_metrics",
     "compute_draw_weight",
     "lease_actor_eligibility_error",
+    "receipt_consistency_error",
 ]
