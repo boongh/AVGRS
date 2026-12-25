@@ -531,6 +531,8 @@ class AvgrsService:
         if isinstance(state_store, SqliteStateStore):
             state_store.reputation_config = self._reputation_config
             state_store.scheduler_config = self._scheduler_config
+            state_store._clock = clock
+            state_store._auth_policy = auth_policy
 
     @property
     def auth_policy(self) -> AuthPolicy:
@@ -1271,6 +1273,31 @@ class AvgrsService:
                 result.effective_stage,
                 attestation_id=result.attestation_id,
             )
+        if lease.work_kind == WorkKind.ATTRIBUTION_REVIEW:
+            if not isinstance(store, SqliteStateStore):
+                raise ServiceError(
+                    code=ApiErrorCode.NOT_FOUND,
+                    message="Attribution review support unavailable",
+                )
+            result = store.commit_attribution_review_atomic(
+                lease_id=lease_id,
+                claim_token=claim_token,
+                payload=payload,
+                now=now,
+            )
+            if lease.opaque_work_id is not None:
+                return SubmitLeaseResult(
+                    GateSubmitOutcome.COMMIT,
+                    (),
+                    result.effective_stage,
+                    submission_ref=uuid4().hex,
+                )
+            return SubmitLeaseResult(
+                GateSubmitOutcome.COMMIT,
+                result.tx_ids,
+                result.effective_stage,
+                attestation_id=result.attestation_id,
+            )
         gate_type = {
             WorkKind.SEMANTIC_AUDIT: GateType.SEMANTIC,
             WorkKind.EVIDENCE_RUN: GateType.EVIDENCE,
@@ -1738,6 +1765,8 @@ class AvgrsService:
                 "assignments": [],
                 "rollback_exclusions": [],
                 "pending_quorum": [],
+                "attribution_reviews": [],
+                "work_progress": [],
             }
         return self._state_store.get_admin_scheduler_snapshot(now=now)
 

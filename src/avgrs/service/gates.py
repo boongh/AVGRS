@@ -517,13 +517,17 @@ class ReviewerLeaseAcceptanceGate:
             and {"fault_attestation_indices", "rejection_scope"} & payload.keys()
         ):
             return _deny("Fault fields require a rejection")
-        if payload.get("rejection_scope", "EMPIRICAL_FAILURE") not in (
-            "EMPIRICAL_FAILURE",
-            "HYPOTHESIS_INVALID",
-            "EVIDENCE_INVALID",
-            "HYPOTHESIS_AND_EVIDENCE_INVALID",
-        ):
-            return _deny("Invalid rejection scope")
+        if payload.get("verdict") == "FAIL":
+            if "rejection_scope" not in payload:
+                return _deny("Explicit rejection_scope is required on FAIL")
+            if payload.get("rejection_scope") not in (
+                "EMPIRICAL_FAILURE",
+                "HYPOTHESIS_INVALID",
+                "EVIDENCE_INVALID",
+                "HYPOTHESIS_AND_EVIDENCE_INVALID",
+                "UNDETERMINED",
+            ):
+                return _deny("Invalid rejection scope")
         indices = payload.get("fault_attestation_indices", [])
         if (
             not isinstance(indices, list)

@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING
 
+from avgrs.core import GateType
 from avgrs.protocol.schemas import WorkKind
 
 if TYPE_CHECKING:
@@ -31,6 +32,10 @@ class ReputationConfig:
     acceptance_slash_lambda: float = 0.35
     evidence_rep_gain: float | None = None
     evidence_slash_lambda: float = 0.2
+    dispute_slash_lambda: float | None = None
+    dispute_min_slash: float | None = None
+    repin_slash_lambda: float | None = None
+    repin_min_slash: float | None = None
     bounty_fraction: float = 0.5
     rollback_slash_cooldown_sec: float = 60
     max_settlement_hold_sec: float = 86400
@@ -64,14 +69,50 @@ class ReputationConfig:
             object.__setattr__(self, "review_min_rep", min(15.0, self.dispute_min_rep))
         if self.repin_min_rep is None:
             object.__setattr__(self, "repin_min_rep", self.dispute_min_rep)
+        if self.dispute_slash_lambda is None:
+            object.__setattr__(
+                self, "dispute_slash_lambda", self.acceptance_slash_lambda
+            )
+        if self.dispute_min_slash is None:
+            object.__setattr__(self, "dispute_min_slash", self.min_slash)
+        if self.repin_slash_lambda is None:
+            object.__setattr__(self, "repin_slash_lambda", self.acceptance_slash_lambda)
+        if self.repin_min_slash is None:
+            object.__setattr__(self, "repin_min_slash", self.min_slash)
 
     def minimum(self, kind: WorkKind) -> float:
         return {
             WorkKind.SEMANTIC_AUDIT: self.audit_min_rep,
             WorkKind.ACCEPTANCE_REVIEW: self.review_min_rep,
+            WorkKind.ATTRIBUTION_REVIEW: self.review_min_rep,
             WorkKind.DISPUTE_REVIEW: self.dispute_min_rep,
             WorkKind.REPIN_REVIEW: self.repin_min_rep,
         }.get(kind, 0.0)
+
+    def slash_params(self, gate: GateType | str | None) -> tuple[float, float]:
+        if gate == GateType.SEMANTIC:
+            return self.semantic_slash_lambda, self.min_slash
+        if gate == GateType.EVIDENCE:
+            return self.evidence_slash_lambda, self.min_slash
+        if gate == GateType.DISPUTE:
+            return (
+                self.acceptance_slash_lambda
+                if self.dispute_slash_lambda is None
+                else self.dispute_slash_lambda,
+                self.min_slash
+                if self.dispute_min_slash is None
+                else self.dispute_min_slash,
+            )
+        if gate == GateType.REPIN:
+            return (
+                self.acceptance_slash_lambda
+                if self.repin_slash_lambda is None
+                else self.repin_slash_lambda,
+                self.min_slash
+                if self.repin_min_slash is None
+                else self.repin_min_slash,
+            )
+        return self.acceptance_slash_lambda, self.min_slash
 
 
 @dataclass(frozen=True, slots=True)

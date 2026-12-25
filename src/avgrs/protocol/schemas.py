@@ -72,6 +72,7 @@ class WorkKind(StrEnum):
     SEMANTIC_AUDIT = "SEMANTIC_AUDIT"
     EVIDENCE_RUN = "EVIDENCE_RUN"
     ACCEPTANCE_REVIEW = "ACCEPTANCE_REVIEW"
+    ATTRIBUTION_REVIEW = "ATTRIBUTION_REVIEW"
     DISPUTE_REVIEW = "DISPUTE_REVIEW"
     REPIN_REVIEW = "REPIN_REVIEW"
 
@@ -1457,6 +1458,7 @@ ACCEPTANCE_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
     "then": {
         "properties": {"rejection_scope": False, "fault_attestation_indices": False}
     },
+    "else": {"required": ["rejection_scope"]},
     "properties": {
         "claim_token": {"type": "string", "minLength": 1},
         "verdict": {
@@ -1469,6 +1471,7 @@ ACCEPTANCE_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
                 "HYPOTHESIS_INVALID",
                 "EVIDENCE_INVALID",
                 "HYPOTHESIS_AND_EVIDENCE_INVALID",
+                "UNDETERMINED",
             ]
         },
         "fault_attestation_indices": {
@@ -1483,6 +1486,32 @@ ACCEPTANCE_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
             "items": _ref("AcceptanceInformationalEdgeInput"),
             "default": [],
         },
+    },
+}
+
+ATTRIBUTION_REVIEW_SUBMISSION_SCHEMA: JsonSchema = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["claim_token", "rejection_scope", "review_receipt"],
+    "properties": {
+        "claim_token": {"type": "string", "minLength": 1},
+        "rejection_scope": {
+            "type": "string",
+            "enum": [
+                "EMPIRICAL_FAILURE",
+                "HYPOTHESIS_INVALID",
+                "EVIDENCE_INVALID",
+                "HYPOTHESIS_AND_EVIDENCE_INVALID",
+                "UNDETERMINED",
+            ],
+        },
+        "fault_attestation_indices": {
+            "type": "array",
+            "uniqueItems": True,
+            "items": {"type": "integer", "minimum": 0},
+        },
+        "review_receipt": {"type": "object", "additionalProperties": True},
+        "reason_code": {"type": ["string", "null"]},
     },
 }
 
@@ -1510,6 +1539,7 @@ LEASE_SUBMIT_REQUEST_SCHEMA: JsonSchema = {
         _ref("SemanticAuditSubmission"),
         _ref("EvidenceRunSubmission"),
         _ref("AcceptanceReviewSubmission"),
+        _ref("AttributionReviewSubmission"),
         _ref("DisputeReviewSubmission"),
         _ref("RepinReviewSubmission"),
         _ref("InlineReviewSubmission"),
@@ -2339,6 +2369,70 @@ _V02_COMPONENTS = {
         "fail_count",
         "reviewers",
     ),
+    "AttributionReviewSummary": _closed_object(
+        {
+            "review_id": {"type": "string", "minLength": 1},
+            "node_id": {"type": "string", "minLength": 1},
+            "direction_id": {"type": "string", "minLength": 1},
+            "rejection_tx_id": {"type": "string", "minLength": 1},
+            "attempt_epoch": {"type": "integer", "minimum": 1},
+            "status": {
+                "type": "string",
+                "enum": ["OPEN", "RESOLVED", "EXPIRED", "EXHAUSTED", "CANCELLED"],
+            },
+            "created_at": {"type": "number"},
+            "deadline": {"type": "number"},
+            "resolved_at": {"type": ["number", "null"]},
+            "resolved_by": {"type": ["string", "null"]},
+            "verdict_signers": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1},
+            },
+        },
+        "review_id",
+        "node_id",
+        "direction_id",
+        "rejection_tx_id",
+        "attempt_epoch",
+        "status",
+        "created_at",
+        "deadline",
+        "resolved_at",
+        "resolved_by",
+        "verdict_signers",
+    ),
+    "WorkProgressEntry": _closed_object(
+        {
+            "item_id": {"type": "string", "minLength": 1},
+            "node_id": {"type": "string", "minLength": 1},
+            "direction_id": {"type": "string", "minLength": 1},
+            "work_kind": {
+                "type": "string",
+                "enum": [w.value for w in WorkKind],
+            },
+            "stage": {"type": "string", "minLength": 1},
+            "progress_state": {
+                "type": "string",
+                "enum": ["READY", "WAITING", "BLOCKED"],
+            },
+            "eligible_sponsor_count": {"type": "integer", "minimum": 0},
+            "available_sponsor_count": {"type": "integer", "minimum": 0},
+            "queue_age_sec": {"type": "number", "minimum": 0},
+            "stage_duration_sec": {"type": "number", "minimum": 0},
+            "assignment_latency_sec": {"type": ["number", "null"], "minimum": 0},
+        },
+        "item_id",
+        "node_id",
+        "direction_id",
+        "work_kind",
+        "stage",
+        "progress_state",
+        "eligible_sponsor_count",
+        "available_sponsor_count",
+        "queue_age_sec",
+        "stage_duration_sec",
+        "assignment_latency_sec",
+    ),
     "AdminSchedulerResponse": _closed_object(
         {
             "assignments": {
@@ -2353,10 +2447,20 @@ _V02_COMPONENTS = {
                 "type": "array",
                 "items": _ref("PendingQuorumEntry"),
             },
+            "attribution_reviews": {
+                "type": "array",
+                "items": _ref("AttributionReviewSummary"),
+            },
+            "work_progress": {
+                "type": "array",
+                "items": _ref("WorkProgressEntry"),
+            },
         },
         "assignments",
         "rollback_exclusions",
         "pending_quorum",
+        "attribution_reviews",
+        "work_progress",
     ),
     "AdminUserSummary": _closed_object(
         {
@@ -2537,6 +2641,7 @@ COMPONENT_SCHEMAS: Mapping[str, JsonSchema] = MappingProxyType(
         "SemanticAuditSubmission": SEMANTIC_AUDIT_SUBMISSION_SCHEMA,
         "EvidenceRunSubmission": EVIDENCE_RUN_SUBMISSION_SCHEMA,
         "AcceptanceReviewSubmission": ACCEPTANCE_REVIEW_SUBMISSION_SCHEMA,
+        "AttributionReviewSubmission": ATTRIBUTION_REVIEW_SUBMISSION_SCHEMA,
         "DisputeReviewSubmission": DISPUTE_REVIEW_SUBMISSION_SCHEMA,
         "LeaseSubmitRequest": LEASE_SUBMIT_REQUEST_SCHEMA,
         "LeaseSubmitResponse": LEASE_SUBMIT_RESPONSE_SCHEMA,

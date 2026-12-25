@@ -1,14 +1,25 @@
-"""SQLite reputation cache and append-only ledger operations."""
+"""SQLite derived reputation event log (`rep_events`) and E2 attribution engine."""
 
 from __future__ import annotations
 
+import json
 import math
+import secrets
 import sqlite3
+import time
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
-from avgrs.core import GateType, NodeRejectedEvent, NodeStage, StageAdvancedEvent
+from avgrs.core import (
+    GateType,
+    NodeRejectedEvent,
+    NodeStage,
+    StageAdvancedEvent,
+    TxVoidedEvent,
+)
+from avgrs.core.projection import project
 from avgrs.protocol.errors import ApiErrorCode
 from avgrs.protocol.schemas import MAX_PAGE_LIMIT
 
@@ -17,7 +28,13 @@ from .scheduling import AssignmentSchedulerConfig, ReputationConfig
 if TYPE_CHECKING:
     from avgrs.core.types import NodeEvent, ProjectedNode
 
-    from .adapters import DirectionRecord, DisputeRecord, NodeView, StageAttestation
+    from .adapters import (
+        Clock,
+        DirectionRecord,
+        DisputeRecord,
+        NodeView,
+        StageAttestation,
+    )
 
 
 REPUTATION_SCHEMA = """
@@ -25,34 +42,287 @@ CREATE TABLE IF NOT EXISTS actor_reputation(
   sponsor_actor_id TEXT PRIMARY KEY, rep REAL NOT NULL, epoch_gain REAL NOT NULL,
   epoch_id INTEGER NOT NULL, cooldown_until REAL NOT NULL,
   created_at REAL NOT NULL, updated_at REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS rep_ledger(
-  id INTEGER PRIMARY KEY, sponsor_actor_id TEXT NOT NULL, kind TEXT NOT NULL,
-  node_id TEXT, tx_id TEXT, gate TEXT, attestation_id TEXT,
-  delta REAL NOT NULL, actual_slashed REAL NOT NULL, settle_at REAL,
-  ref_event_id INTEGER REFERENCES rep_ledger(id), created_at REAL NOT NULL,
-  cause_tx_id TEXT, UNIQUE(kind,ref_event_id));
+CREATE TABLE IF NOT EXISTS rep_events(
+  commit_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  sponsor_actor_id TEXT NOT NULL,
+  rule TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  node_id TEXT,
+  tx_id TEXT,
+  target_tx_id TEXT,
+  gate TEXT,
+  attestation_id TEXT,
+  credit_delta REAL NOT NULL,
+  slash_amount REAL NOT NULL,
+  settle_at REAL NOT NULL,
+  created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS rep_events_actor
+  ON rep_events(sponsor_actor_id, created_at, commit_seq);
+CREATE INDEX IF NOT EXISTS rep_events_node ON rep_events(node_id, tx_id);
+CREATE INDEX IF NOT EXISTS rep_events_att ON rep_events(attestation_id);
+CREATE INDEX IF NOT EXISTS rep_events_reason ON rep_events(reason, commit_seq);
+CREATE TABLE IF NOT EXISTS attribution_reviews(
+  review_id TEXT PRIMARY KEY,
+  direction_id TEXT NOT NULL REFERENCES directions(id),
+  node_id TEXT NOT NULL REFERENCES nodes(id),
+  rejection_tx_id TEXT NOT NULL,
+  attempt_epoch INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  deadline REAL NOT NULL,
+  resolved_at REAL,
+  resolved_by TEXT,
+  verdict_signers_json TEXT NOT NULL,
+  submission_json TEXT,
+  UNIQUE(node_id, rejection_tx_id));
+CREATE INDEX IF NOT EXISTS attribution_by_status
+  ON attribution_reviews(status, deadline);
+CREATE INDEX IF NOT EXISTS attribution_by_node
+  ON attribution_reviews(node_id, status);
 CREATE TABLE IF NOT EXISTS rollback_exclusions(
   node TEXT, tx TEXT, sponsor TEXT, PRIMARY KEY(node,tx,sponsor));
 CREATE TABLE IF NOT EXISTS dispute_policy(
   id TEXT PRIMARY KEY, sponsor TEXT, node TEXT, target TEXT, bond REAL,
   decision TEXT, resolved REAL);
 CREATE INDEX IF NOT EXISTS dispute_history ON dispute_policy(sponsor,resolved);
-CREATE INDEX IF NOT EXISTS rep_ledger_att ON rep_ledger(attestation_id,kind);
-CREATE INDEX IF NOT EXISTS rep_ledger_tx ON rep_ledger(tx_id,kind);
-CREATE INDEX IF NOT EXISTS rep_ledger_pending ON rep_ledger(kind,settle_at);
-CREATE INDEX IF NOT EXISTS rep_ledger_actor ON rep_ledger(sponsor_actor_id,id);
 CREATE TABLE IF NOT EXISTS actor_pair_stats(
   sponsor_a TEXT, sponsor_b TEXT, count INTEGER NOT NULL, window_ts INTEGER NOT NULL,
   PRIMARY KEY(sponsor_a,sponsor_b));
 """
 
+VALID_REJECTION_SCOPES = frozenset(
+    {
+        "EMPIRICAL_FAILURE",
+        "HYPOTHESIS_INVALID",
+        "EVIDENCE_INVALID",
+        "HYPOTHESIS_AND_EVIDENCE_INVALID",
+        "UNDETERMINED",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AttributionReviewRecord:
+    """Service-layer post-verdict attribution review (never appends NodeEvents)."""
+
+    review_id: str
+    direction_id: str
+    node_id: str
+    rejection_tx_id: str
+    attempt_epoch: int
+    status: str
+    created_at: float
+    deadline: float
+    resolved_at: float | None
+    resolved_by: str | None
+    verdict_signers: tuple[str, ...]
+    submission: dict[str, object] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _NodeFoldState:
+    projected: ProjectedNode
+    direction: DirectionRecord
+    effective_overturn_targets: frozenset[str]
+    permanently_undone_voids: frozenset[str]
+    attribution_outcomes: Mapping[str, str]
+
+
+def _trace_node_history(
+    events: Sequence[NodeEvent],
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    """Mirror core projection undo/redo stack for bounty & slash derivation."""
+    if not events:
+        return frozenset(), frozenset(), frozenset()
+    active: list[NodeEvent] = [events[0]]
+    pending: list[tuple[str, list[NodeEvent]]] = []
+    last_redo: tuple[str, str] | None = None
+    undo_target: dict[str, str] = {}
+    permanently_undone_voids: set[str] = set()
+
+    for event in events[1:]:
+        if isinstance(event, TxVoidedEvent):
+            target = event.target_tx_id
+            if pending and target == pending[-1][0]:
+                undone_void_tx, suffix = pending.pop()
+                permanently_undone_voids.add(undone_void_tx)
+                active.extend(suffix)
+                last_redo = (event.tx_id, suffix[0].tx_id)
+            else:
+                if last_redo and target == last_redo[0]:
+                    target = last_redo[1]
+                index = next(
+                    (i for i, e in enumerate(active) if e.tx_id == target), None
+                )
+                if index is not None:
+                    pending.append((event.tx_id, active[index:]))
+                    active = active[:index]
+                    undo_target[event.tx_id] = target
+                last_redo = None
+        else:
+            active.append(event)
+            pending.clear()
+            last_redo = None
+
+    effective_targets = frozenset(
+        target
+        for void_tx, target in undo_target.items()
+        if void_tx not in permanently_undone_voids
+    )
+    return (
+        frozenset(e.tx_id for e in active),
+        effective_targets,
+        frozenset(permanently_undone_voids),
+    )
+
+
+def _apply_attribution_vote(
+    payload: Mapping[str, object],
+    sem_att_ids: Sequence[str],
+    ev_att_ids: Sequence[str],
+    fault_counts: dict[str, int],
+    clear_counts: dict[str, int],
+) -> None:
+    """Tally one verdict or attribution vote independently across contributions."""
+    if payload.get("verdict") == "PASS":
+        return
+    scope = payload.get("rejection_scope") or "EMPIRICAL_FAILURE"
+    if scope == "UNDETERMINED":
+        return
+    if scope == "EMPIRICAL_FAILURE":
+        for aid in sem_att_ids:
+            clear_counts[aid] += 1
+        for aid in ev_att_ids:
+            clear_counts[aid] += 1
+        return
+    if scope == "HYPOTHESIS_INVALID":
+        for aid in sem_att_ids:
+            fault_counts[aid] += 1
+        for aid in ev_att_ids:
+            clear_counts[aid] += 1
+        return
+    if scope in ("EVIDENCE_INVALID", "HYPOTHESIS_AND_EVIDENCE_INVALID"):
+        if scope == "HYPOTHESIS_AND_EVIDENCE_INVALID":
+            for aid in sem_att_ids:
+                fault_counts[aid] += 1
+        else:
+            for aid in sem_att_ids:
+                clear_counts[aid] += 1
+        raw_indices = payload.get("fault_attestation_indices")
+        if raw_indices is None:
+            faulted = set(range(len(ev_att_ids)))
+        else:
+            faulted = {int(i) for i in raw_indices}  # type: ignore[union-attr]
+        for idx, aid in enumerate(ev_att_ids):
+            if idx in faulted:
+                fault_counts[aid] += 1
+            else:
+                clear_counts[aid] += 1
+
+
+def evaluate_acceptance_attribution(
+    *,
+    sem_att_ids: Sequence[str],
+    ev_att_ids: Sequence[str],
+    verdict_votes: Sequence[StageAttestation],
+    review: AttributionReviewRecord | None,
+    now: float,
+) -> tuple[dict[str, str], bool]:
+    """Compute per-contribution attribution outcomes for a rejection.
+
+    Outcomes are `CONFIRMED_FAULT`, `CLEAR`, `NEUTRAL`, or `PENDING`.
+    Returns `(outcomes_by_att_id, needs_tiebreaker)`.
+    """
+    all_ids = [*sem_att_ids, *ev_att_ids]
+    fault_counts = {aid: 0 for aid in all_ids}
+    clear_counts = {aid: 0 for aid in all_ids}
+
+    for vote in verdict_votes:
+        _apply_attribution_vote(
+            vote.payload, sem_att_ids, ev_att_ids, fault_counts, clear_counts
+        )
+
+    fail_count = sum(1 for v in verdict_votes if v.payload.get("verdict") == "FAIL")
+    total_verdict_votes = len(verdict_votes)
+
+    if fail_count <= 1:
+        outcomes = {
+            aid: "CLEAR" if clear_counts[aid] >= 1 else "NEUTRAL" for aid in all_ids
+        }
+        return outcomes, False
+
+    # k >= 2: evaluate verdict votes first, then apply optional 3rd attribution vote.
+    if review is None:
+        outcomes: dict[str, str] = {}
+        needs_tiebreaker = False
+        for aid in all_ids:
+            if fault_counts[aid] >= 2:
+                outcomes[aid] = "CONFIRMED_FAULT"
+            elif clear_counts[aid] >= 2:
+                outcomes[aid] = "CLEAR"
+            elif total_verdict_votes == 2 and (
+                fault_counts[aid] == 1 or clear_counts[aid] == 1
+            ):
+                outcomes[aid] = "PENDING"
+                needs_tiebreaker = True
+            else:
+                outcomes[aid] = "NEUTRAL"
+        return outcomes, needs_tiebreaker
+
+    eff_status = (
+        "EXPIRED"
+        if review.status == "OPEN" and now >= review.deadline
+        else review.status
+    )
+    if eff_status == "RESOLVED" and review.submission is not None:
+        _apply_attribution_vote(
+            review.submission, sem_att_ids, ev_att_ids, fault_counts, clear_counts
+        )
+        outcomes = {}
+        for aid in all_ids:
+            if fault_counts[aid] >= 2:
+                outcomes[aid] = "CONFIRMED_FAULT"
+            elif clear_counts[aid] >= 2:
+                outcomes[aid] = "CLEAR"
+            else:
+                outcomes[aid] = "NEUTRAL"
+        return outcomes, False
+
+    if eff_status == "OPEN":
+        outcomes = {}
+        for aid in all_ids:
+            if fault_counts[aid] >= 2:
+                outcomes[aid] = "CONFIRMED_FAULT"
+            elif clear_counts[aid] >= 2:
+                outcomes[aid] = "CLEAR"
+            elif total_verdict_votes == 2 and (
+                fault_counts[aid] == 1 or clear_counts[aid] == 1
+            ):
+                outcomes[aid] = "PENDING"
+            else:
+                outcomes[aid] = "NEUTRAL"
+        return outcomes, False
+
+    # EXPIRED / EXHAUSTED / CANCELLED -> unresolved contributions finalize as NEUTRAL.
+    outcomes = {}
+    for aid in all_ids:
+        if fault_counts[aid] >= 2:
+            outcomes[aid] = "CONFIRMED_FAULT"
+        elif clear_counts[aid] >= 2:
+            outcomes[aid] = "CLEAR"
+        else:
+            outcomes[aid] = "NEUTRAL"
+    return outcomes, False
+
 
 class SqliteReputation:
-    """Use the state store's connection and transaction for every ledger write."""
+    """Use the state store's connection and transaction for every reputation write."""
 
     _db: sqlite3.Connection
     reputation_config: ReputationConfig | None = None
     scheduler_config: AssignmentSchedulerConfig | None = None
+    _clock: Clock | None = None
+    _last_now: float | None = None
 
     if TYPE_CHECKING:
 
@@ -64,11 +334,346 @@ class SqliteReputation:
 
         def _node(self, node_id: str, now: float) -> NodeView: ...
 
+        def get_node_events(self, node_id: str) -> tuple[NodeEvent, ...]: ...
+
         def _attestations_for_tx(
             self, node_id: str, tx_id: str
         ) -> tuple[StageAttestation, ...]: ...
 
         def _open_reputation_dispute_targets(self, now: float) -> set[str]: ...
+
+    def _current_now(self, now: float | None = None) -> float:
+        if now is not None:
+            return float(now)
+        if self._clock is not None:
+            return float(self._clock.now())
+        try:
+            row = self._db.execute("SELECT ts FROM clock WHERE id=1").fetchone()
+            if row is not None:
+                return float(row[0])
+        except sqlite3.OperationalError:
+            pass
+        if self._last_now is not None:
+            return float(self._last_now)
+        return time.time()
+
+    def _append_rep_event(
+        self,
+        *,
+        sponsor_actor_id: str,
+        rule: str,
+        reason: str,
+        credit_delta: float,
+        slash_amount: float,
+        settle_at: float,
+        created_at: float,
+        node_id: str | None = None,
+        tx_id: str | None = None,
+        target_tx_id: str | None = None,
+        gate: GateType | str | None = None,
+        attestation_id: str | None = None,
+    ) -> int:
+        gate_val = gate.value if isinstance(gate, GateType) else gate
+        cur = self._db.execute(
+            "INSERT INTO rep_events("
+            "sponsor_actor_id,rule,reason,node_id,tx_id,target_tx_id,"
+            "gate,attestation_id,credit_delta,slash_amount,settle_at,created_at"
+            ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                sponsor_actor_id,
+                rule,
+                reason,
+                node_id,
+                tx_id,
+                target_tx_id,
+                gate_val,
+                attestation_id,
+                float(credit_delta),
+                float(slash_amount),
+                float(settle_at),
+                float(created_at),
+            ),
+        )
+        return int(cur.lastrowid)
+
+    def _get_attribution_review(
+        self, node_id: str, rejection_tx_id: str
+    ) -> AttributionReviewRecord | None:
+        row = self._db.execute(
+            "SELECT review_id,direction_id,node_id,rejection_tx_id,attempt_epoch,"
+            "status,created_at,deadline,resolved_at,resolved_by,"
+            "verdict_signers_json,submission_json "
+            "FROM attribution_reviews WHERE node_id=? AND rejection_tx_id=?",
+            (node_id, rejection_tx_id),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._decode_attribution_row(row)
+
+    def _get_attribution_review_by_id(
+        self, review_id: str
+    ) -> AttributionReviewRecord | None:
+        row = self._db.execute(
+            "SELECT review_id,direction_id,node_id,rejection_tx_id,attempt_epoch,"
+            "status,created_at,deadline,resolved_at,resolved_by,"
+            "verdict_signers_json,submission_json "
+            "FROM attribution_reviews WHERE review_id=?",
+            (review_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._decode_attribution_row(row)
+
+    @staticmethod
+    def _decode_attribution_row(row: tuple[object, ...]) -> AttributionReviewRecord:
+        signers = tuple(str(s) for s in json.loads(str(row[10])))
+        submission = json.loads(str(row[11])) if row[11] is not None else None
+        return AttributionReviewRecord(
+            review_id=str(row[0]),
+            direction_id=str(row[1]),
+            node_id=str(row[2]),
+            rejection_tx_id=str(row[3]),
+            attempt_epoch=int(row[4]),  # type: ignore[arg-type]
+            status=str(row[5]),
+            created_at=float(row[6]),  # type: ignore[arg-type]
+            deadline=float(row[7]),  # type: ignore[arg-type]
+            resolved_at=float(row[8]) if row[8] is not None else None,  # type: ignore[arg-type]
+            resolved_by=str(row[9]) if row[9] is not None else None,
+            verdict_signers=signers,
+            submission=submission,
+        )
+
+    def _expire_attribution_reviews(self, now: float) -> None:
+        expired_ids = [
+            str(r[0])
+            for r in self._db.execute(
+                "SELECT review_id FROM attribution_reviews "
+                "WHERE status='OPEN' AND deadline<=?",
+                (now,),
+            ).fetchall()
+        ]
+        if not expired_ids:
+            return
+        self._db.execute(
+            "UPDATE attribution_reviews SET status='EXPIRED', resolved_at=deadline "
+            "WHERE status='OPEN' AND deadline<=?",
+            (now,),
+        )
+        for review_id in expired_ids:
+            self._db.execute(
+                "UPDATE leases SET invalidated=? "
+                "WHERE item=? AND kind='ATTRIBUTION_REVIEW' "
+                "AND completed=0 AND invalidated IS NULL",
+                (now, review_id),
+            )
+            self._db.execute(
+                "DELETE FROM work_assignments "
+                "WHERE item_id=? AND work_kind='ATTRIBUTION_REVIEW'",
+                (review_id,),
+            )
+
+    def _node_fold_state(
+        self, node_id: str, now: float, cache: dict[str, _NodeFoldState]
+    ) -> _NodeFoldState:
+        if node_id in cache:
+            return cache[node_id]
+        events = self.get_node_events(node_id)
+        direction = self._direction(events[0].direction_id)
+        total_voids = sum(1 for e in events if isinstance(e, TxVoidedEvent))
+        policy = replace(
+            direction.policy(),
+            max_voids_per_node=max(direction.config.max_voids_per_node, total_voids),
+        )
+        projected = project(events, policy, now)
+        _, effective_targets, undone_voids = _trace_node_history(events)
+
+        attribution_outcomes: dict[str, str] = {}
+        active_rejection = next(
+            (
+                e
+                for e in projected.active_chain
+                if isinstance(e, NodeRejectedEvent) and e.gate == GateType.ACCEPTANCE
+            ),
+            None,
+        )
+        if active_rejection is not None:
+            sem_att_ids: list[str] = []
+            ev_att_ids: list[str] = []
+            for ev in projected.active_chain:
+                if isinstance(ev, StageAdvancedEvent):
+                    if ev.gate == GateType.SEMANTIC:
+                        sem_att_ids.extend(
+                            a.attestation_id
+                            for a in self._attestations_for_tx(node_id, ev.tx_id)
+                            if a.gate == GateType.SEMANTIC
+                        )
+                    elif ev.gate == GateType.EVIDENCE:
+                        ev_att_ids.extend(
+                            a.attestation_id
+                            for a in self._attestations_for_tx(node_id, ev.tx_id)
+                            if a.gate == GateType.EVIDENCE
+                        )
+            verdict_votes = tuple(
+                a
+                for a in self._attestations_for_tx(node_id, active_rejection.tx_id)
+                if a.gate == GateType.ACCEPTANCE
+            )
+            review = self._get_attribution_review(node_id, active_rejection.tx_id)
+            attribution_outcomes, _ = evaluate_acceptance_attribution(
+                sem_att_ids=sem_att_ids,
+                ev_att_ids=ev_att_ids,
+                verdict_votes=verdict_votes,
+                review=review,
+                now=now,
+            )
+
+        state = _NodeFoldState(
+            projected=projected,
+            direction=direction,
+            effective_overturn_targets=effective_targets,
+            permanently_undone_voids=undone_voids,
+            attribution_outcomes=attribution_outcomes,
+        )
+        cache[node_id] = state
+        return state
+
+    def _fold_actor(
+        self,
+        sponsor_actor_id: str,
+        now: float,
+        *,
+        excluded_txs: frozenset[str] = frozenset(),
+        node_cache: dict[str, _NodeFoldState] | None = None,
+        open_dispute_targets: set[str] | None = None,
+    ) -> tuple[float, dict[int, tuple[float, float]]]:
+        """Option B read-time chronological fold in `(created_at, commit_seq)` order."""
+        cfg = self.reputation_config or ReputationConfig()
+        cache = node_cache if node_cache is not None else {}
+        held = (
+            open_dispute_targets
+            if open_dispute_targets is not None
+            else self._open_reputation_dispute_targets(now)
+        )
+        rows = self._db.execute(
+            "SELECT commit_seq,rule,reason,node_id,tx_id,target_tx_id,"
+            "gate,attestation_id,credit_delta,slash_amount,settle_at,created_at "
+            "FROM rep_events WHERE sponsor_actor_id=? "
+            "ORDER BY created_at ASC, commit_seq ASC",
+            (sponsor_actor_id,),
+        ).fetchall()
+
+        balance = 0.0
+        trace: dict[int, tuple[float, float]] = {}
+
+        for (
+            commit_seq,
+            rule,
+            _reason,
+            node_id,
+            tx_id,
+            target_tx_id,
+            gate,
+            attestation_id,
+            credit_delta,
+            slash_amount,
+            settle_at,
+            _created_at,
+        ) in rows:
+            seq_i = int(commit_seq)
+            credit_f = float(credit_delta)
+            slash_f = float(slash_amount)
+            settle_f = float(settle_at)
+            step = 0.0
+
+            if rule == "UNCONDITIONAL":
+                if now >= settle_f:
+                    step = credit_f
+            elif rule == "TX_ACTIVE":
+                if node_id is not None and tx_id is not None:
+                    nstate = self._node_fold_state(str(node_id), now, cache)
+                    proj = nstate.projected
+                    tx_s = str(tx_id)
+                    if tx_s not in proj.active_tx_ids:
+                        if tx_s in nstate.effective_overturn_targets:
+                            step = -slash_f
+                        else:
+                            step = 0.0
+                    else:
+                        attr_outcome = None
+                        if (
+                            gate in (GateType.SEMANTIC, GateType.EVIDENCE)
+                            and attestation_id is not None
+                        ):
+                            attr_outcome = nstate.attribution_outcomes.get(
+                                str(attestation_id)
+                            )
+                        if attr_outcome == "CONFIRMED_FAULT":
+                            step = -slash_f
+                        elif attr_outcome in ("NEUTRAL", "PENDING"):
+                            step = 0.0
+                        else:
+                            due = settle_f
+                            expired_before_terminal = False
+                            waiting_terminal = False
+                            if (
+                                gate in (GateType.SEMANTIC, GateType.EVIDENCE)
+                                and nstate.direction.config.credit_settlement_mode
+                                == "ON_TERMINAL"
+                            ):
+                                if proj.effective_stage == NodeStage.EXPIRED:
+                                    expired_before_terminal = True
+                                elif proj.effective_stage not in (
+                                    NodeStage.ACCEPTED,
+                                    NodeStage.REJECTED,
+                                ):
+                                    waiting_terminal = True
+                                else:
+                                    terminal = next(
+                                        e
+                                        for e in proj.active_chain
+                                        if isinstance(e, NodeRejectedEvent)
+                                        or (
+                                            isinstance(e, StageAdvancedEvent)
+                                            and e.to_stage == NodeStage.ACCEPTED
+                                        )
+                                    )
+                                    due = terminal.timestamp + cfg.settle_window_sec
+                            if (
+                                not expired_before_terminal
+                                and not waiting_terminal
+                                and now >= due
+                                and tx_s not in excluded_txs
+                                and not (
+                                    tx_s in held
+                                    and now < due + cfg.max_settlement_hold_sec
+                                )
+                            ):
+                                step = credit_f
+            elif rule == "TX_VOIDED":
+                if (
+                    node_id is not None
+                    and tx_id is not None
+                    and target_tx_id is not None
+                ):
+                    nstate = self._node_fold_state(str(node_id), now, cache)
+                    void_s = str(tx_id)
+                    target_s = str(target_tx_id)
+                    if (
+                        void_s not in nstate.permanently_undone_voids
+                        and target_s not in nstate.projected.active_tx_ids
+                        and now >= settle_f
+                        and void_s not in excluded_txs
+                        and not (
+                            void_s in held
+                            and now < settle_f + cfg.max_settlement_hold_sec
+                        )
+                    ):
+                        step = credit_f
+
+            trace[seq_i] = (balance, step)
+            balance = max(0.0, balance + step)
+
+        return balance, trace
 
     def set_actor_reputation(
         self,
@@ -78,11 +683,20 @@ class SqliteReputation:
         created_at: float,
         now: float,
     ) -> None:
-        """Seed or adjust a sponsor's genesis balance and record the delta."""
+        """Seed or adjust a sponsor's balance and record an UNCONDITIONAL INIT delta."""
         if not math.isfinite(rep) or rep < 0:
             raise ValueError("Reputation must be finite and non-negative")
+        self._last_now = now
         with self.transaction():
-            prior = self.get_actor_reputation(sponsor_actor_id)
+            exists = self._db.execute(
+                "SELECT 1 FROM actor_reputation WHERE sponsor_actor_id=?",
+                (sponsor_actor_id,),
+            ).fetchone()
+            prior = (
+                self._fold_actor(sponsor_actor_id, now)[0]
+                if exists is not None
+                else None
+            )
             cfg = self.reputation_config or ReputationConfig()
             epoch = math.floor(now / cfg.epoch_duration_sec)
             self._db.execute(
@@ -92,59 +706,29 @@ class SqliteReputation:
                 (sponsor_actor_id, rep, epoch, created_at, now),
             )
             if prior is None or prior != rep:
-                self._ledger(sponsor_actor_id, "INIT", now, delta=rep - (prior or 0.0))
+                self._append_rep_event(
+                    sponsor_actor_id=sponsor_actor_id,
+                    rule="UNCONDITIONAL",
+                    reason="INIT",
+                    credit_delta=rep - (prior or 0.0),
+                    slash_amount=0.0,
+                    settle_at=now,
+                    created_at=now,
+                )
 
-    def get_actor_reputation(self, sponsor_actor_id: str) -> float | None:
+    def get_actor_reputation(
+        self, sponsor_actor_id: str, *, now: float | None = None
+    ) -> float | None:
         with self.transaction(write=False):
             row = self._db.execute(
-                "SELECT rep FROM actor_reputation WHERE sponsor_actor_id=?",
+                "SELECT 1 FROM actor_reputation WHERE sponsor_actor_id=?",
                 (sponsor_actor_id,),
             ).fetchone()
-            return row[0] if row else None
-
-    def _ledger(
-        self,
-        sponsor: str,
-        kind: str,
-        now: float,
-        *,
-        node_id: str | None = None,
-        tx_id: str | None = None,
-        gate: GateType | None = None,
-        attestation_id: str | None = None,
-        delta: float = 0.0,
-        actual_slashed: float = 0.0,
-        settle_at: float | None = None,
-        ref_event_id: int | None = None,
-        apply: bool = False,
-        cause_tx_id: str | None = None,
-    ) -> None:
-        self._db.execute(
-            "INSERT INTO rep_ledger(sponsor_actor_id,kind,node_id,tx_id,gate,"
-            "attestation_id,delta,actual_slashed,settle_at,ref_event_id,"
-            "created_at,cause_tx_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                sponsor,
-                kind,
-                node_id,
-                tx_id,
-                gate,
-                attestation_id,
-                delta,
-                actual_slashed,
-                settle_at,
-                ref_event_id,
-                now,
-                cause_tx_id,
-            ),
-        )
-        if apply:
-            self._db.execute(
-                "UPDATE actor_reputation SET rep=rep+?,updated_at=? "
-                "WHERE sponsor_actor_id=?",
-                (delta - actual_slashed, now, sponsor),
-            )
+            if row is None:
+                return None
+            eff_now = self._current_now(now)
+            rep, _ = self._fold_actor(sponsor_actor_id, eff_now)
+            return rep
 
     def _reset_rep_epoch(self, now: float) -> None:
         cfg = self.reputation_config
@@ -164,76 +748,34 @@ class SqliteReputation:
     def _settle_reputation(
         self, now: float, *, excluded: set[str] | None = None
     ) -> int:
-        cfg = self.reputation_config
-        if cfg is None:
-            return 0
+        self._last_now = now
+        self._expire_attribution_reviews(now)
         self._reset_rep_epoch(now)
+        rows = self._db.execute(
+            "SELECT sponsor_actor_id, rep FROM actor_reputation"
+        ).fetchall()
+        if not rows:
+            return 0
+        excluded_fs = frozenset(excluded) if excluded else frozenset()
+        node_cache: dict[str, _NodeFoldState] = {}
         held = self._open_reputation_dispute_targets(now)
-        pending = self._db.execute("""
-          SELECT id,sponsor_actor_id,node_id,tx_id,gate,attestation_id,
-            delta,kind,settle_at,cause_tx_id
-          FROM rep_ledger p WHERE kind IN ('CREDIT_PENDING','BOUNTY_PENDING')
-          AND NOT EXISTS (SELECT 1 FROM rep_ledger s WHERE s.ref_event_id=p.id)
-          ORDER BY settle_at,id""").fetchall()
-        count = 0
-        nodes = {}
-        for eid, sponsor, nid, tx, gate, att, delta, kind, due, target in pending:
-            bounty = kind == "BOUNTY_PENDING"
-            if nid not in nodes:
-                nodes[nid] = self._node(nid, now).projected
-            node = nodes[nid]
-            if bounty:
-                if target in node.active_tx_ids:
-                    continue
-            else:
-                if tx not in node.active_tx_ids:
-                    # Preserve the original due date while a counter-appeal can
-                    # still restore the work. Forward progress seals the redo stack.
-                    if not any(e.tx_id == tx for e in node.redo_stack):
-                        self._void_pending(eid, now)
-                    continue
-                if (
-                    gate in (GateType.SEMANTIC, GateType.EVIDENCE)
-                    and self._direction(node.direction_id).config.credit_settlement_mode
-                    == "ON_TERMINAL"
-                ):
-                    if node.effective_stage == NodeStage.EXPIRED:
-                        self._void_pending(eid, now)
-                        continue
-                    if node.effective_stage not in (
-                        NodeStage.ACCEPTED,
-                        NodeStage.REJECTED,
-                    ):
-                        continue
-                    terminal = next(
-                        e
-                        for e in node.active_chain
-                        if isinstance(e, NodeRejectedEvent)
-                        or isinstance(e, StageAdvancedEvent)
-                        and e.to_stage == NodeStage.ACCEPTED
-                    )
-                    due = terminal.timestamp + cfg.settle_window_sec
-            if (
-                now < due
-                or tx in (excluded or ())
-                or (tx in held and now < due + cfg.max_settlement_hold_sec)
-            ):
-                continue
-            self._ledger(
-                sponsor,
-                "BOUNTY_SETTLED" if bounty else "CREDIT_SETTLED",
+        changed = 0
+        for sponsor, cached_rep in rows:
+            rep, _ = self._fold_actor(
+                str(sponsor),
                 now,
-                node_id=nid,
-                tx_id=tx,
-                gate=gate,
-                attestation_id=att,
-                delta=delta,
-                ref_event_id=eid,
-                cause_tx_id=target,
-                apply=True,
+                excluded_txs=excluded_fs,
+                node_cache=node_cache,
+                open_dispute_targets=held,
             )
-            count += 1
-        return count
+            if rep != float(cached_rep):
+                self._db.execute(
+                    "UPDATE actor_reputation SET rep=?, updated_at=? "
+                    "WHERE sponsor_actor_id=?",
+                    (rep, now, sponsor),
+                )
+                changed += 1
+        return changed
 
     def _reserve_gain(self, sponsor: str, amount: float, now: float) -> float:
         self._reset_rep_epoch(now)
@@ -242,8 +784,11 @@ class SqliteReputation:
             (sponsor,),
         ).fetchone()
         if not row:
-            return 0
-        delta = min(amount, max(0, self.reputation_config.epoch_gain_cap - row[0]))
+            return 0.0
+        cfg = self.reputation_config
+        if cfg is None:
+            return 0.0
+        delta = min(amount, max(0.0, cfg.epoch_gain_cap - float(row[0])))
         self._db.execute(
             "UPDATE actor_reputation SET epoch_gain=epoch_gain+? WHERE "
             "sponsor_actor_id=?",
@@ -251,37 +796,15 @@ class SqliteReputation:
         )
         return delta
 
-    def _void_pending(self, eid: int, now: float, cause: str | None = None) -> None:
-        row = self._db.execute(
-            """SELECT sponsor_actor_id,node_id,tx_id,gate,
-              attestation_id,delta,created_at,kind,cause_tx_id
-            FROM rep_ledger p WHERE id=? AND NOT EXISTS(SELECT 1 FROM
-              rep_ledger s WHERE s.ref_event_id=p.id)""",
-            (eid,),
-        ).fetchone()
-        if not row:
-            return
-        sponsor, nid, tx, gate, att, delta, earned, kind, target = row
-        self._ledger(
-            sponsor,
-            kind.replace("PENDING", "VOIDED"),
-            now,
-            node_id=nid,
-            tx_id=tx,
-            gate=gate,
-            attestation_id=att,
-            ref_event_id=eid,
-            cause_tx_id=target or cause,
-        )
-        self._db.execute(
-            "UPDATE actor_reputation SET epoch_gain=max(0,epoch_gain-?) "
-            "WHERE sponsor_actor_id=? AND epoch_id=?",
-            (
-                delta,
-                sponsor,
-                math.floor(earned / self.reputation_config.epoch_duration_sec),
-            ),
-        )
+    def _frozen_slash_for(
+        self, sponsor: str, gate: GateType | str | None, now: float
+    ) -> float:
+        cfg = self.reputation_config
+        if cfg is None:
+            return 0.0
+        settled_rep, _ = self._fold_actor(sponsor, now)
+        lam, min_s = cfg.slash_params(gate)
+        return min(settled_rep, max(min_s, lam * settled_rep))
 
     def _credit_pending(
         self,
@@ -292,67 +815,54 @@ class SqliteReputation:
         now: float,
     ) -> None:
         cfg = self.reputation_config
-        if cfg is None or self.get_actor_reputation(sponsor) is None:
+        if cfg is None:
             return
-        if att.gate == GateType.EVIDENCE and sponsor == creator:
-            return
-        amount = (
-            cfg.evidence_rep_gain
-            if att.gate == GateType.EVIDENCE
-            else cfg.base_rep_gain
-        )
-        epoch = math.floor(now / cfg.epoch_duration_sec)
-        a, b = sorted((sponsor, creator))
-        (pair_count,) = self._db.execute(
-            """INSERT INTO actor_pair_stats VALUES(?,?,1,?)
-               ON CONFLICT(sponsor_a,sponsor_b) DO UPDATE SET
-                 count=CASE WHEN window_ts=excluded.window_ts THEN count+1 ELSE 1 END,
-                 window_ts=excluded.window_ts RETURNING count""",
-            (a, b, epoch),
+        exists = self._db.execute(
+            "SELECT 1 FROM actor_reputation WHERE sponsor_actor_id=?", (sponsor,)
         ).fetchone()
-        self._ledger(
-            sponsor,
-            "CREDIT_PENDING",
-            now,
+        if exists is None:
+            return
+        self._last_now = now
+        # Freeze slash against settled-only rep BEFORE this tx's own credit.
+        slash_amount = self._frozen_slash_for(sponsor, att.gate, now)
+        if att.gate == GateType.DISPUTE or (
+            att.gate == GateType.EVIDENCE and sponsor == creator
+        ):
+            credit_delta = 0.0
+        else:
+            amount = (
+                cfg.evidence_rep_gain
+                if att.gate == GateType.EVIDENCE
+                else cfg.base_rep_gain
+            )
+            epoch = math.floor(now / cfg.epoch_duration_sec)
+            a, b = sorted((sponsor, creator))
+            (pair_count,) = self._db.execute(
+                """INSERT INTO actor_pair_stats VALUES(?,?,1,?)
+                   ON CONFLICT(sponsor_a,sponsor_b) DO UPDATE SET
+                     count=CASE WHEN window_ts=excluded.window_ts
+                       THEN count+1 ELSE 1 END,
+                     window_ts=excluded.window_ts RETURNING count""",
+                (a, b, epoch),
+            ).fetchone()
+            credit_delta = self._reserve_gain(sponsor, amount / pair_count, now)
+        self._append_rep_event(
+            sponsor_actor_id=sponsor,
+            rule="TX_ACTIVE",
+            reason=att.gate.value,
             node_id=att.node_id,
             tx_id=tx_id,
             gate=att.gate,
             attestation_id=att.attestation_id,
-            delta=self._reserve_gain(sponsor, amount / pair_count, now),
+            credit_delta=credit_delta,
+            slash_amount=slash_amount,
             settle_at=now + cfg.settle_window_sec,
-        )
-
-    def _slash(
-        self,
-        sponsor: str,
-        kind: str,
-        amount: float,
-        now: float,
-        *,
-        node_id: str,
-        tx_id: str | None = None,
-        gate: GateType | None = None,
-        attestation_id: str | None = None,
-    ) -> None:
-        rep = self.get_actor_reputation(sponsor)
-        if rep is None:
-            return
-        self._ledger(
-            sponsor,
-            kind,
-            now,
-            node_id=node_id,
-            tx_id=tx_id,
-            gate=gate,
-            attestation_id=attestation_id,
-            actual_slashed=min(rep, amount),
-            apply=True,
+            created_at=now,
         )
 
     def _signers(self, nid: str, event: NodeEvent) -> tuple[StageAttestation, ...]:
         votes = self._attestations_for_tx(nid, event.tx_id)
         if isinstance(event, NodeRejectedEvent) and event.gate == GateType.DISPUTE:
-            # A kill's rejection and void share the arbiter's receipt.
             void = self._db.execute(
                 "SELECT tx FROM events WHERE node=? AND seq=?", (nid, event.seq - 1)
             ).fetchone()
@@ -362,102 +872,99 @@ class SqliteReputation:
             return tuple(a for a in votes if a.payload["verdict"] == verdict)
         return votes
 
-    def _fault(
+    def _maybe_open_attribution_review(
         self,
-        att: StageAttestation,
-        tx: str,
-        cause: str,
+        view: NodeView,
+        event: NodeRejectedEvent,
         now: float,
         *,
-        confirmed: bool,
-        void_pending: bool = True,
-    ) -> float:
-        cfg = self.reputation_config
-        sponsor = att.sponsor_actor_id or att.actor_id
-        rep = self.get_actor_reputation(sponsor)
-        if cfg is None or rep is None:
-            return 0
-        key = dict(
-            node_id=att.node_id,
-            tx_id=tx,
-            gate=att.gate,
-            attestation_id=att.attestation_id,
-            cause_tx_id=cause,
+        structurally_eligible_count: int | None = None,
+    ) -> AttributionReviewRecord | None:
+        """Open (or immediately mark EXHAUSTED) a post-verdict attribution review."""
+        nid = view.projected.node_id
+        direction = self._direction(view.projected.direction_id)
+        sem_att_ids: list[str] = []
+        ev_att_ids: list[str] = []
+        for ev in view.projected.active_chain:
+            if isinstance(ev, StageAdvancedEvent):
+                if ev.gate == GateType.SEMANTIC:
+                    sem_att_ids.extend(
+                        a.attestation_id
+                        for a in self._attestations_for_tx(nid, ev.tx_id)
+                        if a.gate == GateType.SEMANTIC
+                    )
+                elif ev.gate == GateType.EVIDENCE:
+                    ev_att_ids.extend(
+                        a.attestation_id
+                        for a in self._attestations_for_tx(nid, ev.tx_id)
+                        if a.gate == GateType.EVIDENCE
+                    )
+        verdict_votes = tuple(
+            a
+            for a in self._attestations_for_tx(nid, event.tx_id)
+            if a.gate == GateType.ACCEPTANCE
         )
-        for (eid,) in self._db.execute(
-            "SELECT id FROM rep_ledger WHERE kind='CREDIT_PENDING' AND "
-            "attestation_id=?",
-            (att.attestation_id,),
-        ).fetchall():
-            if void_pending:
-                self._void_pending(eid, now, cause)
-        if (
-            not confirmed
-            or self._db.execute(
-                """SELECT 1 FROM rep_ledger s WHERE kind='SLASH' AND attestation_id=?
-            AND NOT EXISTS(SELECT 1 FROM rep_ledger r WHERE
-              r.ref_event_id=s.id AND r.kind='RESTORE')""",
-                (att.attestation_id,),
-            ).fetchone()
-        ):
-            return 0
-        settled = self._db.execute(
-            "SELECT delta FROM rep_ledger WHERE kind='CREDIT_SETTLED' AND "
-            "attestation_id=?",
-            (att.attestation_id,),
-        ).fetchone()
-        if settled:
-            amount = min(rep, settled[0])
-            self._ledger(
-                sponsor,
-                "CREDIT_CLAWBACK",
+        _, needs_tiebreaker = evaluate_acceptance_attribution(
+            sem_att_ids=sem_att_ids,
+            ev_att_ids=ev_att_ids,
+            verdict_votes=verdict_votes,
+            review=None,
+            now=now,
+        )
+        if not needs_tiebreaker:
+            return None
+
+        verdict_signers = tuple(
+            sorted({a.sponsor_actor_id or a.actor_id for a in verdict_votes})
+        )
+        review_id = secrets.token_hex(16)
+        deadline = now + direction.config.stage_ttls.evidenced_sec
+        exhausted = (
+            structurally_eligible_count is not None and structurally_eligible_count == 0
+        )
+        status = "EXHAUSTED" if exhausted else "OPEN"
+        resolved_at = now if exhausted else None
+        self._db.execute(
+            "INSERT INTO attribution_reviews("
+            "review_id,direction_id,node_id,rejection_tx_id,attempt_epoch,"
+            "status,created_at,deadline,resolved_at,resolved_by,"
+            "verdict_signers_json,submission_json"
+            ") VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)",
+            (
+                review_id,
+                direction.direction_id,
+                nid,
+                event.tx_id,
+                view.attempt_epoch,
+                status,
                 now,
-                actual_slashed=amount,
-                apply=True,
-                **key,
-            )
-            rep -= amount
-        ratio = {
-            GateType.SEMANTIC: cfg.semantic_slash_lambda,
-            GateType.EVIDENCE: cfg.evidence_slash_lambda,
-        }.get(att.gate, cfg.acceptance_slash_lambda)
-        loss = min(rep, max(cfg.min_slash, ratio * rep))
-        self._ledger(sponsor, "SLASH", now, actual_slashed=loss, apply=True, **key)
-        return loss
+                deadline,
+                resolved_at,
+                None,
+                json.dumps(list(verdict_signers)),
+            ),
+        )
+        return AttributionReviewRecord(
+            review_id=review_id,
+            direction_id=direction.direction_id,
+            node_id=nid,
+            rejection_tx_id=event.tx_id,
+            attempt_epoch=view.attempt_epoch,
+            status=status,
+            created_at=now,
+            deadline=deadline,
+            resolved_at=resolved_at,
+            resolved_by=None,
+            verdict_signers=verdict_signers,
+            submission=None,
+        )
 
     def _reward_transition(self, view: NodeView, event: NodeEvent, now: float) -> None:
         if self.reputation_config is None:
             return
+        self._last_now = now
         nid = view.projected.node_id
         winners = self._signers(nid, event)
-        if isinstance(event, NodeRejectedEvent) and event.gate == GateType.ACCEPTANCE:
-            # Only the intersection of faulted receipts counts.
-            faults = None
-            for vote in winners:
-                scope = vote.payload.get("rejection_scope", "EMPIRICAL_FAILURE")
-                selected = set()
-                if scope in ("HYPOTHESIS_INVALID", "HYPOTHESIS_AND_EVIDENCE_INVALID"):
-                    selected.add((GateType.SEMANTIC, 0))
-                if scope in ("EVIDENCE_INVALID", "HYPOTHESIS_AND_EVIDENCE_INVALID"):
-                    indices = vote.payload.get(
-                        "fault_attestation_indices",
-                        range(len(view.evidence_attestations)),
-                    )
-                    selected.update((GateType.EVIDENCE, i) for i in indices)
-                faults = selected if faults is None else faults & selected
-            for stage in view.projected.active_chain:
-                if isinstance(stage, StageAdvancedEvent):
-                    for i, att in enumerate(
-                        self._attestations_for_tx(nid, stage.tx_id)
-                    ):
-                        if (stage.gate, i) in (faults or ()):
-                            self._fault(
-                                att,
-                                stage.tx_id,
-                                event.tx_id,
-                                now,
-                                confirmed=len(winners) >= 2,
-                            )
         for att in winners:
             self._credit_pending(
                 att.sponsor_actor_id or att.actor_id,
@@ -466,34 +973,45 @@ class SqliteReputation:
                 att,
                 now,
             )
+        self._settle_reputation(now)
 
-    def _cancel_bounties(self, node: ProjectedNode, now: float) -> None:
+    def _capture_pre_overturn_faulted(
+        self,
+        before: ProjectedNode,
+        after: ProjectedNode,
+        now: float,
+    ) -> tuple[str | None, set[int]]:
+        """Capture target tx and any `commit_seq` already faulted before overturn."""
+        removed = before.active_tx_ids - after.active_tx_ids
+        if not removed:
+            return None, set()
+        target_event = next(
+            (e for e in before.active_chain if e.tx_id in removed), None
+        )
+        if target_event is None:
+            return None, set()
+        resolved_target = target_event.tx_id
         rows = self._db.execute(
-            """SELECT p.id,p.sponsor_actor_id,p.tx_id,p.cause_tx_id,s.delta
-            FROM rep_ledger p LEFT JOIN rep_ledger s ON
-              s.ref_event_id=p.id AND s.kind='BOUNTY_SETTLED'
-            WHERE p.node_id=? AND p.kind='BOUNTY_PENDING' AND NOT EXISTS (
-            SELECT 1 FROM rep_ledger t WHERE t.ref_event_id=p.id AND
-              t.kind IN ('BOUNTY_VOIDED','BOUNTY_CLAWBACK'))""",
-            (node.node_id,),
+            "SELECT commit_seq, sponsor_actor_id FROM rep_events "
+            "WHERE rule='TX_ACTIVE' AND node_id=? AND tx_id=?",
+            (before.node_id, resolved_target),
         ).fetchall()
-        for eid, sponsor, tx, target, paid in rows:
-            if target not in node.active_tx_ids:
-                continue
-            if paid is None:
-                self._void_pending(eid, now)
-            else:
-                self._ledger(
-                    sponsor,
-                    "BOUNTY_CLAWBACK",
-                    now,
-                    node_id=node.node_id,
-                    tx_id=tx,
-                    cause_tx_id=target,
-                    ref_event_id=eid,
-                    actual_slashed=min(paid, self.get_actor_reputation(sponsor)),
-                    apply=True,
+        already_faulted: set[int] = set()
+        if not rows:
+            return resolved_target, already_faulted
+        node_cache: dict[str, _NodeFoldState] = {}
+        held = self._open_reputation_dispute_targets(now)
+        checked_traces: dict[str, dict[int, tuple[float, float]]] = {}
+        for commit_seq, sponsor in rows:
+            sp = str(sponsor)
+            if sp not in checked_traces:
+                _, checked_traces[sp] = self._fold_actor(
+                    sp, now, node_cache=node_cache, open_dispute_targets=held
                 )
+            _, prev_step = checked_traces[sp].get(int(commit_seq), (0.0, 0.0))
+            if prev_step < 0.0:
+                already_faulted.add(int(commit_seq))
+        return resolved_target, already_faulted
 
     def _reputation_overturn(
         self,
@@ -504,77 +1022,141 @@ class SqliteReputation:
         void_tx: str,
         *,
         rollback: bool,
+        resolved_target: str | None,
+        already_faulted_seqs: set[int],
+        kill_reject_event: NodeRejectedEvent | None = None,
+        arbiter_attestation: StageAttestation | None = None,
+        node_creator: str | None = None,
     ) -> None:
         cfg = self.reputation_config
+        self._last_now = now
         removed = before.active_tx_ids - after.active_tx_ids
         restored = after.active_tx_ids - before.active_tx_ids
         nid = before.node_id
-        self._settle_reputation(now, excluded=set(removed))
-        self._db.executemany(
-            "DELETE FROM rollback_exclusions WHERE node=? AND tx=?",
-            ((nid, tx) for tx in restored),
-        )
-        rows = self._db.execute(
-            """SELECT id,sponsor_actor_id,tx_id,gate,attestation_id,
-              actual_slashed,cause_tx_id FROM rep_ledger s
-          WHERE node_id=? AND kind IN ('SLASH','CREDIT_CLAWBACK') AND NOT EXISTS (
-          SELECT 1 FROM rep_ledger r WHERE r.kind='RESTORE' AND
-            r.ref_event_id=s.id) ORDER BY id""",
-            (nid,),
-        ).fetchall()
-        for eid, sponsor, tx, gate, att, amount, cause in rows:
-            if tx in restored or cause in removed:
-                self._ledger(
-                    sponsor,
-                    "RESTORE",
-                    now,
-                    node_id=nid,
-                    tx_id=tx,
-                    gate=gate,
-                    attestation_id=att,
-                    delta=amount,
-                    ref_event_id=eid,
-                    apply=True,
-                )
-        self._cancel_bounties(after, now)
-        slashed = 0
-        for event in before.active_chain:
-            if event.tx_id not in removed:
-                continue
-            for att in self._signers(nid, event):
-                sponsor = att.sponsor_actor_id or att.actor_id
-                self._db.execute(
-                    "INSERT OR IGNORE INTO rollback_exclusions VALUES(?,?,?)",
-                    (nid, event.tx_id, sponsor),
-                )
-                slashed += self._fault(
-                    att, event.tx_id, void_tx, now, confirmed=True, void_pending=False
-                )
-                if cfg and rollback:
-                    self._db.execute(
-                        "UPDATE actor_reputation SET "
-                        "cooldown_until=max(cooldown_until,?) WHERE sponsor_actor_id=?",
-                        (now + cfg.rollback_slash_cooldown_sec, sponsor),
-                    )
-        if cfg and slashed and cfg.bounty_fraction:
-            delta = self._reserve_gain(
-                dispute.opened_by, slashed * cfg.bounty_fraction, now
+
+        # Clear rollback_exclusions for restored txs.
+        if restored:
+            self._db.executemany(
+                "DELETE FROM rollback_exclusions WHERE node=? AND tx=?",
+                ((nid, tx) for tx in restored),
             )
-            if delta:
-                self._ledger(
-                    dispute.opened_by,
-                    "BOUNTY_PENDING",
-                    now,
+
+        # Cancel any open attribution reviews pinned to overturned rejection txs.
+        if removed:
+            for tx in removed:
+                open_reviews = self._db.execute(
+                    "SELECT review_id FROM attribution_reviews "
+                    "WHERE node_id=? AND rejection_tx_id=? AND status='OPEN'",
+                    (nid, tx),
+                ).fetchall()
+                for (review_id,) in open_reviews:
+                    self._db.execute(
+                        "UPDATE attribution_reviews "
+                        "SET status='CANCELLED', resolved_at=? WHERE review_id=?",
+                        (now, review_id),
+                    )
+                    self._db.execute(
+                        "UPDATE leases SET invalidated=? "
+                        "WHERE item=? AND kind='ATTRIBUTION_REVIEW' "
+                        "AND completed=0 AND invalidated IS NULL",
+                        (now, review_id),
+                    )
+                    self._db.execute(
+                        "DELETE FROM work_assignments "
+                        "WHERE item_id=? AND work_kind='ATTRIBUTION_REVIEW'",
+                        (review_id,),
+                    )
+
+        # Record rollback exclusions & cooldown ONLY for the directly targeted tx.
+        if resolved_target is not None:
+            target_event = next(
+                (e for e in before.active_chain if e.tx_id == resolved_target), None
+            )
+            if target_event is not None:
+                for att in self._signers(nid, target_event):
+                    sponsor = att.sponsor_actor_id or att.actor_id
+                    self._db.execute(
+                        "INSERT OR IGNORE INTO rollback_exclusions VALUES(?,?,?)",
+                        (nid, resolved_target, sponsor),
+                    )
+                    if cfg and rollback:
+                        self._db.execute(
+                            "UPDATE actor_reputation SET "
+                            "cooldown_until=max(cooldown_until,?) "
+                            "WHERE sponsor_actor_id=?",
+                            (now + cfg.rollback_slash_cooldown_sec, sponsor),
+                        )
+
+        # Compute actual punitive deductions for newly imposed slashes on target_tx_id.
+        total_actual_deduction = 0.0
+        if cfg and resolved_target is not None:
+            target_rows = self._db.execute(
+                "SELECT commit_seq, sponsor_actor_id, slash_amount FROM rep_events "
+                "WHERE rule='TX_ACTIVE' AND node_id=? AND tx_id=? "
+                "ORDER BY created_at ASC, commit_seq ASC",
+                (nid, resolved_target),
+            ).fetchall()
+            if target_rows:
+                node_cache: dict[str, _NodeFoldState] = {}
+                held = self._open_reputation_dispute_targets(now)
+                traces: dict[str, dict[int, tuple[float, float]]] = {}
+                for commit_seq, sponsor, slash_amount in target_rows:
+                    seq_i = int(commit_seq)
+                    slash_f = float(slash_amount)
+                    if seq_i in already_faulted_seqs or slash_f <= 0.0:
+                        continue
+                    sp = str(sponsor)
+                    if sp not in traces:
+                        _, traces[sp] = self._fold_actor(
+                            sp, now, node_cache=node_cache, open_dispute_targets=held
+                        )
+                    bal_before, step_val = traces[sp].get(seq_i, (0.0, 0.0))
+                    if step_val < 0.0:
+                        total_actual_deduction += min(bal_before, slash_f)
+
+        # Fund dispute bounty strictly from newly imposed actual punitive deductions.
+        if cfg and total_actual_deduction > 0.0 and cfg.bounty_fraction > 0.0:
+            delta = self._reserve_gain(
+                dispute.opened_by, total_actual_deduction * cfg.bounty_fraction, now
+            )
+            if delta > 0.0:
+                self._append_rep_event(
+                    sponsor_actor_id=dispute.opened_by,
+                    rule="TX_VOIDED",
+                    reason="DISPUTE_BOUNTY",
                     node_id=nid,
                     tx_id=void_tx,
-                    cause_tx_id=dispute.target_tx_id,
-                    delta=delta,
+                    target_tx_id=resolved_target or dispute.target_tx_id,
+                    gate=GateType.DISPUTE,
+                    credit_delta=delta,
+                    slash_amount=0.0,
                     settle_at=now + cfg.settle_window_sec,
+                    created_at=now,
                 )
+
+        # For UPHOLD_KILL, freeze the arbiter's DISPUTE ruling liability on reject tx.
+        if (
+            cfg
+            and kill_reject_event is not None
+            and arbiter_attestation is not None
+        ):
+            arbiter_sponsor = (
+                arbiter_attestation.sponsor_actor_id or arbiter_attestation.actor_id
+            )
+            self._credit_pending(
+                arbiter_sponsor,
+                node_creator or "",
+                kill_reject_event.tx_id,
+                arbiter_attestation,
+                now,
+            )
+
+        self._settle_reputation(now)
 
     def _resolve_dispute_policy(
         self, dispute: DisputeRecord, att: StageAttestation, now: float
     ) -> None:
+        self._last_now = now
         decision = att.payload.get("dismissal_kind", att.payload["verdict"])
         self._db.execute(
             "UPDATE dispute_policy SET decision=?,resolved=? WHERE id=?",
@@ -582,18 +1164,38 @@ class SqliteReputation:
         )
         cfg = self.reputation_config
         if cfg and decision == "FRIVOLOUS":
-            self._settle_reputation(now, excluded={dispute.target_tx_id})
-            rep = self.get_actor_reputation(dispute.opened_by) or 0
-            self._slash(
-                dispute.opened_by,
-                "FRIVOLOUS_DISPUTE_SLASH",
-                max(cfg.min_slash, cfg.frivolous_lambda * rep, cfg.dispute_bond_rep),
-                now,
-                node_id=dispute.node_id,
-                tx_id=dispute.target_tx_id,
-                gate=GateType.DISPUTE,
-                attestation_id=att.attestation_id,
-            )
+            exists = self._db.execute(
+                "SELECT 1 FROM actor_reputation WHERE sponsor_actor_id=?",
+                (dispute.opened_by,),
+            ).fetchone()
+            if exists is not None:
+                rep, _ = self._fold_actor(
+                    dispute.opened_by,
+                    now,
+                    excluded_txs=frozenset({dispute.target_tx_id}),
+                )
+                loss = min(
+                    rep,
+                    max(
+                        cfg.min_slash,
+                        cfg.frivolous_lambda * rep,
+                        cfg.dispute_bond_rep,
+                    ),
+                )
+                self._append_rep_event(
+                    sponsor_actor_id=dispute.opened_by,
+                    rule="UNCONDITIONAL",
+                    reason="FRIVOLOUS_DISPUTE",
+                    node_id=dispute.node_id,
+                    tx_id=dispute.target_tx_id,
+                    gate=GateType.DISPUTE,
+                    attestation_id=att.attestation_id,
+                    credit_delta=-loss,
+                    slash_amount=0.0,
+                    settle_at=now,
+                    created_at=now,
+                )
+                self._settle_reputation(now)
 
     def _locked_rep(self, now: float) -> dict[str, float]:
         return dict(
@@ -613,7 +1215,7 @@ class SqliteReputation:
         """Return safe, non-oracle self-reputation summary for one sponsor."""
         with self.transaction(write=False):
             row = self._db.execute(
-                "SELECT rep,epoch_gain,epoch_id,cooldown_until "
+                "SELECT epoch_gain,epoch_id,cooldown_until "
                 "FROM actor_reputation WHERE sponsor_actor_id=?",
                 (sponsor_actor_id,),
             ).fetchone()
@@ -627,10 +1229,10 @@ class SqliteReputation:
                     "epoch_gain_cap": None,
                     "cooldown_until": None,
                 }
-            rep_val = float(row[0])
-            row_epoch_gain = float(row[1])
-            row_epoch_id = int(row[2])
-            row_cooldown = float(row[3])
+            rep_val, _ = self._fold_actor(sponsor_actor_id, now)
+            row_epoch_gain = float(row[0])
+            row_epoch_id = int(row[1])
+            row_cooldown = float(row[2])
             locked = float(self._locked_rep(now).get(sponsor_actor_id, 0.0))
             available = max(0.0, rep_val - locked)
             cfg = self.reputation_config
@@ -677,22 +1279,25 @@ class SqliteReputation:
                 else:
                     streaks[sponsor] = streaks.get(sponsor, 0) + 1
             rows = self._db.execute(
-                "SELECT sponsor_actor_id,rep,epoch_gain,epoch_id,cooldown_until,"
-                "created_at,updated_at FROM actor_reputation "
-                "ORDER BY rep DESC, sponsor_actor_id ASC"
+                "SELECT sponsor_actor_id,epoch_gain,epoch_id,cooldown_until,"
+                "created_at,updated_at FROM actor_reputation"
             ).fetchall()
+            node_cache: dict[str, _NodeFoldState] = {}
+            held = self._open_reputation_dispute_targets(now)
             sponsors = []
             for (
                 sponsor_id,
-                rep_val,
                 row_epoch_gain,
                 row_epoch_id,
                 row_cooldown,
                 created_at,
                 updated_at,
             ) in rows:
-                rep_f = float(rep_val)
-                locked_f = float(locked.get(sponsor_id, 0.0))
+                sp = str(sponsor_id)
+                rep_f, _ = self._fold_actor(
+                    sp, now, node_cache=node_cache, open_dispute_targets=held
+                )
+                locked_f = float(locked.get(sp, 0.0))
                 available_f = max(0.0, rep_f - locked_f)
                 if current_epoch is not None:
                     epoch_gain = (
@@ -705,17 +1310,20 @@ class SqliteReputation:
                 cooldown_f = float(row_cooldown)
                 sponsors.append(
                     {
-                        "sponsor_actor_id": str(sponsor_id),
+                        "sponsor_actor_id": sp,
                         "rep": rep_f,
                         "locked_rep": locked_f,
                         "available_rep": available_f,
                         "epoch_gain": epoch_gain,
                         "cooldown_until": cooldown_f if cooldown_f > now else None,
-                        "dismissal_streak": streaks.get(sponsor_id, 0),
+                        "dismissal_streak": streaks.get(sp, 0),
                         "created_at": float(created_at),
                         "updated_at": float(updated_at),
                     }
                 )
+            sponsors.sort(
+                key=lambda item: (-float(item["rep"]), str(item["sponsor_actor_id"]))
+            )
             return {
                 "reputation_config": asdict(cfg) if cfg is not None else None,
                 "scheduler_config": (
@@ -734,7 +1342,7 @@ class SqliteReputation:
         cursor: str | None = None,
         limit: int = 50,
     ) -> dict[str, object]:
-        """Return cursor-paginated append-only reputation ledger entries."""
+        """Return cursor-paginated append-only `rep_events` entries."""
         from .handlers import ServiceError
 
         if not 1 <= limit <= MAX_PAGE_LIMIT:
@@ -759,21 +1367,22 @@ class SqliteReputation:
             predicates.append("sponsor_actor_id=?")
             params.append(sponsor_actor_id)
         if kind is not None:
-            predicates.append("kind=?")
-            params.append(kind)
+            predicates.append("(reason=? OR rule=?)")
+            params.extend((kind, kind))
         if node_id is not None:
             predicates.append("node_id=?")
             params.append(node_id)
         if before_id is not None:
-            predicates.append("id<?")
+            predicates.append("commit_seq<?")
             params.append(before_id)
         where = f"WHERE {' AND '.join(predicates)} " if predicates else ""
         params.append(limit + 1)
         with self.transaction(write=False):
             rows = self._db.execute(
-                "SELECT id,sponsor_actor_id,kind,node_id,tx_id,gate,attestation_id,"
-                "delta,actual_slashed,settle_at,ref_event_id,created_at,cause_tx_id "
-                f"FROM rep_ledger {where}ORDER BY id DESC LIMIT ?",
+                "SELECT commit_seq,sponsor_actor_id,reason,node_id,tx_id,gate,"
+                "attestation_id,credit_delta,slash_amount,settle_at,created_at,"
+                "target_tx_id "
+                f"FROM rep_events {where}ORDER BY commit_seq DESC LIMIT ?",
                 params,
             ).fetchall()
         has_more = len(rows) > limit
@@ -791,9 +1400,9 @@ class SqliteReputation:
                 "delta": float(r[7]),
                 "actual_slashed": float(r[8]),
                 "settle_at": float(r[9]) if r[9] is not None else None,
-                "ref_event_id": int(r[10]) if r[10] is not None else None,
-                "created_at": float(r[11]),
-                "cause_tx_id": str(r[12]) if r[12] is not None else None,
+                "ref_event_id": None,
+                "created_at": float(r[10]),
+                "cause_tx_id": str(r[11]) if r[11] is not None else None,
             }
             for r in page_rows
         ]
