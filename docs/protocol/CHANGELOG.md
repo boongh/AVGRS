@@ -1,10 +1,19 @@
-<!-- last-reviewed-commit: 6fd9a7b9de5cbfea8bc0d44e95aca9f28da87f764ad6e515f976e9deea6696ad -->
+<!-- last-reviewed-commit: d1bd1cda07b6d7b496c512f7d130f904c13755bb312a48f8b7d2f5f07f3450ba -->
 
 # Protocol, Server & Client Changelog
 
 Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client}/`). Planned/upcoming specification changes are separated under [Planned / Upcoming](#planned--upcoming).
 
 ## Implemented Core, Protocol, Server & Client
+
+### v0.2.1 Sync — `d1bd1cda07b6` (`2026-12-25`)
+
+Incremental review of commits `6fd9a7b9de5c..d1bd1cda07b6`:
+
+- **2026-12-25 — `845b8305c3c4` (`tests/conformance`):** Use a fresh evidencer after Item 18 rollback in `test_lifecycle_and_leases.py`.
+- **2026-12-25 — `27ee526b00f1` (`client`):** Expose v0.2.1 `DirectionSpec` fields (`role_separation_mode`, `proposer_can_evidence`, `required_acceptance_count`, `credit_settlement_mode`, `rejected_unseal_delay_sec`, `blind_redacted_pointers`), `DisputesSummary` challenger/age fields, `LeaseSubmitResult.submission_ref`, `submit_acceptance_review` fault fields (`rejection_scope`, `fault_attestation_indices`), and `submit_dispute_review` `dismissal_kind`.
+- **2026-12-25 — `fb599032ad90` (`protocol`, `server`, `service`):** Bump `PROTOCOL_VERSION` / `SCHEMA_VERSION` to `0.2.1` (breaking: replace `strict_role_separation` with `RoleSeparationMode`, require `dismissal_kind` on `DISMISS` and reject `frivolous`). Add `proposer_can_evidence`, `rollback_exclusions`, `rollback_slash_cooldown_sec`, sequential `k=2` / post-rollback acceptance quorum with scope/index fault intersection, 14-kind `rep_ledger` (`cause_tx_id`, `CREDIT_VOIDED`, `CREDIT_CLAWBACK`, `BOUNTY_*`, `ON_TERMINAL`/`TIMER_WITH_CLAWBACK`, earn-time `epoch_gain_cap`, `evidence_rep_gain`, `max_settlement_hold_sec`, canary settlement-before-read fix), `dispute_policy` (1-open cap, escalating cooldowns, rolling dismissal streak, conditional `dispute_bond_rep`, `frivolous_lambda`), `avgrs.service.visibility` (hiding `canary_items`, `ACTIVE_STAGES`, `rejected_unseal_delay_sec`, owner signer redaction, `OPEN` `opened_by` redaction, `blind_redacted_pointers`, `EvidenceWorkContext`, opaque `submission_ref`, `querySubgraph` re-evaluation, SSE filtering), frontier `distinct_challenger_count` / `oldest_dispute_age_sec`, and MCP path-param validation.
+- **2026-12-24 — `4f923c4e405f`, `645db1ac4f16`, `0ce662e28dd2` (`tests/client`, `tests/conformance`, `tests/service`):** Migrate client, dispute, eligibility parity, and v0.2 scheduling/repin/reputation conformance expectations and fixture profiles to v0.2.1 (`tests/conformance/README.md`).
 
 ### v0.2.0 Sync — `8642d84978d8` (`2026-12-23`)
 
@@ -37,6 +46,9 @@ Initial baseline documentation build covering all implemented milestones through
 
 Unimplemented specifications tracked in [planned.md](planned.md) (source paths: `AVGRS-Client-Server-Architecture-Plan.md` and `tests/v02/`):
 
+- **2026-12-25 — `f854f7c1ccd3` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add §12 v0.2.2 Hardening Plan (Draft) covering canary generation for blinded review tasks with independently verifiable answers.
+- **2026-12-24 — `645db1ac4f16`, `2dac151e0f25`, `0ce662e28dd2` (`tests/v02`):** Align `tests/v02/` scheduling, repin, and reputation suites and `tests/v02/README.md` with §11 (v0.2.1), and prevent imported service clock fixtures from being collected by pytest.
+- **2026-12-24 — `f47ba8b408c1`, `acbebae18f11`, `036fc1daf7b0`, `fad7cc1a2d13` (`AVGRS-Client-Server-Architecture-Plan.md`):** Finalize §11 hardening plan decisions (Stages 9–10), rename planned hardening release from v0.3 to v0.2.1, lock TDD contract details, and simplify quorum edge cases (now implemented in `src/avgrs/` as noted above; §11.6 draft ideas remain planned).
 - **2026-12-24 — `6fd9a7b9de5c` (`AVGRS-Client-Server-Architecture-Plan.md`):** Log unlocked v0.3 draft ideas under §11.6 (`BLIND_RANDOM`/`DEALT_HAND`/`OPEN_PICK` scheduling & `claim_lease` wire gap, worker check-in & derived timed shortlist, anti-fishing on `RELEASE`, 3-sponsor Doer/Checker matrix + multi-slot plumbing, optional commit-reveal & mutation clones, per-sponsor in-flight WIP cap + fast-fail cooldown, `acceptance_finality_delay_sec`, `disputable_tx_ids`, `indexed_summary_pointers`, artifact-equivalence re-pin checks, `REJECTED` visibility toggle, `ARTIFACT_MEDIA_TYPE_MISMATCH` `400`/`409` split, and remaining `AvgrsClient` wrappers).
 - **2026-12-24 — `96e239554d31` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add locked v0.3 hardening plan (§11.1–§11.5): `strict_role_separation` covering `DISPUTE_REVIEW` and separate `proposer_can_evidence`, `credit_settlement_mode` (`ON_TERMINAL` | `TIMER_WITH_CLAWBACK`) with earn-time `epoch_gain_cap` and `rep_ledger` void/clawback/bounty extensions, `rejection_scope` + 2-party anti-griefing gate + Shadow Quorums, `record_canary_verdict` settlement-before-read ordering fix, dispute spam/cooldown/bond controls with required `dismissal_kind`, pre-terminal blinding & `ACTIVE_STAGES` isolation, and small-swarm vs. larger/wet-lab profile defaults.
 - **2026-12-22 — `053a70c38dda` (`tests/v02`):** Apply review fixes across the locked v0.2 contract suite (`README.md`, `test_auth_onboarding.py`, `test_core_repin.py`, `test_repin_service.py`, `test_scheduler_and_reputation.py`).

@@ -3,7 +3,7 @@
 Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol/schemas.py), [src/avgrs/protocol/errors.py](../../src/avgrs/protocol/errors.py), and [src/avgrs/protocol/openapi.json](../../src/avgrs/protocol/openapi.json).
 
 - **OpenAPI:** `3.1.0` (`jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema`)
-- **Versions:** `PROTOCOL_VERSION = "0.2.0"`, `SCHEMA_VERSION = "0.2.0"`
+- **Versions:** `PROTOCOL_VERSION = "0.2.1"`, `SCHEMA_VERSION = "0.2.1"`
 - **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **46** endpoints in `ENDPOINT_SPECS`.
 - **Constants:** `API_PREFIX = "/api/v1"`, `MAX_ARTIFACT_BYTES = 104_857_600` (100 MiB), `DEFAULT_PAGE_LIMIT = 50`, `MAX_PAGE_LIMIT = 200`, `SHA256_PATTERN = ^[0-9a-f]{64}$`, `DIRECTION_ID_PATTERN = ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`.
 
@@ -40,7 +40,8 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 - All non-`204` `Onboarding` responses send `Cache-Control: no-store`. `POST /api/v1/auth/register` is omitted from the live OpenAPI schema and returns `404` when `ServerConfig.enable_free_registration=False`.
 - Secret-minting routes (`createInvite`, `acceptInvite`, `registerUser`, `mintToken`) store a non-secret tombstone (`response_body=None`) when an `Idempotency-Key` is provided; reusing that key always returns `409 IDEMPOTENCY_CONFLICT` (even across restarts). Accepting an already-consumed invite also returns `409`.
 - `REPIN_REVIEW` claims populate `repin` on `LeaseClaimResponse`. Submit `RepinReviewSubmission` (`claim_token`, `verdict`, `target_parent_node_id`, `old_parent_tx_id`, `new_parent_tx_id`, `diff_receipt`, optional `reason_code`). Approval appends `PARENT_REPINNED`; negative verdict records `DENIED`; stale target/head returns `409 STAGE_INVALIDATED` and marks the request `SUPERSEDED`. `NodeDetailResponse` includes `effective_parents` folded over active `PARENT_REPINNED` events.
-- Blinded review claims (`blind_review_leases=True`) replace `node_id` and `pinned_tx_id` with `opaque_work_id` and populate `node` with `BlindedNodeResponse`. Use the returned `lease_id` and `claim_token` for renew, release, and submit.
+- Blinded review claims (`blind_review_leases=True`) replace `node_id` and `pinned_tx_id` with `opaque_work_id`, populate `node` with `BlindedNodeResponse`, and redact RFC 6901 `blind_redacted_pointers` from `payload`. `EVIDENCE_RUN` claims use `EvidenceWorkContext` (stripping `output_artifacts`, `metrics`, and `evidence_attestations` when `required_evidence_count >= 2`, and keeping only `{direction_id, payload, input_artifacts, stage_deadline}` when `blind_review_leases=True`). Blinded `submit_lease` responses return `tx_ids: []` and an opaque `submission_ref`. Use the returned `lease_id` and `claim_token` for renew, release, and submit.
+- **Visibility isolation:** When `blind_review_leases=True`, `ACTIVE_STAGES` nodes are hidden from non-admin/non-owner callers (`404 NOT_FOUND` on direct lookup and filtered from lists, graph, edges, external refs, disputes, leases, activity, actors, and SSE). `rejected_unseal_delay_sec > 0` similarly hides `REJECTED` nodes until elapsed. `canary_items` are hidden on all read endpoints. `actor_id` / `attestation_id` are optional on event and attestation schemas (stripped from owners' in-flight views), and `opened_by` is optional on `DisputeResponse` (redacted while `OPEN` for non-admin/non-opener callers). `querySubgraph` re-evaluates visibility on each call rather than replaying a cached idempotency response.
 
 ### Directions
 
@@ -55,7 +56,7 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | `PATCH` | `/api/v1/directions/{direction_id}/config` | `updateDirectionConfig` | Bearer | — | `200` | `UpdateDirectionConfigRequest` | `DirectionResponse` |
 
 **Direction field mutability:**
-- **Immutable (`IMMUTABLE_DIRECTION_FIELDS`, rejected with `400 IMMUTABLE_FIELD`):** `direction_id`, `title`, `hypothesis_schema`, `verification_rubric`, `execution_profile`, `acceptance_criteria`, `indexed_metrics`, `supersedes_direction_id`, `required_evidence_count`, `max_structural_parents`, `max_void_depth`, `allow_self_attestation`, `strict_role_separation`, `blind_review_leases`.
+- **Immutable (`IMMUTABLE_DIRECTION_FIELDS`, rejected with `400 IMMUTABLE_FIELD`):** `direction_id`, `title`, `hypothesis_schema`, `verification_rubric`, `execution_profile`, `acceptance_criteria`, `indexed_metrics`, `supersedes_direction_id`, `required_evidence_count`, `max_structural_parents`, `max_void_depth`, `allow_self_attestation`, `role_separation_mode`, `proposer_can_evidence`, `required_acceptance_count`, `credit_settlement_mode`, `rejected_unseal_delay_sec`, `blind_redacted_pointers`, `blind_review_leases`. (`strict_role_separation` was removed in `0.2.1` and is rejected with `400`.)
 - **Mutable (`MUTABLE_DIRECTION_CONFIG_FIELDS`, prospective only):** `stage_ttls`, `appeal_cooldown_sec`, `dispute_ttl`, `max_voids_per_node`, `max_concurrent_leases`, `max_lease_ttl`, `description`, `metadata`.
 - `acceptance_criteria.mode` is locked to `const: "REVIEWER_LEASE"`.
 
@@ -73,7 +74,7 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/directions/{direction_id}/nodes` | `createNode` | Bearer | Opt | `201` | `CreateNodeRequest` | `NodeDetailResponse` |
 | `GET` | `/api/v1/directions/{direction_id}/nodes` | `listDirectionNodes` | Public | — | `200` | `stage`, `exclude_tainted` (`false`), `exclude_disputed` (`false`), `cursor`, `limit` | `NodeListResponse` |
-| `GET` | `/api/v1/directions/{direction_id}/frontier` | `getDirectionFrontier` | Public | — | `200` | `sort_by`, `order`, `exclude_tainted` (`true`), `exclude_disputed` (`false`), `cursor`, `limit` | `FrontierResponse` |
+| `GET` | `/api/v1/directions/{direction_id}/frontier` | `getDirectionFrontier` | Public | — | `200` | `sort_by`, `order`, `exclude_tainted` (`true`), `exclude_disputed` (`false`), `cursor`, `limit` | `FrontierResponse` (`disputes` adds `distinct_challenger_count`, `oldest_dispute_age_sec`) |
 | `GET` | `/api/v1/directions/{direction_id}/graph` | `getDirectionGraph` | Public | — | `200` | `include_informational` (`true`) | `DirectionGraphResponse` |
 | `GET` | `/api/v1/nodes/{node_id}` | `getNode` | Public | — | `200` | — | `NodeDetailResponse` |
 | `GET` | `/api/v1/nodes/{node_id}/events` | `getNodeEvents` | Public | — | `200` | — | `NodeEventsResponse` |
@@ -89,7 +90,7 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | `GET` | `/api/v1/leases` | `listLeases` | Bearer | — | `200` | `direction_id`, `work_kind`, `actor_id`, `status`, `cursor`, `limit` | `LeaseListResponse` (`claim_token` always redacted) |
 | `POST` | `/api/v1/leases/claim` | `claimLease` | Bearer | Opt | `200` / `204` | `LeaseClaimRequest` | `LeaseClaimResponse` (or empty `204`) |
 | `POST` | `/api/v1/leases/{lease_id}/renew` | `renewLease` | Bearer | — | `200` | `LeaseRenewRequest` | `LeaseRenewResponse` |
-| `POST` | `/api/v1/leases/{lease_id}/submit` | `submitLease` | Bearer | **Req** | `200` | `LeaseSubmitRequest` (`oneOf`: `SemanticAuditSubmission`, `EvidenceRunSubmission`, `AcceptanceReviewSubmission`, `DisputeReviewSubmission` [optional `frivolous: bool = false`], `RepinReviewSubmission`, `InlineReviewSubmission`) | `LeaseSubmitResponse` |
+| `POST` | `/api/v1/leases/{lease_id}/submit` | `submitLease` | Bearer | **Req** | `200` | `LeaseSubmitRequest` (`oneOf`: `SemanticAuditSubmission`, `EvidenceRunSubmission`, `AcceptanceReviewSubmission` [optional `rejection_scope`, `fault_attestation_indices` on `FAIL`], `DisputeReviewSubmission` [required `dismissal_kind: "GOOD_FAITH" \| "FRIVOLOUS"` on `DISMISS`, forbidden on `UPHOLD_*`], `RepinReviewSubmission`, `InlineReviewSubmission`) | `LeaseSubmitResponse` (adds nullable `submission_ref`) |
 | `POST` | `/api/v1/leases/{lease_id}/release` | `releaseLease` | Bearer | — | `200` | `LeaseReleaseRequest` | `LeaseReleaseResponse` |
 
 ### Disputes & System
@@ -125,6 +126,7 @@ Mounted **only** when `enable_test_clock=True` (`--test-clock` CLI flag); otherw
 ## Key Protocol Enums
 
 - `DirectionStatus`: `PENDING_APPROVAL`, `ACTIVE`, `DENIED`, `ARCHIVED`
+- `RoleSeparationMode`: `NONE`, `DOER_CHECKER`, `STRICT_NODE`
 - `WorkKind`: `SEMANTIC_AUDIT`, `EVIDENCE_RUN`, `ACCEPTANCE_REVIEW`, `DISPUTE_REVIEW`, `REPIN_REVIEW`
 - `DisputeStatus`: `OPEN`, `DISMISSED`, `EXPIRED`, `SUPERSEDED`, `UPHELD_ROLLBACK`, `UPHELD_KILL`
 - `RepinStatus`: `OPEN`, `APPROVED`, `DENIED`, `EXPIRED`, `SUPERSEDED`
@@ -191,4 +193,5 @@ When `ServerConfig.enable_mcp=True` (`--mcp`), `mount_mcp` exposes a stateless S
 - Raw-stream `Artifacts` endpoints, `Onboarding` endpoints, and `text/event-stream` (`streamEvents`) stay HTTP-only.
 - `dev_only=True` routes (`_test/clock*`, `_test/reputation`, `_test/canaries`) are mounted **only** when `app.state.test_clock` is `True`.
 - `lookupExternalRef` enforces auth when `uri` is omitted, matching REST.
+- Missing or non-string required path parameters return `400 SCHEMA_VALIDATION_FAILED`.
 - Verified by [tests/server/test_mcp.py](../../tests/server/test_mcp.py).
