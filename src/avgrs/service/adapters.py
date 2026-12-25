@@ -4113,7 +4113,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         ]
         | None = None,
     ) -> dict[str, object]:
-        """Return active assignments, rollback exclusions, pending quorums, and work progress."""
+        """Return assignments, rollback exclusions, pending quorums, and progress."""
         assignment_rows = self._db.execute(
             """SELECT item_id, work_kind, slot_idx, assigned_sponsor_id,
                       opaque_work_id, assigned_at, expires_at, status

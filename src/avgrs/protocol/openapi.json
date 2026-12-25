@@ -1980,6 +1980,7 @@
                 "SEMANTIC_AUDIT",
                 "EVIDENCE_RUN",
                 "ACCEPTANCE_REVIEW",
+                "ATTRIBUTION_REVIEW",
                 "DISPUTE_REVIEW",
                 "REPIN_REVIEW"
               ]
@@ -6994,6 +6995,7 @@
               "SEMANTIC_AUDIT",
               "EVIDENCE_RUN",
               "ACCEPTANCE_REVIEW",
+              "ATTRIBUTION_REVIEW",
               "DISPUTE_REVIEW",
               "REPIN_REVIEW"
             ]
@@ -7067,6 +7069,7 @@
               "SEMANTIC_AUDIT",
               "EVIDENCE_RUN",
               "ACCEPTANCE_REVIEW",
+              "ATTRIBUTION_REVIEW",
               "DISPUTE_REVIEW",
               "REPIN_REVIEW"
             ]
@@ -7262,6 +7265,11 @@
             "fault_attestation_indices": false
           }
         },
+        "else": {
+          "required": [
+            "rejection_scope"
+          ]
+        },
         "properties": {
           "claim_token": {
             "type": "string",
@@ -7279,7 +7287,8 @@
               "EMPIRICAL_FAILURE",
               "HYPOTHESIS_INVALID",
               "EVIDENCE_INVALID",
-              "HYPOTHESIS_AND_EVIDENCE_INVALID"
+              "HYPOTHESIS_AND_EVIDENCE_INVALID",
+              "UNDETERMINED"
             ]
           },
           "fault_attestation_indices": {
@@ -7306,6 +7315,49 @@
               "$ref": "#/components/schemas/AcceptanceInformationalEdgeInput"
             },
             "default": []
+          }
+        }
+      },
+      "AttributionReviewSubmission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_token",
+          "rejection_scope",
+          "review_receipt"
+        ],
+        "properties": {
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rejection_scope": {
+            "type": "string",
+            "enum": [
+              "EMPIRICAL_FAILURE",
+              "HYPOTHESIS_INVALID",
+              "EVIDENCE_INVALID",
+              "HYPOTHESIS_AND_EVIDENCE_INVALID",
+              "UNDETERMINED"
+            ]
+          },
+          "fault_attestation_indices": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "review_receipt": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -7377,6 +7429,9 @@
           },
           {
             "$ref": "#/components/schemas/AcceptanceReviewSubmission"
+          },
+          {
+            "$ref": "#/components/schemas/AttributionReviewSubmission"
           },
           {
             "$ref": "#/components/schemas/DisputeReviewSubmission"
@@ -7777,6 +7832,7 @@
               "SEMANTIC_AUDIT",
               "EVIDENCE_RUN",
               "ACCEPTANCE_REVIEW",
+              "ATTRIBUTION_REVIEW",
               "DISPUTE_REVIEW",
               "REPIN_REVIEW"
             ]
@@ -8670,7 +8726,8 @@
                   "EMPIRICAL_FAILURE",
                   "HYPOTHESIS_INVALID",
                   "EVIDENCE_INVALID",
-                  "HYPOTHESIS_AND_EVIDENCE_INVALID"
+                  "HYPOTHESIS_AND_EVIDENCE_INVALID",
+                  "UNDETERMINED"
                 ]
               },
               "fault_attestation_indices": {
@@ -9302,6 +9359,7 @@
               "SEMANTIC_AUDIT",
               "EVIDENCE_RUN",
               "ACCEPTANCE_REVIEW",
+              "ATTRIBUTION_REVIEW",
               "DISPUTE_REVIEW",
               "REPIN_REVIEW"
             ]
@@ -9435,6 +9493,164 @@
           "reviewers"
         ]
       },
+      "AttributionReviewSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "review_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rejection_tx_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "attempt_epoch": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "RESOLVED",
+              "EXPIRED",
+              "EXHAUSTED",
+              "CANCELLED"
+            ]
+          },
+          "created_at": {
+            "type": "number"
+          },
+          "deadline": {
+            "type": "number"
+          },
+          "resolved_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "resolved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verdict_signers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "review_id",
+          "node_id",
+          "direction_id",
+          "rejection_tx_id",
+          "attempt_epoch",
+          "status",
+          "created_at",
+          "deadline",
+          "resolved_at",
+          "resolved_by",
+          "verdict_signers"
+        ]
+      },
+      "WorkProgressItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "work_kind": {
+            "type": "string",
+            "enum": [
+              "SEMANTIC_AUDIT",
+              "EVIDENCE_RUN",
+              "ACCEPTANCE_REVIEW",
+              "ATTRIBUTION_REVIEW",
+              "DISPUTE_REVIEW",
+              "REPIN_REVIEW"
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "PROPOSAL",
+              "VERIFIED",
+              "EVIDENCED",
+              "ACCEPTED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "progress_state": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "WAITING",
+              "BLOCKED"
+            ]
+          },
+          "eligible_sponsor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "available_sponsor_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "queue_age_sec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "stage_duration_sec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "assignment_latency_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "item_id",
+          "node_id",
+          "direction_id",
+          "work_kind",
+          "stage",
+          "progress_state",
+          "eligible_sponsor_count",
+          "available_sponsor_count",
+          "queue_age_sec",
+          "stage_duration_sec",
+          "assignment_latency_sec"
+        ]
+      },
       "AdminSchedulerResponse": {
         "type": "object",
         "additionalProperties": false,
@@ -9456,12 +9672,26 @@
             "items": {
               "$ref": "#/components/schemas/PendingQuorumEntry"
             }
+          },
+          "attribution_reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttributionReviewSummary"
+            }
+          },
+          "work_progress": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkProgressItem"
+            }
           }
         },
         "required": [
           "assignments",
           "rollback_exclusions",
-          "pending_quorum"
+          "pending_quorum",
+          "attribution_reviews",
+          "work_progress"
         ]
       },
       "AdminUserSummary": {
