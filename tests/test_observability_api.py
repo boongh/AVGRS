@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from avgrs.protocol.schemas import COMPONENT_SCHEMAS
+from avgrs.protocol.schemas import (
+    COMPONENT_SCHEMAS,
+    build_openapi_spec,
+    load_openapi_spec,
+)
 from avgrs.server import ServerConfig, create_app
 from avgrs.server.__main__ import build_parser, parse_cors_origins
 from avgrs.service import (
@@ -1210,3 +1214,977 @@ def test_mcp_skips_sse_and_exposes_observability_tools(tmp_path: Path) -> None:
         names = {t["name"] for t in resp.json()["result"]["tools"]}
         assert {"getMe", "listLeases", "listActivity", "listActors"} <= names
         assert "streamEvents" not in names
+
+
+# ---------------------------------------------------------------------------
+# 9. Phase 1 v0.2+ Observability & Admin Governance REST API Extensions
+# ---------------------------------------------------------------------------
+
+
+def _make_v02_app(
+    tmp_path: Path,
+    *,
+    admin_token: str = "v02-admin-secret",
+    reputation_config=None,
+    scheduler_config=None,
+):
+    from avgrs.service import AssignmentSchedulerConfig, ReputationConfig
+
+    cfg = ServerConfig(
+        db_path=str(tmp_path / "v02.sqlite3"),
+        blob_root=str(tmp_path / "blobs"),
+        enable_test_clock=True,
+        use_sqlite_auth=True,
+        bootstrap_admin_token=admin_token,
+        reputation_config=reputation_config or ReputationConfig(),
+        scheduler_config=scheduler_config or AssignmentSchedulerConfig(),
+        assignment_secret=b"phase1-test-assignment-secret-32b",
+    )
+    return create_app(config=cfg)
+
+
+def _invite_and_accept(
+    client,
+    admin_headers: dict[str, str],
+    *,
+    label: str,
+    username: str,
+    roles: list[str] | None = None,
+    expires_in_sec: float = 3600.0,
+) -> tuple[str, dict[str, str], str]:
+    inv = client.post(
+        "/api/v1/admin/invites",
+        json={
+            "label": label,
+            "roles": roles
+            or ["CONTRIBUTOR", "AUDITOR", "EVIDENCER", "REVIEWER", "DISPUTE_ARBITER"],
+            "expires_in_sec": expires_in_sec,
+        },
+        headers=admin_headers,
+    )
+    assert inv.status_code == 201, inv.text
+    code = inv.json()["invite_code"]
+    acc = client.post(
+        "/api/v1/invites/accept",
+        json={"invite_code": code, "username": username},
+    )
+    assert acc.status_code == 201, acc.text
+    data = acc.json()
+    return data["actor_id"], {"Authorization": f"Bearer {data['token']}"}, code
+
+
+def test_openapi_spec_matches_frozen_json() -> None:
+    assert build_openapi_spec() == load_openapi_spec()
+
+
+def test_me_reputation_extended_summary_and_zero_oracle_leakage(tmp_path: Path) -> None:
+    from avgrs.core.types import GateType
+    from avgrs.service import ReputationConfig
+
+    rep_cfg = ReputationConfig(
+        initial_rep=20.0,
+        epoch_gain_cap=10.0,
+        dispute_bond_rep=4.0,
+        dismissal_threshold=1,
+        dismissal_cooldown_sec=0.0,
+        dispute_cooldown_sec=0.0,
+        rollback_slash_cooldown_sec=120.0,
+    )
+    app = _make_v02_app(tmp_path, reputation_config=rep_cfg)
+    admin_h = {"Authorization": "Bearer v02-admin-secret"}
+    with TestClient(app) as client:
+        alice_id, alice_h, _ = _invite_and_accept(
+            client, admin_h, label="alice", username="alice"
+        )
+        bob_id, bob_h, _ = _invite_and_accept(
+            client, admin_h, label="bob", username="bob"
+        )
+        assert alice_id == "alice" and bob_id == "bob"
+
+        # Baseline self-reputation summary
+        base = client.get("/api/v1/me/reputation", headers=alice_h)
+        assert base.status_code == 200, base.text
+        base_data = base.json()
+        _validate_schema("ReputationResponse", base_data)
+        assert base_data == {
+            "sponsor_actor_id": "alice",
+            "rep": 20.0,
+            "available_rep": 20.0,
+            "locked_rep": 0.0,
+            "epoch_gain": 0.0,
+            "epoch_gain_cap": 10.0,
+            "cooldown_until": None,
+        }
+
+        # Create blinded direction with a canary + open dispute bond + cooldown + gain
+        d_payload = _direction_payload("dir-rep-me")
+        d_payload["blind_review_leases"] = True
+        d_payload["appeal_cooldown_sec"] = 10
+        assert (
+            client.post(
+                "/api/v1/directions",
+                json=d_payload,
+                headers={**admin_h, "Idempotency-Key": "d-rep-me"},
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/v1/directions/dir-rep-me/approve",
+                json={},
+                headers={**admin_h, "Idempotency-Key": "a-rep-me"},
+            ).status_code
+            == 200
+        )
+
+        # Register canary (must NEVER leak in /me/reputation)
+        canary_resp = client.post(
+            "/api/v1/_test/canaries",
+            json={
+                "direction_id": "dir-rep-me",
+                "payload": {"claim": "secret-canary-claim-xyz"},
+                "expected_verdict": "FAIL",
+            },
+        )
+        assert canary_resp.status_code == 201, canary_resp.text
+        canary_id = canary_resp.json()["canary_id"]
+
+        # Create a node by bob and advance it to VERIFIED so alice can open disputes
+        node = client.post(
+            "/api/v1/directions/dir-rep-me/nodes",
+            json={
+                "lineage_kind": "NOVEL",
+                "parents": [],
+                "payload": {"claim": "blinded-node-secret"},
+            },
+            headers={**bob_h, "Idempotency-Key": "n-rep-me"},
+        ).json()
+        nid = node["node_id"]
+
+        # Seed store state for: epoch_gain, cooldown_until, pending credit, dispute bond
+        store = app.state.service._state_store
+        now = app.state.service._clock.now()
+        with store.transaction():
+            # Record one prior dismissal so next dispute locks dispute_bond_rep
+            store._db.execute(
+                "INSERT INTO dispute_policy"
+                "(id,sponsor,node,target,bond,decision,resolved) "
+                "VALUES(?,?,?,?,?,?,?)",
+                ("prior-disp", "alice", nid, "tx-old", 0.0, "GOOD_FAITH", now - 5.0),
+            )
+            # Record an open dispute with locked bond=4.0
+            from avgrs.protocol.schemas import DisputeStatus
+            from avgrs.service.adapters import DisputeRecord
+
+            store._save_dispute(
+                DisputeRecord(
+                    dispute_id="open-disp",
+                    direction_id="dir-rep-me",
+                    node_id=nid,
+                    target_tx_id="tx-open",
+                    opened_by="alice",
+                    opened_at=now,
+                    expires_at=now + 600.0,
+                    status=DisputeStatus.OPEN,
+                    reason_code="TEST",
+                    rationale="Lock bond",
+                    evidence_artifacts=(),
+                )
+            )
+            store._db.execute(
+                "INSERT INTO dispute_policy(id,sponsor,node,target,bond) "
+                "VALUES(?,?,?,?,?)",
+                ("open-disp", "alice", nid, "tx-open", 4.0),
+            )
+            # Reserve epoch gain and set active cooldown + pending credit
+            store._reserve_gain("alice", 3.5, now)
+            store._db.execute(
+                "UPDATE actor_reputation SET cooldown_until=? WHERE sponsor_actor_id=?",
+                (now + 120.0, "alice"),
+            )
+            store._ledger(
+                "alice",
+                "CREDIT_PENDING",
+                now,
+                node_id=nid,
+                tx_id="blinded-tx-secret",
+                gate=GateType.SEMANTIC,
+                delta=3.5,
+                settle_at=now + 3600.0,
+            )
+
+        summary_resp = client.get("/api/v1/me/reputation", headers=alice_h)
+        assert summary_resp.status_code == 200, summary_resp.text
+        summary = summary_resp.json()
+        _validate_schema("ReputationResponse", summary)
+        assert summary["rep"] == 20.0
+        assert summary["locked_rep"] == 4.0
+        assert summary["available_rep"] == 16.0
+        assert summary["epoch_gain"] == 3.5
+        assert summary["epoch_gain_cap"] == 10.0
+        assert summary["cooldown_until"] == pytest.approx(now + 120.0)
+
+        # Zero oracle leakage: no pending counts, canary counts, or blinded IDs
+        raw = summary_resp.text
+        assert set(summary.keys()) == {
+            "sponsor_actor_id",
+            "rep",
+            "available_rep",
+            "locked_rep",
+            "epoch_gain",
+            "epoch_gain_cap",
+            "cooldown_until",
+        }
+        for forbidden in (canary_id, nid, "blinded-tx-secret", "pending", "canary"):
+            assert forbidden not in raw
+
+        # Advance past cooldown -> cooldown_until becomes None
+        client.post("/api/v1/_test/clock/advance", json={"seconds": 130.0})
+        after_cd = client.get("/api/v1/me/reputation", headers=alice_h).json()
+        assert after_cd["cooldown_until"] is None
+
+
+def test_list_all_repins_filtering_pagination_and_blinding_isolation(
+    tmp_path: Path,
+) -> None:
+    from avgrs.protocol.schemas import RepinStatus
+    from avgrs.service.adapters import RepinRequest
+
+    app = _make_v02_app(tmp_path)
+    admin_h = {"Authorization": "Bearer v02-admin-secret"}
+    with TestClient(app) as client:
+        _, alice_h, _ = _invite_and_accept(
+            client, admin_h, label="alice", username="alice"
+        )
+        _, bob_h, _ = _invite_and_accept(client, admin_h, label="bob", username="bob")
+
+        # Create public direction and blinded direction
+        pub_d = _direction_payload("dir-pub-repin")
+        pub_d["appeal_cooldown_sec"] = 10
+        blind_d = _direction_payload("dir-blind-repin")
+        blind_d["appeal_cooldown_sec"] = 10
+        blind_d["blind_review_leases"] = True
+        for did, body in (("dir-pub-repin", pub_d), ("dir-blind-repin", blind_d)):
+            assert (
+                client.post(
+                    "/api/v1/directions",
+                    json=body,
+                    headers={**admin_h, "Idempotency-Key": f"c-{did}"},
+                ).status_code
+                == 201
+            )
+            assert (
+                client.post(
+                    f"/api/v1/directions/{did}/approve",
+                    json={},
+                    headers={**admin_h, "Idempotency-Key": f"a-{did}"},
+                ).status_code
+                == 200
+            )
+
+        # Create nodes in both directions
+        pub_parent = client.post(
+            "/api/v1/directions/dir-pub-repin/nodes",
+            json={"lineage_kind": "NOVEL", "parents": [], "payload": {"claim": "p"}},
+            headers={**alice_h, "Idempotency-Key": "p-pub"},
+        ).json()
+        pub_child = client.post(
+            "/api/v1/directions/dir-pub-repin/nodes",
+            json={"lineage_kind": "NOVEL", "parents": [], "payload": {"claim": "c"}},
+            headers={**alice_h, "Idempotency-Key": "c-pub"},
+        ).json()
+        blind_parent = client.post(
+            "/api/v1/directions/dir-blind-repin/nodes",
+            json={"lineage_kind": "NOVEL", "parents": [], "payload": {"claim": "bp"}},
+            headers={**alice_h, "Idempotency-Key": "p-blind"},
+        ).json()
+        blind_child = client.post(
+            "/api/v1/directions/dir-blind-repin/nodes",
+            json={"lineage_kind": "NOVEL", "parents": [], "payload": {"claim": "bc"}},
+            headers={**alice_h, "Idempotency-Key": "c-blind"},
+        ).json()
+
+        store = app.state.service._state_store
+        now = app.state.service._clock.now()
+        with store.transaction():
+            store._save_repin(
+                RepinRequest(
+                    repin_id="repin-open",
+                    direction_id="dir-pub-repin",
+                    node_id=pub_child["node_id"],
+                    parent_node_id=pub_parent["node_id"],
+                    old_parent_tx_id="tx-old-1",
+                    new_parent_tx_id="tx-new-1",
+                    child_head_tx_id=pub_child["head_tx_id"],
+                    requested_by="alice",
+                    rationale="Open public repin",
+                    created_at=now,
+                    expires_at=now + 600.0,
+                    status=RepinStatus.OPEN,
+                )
+            )
+            store._save_repin(
+                RepinRequest(
+                    repin_id="repin-expired",
+                    direction_id="dir-pub-repin",
+                    node_id=pub_child["node_id"],
+                    parent_node_id=pub_parent["node_id"],
+                    old_parent_tx_id="tx-old-2",
+                    new_parent_tx_id="tx-new-2",
+                    child_head_tx_id=pub_child["head_tx_id"],
+                    requested_by="alice",
+                    rationale="Expired public repin",
+                    created_at=now - 100.0,
+                    expires_at=now - 10.0,
+                    status=RepinStatus.OPEN,
+                )
+            )
+            store._save_repin(
+                RepinRequest(
+                    repin_id="repin-blind",
+                    direction_id="dir-blind-repin",
+                    node_id=blind_child["node_id"],
+                    parent_node_id=blind_parent["node_id"],
+                    old_parent_tx_id="tx-old-b",
+                    new_parent_tx_id="tx-new-b",
+                    child_head_tx_id=blind_child["head_tx_id"],
+                    requested_by="alice",
+                    rationale="Blinded repin",
+                    created_at=now + 1.0,
+                    expires_at=now + 600.0,
+                    status=RepinStatus.OPEN,
+                )
+            )
+
+        # Anonymous -> 401
+        assert client.get("/api/v1/repins").status_code == 401
+
+        # Admin sees all 3 repins; expired OPEN is projected as EXPIRED
+        admin_all = client.get("/api/v1/repins", headers=admin_h)
+        assert admin_all.status_code == 200, admin_all.text
+        _validate_schema("RepinListResponse", admin_all.json())
+        admin_by_id = {r["repin_id"]: r for r in admin_all.json()["items"]}
+        assert set(admin_by_id) == {"repin-open", "repin-expired", "repin-blind"}
+        assert admin_by_id["repin-expired"]["status"] == "EXPIRED"
+
+        # Non-admin non-owner (bob) does NOT see blinded repin
+        bob_all = client.get("/api/v1/repins", headers=bob_h)
+        assert bob_all.status_code == 200
+        assert {r["repin_id"] for r in bob_all.json()["items"]} == {
+            "repin-open",
+            "repin-expired",
+        }
+        assert blind_child["node_id"] not in bob_all.text
+        assert "repin-blind" not in bob_all.text
+
+        # Owner (alice) sees her own blinded repin
+        alice_all = client.get("/api/v1/repins", headers=alice_h)
+        assert alice_all.status_code == 200
+        assert "repin-blind" in {r["repin_id"] for r in alice_all.json()["items"]}
+
+        # Filtering by direction_id, status, node_id
+        by_status = client.get(
+            "/api/v1/repins",
+            params={"direction_id": "dir-pub-repin", "status": "EXPIRED"},
+            headers=bob_h,
+        )
+        assert [r["repin_id"] for r in by_status.json()["items"]] == ["repin-expired"]
+
+        by_node = client.get(
+            "/api/v1/repins",
+            params={"node_id": pub_child["node_id"], "status": "OPEN"},
+            headers=bob_h,
+        )
+        assert [r["repin_id"] for r in by_node.json()["items"]] == ["repin-open"]
+
+        # Pagination
+        p1 = client.get("/api/v1/repins", params={"limit": 1}, headers=bob_h).json()
+        assert len(p1["items"]) == 1 and p1["next_cursor"] is not None
+        p2 = client.get(
+            "/api/v1/repins",
+            params={"limit": 1, "cursor": p1["next_cursor"]},
+            headers=bob_h,
+        ).json()
+        assert len(p2["items"]) == 1 and p2["next_cursor"] is None
+        assert {p1["items"][0]["repin_id"], p2["items"][0]["repin_id"]} == {
+            "repin-open",
+            "repin-expired",
+        }
+
+
+def test_admin_endpoints_authz_scoped_pat_rejection_and_no_store(
+    tmp_path: Path,
+) -> None:
+    app = _make_v02_app(tmp_path)
+    admin_h = {"Authorization": "Bearer v02-admin-secret"}
+    with TestClient(app) as client:
+        _, contrib_h, _ = _invite_and_accept(
+            client, admin_h, label="contrib", username="contrib"
+        )
+        # SYSTEM_ADMIN mints a scoped PAT -> MUST be rejected (403) on /api/v1/admin/*
+        scoped_resp = client.post(
+            "/api/v1/me/tokens",
+            json={
+                "label": "admin-scoped",
+                "scopes": ["READ_OBSERVABILITY", "CREATE_INVITE"],
+            },
+            headers=admin_h,
+        )
+        assert scoped_resp.status_code == 201, scoped_resp.text
+        scoped_admin_h = {"Authorization": f"Bearer {scoped_resp.json()['token']}"}
+
+        get_endpoints = (
+            ("/api/v1/admin/reputation", "AdminReputationResponse"),
+            ("/api/v1/admin/reputation/ledger", "AdminRepLedgerResponse"),
+            ("/api/v1/admin/reputation/pairs", "AdminRepPairsResponse"),
+            ("/api/v1/admin/canaries/summary", "AdminCanariesSummaryResponse"),
+            ("/api/v1/admin/scheduler", "AdminSchedulerResponse"),
+            ("/api/v1/admin/users", "AdminUserListResponse"),
+            ("/api/v1/admin/invites", "AdminInviteListResponse"),
+        )
+        for path, schema_name in get_endpoints:
+            # Anonymous -> 401
+            assert client.get(path).status_code == 401, path
+            # Non-admin contributor -> 403
+            assert client.get(path, headers=contrib_h).status_code == 403, path
+            # Scoped PAT minted by SYSTEM_ADMIN -> 403
+            assert client.get(path, headers=scoped_admin_h).status_code == 403, path
+            # Unscoped SYSTEM_ADMIN -> 200 + Cache-Control: no-store + valid schema
+            ok = client.get(path, headers=admin_h)
+            assert ok.status_code == 200, f"{path}: {ok.text}"
+            assert ok.headers.get("cache-control") == "no-store", path
+            _validate_schema(schema_name, ok.json())
+
+        # POST /api/v1/admin/users/{actor_id}/disable authz checks
+        disable_path = "/api/v1/admin/users/contrib/disable"
+        assert client.post(disable_path).status_code == 401
+        assert client.post(disable_path, headers=contrib_h).status_code == 403
+        assert client.post(disable_path, headers=scoped_admin_h).status_code == 403
+        dis_ok = client.post(disable_path, headers=admin_h)
+        assert dis_ok.status_code == 200, dis_ok.text
+        assert dis_ok.headers.get("cache-control") == "no-store"
+        _validate_schema("AdminDisableUserResponse", dis_ok.json())
+
+
+def test_admin_canaries_summary_never_leaks_identities(tmp_path: Path) -> None:
+    from avgrs.core.types import GateType
+
+    app = _make_v02_app(tmp_path)
+    admin_h = {"Authorization": "Bearer v02-admin-secret"}
+    with TestClient(app) as client:
+        _, alice_h, _ = _invite_and_accept(
+            client, admin_h, label="alice", username="alice"
+        )
+        assert alice_h
+
+        for did in ("dir-can-a", "dir-can-b"):
+            d = _direction_payload(did)
+            d["blind_review_leases"] = True
+            assert (
+                client.post(
+                    "/api/v1/directions",
+                    json=d,
+                    headers={**admin_h, "Idempotency-Key": f"c-{did}"},
+                ).status_code
+                == 201
+            )
+            assert (
+                client.post(
+                    f"/api/v1/directions/{did}/approve",
+                    json={},
+                    headers={**admin_h, "Idempotency-Key": f"a-{did}"},
+                ).status_code
+                == 200
+            )
+
+        c1 = client.post(
+            "/api/v1/_test/canaries",
+            json={
+                "direction_id": "dir-can-a",
+                "payload": {"claim": "TOP_SECRET_CANARY_PAYLOAD_ALPHA"},
+                "expected_verdict": "FAIL",
+            },
+        ).json()["canary_id"]
+        c2 = client.post(
+            "/api/v1/_test/canaries",
+            json={
+                "direction_id": "dir-can-a",
+                "payload": {"claim": "TOP_SECRET_CANARY_PAYLOAD_BETA"},
+                "expected_verdict": "PASS",
+            },
+        ).json()["canary_id"]
+        c3 = client.post(
+            "/api/v1/_test/canaries",
+            json={
+                "direction_id": "dir-can-b",
+                "payload": {"claim": "TOP_SECRET_CANARY_PAYLOAD_GAMMA"},
+                "expected_verdict": "FAIL",
+            },
+        ).json()["canary_id"]
+
+        # Mark one canary inactive and record a canary slash + canary credit
+        store = app.state.service._state_store
+        now = app.state.service._clock.now()
+        with store.transaction():
+            store._db.execute("UPDATE canary_items SET active=0 WHERE node_id=?", (c2,))
+        store.record_canary_verdict(
+            sponsor_actor_id="alice",
+            passed_canary=False,
+            gate=GateType.SEMANTIC,
+            now=now,
+            node_id=c1,
+        )
+        store.record_canary_verdict(
+            sponsor_actor_id="alice",
+            passed_canary=True,
+            gate=GateType.SEMANTIC,
+            now=now,
+            node_id=c2,
+        )
+
+        resp = client.get("/api/v1/admin/canaries/summary", headers=admin_h)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        _validate_schema("AdminCanariesSummaryResponse", data)
+        assert data == {
+            "total_registered": 3,
+            "total_active": 2,
+            "total_canary_slashes": 1,
+            "total_canary_credits": 1,
+            "by_direction": [
+                {
+                    "direction_id": "dir-can-a",
+                    "registered_count": 2,
+                    "active_count": 1,
+                    "inactive_count": 1,
+                },
+                {
+                    "direction_id": "dir-can-b",
+                    "registered_count": 1,
+                    "active_count": 1,
+                    "inactive_count": 0,
+                },
+            ],
+        }
+        # STRICT SECURITY INVARIANT: zero canary identities, payloads, or verdicts
+        raw = resp.text
+        for secret in (
+            c1,
+            c2,
+            c3,
+            "TOP_SECRET_CANARY_PAYLOAD_ALPHA",
+            "TOP_SECRET_CANARY_PAYLOAD_BETA",
+            "TOP_SECRET_CANARY_PAYLOAD_GAMMA",
+            "expected_verdict",
+            "PASS",
+            "FAIL",
+        ):
+            assert secret not in raw
+
+
+def test_admin_users_invites_attribution_disable_and_legacy_migration(
+    tmp_path: Path,
+) -> None:
+    import sqlite3
+
+    from avgrs.service import SqliteTokenAuthPolicy
+
+    # 1. Verify backward-compatible migration on a legacy DB missing new columns
+    legacy_db = tmp_path / "legacy.sqlite3"
+    conn = sqlite3.connect(str(legacy_db))
+    conn.executescript(
+        """
+        CREATE TABLE users(
+          actor_id TEXT PRIMARY KEY, display_name TEXT NOT NULL,
+          roles TEXT NOT NULL, admin_direction_ids TEXT NOT NULL,
+          created_at REAL NOT NULL, disabled_at REAL);
+        CREATE TABLE api_tokens(
+          token_id TEXT PRIMARY KEY, actor_id TEXT REFERENCES users(actor_id),
+          token_hash TEXT UNIQUE NOT NULL, label TEXT NOT NULL, scopes TEXT,
+          expires_at REAL, revoked_at REAL, last_used_at REAL,
+          created_at REAL NOT NULL);
+        CREATE TABLE invites(
+          invite_hash TEXT PRIMARY KEY, label TEXT NOT NULL,
+          roles TEXT NOT NULL,
+          existing_actor_id TEXT REFERENCES users(actor_id),
+          expires_at REAL NOT NULL, used_at REAL);
+        INSERT INTO users
+          VALUES('legacy-owner','Legacy','["SYSTEM_ADMIN"]','[]',100.0,NULL);
+        INSERT INTO invites
+          VALUES('legacyhash','old-inv','["CONTRIBUTOR"]',NULL,50.0,NULL);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    legacy_store = SqliteStateStore(str(legacy_db))
+    legacy_clock = DeterministicClock(state_store=legacy_store)
+    policy = SqliteTokenAuthPolicy(state_store=legacy_store, clock=legacy_clock)
+    # Re-initializing is idempotent
+    policy = SqliteTokenAuthPolicy(state_store=legacy_store, clock=legacy_clock)
+    legacy_admin = Actor("legacy-owner", frozenset({ActorRole.SYSTEM_ADMIN}))
+    migrated_users = policy.list_users_admin(actor=legacy_admin)
+    assert migrated_users["total_users"] == 1
+    assert migrated_users["users"][0]["invited_by"] is None
+    migrated_invites = policy.list_invites_admin(actor=legacy_admin)
+    assert len(migrated_invites["invites"]) == 1
+    assert migrated_invites["invites"][0]["created_by"] is None
+    assert migrated_invites["invites"][0]["used_by_actor_id"] is None
+    assert "invite_hash" not in json.dumps(migrated_invites)
+
+    # 2. Full HTTP users/invites attribution, filtering, self-disable guard, idempotency
+    app = _make_v02_app(tmp_path / "http")
+    admin_h = {"Authorization": "Bearer v02-admin-secret"}
+    with TestClient(app) as client:
+        # Owner invites second admin (bob) and contributor (alice)
+        _, bob_h, bob_code = _invite_and_accept(
+            client,
+            admin_h,
+            label="invite-bob",
+            username="bob",
+            roles=["SYSTEM_ADMIN", "CONTRIBUTOR"],
+        )
+        _, alice_h, alice_code = _invite_and_accept(
+            client, admin_h, label="invite-alice", username="alice"
+        )
+        # Bob invites carol
+        _, carol_h, carol_code = _invite_and_accept(
+            client, bob_h, label="invite-carol", username="carol"
+        )
+        # Owner creates an active unused invite and an invite that will expire
+        active_inv_code = client.post(
+            "/api/v1/admin/invites",
+            json={
+                "label": "pending-dave",
+                "roles": ["CONTRIBUTOR"],
+                "expires_in_sec": 3600,
+            },
+            headers=admin_h,
+        ).json()["invite_code"]
+        expiring_inv_code = client.post(
+            "/api/v1/admin/invites",
+            json={
+                "label": "expiring-eve",
+                "roles": ["CONTRIBUTOR"],
+                "expires_in_sec": 10,
+            },
+            headers=bob_h,
+        ).json()["invite_code"]
+        client.post("/api/v1/_test/clock/advance", json={"seconds": 20})
+
+        # Self-disable lockout guard -> 409
+        self_dis = client.post("/api/v1/admin/users/owner/disable", headers=admin_h)
+        assert self_dis.status_code == 409, self_dis.text
+
+        # Unknown user -> 404
+        unknown_dis = client.post(
+            "/api/v1/admin/users/nobody/disable", headers=admin_h
+        )
+        assert unknown_dis.status_code == 404, unknown_dis.text
+
+        # Disable alice + verify idempotency & PAT rejection
+        dis1 = client.post("/api/v1/admin/users/alice/disable", headers=admin_h)
+        assert dis1.status_code == 200, dis1.text
+        _validate_schema("AdminDisableUserResponse", dis1.json())
+        client.post("/api/v1/_test/clock/advance", json={"seconds": 50})
+        dis2 = client.post("/api/v1/admin/users/alice/disable", headers=admin_h)
+        assert dis2.status_code == 200
+        assert dis2.json() == dis1.json()
+        assert client.get("/api/v1/me", headers=alice_h).status_code == 401
+        assert client.get("/api/v1/me", headers=carol_h).status_code == 200
+
+        # List all users -> verify totals & attribution
+        users_resp = client.get("/api/v1/admin/users", headers=admin_h)
+        assert users_resp.status_code == 200, users_resp.text
+        users_data = users_resp.json()
+        _validate_schema("AdminUserListResponse", users_data)
+        assert users_data["total_users"] == 4
+        assert users_data["active_users"] == 3
+        assert users_data["disabled_users"] == 1
+        by_actor = {u["actor_id"]: u for u in users_data["users"]}
+        assert by_actor["owner"]["invited_by"] is None
+        assert by_actor["owner"]["invited_count"] == 2
+        assert by_actor["owner"]["active_token_count"] == 1
+        assert by_actor["bob"]["invited_by"] == "owner"
+        assert by_actor["bob"]["invited_count"] == 1
+        assert by_actor["carol"]["invited_by"] == "bob"
+        assert by_actor["alice"]["disabled_at"] == dis1.json()["disabled_at"]
+
+        # Filter users by invited_by -> platform-wide totals remain unchanged!
+        by_bob = client.get(
+            "/api/v1/admin/users", params={"invited_by": "bob"}, headers=admin_h
+        ).json()
+        _validate_schema("AdminUserListResponse", by_bob)
+        assert by_bob["total_users"] == 4
+        assert by_bob["active_users"] == 3
+        assert by_bob["disabled_users"] == 1
+        assert [u["actor_id"] for u in by_bob["users"]] == ["carol"]
+
+        # List all invites -> verify statuses, attribution, and zero secret leakage
+        inv_resp = client.get("/api/v1/admin/invites", headers=admin_h)
+        assert inv_resp.status_code == 200, inv_resp.text
+        inv_data = inv_resp.json()
+        _validate_schema("AdminInviteListResponse", inv_data)
+        assert "invite_hash" not in inv_resp.text
+        for code in (
+            bob_code,
+            alice_code,
+            carol_code,
+            active_inv_code,
+            expiring_inv_code,
+        ):
+            assert code not in inv_resp.text
+            assert code.partition(".")[0] not in inv_resp.text
+
+        inv_by_label = {i["label"]: i for i in inv_data["invites"]}
+        assert inv_by_label["invite-alice"]["status"] == "used"
+        assert inv_by_label["invite-alice"]["created_by"] == "owner"
+        assert inv_by_label["invite-alice"]["used_by_actor_id"] == "alice"
+        assert inv_by_label["pending-dave"]["status"] == "active"
+        assert inv_by_label["pending-dave"]["used_by_actor_id"] is None
+        assert inv_by_label["expiring-eve"]["status"] == "expired"
+        assert inv_by_label["expiring-eve"]["created_by"] == "bob"
+
+        # Filter invites by created_by
+        bob_invs = client.get(
+            "/api/v1/admin/invites", params={"created_by": "bob"}, headers=admin_h
+        ).json()
+        assert {i["label"] for i in bob_invs["invites"]} == {
+            "invite-carol",
+            "expiring-eve",
+        }
+
+
+def test_admin_scheduler_reputation_ledger_and_pairs_snapshot(tmp_path: Path) -> None:
+    app = _make_v02_app(tmp_path)
+    admin_h = {"Authorization": "Bearer v02-admin-secret"}
+    with TestClient(app) as client:
+        _, proposer_h, _ = _invite_and_accept(
+            client, admin_h, label="proposer", username="proposer"
+        )
+        _, auditor_h, _ = _invite_and_accept(
+            client, admin_h, label="auditor", username="auditor"
+        )
+        _, evidencer_h, _ = _invite_and_accept(
+            client, admin_h, label="evidencer", username="evidencer"
+        )
+        _, rev1_h, _ = _invite_and_accept(
+            client, admin_h, label="rev1", username="rev1"
+        )
+        _, rev2_h, _ = _invite_and_accept(
+            client, admin_h, label="rev2", username="rev2"
+        )
+
+        # Create a k=2 acceptance direction
+        d = _direction_payload("dir-k2")
+        d["required_acceptance_count"] = 2
+        d["role_separation_mode"] = "STRICT_NODE"
+        assert (
+            client.post(
+                "/api/v1/directions",
+                json=d,
+                headers={**admin_h, "Idempotency-Key": "c-dir-k2"},
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/v1/directions/dir-k2/approve",
+                json={},
+                headers={**admin_h, "Idempotency-Key": "a-dir-k2"},
+            ).status_code
+            == 200
+        )
+
+        # Zero rep for everyone except auditor first so auditor deterministically draws
+        for aid in ("owner", "proposer", "evidencer", "rev1", "rev2"):
+            client.post(
+                "/api/v1/_test/reputation",
+                json={"sponsor_actor_id": aid, "rep": 0.0},
+            )
+        client.post(
+            "/api/v1/_test/reputation",
+            json={"sponsor_actor_id": "auditor", "rep": 25.0},
+        )
+
+        node = client.post(
+            "/api/v1/directions/dir-k2/nodes",
+            json={
+                "lineage_kind": "NOVEL",
+                "parents": [],
+                "payload": {"claim": "k=2 quorum test"},
+            },
+            headers={**proposer_h, "Idempotency-Key": "n-k2"},
+        ).json()
+        nid = node["node_id"]
+
+        # Claim SEMANTIC_AUDIT -> creates an active work_assignment
+        aud_claim = client.post(
+            "/api/v1/leases/claim",
+            json={
+                "worker_id": "aud-w",
+                "work_kind": "SEMANTIC_AUDIT",
+                "direction_ids": ["dir-k2"],
+            },
+            headers=auditor_h,
+        )
+        assert aud_claim.status_code == 200, aud_claim.text
+        aud_lease = aud_claim.json()
+
+        # Scheduler snapshot shows the active CLAIMED assignment
+        snap1 = client.get("/api/v1/admin/scheduler", headers=admin_h)
+        assert snap1.status_code == 200, snap1.text
+        _validate_schema("AdminSchedulerResponse", snap1.json())
+        assert any(
+            a["item_id"] == nid
+            and a["work_kind"] == "SEMANTIC_AUDIT"
+            and a["assigned_sponsor_id"] == "auditor"
+            and a["status"] == "CLAIMED"
+            for a in snap1.json()["assignments"]
+        )
+
+        # Complete audit and evidence
+        assert (
+            client.post(
+                f"/api/v1/leases/{aud_lease['lease_id']}/submit",
+                json={
+                    "claim_token": aud_lease["claim_token"],
+                    "verdict": "PASS",
+                    "reason_code": "OK",
+                    "rubric_receipt": {"ok": True},
+                },
+                headers={**auditor_h, "Idempotency-Key": "sub-aud-k2"},
+            ).status_code
+            == 200
+        )
+        ev_lease = client.post(
+            "/api/v1/leases/claim",
+            json={
+                "worker_id": "ev-w",
+                "work_kind": "EVIDENCE_RUN",
+                "direction_ids": ["dir-k2"],
+            },
+            headers=evidencer_h,
+        ).json()
+        assert (
+            client.post(
+                f"/api/v1/leases/{ev_lease['lease_id']}/submit",
+                json={
+                    "claim_token": ev_lease["claim_token"],
+                    "evidence_payload": {"score": 0.99},
+                    "output_artifacts": [],
+                    "receipt": {"ok": True},
+                },
+                headers={**evidencer_h, "Idempotency-Key": "sub-ev-k2"},
+            ).status_code
+            == 200
+        )
+
+        # Enable only rev1 to cast the 1st of 2 acceptance votes (PENDING quorum)
+        client.post(
+            "/api/v1/_test/reputation",
+            json={"sponsor_actor_id": "auditor", "rep": 0.0},
+        )
+        client.post(
+            "/api/v1/_test/reputation",
+            json={"sponsor_actor_id": "rev1", "rep": 20.0},
+        )
+        rev1_lease = client.post(
+            "/api/v1/leases/claim",
+            json={
+                "worker_id": "rev1-w",
+                "work_kind": "ACCEPTANCE_REVIEW",
+                "direction_ids": ["dir-k2"],
+            },
+            headers=rev1_h,
+        ).json()
+        rev1_sub = client.post(
+            f"/api/v1/leases/{rev1_lease['lease_id']}/submit",
+            json={
+                "claim_token": rev1_lease["claim_token"],
+                "verdict": "PASS",
+                "reason_code": "LOOKS_GOOD",
+                "review_receipt": {"ok": True},
+            },
+            headers={**rev1_h, "Idempotency-Key": "sub-rev1-k2"},
+        )
+        assert rev1_sub.status_code == 200, rev1_sub.text
+        assert rev1_sub.json()["gate_outcome"] == "PENDING"
+
+        # Add a rollback exclusion row to verify rollback_exclusions output
+        store = app.state.service._state_store
+        with store.transaction():
+            store._db.execute(
+                "INSERT INTO rollback_exclusions(node,tx,sponsor) VALUES(?,?,?)",
+                (nid, "tx-voided-1", "auditor"),
+            )
+
+        # Scheduler snapshot shows rollback_exclusions AND pending k=2 quorum entry
+        snap2 = client.get("/api/v1/admin/scheduler", headers=admin_h)
+        assert snap2.status_code == 200, snap2.text
+        s2 = snap2.json()
+        _validate_schema("AdminSchedulerResponse", s2)
+        assert s2["rollback_exclusions"] == [
+            {"node_id": nid, "tx_id": "tx-voided-1", "sponsor_actor_id": "auditor"}
+        ]
+        assert len(s2["pending_quorum"]) == 1
+        pq = s2["pending_quorum"][0]
+        assert pq["node_id"] == nid
+        assert pq["direction_id"] == "dir-k2"
+        assert pq["required_acceptance_count"] == 2
+        assert pq["votes_count"] == 1
+        assert pq["pass_count"] == 1
+        assert pq["fail_count"] == 0
+        assert len(pq["reviewers"]) == 1
+        assert pq["reviewers"][0]["actor_id"] == "rev1"
+        assert pq["reviewers"][0]["verdict"] == "PASS"
+
+        # Admin reputation overview, ledger pagination/filtering, and pair stats
+        rep_resp = client.get("/api/v1/admin/reputation", headers=admin_h)
+        assert rep_resp.status_code == 200
+        rep_data = rep_resp.json()
+        _validate_schema("AdminReputationResponse", rep_data)
+        assert rep_data["reputation_config"] is not None
+        assert rep_data["scheduler_config"] is not None
+        assert isinstance(rep_data["epoch_id"], int)
+        # Sorted by rep DESC, sponsor_actor_id ASC -> rev1 (20.0) first
+        assert rep_data["sponsors"][0]["sponsor_actor_id"] == "rev1"
+
+        # Ledger filtering + cursor pagination
+        ledger_all = client.get(
+            "/api/v1/admin/reputation/ledger",
+            params={"sponsor_actor_id": "auditor", "kind": "CREDIT_PENDING"},
+            headers=admin_h,
+        )
+        assert ledger_all.status_code == 200
+        _validate_schema("AdminRepLedgerResponse", ledger_all.json())
+        assert len(ledger_all.json()["items"]) >= 1
+        assert all(
+            item["sponsor_actor_id"] == "auditor" and item["kind"] == "CREDIT_PENDING"
+            for item in ledger_all.json()["items"]
+        )
+
+        lp1 = client.get(
+            "/api/v1/admin/reputation/ledger", params={"limit": 2}, headers=admin_h
+        ).json()
+        assert len(lp1["items"]) == 2 and lp1["next_cursor"] is not None
+        lp2 = client.get(
+            "/api/v1/admin/reputation/ledger",
+            params={"limit": 2, "cursor": lp1["next_cursor"]},
+            headers=admin_h,
+        ).json()
+        assert lp2["items"]
+        assert lp1["items"][-1]["id"] > lp2["items"][0]["id"]
+
+        # Pair stats shows (auditor, proposer) interaction
+        pairs = client.get("/api/v1/admin/reputation/pairs", headers=admin_h)
+        assert pairs.status_code == 200
+        pairs_data = pairs.json()
+        _validate_schema("AdminRepPairsResponse", pairs_data)
+        assert pairs_data["epoch_id"] == rep_data["epoch_id"]
+        assert any(
+            item["sponsor_a"] == "auditor"
+            and item["sponsor_b"] == "proposer"
+            and item["count"] >= 1
+            for item in pairs_data["items"]
+        )

@@ -90,3 +90,39 @@ def test_mcp_and_rest_share_actor_and_error_handling(tmp_path, monkeypatch):
         names = {tool["name"] for tool in response.json()["result"]["tools"]}
         assert "getHealth" in names
         assert {"advanceTestClock", "getTestClock"}.isdisjoint(names)
+
+
+def test_mcp_excludes_all_admin_endpoints(tmp_path):
+    from avgrs.protocol.schemas import ENDPOINT_SPECS
+
+    config = server.ServerConfig(
+        db_path=str(tmp_path / "db"),
+        blob_root=str(tmp_path / "blobs"),
+        enable_test_clock=True,
+        enable_mcp=True,
+        use_sqlite_auth=True,
+        bootstrap_admin_token="admin-tok",
+    )
+    with TestClient(
+        server.create_app(config=config), base_url="http://localhost:8000"
+    ) as client:
+        response = client.post(
+            "/mcp",
+            headers={
+                "Authorization": "Bearer admin-tok",
+                "Accept": "application/json, text/event-stream",
+            },
+            json={"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+        )
+        assert response.status_code == 200
+        names = {tool["name"] for tool in response.json()["result"]["tools"]}
+        admin_ops = {
+            spec.operation_id
+            for spec in ENDPOINT_SPECS
+            if spec.path.startswith("/api/v1/admin/") or spec.tag == "Admin"
+        }
+        assert admin_ops, "Expected admin operations in ENDPOINT_SPECS"
+        assert admin_ops.isdisjoint(names), (
+            f"Admin operations leaked to MCP: {admin_ops & names}"
+        )
+        assert "listAllRepins" in names
