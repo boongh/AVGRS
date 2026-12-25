@@ -1,0 +1,347 @@
+/* Scoped styles for AVGRS Observatory Swarm Economy & Integrity view.
+ * Built strictly on tokens.css: mineral-slate neutral ramp, cobalt chrome accent,
+ * tabular figures, crisp hairline rules, zero gradients or glows.
+ */
+
+/* Ensure .tab-bar and .tab-btn are styled even when EconomyView loads before graph.css */
+.tab-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 var(--space-5);
+  overflow-x: auto;
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  margin-bottom: -1px;
+  transition: color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.tab-btn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.econ-tab-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-xs);
+  padding: 1px 6px;
+  line-height: 1.4;
+}
+
+.tab-btn.active .econ-tab-count {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Blind-view & restriction banners */
+.econ-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.econ-banner-content {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.econ-banner-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.econ-banner-text {
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* Vertical stack between panels inside a tab */
+.econ-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* Inline progress meter (epoch gain cap & pair frequency) */
+.econ-meter-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 124px;
+}
+
+.econ-meter-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+
+.econ-meter-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.econ-meter-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width var(--dur-mid) var(--ease);
+}
+
+.econ-meter-fill-warn {
+  background: var(--taint-stroke);
+}
+
+.econ-meter-fill-danger {
+  background: var(--danger-solid);
+}
+
+/* Signed numeric ledger tones */
+.econ-delta-pos {
+  color: var(--ok-fg);
+  font-weight: 500;
+}
+
+.econ-delta-neg {
+  color: var(--danger-fg);
+  font-weight: 500;
+}
+
+.econ-delta-zero {
+  color: var(--text-muted);
+}
+
+.econ-bond-locked {
+  color: var(--warn-fg);
+  font-weight: 500;
+}
+
+/* High-frequency pair row watch highlight */
+.econ-row-watch {
+  background: var(--row-warn-bg);
+}
+
+.econ-row-watch td:first-child {
+  box-shadow: inset 3px 0 0 var(--taint-stroke);
+}
+
+.econ-row-watch:hover {
+  background: var(--row-warn-bg-hover) !important;
+}
+
+/* Frequency bar cell in Pair matrix */
+.econ-freq-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 168px;
+}
+
+.econ-freq-track {
+  flex: 1 1 112px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.econ-freq-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.econ-freq-fill-watch {
+  background: var(--taint-stroke);
+}
+
+/* Masked blind-view token */
+.econ-masked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* Policy thresholds split grid */
+.econ-policy-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .econ-policy-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.econ-policy-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.econ-policy-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Canary privacy callout & summary counters */
+.econ-privacy-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.econ-privacy-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.econ-mini-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 720px) {
+  .econ-mini-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.econ-mini-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.econ-mini-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.econ-mini-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+/* Pending quorum reviewers pill list */
+.econ-reviewer-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.econ-reviewer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.econ-verdict-pass {
+  color: var(--ok-fg);
+  font-weight: 600;
+}
+
+.econ-verdict-fail {
+  color: var(--danger-fg);
+  font-weight: 600;
+}
+
+.econ-split-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Active filter pill when ledger is filtered from leaderboard */
+.econ-active-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .tab-bar {
+    padding: 0 var(--space-3);
+  }
+}

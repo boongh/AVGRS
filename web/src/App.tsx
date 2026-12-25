@@ -31,6 +31,10 @@ const ActivityAuditView = lazy(() =>
   })),
 );
 
+const EconomyView = lazy(() =>
+  import('./views/EconomyView').then((m) => ({ default: m.EconomyView })),
+);
+
 const TokensView = lazy(() =>
   import('./views/TokensView').then((m) => ({ default: m.TokensView })),
 );
@@ -77,6 +81,7 @@ function ViewRouter() {
       {activeView === 'disputes' ? <DisputesView /> : null}
       {activeView === 'external-refs' ? <ExternalRefsView /> : null}
       {activeView === 'activity' ? <ActivityAuditView /> : null}
+      {activeView === 'economy' ? <EconomyView /> : null}
       {activeView === 'tokens' ? <TokensView /> : null}
     </Suspense>
   );

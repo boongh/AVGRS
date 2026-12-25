@@ -7,6 +7,14 @@ import type {
   ActivityKind,
   ActivityListResponse,
   ActorListResponse,
+  AdminCanariesSummaryResponse,
+  AdminDisableUserResponse,
+  AdminInviteListResponse,
+  AdminRepLedgerResponse,
+  AdminRepPairsResponse,
+  AdminReputationResponse,
+  AdminSchedulerResponse,
+  AdminUserListResponse,
   ArtifactMetadata,
   CreateDirectionRequest,
   CreateDisputeRequest,
@@ -44,10 +52,19 @@ import type {
   NodeEventsResponse,
   NodeListResponse,
   NodeStage,
+  RepinListResponse,
+  RepinRequest,
+  RepinResponse,
+  RepinStatus,
+  ReputationResponse,
   SubgraphRequest,
   SubgraphResponse,
+  TestCanaryRequest,
+  TestCanaryResponse,
   TestClockAdvanceResponse,
   TestClockResponse,
+  TestReputationRequest,
+  TestReputationResponse,
   UpdateDirectionConfigRequest,
   WorkKind,
 } from './types';
@@ -196,6 +213,15 @@ export class AvgrsApiClient {
     return this.requestJson<MeResponse>('GET', '/api/v1/me', undefined, { signal });
   }
 
+  async getMyReputation(signal?: AbortSignal): Promise<ReputationResponse> {
+    return this.requestJson<ReputationResponse>(
+      'GET',
+      '/api/v1/me/reputation',
+      undefined,
+      { signal },
+    );
+  }
+
   acceptInvite(inviteCode: string, username: string): Promise<MintedToken> {
     return this.requestJson('POST', '/api/v1/invites/accept', {
       invite_code: inviteCode,
@@ -207,8 +233,19 @@ export class AvgrsApiClient {
     return this.requestJson('GET', '/api/v1/me/tokens', undefined, { signal });
   }
 
-  mintToken(label: string, scopes?: string[]): Promise<MintedToken & { token_id: string }> {
-    return this.requestJson('POST', '/api/v1/me/tokens', { label, scopes }, {
+  mintToken(
+    label: string,
+    scopes?: string[],
+    expiresInSec?: number,
+  ): Promise<MintedToken & { token_id: string }> {
+    const body: Record<string, unknown> = { label };
+    if (scopes !== undefined) {
+      body.scopes = scopes;
+    }
+    if (expiresInSec !== undefined) {
+      body.expires_in_sec = expiresInSec;
+    }
+    return this.requestJson('POST', '/api/v1/me/tokens', body, {
       idempotencyKey: generateIdempotencyKey('token'),
     });
   }
@@ -217,15 +254,27 @@ export class AvgrsApiClient {
     return this.requestJson('DELETE', `/api/v1/me/tokens/${encodeURIComponent(tokenId)}`);
   }
 
-  createInvite(label: string, roles: string[], expiresInSec: number): Promise<{ invite_code: string }> {
-    return this.requestJson('POST', '/api/v1/admin/invites', {
+  createInvite(
+    label: string,
+    roles: string[],
+    expiresInSec: number,
+    existingActorId?: string,
+  ): Promise<{ invite_code: string }> {
+    const body: Record<string, unknown> = {
       label,
       roles,
       expires_in_sec: expiresInSec,
-    }, { idempotencyKey: generateIdempotencyKey('invite') });
+    };
+    const trimmedActorId = existingActorId?.trim();
+    if (trimmedActorId) {
+      body.existing_actor_id = trimmedActorId;
+    }
+    return this.requestJson('POST', '/api/v1/admin/invites', body, {
+      idempotencyKey: generateIdempotencyKey('invite'),
+    });
   }
 
-  // ---- Dev Test Clock ----
+  // ---- Dev Test Clock & Fixtures ----
 
   async getTestClock(signal?: AbortSignal): Promise<TestClockResponse> {
     return this.requestJson<TestClockResponse>('GET', '/api/v1/_test/clock', undefined, { signal });
@@ -239,6 +288,30 @@ export class AvgrsApiClient {
       'POST',
       '/api/v1/_test/clock/advance',
       { seconds },
+      { signal },
+    );
+  }
+
+  async setTestReputation(
+    payload: TestReputationRequest,
+    signal?: AbortSignal,
+  ): Promise<TestReputationResponse> {
+    return this.requestJson<TestReputationResponse>(
+      'POST',
+      '/api/v1/_test/reputation',
+      payload,
+      { signal },
+    );
+  }
+
+  async registerTestCanary(
+    payload: TestCanaryRequest,
+    signal?: AbortSignal,
+  ): Promise<TestCanaryResponse> {
+    return this.requestJson<TestCanaryResponse>(
+      'POST',
+      '/api/v1/_test/canaries',
+      payload,
       { signal },
     );
   }
@@ -801,5 +874,159 @@ export class AvgrsApiClient {
   ): Promise<ActorListResponse> {
     const qs = buildQuery({ direction_id: params?.direction_id });
     return this.requestJson<ActorListResponse>('GET', `/api/v1/actors${qs}`, undefined, { signal });
+  }
+
+  // ---- Re-pins ----
+
+  async listRepins(nodeId: string, signal?: AbortSignal): Promise<RepinListResponse> {
+    return this.requestJson<RepinListResponse>(
+      'GET',
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/repins`,
+      undefined,
+      { signal },
+    );
+  }
+
+  async listAllRepins(
+    params?: {
+      direction_id?: string;
+      status?: RepinStatus;
+      node_id?: string;
+      cursor?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<RepinListResponse> {
+    const qs = buildQuery({
+      direction_id: params?.direction_id,
+      status: params?.status,
+      node_id: params?.node_id,
+      cursor: params?.cursor,
+      limit: params?.limit,
+    });
+    return this.requestJson<RepinListResponse>('GET', `/api/v1/repins${qs}`, undefined, {
+      signal,
+    });
+  }
+
+  async requestRepin(
+    nodeId: string,
+    payload: RepinRequest,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+  ): Promise<RepinResponse> {
+    return this.requestJson<RepinResponse>(
+      'POST',
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/repins`,
+      payload,
+      {
+        idempotencyKey: options?.idempotencyKey ?? generateIdempotencyKey('repin'),
+        signal: options?.signal,
+      },
+    );
+  }
+
+  // ---- Admin Economy, Integrity & Governance ----
+
+  async adminGetReputation(signal?: AbortSignal): Promise<AdminReputationResponse> {
+    return this.requestJson<AdminReputationResponse>(
+      'GET',
+      '/api/v1/admin/reputation',
+      undefined,
+      { signal },
+    );
+  }
+
+  async adminListRepLedger(
+    params?: {
+      sponsor_actor_id?: string;
+      kind?: string;
+      node_id?: string;
+      cursor?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<AdminRepLedgerResponse> {
+    const qs = buildQuery({
+      sponsor_actor_id: params?.sponsor_actor_id,
+      kind: params?.kind,
+      node_id: params?.node_id,
+      cursor: params?.cursor,
+      limit: params?.limit,
+    });
+    return this.requestJson<AdminRepLedgerResponse>(
+      'GET',
+      `/api/v1/admin/reputation/ledger${qs}`,
+      undefined,
+      { signal },
+    );
+  }
+
+  async adminListRepPairs(
+    params?: { limit?: number },
+    signal?: AbortSignal,
+  ): Promise<AdminRepPairsResponse> {
+    const qs = buildQuery({ limit: params?.limit });
+    return this.requestJson<AdminRepPairsResponse>(
+      'GET',
+      `/api/v1/admin/reputation/pairs${qs}`,
+      undefined,
+      { signal },
+    );
+  }
+
+  async adminGetCanariesSummary(signal?: AbortSignal): Promise<AdminCanariesSummaryResponse> {
+    return this.requestJson<AdminCanariesSummaryResponse>(
+      'GET',
+      '/api/v1/admin/canaries/summary',
+      undefined,
+      { signal },
+    );
+  }
+
+  async adminGetScheduler(signal?: AbortSignal): Promise<AdminSchedulerResponse> {
+    return this.requestJson<AdminSchedulerResponse>(
+      'GET',
+      '/api/v1/admin/scheduler',
+      undefined,
+      { signal },
+    );
+  }
+
+  async adminListUsers(
+    params?: { invited_by?: string },
+    signal?: AbortSignal,
+  ): Promise<AdminUserListResponse> {
+    const qs = buildQuery({ invited_by: params?.invited_by });
+    return this.requestJson<AdminUserListResponse>(
+      'GET',
+      `/api/v1/admin/users${qs}`,
+      undefined,
+      { signal },
+    );
+  }
+
+  async adminDisableUser(
+    actorId: string,
+    signal?: AbortSignal,
+  ): Promise<AdminDisableUserResponse> {
+    return this.requestJson<AdminDisableUserResponse>(
+      'POST',
+      `/api/v1/admin/users/${encodeURIComponent(actorId)}/disable`,
+      undefined,
+      { signal },
+    );
+  }
+
+  async adminListInvites(
+    params?: { created_by?: string },
+    signal?: AbortSignal,
+  ): Promise<AdminInviteListResponse> {
+    const qs = buildQuery({ created_by: params?.created_by });
+    return this.requestJson<AdminInviteListResponse>(
+      'GET',
+      `/api/v1/admin/invites${qs}`,
+      undefined,
+      { signal },
+    );
   }
 }

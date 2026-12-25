@@ -63,6 +63,13 @@ export type WorkKind =
   | 'DISPUTE_REVIEW'
   | 'REPIN_REVIEW';
 
+export type RepinStatus =
+  | 'OPEN'
+  | 'APPROVED'
+  | 'DENIED'
+  | 'EXPIRED'
+  | 'SUPERSEDED';
+
 export type DisputeStatus =
   | 'OPEN'
   | 'DISMISSED'
@@ -591,6 +598,7 @@ export interface LeaseClaimResponse {
   artifacts: ArtifactRef[];
   disputes: DisputesSummary;
   dispute: DisputeResponse | null;
+  repin?: RepinResponse | null;
 }
 
 export interface LeaseRenewRequest {
@@ -636,11 +644,22 @@ export interface DisputeReviewSubmission {
   dismissal_kind?: 'GOOD_FAITH' | 'FRIVOLOUS';
 }
 
+export interface RepinReviewSubmission {
+  claim_token: string;
+  verdict: AuditVerdict;
+  target_parent_node_id: string;
+  old_parent_tx_id: string;
+  new_parent_tx_id: string;
+  diff_receipt: JsonObject;
+  reason_code?: string;
+}
+
 export type LeaseSubmitRequest =
   | SemanticAuditSubmission
   | EvidenceRunSubmission
   | AcceptanceReviewSubmission
-  | DisputeReviewSubmission;
+  | DisputeReviewSubmission
+  | RepinReviewSubmission;
 
 export interface LeaseSubmitResponse {
   gate_outcome: GateSubmitOutcome;
@@ -712,6 +731,235 @@ export interface TestClockAdvanceRequest {
 export interface TestClockAdvanceResponse {
   now: number;
   advanced_by: number;
+}
+
+// ---------------------------------------------------------------------------
+// Re-pins
+// ---------------------------------------------------------------------------
+
+export interface RepinRequest {
+  parent_node_id: string;
+  old_parent_tx_id: string;
+  new_parent_tx_id: string;
+  rationale: string;
+}
+
+export interface RepinResponse {
+  repin_id: string;
+  node_id: string;
+  direction_id: string;
+  parent_node_id: string;
+  old_parent_tx_id: string;
+  new_parent_tx_id: string;
+  child_head_tx_id: string;
+  requested_by: string;
+  rationale: string;
+  created_at: number;
+  expires_at: number;
+  status: RepinStatus;
+  resolved_at: number | null;
+  resolved_by: string | null;
+  resolution_tx_id: string | null;
+  reason_code: string | null;
+}
+
+export interface RepinListResponse {
+  items: RepinResponse[];
+  next_cursor: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Self Reputation (GET /api/v1/me/reputation)
+// ---------------------------------------------------------------------------
+
+export interface ReputationResponse {
+  sponsor_actor_id: string;
+  rep: number | null;
+  available_rep?: number | null;
+  locked_rep?: number | null;
+  epoch_gain?: number | null;
+  epoch_gain_cap?: number | null;
+  cooldown_until?: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Admin Endpoints (/api/v1/admin/*)
+// ---------------------------------------------------------------------------
+
+export interface AdminReputationSponsor {
+  sponsor_actor_id: string;
+  rep: number;
+  locked_rep: number;
+  available_rep: number;
+  epoch_gain: number;
+  cooldown_until: number | null;
+  dismissal_streak: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface AdminReputationResponse {
+  reputation_config: JsonObject | null;
+  scheduler_config: JsonObject | null;
+  epoch_id: number | null;
+  sponsors: AdminReputationSponsor[];
+}
+
+export interface RepLedgerEntry {
+  id: number;
+  sponsor_actor_id: string;
+  kind: string;
+  node_id: string | null;
+  tx_id: string | null;
+  gate: string | null;
+  attestation_id: string | null;
+  delta: number;
+  actual_slashed: number;
+  settle_at: number | null;
+  ref_event_id: number | null;
+  created_at: number;
+  cause_tx_id: string | null;
+}
+
+export interface AdminRepLedgerResponse {
+  items: RepLedgerEntry[];
+  next_cursor: string | null;
+}
+
+export interface ActorPairStat {
+  sponsor_a: string;
+  sponsor_b: string;
+  count: number;
+  window_ts: number;
+}
+
+export interface AdminRepPairsResponse {
+  epoch_id: number | null;
+  items: ActorPairStat[];
+}
+
+export interface CanaryDirectionSummary {
+  direction_id: string;
+  registered_count: number;
+  active_count: number;
+  inactive_count: number;
+}
+
+export interface AdminCanariesSummaryResponse {
+  total_registered: number;
+  total_active: number;
+  total_canary_slashes: number;
+  total_canary_credits: number;
+  by_direction: CanaryDirectionSummary[];
+}
+
+export interface WorkAssignmentSummary {
+  item_id: string;
+  work_kind: WorkKind;
+  slot_idx: number;
+  assigned_sponsor_id: string;
+  opaque_work_id: string;
+  assigned_at: number;
+  expires_at: number;
+  status: string;
+}
+
+export interface RollbackExclusionSummary {
+  node_id: string;
+  tx_id: string;
+  sponsor_actor_id: string;
+}
+
+export interface PendingQuorumReviewer {
+  actor_id: string;
+  verdict: string;
+  created_at: number;
+}
+
+export interface PendingQuorumEntry {
+  node_id: string;
+  direction_id: string;
+  pinned_tx_id: string;
+  required_acceptance_count: number;
+  votes_count: number;
+  pass_count: number;
+  fail_count: number;
+  reviewers: PendingQuorumReviewer[];
+}
+
+export interface AdminSchedulerResponse {
+  assignments: WorkAssignmentSummary[];
+  rollback_exclusions: RollbackExclusionSummary[];
+  pending_quorum: PendingQuorumEntry[];
+}
+
+export interface AdminUserSummary {
+  actor_id: string;
+  display_name: string;
+  roles: string[];
+  admin_direction_ids: string[];
+  invited_by: string | null;
+  invited_count: number;
+  active_token_count: number;
+  created_at: number;
+  disabled_at: number | null;
+}
+
+export interface AdminUserListResponse {
+  total_users: number;
+  active_users: number;
+  disabled_users: number;
+  users: AdminUserSummary[];
+}
+
+export interface AdminDisableUserResponse {
+  actor_id: string;
+  disabled_at: number;
+}
+
+export type AdminInviteStatus = 'active' | 'used' | 'expired';
+
+export interface AdminInviteSummary {
+  label: string;
+  roles: string[];
+  created_by: string | null;
+  existing_actor_id: string | null;
+  used_by_actor_id: string | null;
+  expires_at: number;
+  used_at: number | null;
+  status: AdminInviteStatus;
+}
+
+export interface AdminInviteListResponse {
+  invites: AdminInviteSummary[];
+}
+
+// ---------------------------------------------------------------------------
+// Test-Clock Fixtures (Dev/Test only)
+// ---------------------------------------------------------------------------
+
+export interface TestReputationRequest {
+  sponsor_actor_id: string;
+  rep: number;
+  created_at?: number;
+}
+
+export interface TestReputationResponse {
+  sponsor_actor_id: string;
+  rep: number;
+  created_at: number;
+}
+
+export interface TestCanaryRequest {
+  direction_id: string;
+  payload: JsonObject;
+  expected_verdict: AuditVerdict;
+}
+
+export interface TestCanaryResponse {
+  canary_id: string;
+  direction_id: string;
+  expected_verdict: AuditVerdict;
 }
 
 // ---------------------------------------------------------------------------

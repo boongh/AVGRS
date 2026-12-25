@@ -3,14 +3,18 @@ import {
   Activity,
   BookMarked,
   Compass,
+  Eye,
+  EyeOff,
   GitBranch,
   KeyRound,
   Menu,
   Scale,
+  ShieldCheck,
   Timer,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import type { ReputationResponse } from '../api/types';
 import { useConnection, type AppViewId } from '../state/connection';
 import { TestClockBar } from './TestClockBar';
 import { ThemeToggle } from './ThemeToggle';
@@ -20,6 +24,7 @@ interface NavEntry {
   label: string;
   section: 'Research' | 'Operations';
   icon: LucideIcon;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: readonly NavEntry[] = [
@@ -29,6 +34,7 @@ const NAV_ITEMS: readonly NavEntry[] = [
   { id: 'disputes', label: 'Dispute pool', section: 'Operations', icon: Scale },
   { id: 'external-refs', label: 'External refs', section: 'Operations', icon: BookMarked },
   { id: 'activity', label: 'Activity & audit', section: 'Operations', icon: Activity },
+  { id: 'economy', label: 'Economy & integrity', section: 'Operations', icon: ShieldCheck, adminOnly: true },
   { id: 'tokens', label: 'Tokens', section: 'Operations', icon: KeyRound },
 ] as const;
 
@@ -39,8 +45,25 @@ const VIEW_TITLES: Record<AppViewId, string> = {
   disputes: 'Dispute pool',
   'external-refs': 'External refs',
   activity: 'Activity & audit',
+  economy: 'Economy & integrity',
   tokens: 'Tokens',
 };
+
+function formatReputationTooltip(rep: ReputationResponse): string {
+  const parts: string[] = [`Sponsor: ${rep.sponsor_actor_id}`];
+  if (rep.rep != null) parts.push(`Total rep: ${rep.rep.toFixed(1)}`);
+  if (rep.available_rep != null) parts.push(`Available: ${rep.available_rep.toFixed(1)}`);
+  if (rep.locked_rep != null) parts.push(`Locked: ${rep.locked_rep.toFixed(1)}`);
+  if (rep.epoch_gain != null) {
+    const capPart = rep.epoch_gain_cap != null ? ` / ${rep.epoch_gain_cap.toFixed(1)}` : '';
+    parts.push(`Epoch gain: ${rep.epoch_gain.toFixed(1)}${capPart}`);
+  }
+  if (rep.cooldown_until != null) {
+    const iso = new Date(rep.cooldown_until * 1000).toISOString().replace('.000Z', 'Z');
+    parts.push(`Cooldown until: ${iso}`);
+  }
+  return parts.join(' · ');
+}
 
 function BrandGlyph() {
   return (
@@ -69,6 +92,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     baseUrl,
     health,
     me,
+    myReputation,
+    isSystemAdmin,
+    privacyBlindMode,
+    setPrivacyBlindMode,
     sseStatus,
     sseError,
     directions,
@@ -102,7 +129,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
           : 'status-dot';
 
   const renderSection = (section: 'Research' | 'Operations') => {
-    const items = NAV_ITEMS.filter((item) => item.section === section);
+    const items = NAV_ITEMS.filter(
+      (item) => item.section === section && (!item.adminOnly || isSystemAdmin),
+    );
     return (
       <div className="nav-section" key={section}>
         <div className="nav-section-label">{section}</div>
@@ -224,6 +253,50 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="topbar-right">
+            {myReputation?.rep != null ? (
+              <div
+                className="sse-pill mono"
+                style={{ fontSize: 12 }}
+                title={formatReputationTooltip(myReputation)}
+              >
+                {myReputation.locked_rep != null &&
+                myReputation.locked_rep > 0 &&
+                myReputation.available_rep != null
+                  ? `Rep ${myReputation.rep.toFixed(1)} · Avail ${myReputation.available_rep.toFixed(1)}`
+                  : `Rep ${myReputation.rep.toFixed(1)}`}
+              </div>
+            ) : null}
+
+            {isSystemAdmin ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-pressed={privacyBlindMode}
+                title={
+                  privacyBlindMode
+                    ? 'Blind view active: sensitive admin-only details are masked'
+                    : 'Toggle blind view to mask sensitive admin-only details'
+                }
+                style={
+                  privacyBlindMode
+                    ? {
+                        background: 'var(--bg-active)',
+                        borderColor: 'var(--accent-border)',
+                        color: 'var(--accent)',
+                      }
+                    : undefined
+                }
+                onClick={() => setPrivacyBlindMode(!privacyBlindMode)}
+              >
+                {privacyBlindMode ? (
+                  <EyeOff size={14} strokeWidth={1.5} />
+                ) : (
+                  <Eye size={14} strokeWidth={1.5} />
+                )}
+                <span>Blind view</span>
+              </button>
+            ) : null}
+
             <ThemeToggle />
             <div className="sse-pill" title={sseError ?? sseLabel}>
               <span className={sseDotClass} />

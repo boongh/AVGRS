@@ -13,6 +13,7 @@ import type {
   DirectionResponse,
   HealthResponse,
   MeResponse,
+  ReputationResponse,
   SseEvent,
 } from '../api/types';
 
@@ -23,6 +24,7 @@ export type AppViewId =
   | 'disputes'
   | 'external-refs'
   | 'activity'
+  | 'economy'
   | 'tokens';
 
 export interface DevTokenPreset {
@@ -66,6 +68,7 @@ export const DEV_TOKEN_PRESETS: readonly DevTokenPreset[] = [
 
 const SESSION_BASE_URL_KEY = 'avgrs.observatory.baseUrl';
 const SESSION_TOKEN_KEY = 'avgrs.observatory.token';
+const SESSION_PRIVACY_BLIND_MODE_KEY = 'avgrs.privacy_blind_mode';
 const DEFAULT_BASE_URL = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   ? 'http://127.0.0.1:8000'
   : window.location.origin;
@@ -110,6 +113,10 @@ export interface ConnectionContextValue {
   client: AvgrsApiClient;
   health: HealthResponse | null;
   me: MeResponse | null;
+  myReputation: ReputationResponse | null;
+  refreshMyReputation: () => Promise<void>;
+  privacyBlindMode: boolean;
+  setPrivacyBlindMode: (enabled: boolean) => void;
   isConnected: boolean;
   isAuthenticated: boolean;
   isConnecting: boolean;
@@ -160,6 +167,10 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
   );
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [myReputation, setMyReputation] = useState<ReputationResponse | null>(null);
+  const [privacyBlindMode, setPrivacyBlindModeState] = useState<boolean>(
+    () => readSession(SESSION_PRIVACY_BLIND_MODE_KEY, '') === 'true',
+  );
   const [isConnecting, setIsConnecting] = useState<boolean>(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
@@ -177,6 +188,28 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
 
   const client = useMemo(() => new AvgrsApiClient(baseUrl, token), [baseUrl, token]);
+
+  const setPrivacyBlindMode = useCallback((enabled: boolean) => {
+    setPrivacyBlindModeState(enabled);
+    writeSession(SESSION_PRIVACY_BLIND_MODE_KEY, enabled ? 'true' : '');
+  }, []);
+
+  const refreshMyReputationWith = useCallback(async (api: AvgrsApiClient) => {
+    try {
+      const rep = await api.getMyReputation();
+      setMyReputation(rep);
+    } catch {
+      setMyReputation(null);
+    }
+  }, []);
+
+  const refreshMyReputation = useCallback(async () => {
+    if (!me) {
+      setMyReputation(null);
+      return;
+    }
+    await refreshMyReputationWith(client);
+  }, [client, me, refreshMyReputationWith]);
 
   const subscribeSse = useCallback((listener: (event: SseEvent) => void) => {
     sseListenersRef.current.add(listener);
@@ -273,6 +306,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
           setMe(nextMe);
         } catch (err) {
           setMe(null);
+          setMyReputation(null);
           if (err instanceof ApiError && err.status === 401) {
             setConnectionError(
               cleanToken
@@ -286,11 +320,15 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
           return false;
         }
 
-        await refreshDirectionsWith(api);
+        await Promise.all([
+          refreshDirectionsWith(api),
+          refreshMyReputationWith(api),
+        ]);
         return true;
       } catch (err) {
         setHealth(null);
         setMe(null);
+        setMyReputation(null);
         setTestClockNow(null);
         const msg =
           err instanceof ApiError
@@ -304,7 +342,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
         setIsConnecting(false);
       }
     },
-    [refreshClockWith, refreshDirectionsWith],
+    [refreshClockWith, refreshDirectionsWith, refreshMyReputationWith],
   );
 
   const connect = useCallback(
@@ -327,6 +365,8 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
     setToken('');
     writeSession(SESSION_TOKEN_KEY, '');
     setMe(null);
+    setMyReputation(null);
+    setActiveView((prev) => (prev === 'economy' ? 'directions' : prev));
     setSseStatus('disconnected');
     setSseError(null);
     setConnectionError(null);
@@ -444,6 +484,10 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
       client,
       health,
       me,
+      myReputation,
+      refreshMyReputation,
+      privacyBlindMode,
+      setPrivacyBlindMode,
       isConnected: health !== null,
       isAuthenticated: me !== null,
       isConnecting,
@@ -494,12 +538,16 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
       isConnecting,
       isSystemAdmin,
       me,
+      myReputation,
       openNodeInspector,
+      privacyBlindMode,
       reconnect,
       refreshClock,
       refreshDirections,
+      refreshMyReputation,
       selectDirection,
       selectedDirectionId,
+      setPrivacyBlindMode,
       sseError,
       sseStatus,
       subscribeSse,
