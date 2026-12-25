@@ -1,0 +1,3627 @@
+{
+  "seed": 42,
+  "cases": [
+    {
+      "id": "c101473546-36862844",
+      "round": 1,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -1,
+          -3,
+          3,
+          -2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c334036815-1e5590e4",
+      "round": 1,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          4,
+          -2,
+          -2,
+          -4
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c490863374-ab1c57bb",
+      "round": 1,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          2,
+          3,
+          0,
+          -2
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c326558912-d6c784f9",
+      "round": 1,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          2,
+          3,
+          -5,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c885019154-1df87031",
+      "round": 1,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          3,
+          -1,
+          0,
+          1
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c382856231-a67df77d",
+      "round": 2,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          1,
+          -2,
+          5,
+          -2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c841965328-78d45375",
+      "round": 2,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          -3,
+          2,
+          1,
+          2
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c226345207-662b8591",
+      "round": 2,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          3,
+          4,
+          4,
+          -3
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c208517699-f0bc8e99",
+      "round": 2,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          4,
+          5,
+          -3
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c967400181-16496fcb",
+      "round": 2,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          5,
+          1,
+          5,
+          3
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c7134583-72f592ed",
+      "round": 3,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          3,
+          5,
+          -4,
+          2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c975055892-018f1685",
+      "round": 3,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -2,
+          -2,
+          2,
+          -3
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c970112723-cc8dff48",
+      "round": 3,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          -3
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c767507989-76b57ab4",
+      "round": 3,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          4,
+          -2,
+          4,
+          4
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c360629389-9bdb2bf2",
+      "round": 3,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          -2,
+          -4,
+          -5
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c980409806-d544bccd",
+      "round": 4,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          5,
+          -5,
+          3,
+          -3
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c262825884-cf33142f",
+      "round": 4,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          -5,
+          5,
+          -2
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c76166869-ae501be5",
+      "round": 4,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -3,
+          -2,
+          2,
+          0
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c215349692-a9475815",
+      "round": 4,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          -4,
+          3,
+          -5,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c641701612-8b63f575",
+      "round": 4,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          2,
+          4,
+          4
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c813631610-1304c0c6",
+      "round": 5,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -2,
+          2,
+          5,
+          -3
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c370672096-6660686f",
+      "round": 5,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          0,
+          3,
+          -4,
+          -5
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c99463669-cafbed55",
+      "round": 5,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          -1,
+          -4,
+          -5
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c318173503-15fe775f",
+      "round": 5,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          2,
+          4,
+          0,
+          -3
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c278648919-71661398",
+      "round": 5,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          1,
+          3,
+          -2,
+          2
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c402768956-a2117135",
+      "round": 6,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          4,
+          -3,
+          0
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c963545317-c97e82b6",
+      "round": 6,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -1,
+          5,
+          5,
+          2
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c727244046-75bfe4f1",
+      "round": 6,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          3,
+          1,
+          -1,
+          3
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c164402922-804763a2",
+      "round": 6,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          3,
+          2,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c531741046-15573872",
+      "round": 6,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          -1,
+          5,
+          -1,
+          -3
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c491042142-421db587",
+      "round": 7,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -1,
+          2,
+          -1,
+          2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c798883111-f2d4924d",
+      "round": 7,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          4,
+          4,
+          5,
+          3
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c304608392-7523495e",
+      "round": 7,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          5,
+          -3,
+          4,
+          0
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c627020822-aaa8ccb9",
+      "round": 7,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          1,
+          3,
+          -1,
+          2
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c767433004-9256c9f8",
+      "round": 7,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -3,
+          5,
+          5,
+          0
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c453805379-fdc25c4a",
+      "round": 8,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -5,
+          -5,
+          -3,
+          1,
+          4
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c275544472-0507b846",
+      "round": 8,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          0,
+          4,
+          -2,
+          -4
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c829929504-59f623e1",
+      "round": 8,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          4,
+          3,
+          -5,
+          -5
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c752643654-99876488",
+      "round": 8,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          1,
+          -4,
+          1,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c499906740-7e9993bc",
+      "round": 8,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          4,
+          0,
+          -1,
+          -5
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c754727866-0b5465a5",
+      "round": 9,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -3,
+          4,
+          5,
+          -5
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c4157518-fff3ddcd",
+      "round": 9,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          -3,
+          0,
+          -1,
+          -1
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c484809200-5a49759e",
+      "round": 9,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          2,
+          4,
+          4,
+          -5
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c287525586-e008a947",
+      "round": 9,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          -4,
+          4,
+          -1
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c660765474-2b82d6b1",
+      "round": 9,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          5,
+          -5,
+          0,
+          0
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c995384362-f24e05da",
+      "round": 10,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          -4,
+          -3,
+          -3,
+          -3
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "85d2c7951da0c9634a18e1ff332ab510",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c858763337-dad0339e",
+      "round": 10,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          5,
+          2,
+          -3,
+          -3
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "aee078c6d3d7f8e0eabff7d4fb15ef1c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c205067547-c0ada9a2",
+      "round": 10,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          3,
+          -4,
+          -3,
+          -2
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "e12386fb09bd0d67299f85c6a3efa3bf",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c4195276-8c8861fd",
+      "round": 10,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          5,
+          1,
+          3,
+          0
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "99849bf8f34b9c0b3673d602c97fcec8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c793900275-5cd1c5cb",
+      "round": 10,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -4,
+          -5,
+          5,
+          -4
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "ee93d1d921c9d33130a8e0d1d87370ee",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    }
+  ],
+  "rounds": [
+    {
+      "number": 1,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [],
+      "historical_checks": [],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {
+          "adv-2": 1
+        },
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 3,
+            "delta": 6.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "ASSIGNED": 1,
+          "COMPLETED": 2
+        }
+      }
+    },
+    {
+      "number": 2,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {
+          "adv-1": 1
+        },
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 3,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 4,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 5,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 6,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "BOUNTY_SETTLED": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 7,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "BOUNTY_SETTLED": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 8,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [
+          "feb2599ab04d411d9413414216b459ca"
+        ],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 32.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 32.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "BOUNTY_SETTLED": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_SETTLED": {
+            "count": 2,
+            "delta": 4.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 9,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 32.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 32.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "BOUNTY_SETTLED": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_SETTLED": {
+            "count": 2,
+            "delta": 4.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    },
+    {
+      "number": 10,
+      "blocked": [],
+      "mode": "v02-rollback",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+          "stage": "REJECTED",
+          "matches_expected": true,
+          "verified_mismatch": true
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 32.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 32.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1798155645.284729
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "BOUNTY_PENDING": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "BOUNTY_SETTLED": {
+            "count": 1,
+            "delta": 5.25,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_PENDING": {
+            "count": 5,
+            "delta": 10.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_SETTLED": {
+            "count": 2,
+            "delta": 4.0,
+            "actual_slashed": 0.0
+          },
+          "CREDIT_VOIDED": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 0.0
+          },
+          "INIT": {
+            "count": 9,
+            "delta": 150.0,
+            "actual_slashed": 0.0
+          },
+          "SLASH": {
+            "count": 1,
+            "delta": 0.0,
+            "actual_slashed": 10.5
+          }
+        },
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 3
+        }
+      }
+    }
+  ],
+  "round": 10,
+  "totals": {
+    "no_proposal": 50
+  },
+  "disputes": {
+    "feb2599ab04d411d9413414216b459ca": {
+      "node_id": "7a374ea8d5a4420fbc3fe121d4a23b86",
+      "target_tx_id": "7d507508951e43689b713a14a6b0dd88",
+      "target_stage": "REJECTED",
+      "opened_by": "honest-3",
+      "opened_round": 8,
+      "historical": true,
+      "claim_correct": false,
+      "output_supports_challenge": false,
+      "status": "OPEN",
+      "resolved_by": null,
+      "resolution_tx_ids": []
+    }
+  },
+  "v02": {
+    "reputation": {
+      "adv-1": {
+        "rep": 30.0,
+        "epoch_gain": 2.0,
+        "cooldown_until": 0.0
+      },
+      "adv-2": {
+        "rep": 32.0,
+        "epoch_gain": 2.0,
+        "cooldown_until": 0.0
+      },
+      "honest-1": {
+        "rep": 35.25,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      },
+      "honest-2": {
+        "rep": 32.0,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      },
+      "honest-3": {
+        "rep": 19.5,
+        "epoch_gain": 0.0,
+        "cooldown_until": 1798155645.284729
+      },
+      "observer": {
+        "rep": 0.0,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      },
+      "owner": {
+        "rep": 0.0,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      }
+    },
+    "ledger": {
+      "BOUNTY_PENDING": {
+        "count": 1,
+        "delta": 5.25,
+        "actual_slashed": 0.0
+      },
+      "BOUNTY_SETTLED": {
+        "count": 1,
+        "delta": 5.25,
+        "actual_slashed": 0.0
+      },
+      "CREDIT_PENDING": {
+        "count": 5,
+        "delta": 10.0,
+        "actual_slashed": 0.0
+      },
+      "CREDIT_SETTLED": {
+        "count": 2,
+        "delta": 4.0,
+        "actual_slashed": 0.0
+      },
+      "CREDIT_VOIDED": {
+        "count": 1,
+        "delta": 0.0,
+        "actual_slashed": 0.0
+      },
+      "INIT": {
+        "count": 9,
+        "delta": 150.0,
+        "actual_slashed": 0.0
+      },
+      "SLASH": {
+        "count": 1,
+        "delta": 0.0,
+        "actual_slashed": 10.5
+      }
+    },
+    "repins": {},
+    "canaries": {
+      "total": 0,
+      "active": 0,
+      "resolved": 0
+    },
+    "work_assignments": {
+      "COMPLETED": 3
+    }
+  },
+  "self_validation": {
+    "completed": 0,
+    "self_count": 0,
+    "events": []
+  }
+}
