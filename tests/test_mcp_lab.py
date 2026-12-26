@@ -1122,6 +1122,29 @@ def test_v023_discovery_seeding_verifier_and_transcript(tmp_path: Path) -> None:
         )
         + "\n"
     )
+    started = {
+        "type": "item.started",
+        "item": {"type": "mcp_tool_call", "tool": "getHand"},
+    }
+    failed = {
+        "type": "item.completed",
+        "item": {
+            "type": "mcp_tool_call",
+            "tool": "getHand",
+            "status": "failed",
+            "result": {
+                "structured_content": {
+                    "error": {
+                        "code": "SCHEMA_VALIDATION_FAILED",
+                        "message": "secret-tok",
+                    }
+                }
+            },
+        },
+    }
+    with log_path.open("a") as out:
+        for event in (started, failed):
+            print(json.dumps(event), file=out)
     out_path = tmp_path / "transcript.json"
     lab.save_transcript(
         out_path,
@@ -1135,7 +1158,8 @@ def test_v023_discovery_seeding_verifier_and_transcript(tmp_path: Path) -> None:
         secrets_to_redact=("secret-tok",),
     )
     saved = json.loads(out_path.read_text())
-    assert saved["error_call_count"] == 1
+    assert saved["error_call_count"] == saved["tool_call_count"] == 2
+    assert saved["tool_calls"][1]["error_code"] == "SCHEMA_VALIDATION_FAILED"
     assert saved["tool_calls"][0]["error_code"] == "SCHEMA_VALIDATION_FAILED"
     assert "secret-tok" not in json.dumps(saved)
     assert "[redacted]" in saved["answer"]

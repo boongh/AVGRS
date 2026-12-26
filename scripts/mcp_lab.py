@@ -1491,6 +1491,13 @@ def save_transcript(
                 if not isinstance(item, dict) or item.get("type") != "mcp_tool_call":
                     continue
                 result = item.get("result") or {}
+                if event.get("type") not in (None, "item.completed"):
+                    continue
+                sc = (
+                    result.get("structured_content") or result.get("structuredContent")
+                    if isinstance(result, dict)
+                    else None
+                )
                 raw_args = item.get("arguments")
                 arg_keys = (
                     sorted(str(k) for k in raw_args)
@@ -1498,7 +1505,9 @@ def save_transcript(
                     else []
                 )
                 is_error = bool(
-                    item.get("error")
+                    item.get("status") == "failed"
+                    or (isinstance(sc, dict) and isinstance(sc.get("error"), dict))
+                    or item.get("error")
                     or (
                         isinstance(result, dict)
                         and (result.get("isError") or result.get("is_error"))
@@ -1512,7 +1521,6 @@ def save_transcript(
                     elif item.get("error"):
                         error_message = str(item["error"])
                     if isinstance(result, dict):
-                        sc = result.get("structuredContent")
                         if isinstance(sc, dict) and isinstance(sc.get("error"), dict):
                             error_code = sc["error"].get("code")
                             error_message = sc["error"].get("message") or error_message
