@@ -1,8 +1,8 @@
-<!-- last-reviewed-commit: 0e0c25dd04c3fa0861efe3c104ab5de40a08ffacde3a297b8215cbc95e81d9ed -->
+<!-- last-reviewed-commit: 20844da956564e1f7de903612803126b0dcd2824cf60fa8ea966b31bb3125c38 -->
 
 # Protocol, Server & Client Changelog
 
-Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client,v02,v021,v023}/`). Planned/upcoming specification changes are separated under [Planned / Upcoming](#planned--upcoming).
+Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client,v02,v021,v023}/`). Spec, architecture-plan, and swarm-lab deltas are tracked separately under [Spec, Plan & Lab Deltas](#spec-plan--lab-deltas).
 
 ## Implemented Core, Protocol, Server & Client
 
@@ -53,24 +53,12 @@ Initial baseline documentation build covering all implemented milestones through
 
 ---
 
-## Planned / Upcoming
+## Spec, Plan & Lab Deltas
 
-Unimplemented specifications tracked in [planned.md](planned.md) (source paths: `AVGRS-Client-Server-Architecture-Plan.md` §10, §12, §14):
+Non-core deltas across [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md), [AVGRS-Swarm-Lab-Log.md](../../docs/archive/AVGRS-Swarm-Lab-Log.md), and `scripts/mcp_lab.py` (graduated pre-`v0.2.3` plan edits are reflected in the `Implemented` entries above):
 
-- **2026-12-26 (`AVGRS-Client-Server-Architecture-Plan.md`):** Consolidate remaining unimplemented §11.6 post-v0.2.1 ideas into §14 (`v0.2.4` Hardening & Scheduling Plan Draft), mark §11 (`v0.2.1`) and §13 (`v0.2.3`) as implemented, and remove already-shipped `dismissal_kind` and release anti-fishing from the unimplemented backlog.
-- **2026-12-25 — `2eabd78`, `c76e666`, `e0c45e1` (`AVGRS-Client-Server-Architecture-Plan.md`):** Lock §13 v0.2.3 hardening rules and service regression scenarios *(now implemented in `src/avgrs/` as noted above; live P2/N3 calibration remains open)*.
-- **2026-12-25 — `f854f7c1ccd3` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add §12 v0.2.2 Hardening Plan (Draft) covering canary generation for blinded review tasks with independently verifiable answers *(remains unimplemented; v0.2.3 shipped ahead of v0.2.2)*.
-- **2026-12-24 — `645db1ac4f16`, `2dac151e0f25`, `0ce662e28dd2` (`tests/v02`):** Align `tests/v02/` scheduling, repin, and reputation suites and `tests/v02/README.md` with §11 (v0.2.1), and prevent imported service clock fixtures from being collected by pytest.
-- **2026-12-24 — `f47ba8b408c1`, `acbebae18f11`, `036fc1daf7b0`, `fad7cc1a2d13` (`AVGRS-Client-Server-Architecture-Plan.md`):** Finalize §11 hardening plan decisions (Stages 9–10), rename planned hardening release from v0.3 to v0.2.1, lock TDD contract details, and simplify quorum edge cases (now implemented in `src/avgrs/` as noted above; §11.6 draft ideas remain planned).
-- **2026-12-24 — `6fd9a7b9de5c` (`AVGRS-Client-Server-Architecture-Plan.md`):** Log unlocked v0.3 draft ideas under §11.6 (`BLIND_RANDOM`/`DEALT_HAND`/`OPEN_PICK` scheduling & `claim_lease` wire gap, worker check-in & derived timed shortlist, anti-fishing on `RELEASE`, 3-sponsor Doer/Checker matrix + multi-slot plumbing, optional commit-reveal & mutation clones, per-sponsor in-flight WIP cap + fast-fail cooldown, `acceptance_finality_delay_sec`, `disputable_tx_ids`, `indexed_summary_pointers`, artifact-equivalence re-pin checks, `REJECTED` visibility toggle, `ARTIFACT_MEDIA_TYPE_MISMATCH` `400`/`409` split, and remaining `AvgrsClient` wrappers).
-- **2026-12-24 — `96e239554d31` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add locked v0.3 hardening plan (§11.1–§11.5): `strict_role_separation` covering `DISPUTE_REVIEW` and separate `proposer_can_evidence`, `credit_settlement_mode` (`ON_TERMINAL` | `TIMER_WITH_CLAWBACK`) with earn-time `epoch_gain_cap` and `rep_ledger` void/clawback/bounty extensions, `rejection_scope` + 2-party anti-griefing gate + Shadow Quorums, `record_canary_verdict` settlement-before-read ordering fix, dispute spam/cooldown/bond controls with required `dismissal_kind`, pre-terminal blinding & `ACTIVE_STAGES` isolation, and small-swarm vs. larger/wet-lab profile defaults.
-- **2026-12-22 — `053a70c38dda` (`tests/v02`):** Apply review fixes across the locked v0.2 contract suite (`README.md`, `test_auth_onboarding.py`, `test_core_repin.py`, `test_repin_service.py`, `test_scheduler_and_reputation.py`).
-- **2026-12-22 — `b96f26f3004d` (`AVGRS-Client-Server-Architecture-Plan.md`):** Lock v0.2 `rep_ledger` (8 kinds, `UNIQUE(kind, ref_event_id)`), pre-submission snapshot cutoffs across all 4 gated queues, pending-credit Undo/Redo, and tombstone rules.
-- **2026-12-22 — `dffb086b8f3a` (`tests/v02`):** Align locked v0.2 contract suite with `rep_ledger` and expand onboarding, re-pin, and scheduler/reputation coverage.
-- **2026-12-22 — `2eabd73765fc` (`AVGRS-Client-Server-Architecture-Plan.md`):** Adopt `rep_ledger`, core `PARENT_REPINNED`, secret-minting idempotency exemptions, and v0.2 hardening rules (now implemented in `src/avgrs/` as noted above).
-- **2026-12-22 — `3d60c65e1d5e` (`tests/v02`):** Add locked v0.2 TDD contract suite (`test_auth_onboarding.py`, `test_core_repin.py`, `test_repin_service.py`, `test_scheduler_and_reputation.py`, `README.md`).
-- **2026-12-22 — `f1001cc6915e` (`AVGRS-Client-Server-Architecture-Plan.md`):** Lock v0.2 auth (`sponsor_actor_id`, config-gated `POST /auth/register`), `PARENT_REPINNED` (`ACCEPTED`-only, `REPIN_REVIEW`, `repin_min_rep`), and anti-collusion/blinding/reputation decisions.
-- **2026-12-21 — `2e5925d7bbcd` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add v0.2 invite-link/PAT auth plan (§9.1) and consolidate deferred post-v0.2 backlog (§10).
-- **2026-12-21 — `f1b8a473db02` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add gated structural re-pin (`PARENT_REPINNED`) candidate for v0.2 (§9.2).
-- **2026-12-21 — `89022bd5f612`, `68e83109b532`, `ea7bf43af1e5` (`AVGRS-Client-Server-Architecture-Plan.md`):** Note stage role-separation tuning trade-offs, claim/submit actor eligibility parity invariant, and initial production identity backlog notes.
-- **2026-12-20 — `634924089299`, `29cb15ec8178`, `7f761f216724` (`AVGRS-Client-Server-Architecture-Plan.md`):** Initial client-server split plan, Items 15–20 resolutions, and pre-M4 adversarial review clarifications.
+- **2026-12-26 — `20844da` (`docs/archive/AVGRS-Swarm-Lab-Log.md`):** Record the 8-run, 550-turn `v0.2.3` controlled campaign and discovery trial (`0` false acceptances; verified N2 `DOER_CHECKER` re-pin recovery & `STRICT_NODE` `BLOCKED`, E1 `array-math` verifier, E3 `work_progress`, N3 `6/10` canary coverage + live slash, and 5-way dispute overlap; surfaced `/mcp` friction-buffer gap, disabled-user `rep_events` edge cases, N1 `"correct": false` gap, E2 Direction scope-rubric need, and MCP UX friction — tracked in [active-patch.md](active-patch.md) and [planned.md](planned.md)).
+- **2026-12-26 — `d9fe2ea`, `ec3504c` (`scripts/mcp_lab.py`, `tests/test_mcp_lab.py`, `experiments/v023-*`):** Update `mcp_lab` for `v0.2.3` `rep_events`/E3 telemetry, discovery mode, and deterministic verifiers, and preserve `v0.2.3` campaign scoring and fixture snapshots.
+- **2026-12-26 — `602763a` (`AVGRS-Client-Server-Architecture-Plan.md`, `README.md`):** Mark §11 (`v0.2.1`) and §13 (`v0.2.3`) as implemented and consolidate remaining unimplemented §11.6 post-`v0.2.1` ideas into §14 (`v0.2.4` Hardening & Scheduling Plan Draft).
+- **2026-12-25 — `f854f7c1ccd3` (`AVGRS-Client-Server-Architecture-Plan.md`):** Add §12 `v0.2.2` Hardening Plan (Draft) covering canary generation for blinded review tasks with independently verifiable answers *(remains unimplemented; `v0.2.3` shipped ahead of `v0.2.2`)*.
+- **2026-12-21 — `2e5925d7bbcd` (`AVGRS-Client-Server-Architecture-Plan.md`):** Consolidate deferred post-v0.2 backlog (§10: OAuth/OIDC, trust economics, Postgres/S3/Redis swaps, Rust M4, open experiments).
