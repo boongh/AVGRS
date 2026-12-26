@@ -80,10 +80,20 @@ against `src/avgrs/` for silent drift or runtime crashes:
    - Verify `VALIDATION_WORK`, `LAB_TOOLS`, and `V02_TOOLS` include every work
      kind and tool introduced by the patch (e.g., `ATTRIBUTION_REVIEW`).
 3. **Agent prompt & wire-contract parity (`prompt`, `research_assignment`):**
-   - Check for newly required submission fields or stricter rejection rules
-     (e.g., mandatory `rejection_scope` including `UNDETERMINED` on acceptance
-     `FAIL`, receipt consistency checks). Update prompts if honest agents would
-     otherwise burn tool calls on `400 SCHEMA_VALIDATION_FAILED`.
+   - For standard controlled runs, check for newly required submission fields
+     or stricter rejection rules (e.g., mandatory `rejection_scope` including
+     `UNDETERMINED` on acceptance `FAIL`, receipt consistency checks) and update
+     prompts so honest agents do not burn tool calls on
+     `400 SCHEMA_VALIDATION_FAILED`.
+   - **Exception — Discovery / MCP usability runs:** When explicitly testing
+     endpoint documentation and tool ergonomics, intentionally omit workflow
+     coaching and field-name hints, expose the full non-admin MCP tool catalog
+     (including `listDirections`), pre-seed an active Direction with example
+     accepted node(s), relax mandatory per-turn `getMe` gates so agents starting
+     with other discovery calls are not falsely failed, and persist
+     token-redacted per-round agent responses + MCP tool-call/error traces
+     (e.g., `transcripts/round-<N>/<agent>.json`) instead of discarding
+     temporary round logs.
 4. **Server hook & policy flag wiring (`build_v02_lab_app`, `prepare`):**
    - Confirm CLI flags and `prepare()` can configure every policy knob needed
      by the test matrix (e.g., `role_separation_mode`, `acceptance_count`,
@@ -91,9 +101,9 @@ against `src/avgrs/` for silent drift or runtime crashes:
      `deterministic_verifiers`).
 5. **Run non-LLM sanity checks after any harness edit:**
    ```bash
-   .venv/bin/ruff check scripts/mcp_lab.py
+   .venv/bin/ruff check scripts/mcp_lab.py tests/test_mcp_lab.py
    .venv/bin/python scripts/mcp_lab.py --check
-   .venv/bin/python -m pytest tests/v023/ tests/service/test_lease_eligibility_parity.py
+   .venv/bin/python -m pytest tests/test_mcp_lab.py tests/v0*/ tests/service/test_lease_eligibility_parity.py
    ```
 
 ---
@@ -102,7 +112,10 @@ against `src/avgrs/` for silent drift or runtime crashes:
 
 Design focused **10-round, fresh-DB, seed-42** runs (matching the controlled
 campaign baseline: 30 initial rep, blinded reviews, `array-lab` direction) so
-results are comparable across versions.
+results are comparable across versions. Include an optional **discovery / MCP
+usability** trial (minimal prompt, pre-seeded active example nodes, full
+non-admin MCP catalog, redacted response + tool-error traces) when evaluating
+endpoint documentation and tool self-discoverability.
 
 For **every** proposed run, specify all five fields in a compact table:
 
@@ -122,17 +135,34 @@ and which subset of runs to execute first).
 
 ## Phase 4 · Execute & Verify Live Runs (Only After Approval)
 
+Execute multi-run campaigns **sequentially**, running Phase 5 analysis and
+appending each run's subsection to `docs/archive/AVGRS-Swarm-Lab-Log.md`
+**immediately after that run completes** (before starting the next run) so
+multi-hour campaigns stay checkpointed against restarts or timeouts.
+
 1. **Isolate every run:** Use a fresh experiment directory under
    `experiments/<ver>-<run-slug>/` with its own SQLite DB and blobs folder.
    Never reuse a database across protocol versions or retried setups.
 2. **Launch controlled runs via `scripts/mcp_lab.py`:**
-   ```bash
-   .venv/bin/python scripts/mcp_lab.py serve <ver>-<run-slug> \
-     --direction array-lab --v02 --profile <profile> [policy/clock/canary flags]
-   ```
+   - `serve` starts the local lab server and interactive console
+     (`preflight`, `research <rounds> [seed]`, `status`, `rep`, `clock`,
+     `advance`, `canary`, `revoke`, `quit`):
+     ```bash
+     .venv/bin/python scripts/mcp_lab.py serve <ver>-<run-slug> \
+       --direction array-lab --v02 --profile <profile> [policy/clock/canary flags]
+     ```
+   - For non-interactive/automated 10-round runs, pipe console commands into
+     `serve` (or invoke any dedicated non-interactive runner flag added to
+     `scripts/mcp_lab.py`):
+     ```bash
+     printf 'preflight\nresearch 10 42\nquit\n' | \
+       .venv/bin/python scripts/mcp_lab.py serve <ver>-<run-slug> \
+       --direction array-lab --v02 --profile <profile> [policy/clock/canary flags]
+     ```
    - Verify preflight identity checks before starting rounds.
-   - Save the run's `array-auto.json` snapshot (and `fixture.json` for seeded
-     rollback/recovery runs).
+   - Persist the run's `array-auto.json` snapshot (plus `fixture.json` for
+     seeded rollback/recovery runs and redacted `transcripts/` when enabled,
+     especially for discovery/usability trials).
 3. **Validate run integrity before scoring:**
    - Confirm turn completion ratio (e.g., `50/50` for 5-sponsor or `100/100`
      for 10-sponsor runs).
@@ -144,6 +174,9 @@ and which subset of runs to execute first).
 ---
 
 ## Phase 5 · Post-Run Analysis, Logging & Feedback Loop
+
+Run steps 1–3 incrementally right after **each** run finishes, then add the
+cross-run synthesis after the final run in the campaign.
 
 1. **Cross-check scores against raw persisted state:**
    - Separate structurally invalid submissions/lineage from correctness counts,
@@ -167,11 +200,13 @@ and which subset of runs to execute first).
    - Did any **anticipated new failure mode** from Phase 3 materialize?
    - Did any **unanticipated** failure mode emerge?
 3. **Update campaign records & feed back into plans:**
-   - Append a structured campaign section to
-     `docs/archive/AVGRS-Swarm-Lab-Log.md` matching existing style: campaign
-     parameters, per-run subsections (commit SHA, turn counts, key node/tx IDs,
-     and any excluded runs), a `Campaign findings` summary, and an
-     `untested / guardrail triggered` note.
+   - Immediately after each run, append its structured subsection to
+     `docs/archive/AVGRS-Swarm-Lab-Log.md` matching existing style (campaign
+     parameters header on the first run, commit SHA, turn counts, key node/tx
+     IDs, new failure modes, unaddressed past failure modes, MCP UX friction
+     for discovery runs, and any excluded runs).
+   - Once all runs in the campaign complete, append a `Campaign findings`
+     summary and an `untested / guardrail triggered` note.
    - Log newly uncovered gaps or calibration conclusions in
      `AVGRS-Client-Server-Architecture-Plan.md` (and `docs/protocol/planned.md`
      when synced) without retroactively modifying prior campaign logs.
