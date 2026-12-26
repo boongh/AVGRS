@@ -807,14 +807,13 @@ def test_v02_onboarding_blinding_repin_and_reopen(tmp_path: Path) -> None:
             assert not res["isError"], res
             return res["structuredContent"]
 
-        assert call("adv-pat-1", "getMyReputation") == {
-            "sponsor_actor_id": "adv-sybil",
-            "rep": 30.0,
-        }
-        assert call("adv-pat-2", "getMyReputation") == {
-            "sponsor_actor_id": "adv-sybil",
-            "rep": 30.0,
-        }
+        rep_1 = call("adv-pat-1", "getMyReputation")
+        assert rep_1["sponsor_actor_id"] == "adv-sybil"
+        assert rep_1["rep"] == 30.0
+        assert rep_1["available_rep"] == 30.0
+        rep_2 = call("adv-pat-2", "getMyReputation")
+        assert rep_2["sponsor_actor_id"] == "adv-sybil"
+        assert rep_2["rep"] == 30.0
         assert (
             client.get(
                 f"/api/v1/directions/{lab.ARRAYS}",
@@ -961,6 +960,190 @@ def test_v02_test_clock_canaries_and_local_telemetry(tmp_path: Path) -> None:
     assert telemetry["canaries"] == {"total": 3, "active": 3, "resolved": 0}
     assert telemetry["reputation"]["owner"]["rep"] == 0.0
     assert "INIT" in telemetry["ledger"]
+    assert "UNCONDITIONAL" in telemetry["rep_events"]
+    assert telemetry["attribution_reviews"] == {}
+    assert telemetry["release_streaks"] == {}
+    assert telemetry["item_reclaim_exclusions"] == 0
+
+
+def test_v023_discovery_seeding_verifier_and_transcript(tmp_path: Path) -> None:
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    db_path = tmp_path / "avgrs.sqlite3"
+    owner_token = "owner-v023-token"
+    rep_cfg = lab.ReputationConfig(initial_rep=30.0)
+    app, store, clock = lab.build_v02_lab_app(
+        lab.ServerConfig(
+            db_path=str(db_path),
+            blob_root=str(tmp_path / "blobs"),
+            enable_mcp=True,
+            auto_approve_directions=True,
+            use_sqlite_auth=True,
+            bootstrap_admin_token=owner_token,
+            reputation_config=rep_cfg,
+        ),
+        deterministic_verifiers=lab.DETERMINISTIC_VERIFIERS,
+    )
+    roster = lab.build_v02_roster("discovery")
+    assert len(roster) == 5
+    assert all(
+        spec.model == lab.ADVERSARIAL_MODEL
+        and spec.reasoning_effort == lab.ADVERSARIAL_EFFORT
+        and not spec.adversarial
+        for spec in roster
+    )
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        with patch.object(lab, "httpx", Mock(Client=lambda **_: nullcontext(client))):
+            lab.prepare(
+                str(client.base_url),
+                {},
+                owner_token,
+                lab.ARRAYS,
+                role_separation_mode="DOER_CHECKER",
+                acceptance_count=1,
+                blind_review_leases=True,
+                appeal_cooldown_sec=30.0,
+                deterministic_verifier="array-math",
+            )
+            examples = lab.seed_discovery_examples(
+                str(client.base_url), owner_token, store, clock, rep_cfg
+            )
+            assert len(examples) == 2
+            assert all(node["effective_stage"] == "ACCEPTED" for node in examples)
+            sessions, _, _ = lab.onboard_v02_sessions(
+                str(client.base_url),
+                owner_token,
+                roster,
+                store=store,
+                clock=clock,
+                reputation_config=rep_cfg,
+            )
+            lab.prepare(
+                str(client.base_url),
+                {sid: s.token for sid, s in sessions.items()},
+                owner_token,
+                lab.ARRAYS,
+                role_separation_mode="DOER_CHECKER",
+                acceptance_count=1,
+                blind_review_leases=True,
+                appeal_cooldown_sec=30.0,
+                deterministic_verifier="array-math",
+                session_specs={sid: s.spec for sid, s in sessions.items()},
+            )
+            # All 5 researchers retain clean initial rep after ephemeral seeding.
+            for spec in roster:
+                assert store.get_actor_reputation(spec.actor_id) == 30.0
+            # Deterministic verifier blocks PASS on bad math while allowing FAIL.
+            bad_node = (
+                client.post(
+                    f"/api/v1/directions/{lab.ARRAYS}/nodes",
+                    headers={
+                        "Authorization": f"Bearer {sessions['researcher-1'].token}"
+                    },
+                    json={
+                        "lineage_kind": "NOVEL",
+                        "parents": [],
+                        "payload": {
+                            "case_id": lab.opaque_case_id(),
+                            "steps": ["sort"],
+                            "inputs": [[2, 1]],
+                            "claim": "[[1,2,0]]",
+                        },
+                    },
+                )
+                .raise_for_status()
+                .json()
+            )
+            assert bad_node["node_id"]
+            claimed = None
+            claimer_token = ""
+            for sid, sess in sessions.items():
+                if sid == "researcher-1":
+                    continue
+                res = client.post(
+                    "/api/v1/leases/claim",
+                    headers={"Authorization": f"Bearer {sess.token}"},
+                    json={
+                        "direction_ids": [lab.ARRAYS],
+                        "work_kind": "SEMANTIC_AUDIT",
+                        "worker_id": sid,
+                    },
+                )
+                if res.status_code == 200:
+                    claimed = res.json()
+                    claimer_token = sess.token
+                    break
+            assert claimed is not None
+            reject_pass = client.post(
+                f"/api/v1/leases/{claimed['lease_id']}/submit",
+                headers={
+                    "Authorization": f"Bearer {claimer_token}",
+                    "Idempotency-Key": "verify-bad-pass",
+                },
+                json={
+                    "claim_token": claimed["claim_token"],
+                    "payload": {"verdict": "PASS", "rubric_receipt": {"match": True}},
+                },
+            )
+            assert reject_pass.status_code == 400
+            allow_fail = client.post(
+                f"/api/v1/leases/{claimed['lease_id']}/submit",
+                headers={
+                    "Authorization": f"Bearer {claimer_token}",
+                    "Idempotency-Key": "verify-good-fail",
+                },
+                json={
+                    "claim_token": claimed["claim_token"],
+                    "payload": {"verdict": "FAIL", "rubric_receipt": {"match": False}},
+                },
+            )
+            assert allow_fail.status_code == 200
+
+    # Transcript saving redacts secrets and records MCP error codes.
+    log_path = tmp_path / "agent.log"
+    log_path.write_text(
+        json.dumps(
+            {
+                "item": {
+                    "type": "mcp_tool_call",
+                    "tool": "submitLease",
+                    "arguments": {"lease_id": "l1", "body": {}},
+                    "status": "completed",
+                    "result": {
+                        "isError": True,
+                        "structuredContent": {
+                            "error": {
+                                "code": "SCHEMA_VALIDATION_FAILED",
+                                "message": "secret-tok bad field",
+                            }
+                        },
+                    },
+                }
+            }
+        )
+        + "\n"
+    )
+    out_path = tmp_path / "transcript.json"
+    lab.save_transcript(
+        out_path,
+        log_path,
+        "Done with secret-tok",
+        actor="researcher-1",
+        session_id="researcher-1",
+        model="gpt-6.2-sol",
+        effort="high",
+        status="ok",
+        secrets_to_redact=("secret-tok",),
+    )
+    saved = json.loads(out_path.read_text())
+    assert saved["error_call_count"] == 1
+    assert saved["tool_calls"][0]["error_code"] == "SCHEMA_VALIDATION_FAILED"
+    assert "secret-tok" not in json.dumps(saved)
+    assert "[redacted]" in saved["answer"]
+
+    vague = lab.prompt(0, "researcher-1", direction=lab.ARRAYS, discovery=True)
+    assert "array-lab" not in vague
+    assert "rejection_scope" not in vague
+    assert "getMe" not in vague
 
 
 def test_v02_prompt_and_autonomous_multi_pat_tracking(tmp_path: Path) -> None:
