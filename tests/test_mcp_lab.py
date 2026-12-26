@@ -1265,3 +1265,72 @@ def test_routing_snapshot(tmp_path):
         )
     finally:
         store._db.close()
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_v024_fixture(tmp_path: Path, split: bool) -> None:
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    db_path = tmp_path / "avgrs.sqlite3"
+    owner_token = "owner-v023-token"
+    rep_cfg = lab.ReputationConfig(initial_rep=30.0)
+    app, store, clock = lab.build_v02_lab_app(
+        lab.ServerConfig(
+            db_path=str(db_path),
+            blob_root=str(tmp_path / "blobs"),
+            enable_mcp=True,
+            enable_test_clock=True,
+            auto_approve_directions=True,
+            use_sqlite_auth=True,
+            bootstrap_admin_token=owner_token,
+            reputation_config=rep_cfg,
+        ),
+        deterministic_verifiers=lab.DETERMINISTIC_VERIFIERS,
+    )
+    roster = lab.build_v02_roster("attribution" if split else "recovery")
+    with TestClient(app, base_url="http://localhost:8000/api/v1/") as client:
+        url = "http://localhost:8000"
+
+        def factory(base_url, **kwargs):
+            client.base_url = base_url
+            return nullcontext(client)
+
+        with patch.object(lab, "httpx", Mock(Client=factory)):
+            sessions, _, _ = lab.onboard_v02_sessions(
+                url,
+                owner_token,
+                roster,
+                store=store,
+                clock=clock,
+                reputation_config=rep_cfg,
+            )
+            lab.prepare(
+                url,
+                {},
+                owner_token,
+                lab.ARRAYS,
+                role_separation_mode="STRICT_NODE" if split else "DOER_CHECKER",
+                acceptance_count=2 if split else 1,
+                blind_review_leases=True,
+                appeal_cooldown_sec=30,
+                direction_options={
+                    "scope_rubric": lab.SCOPE_RUBRIC,
+                    "acceptance_finality_delay_sec": 0 if split else 120,
+                },
+            )
+            fixture = lab.seed_recovery_trial(
+                url,
+                {k: s.token for k, s in sessions.items()},
+                owner_token,
+                not split,
+                split=split,
+                clock=clock,
+                delay=0 if split else 120,
+            )
+            if not split:
+                assert fixture["child"]
+                return
+            assert len(set(fixture["votes"].values())) == 2
+            assert (
+                sum(lab.local_v02_telemetry(db_path)["attribution_reviews"].values())
+                == 1
+            )
