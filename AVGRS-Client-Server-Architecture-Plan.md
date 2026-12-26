@@ -523,6 +523,12 @@ Mandatory blockers before opening a public/production AVGRS server (replaces v0.
 - **`EventSink`:** Multi-node Redis / NATS pub-sub broadcaster (replacing in-process `BroadcasterEventSink`).
 
 ### 10.4 Milestone M4 — Rust v1.0 Port & Formal Verification Scope
+
+- [ ] **Open pre-v1 review — HTTP conformance coverage (2026-12-27).** Notify the user when M4 planning, Rust porting, or v1.0 release preparation begins, before freezing the suite.
+  - At v0.2.4, 107 of 829 collected protocol-related cases were portable HTTP tests. Of those, 78 ran and 29 needed optional profiles or restart hooks. The other 722 depended on Python, including all 298 cases in `tests/v021/`, `tests/v023/`, and `tests/v024/`. These counts describe portability, not the percentage of behavior covered.
+  - Recount and map public contracts to existing black-box tests. Flag gaps in scheduling, quorum privacy, attribution and reputation, cooldowns, and error responses. For example, verify that a second evidencer cannot see partial results before quorum.
+  - Propose cases for `tests/conformance/` that run unchanged against either server over HTTP. Keep internal projection and storage tests implementation-specific. Report skipped profiles separately and record the user's coverage decision here.
+
 - Port `core/` to Rust with Kani / Verus proofs on `project(events, now)`, Bounded Liveness, DAG acyclicity, Direction isolation, transitive taint, Claim/Submit Actor Eligibility Parity, and `PARENT_REPINNED` / `effective_parents`.
 - Validate the Rust HTTP binary against the locked `tests/conformance/` black-box suite (`--features test-clock` in CI, physically compiled out of release binaries).
 

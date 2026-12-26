@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Pre-v1 reminder
+
+When M4 planning, the Rust port, or v1.0 release preparation first comes up, check the open HTTP conformance review in [the architecture plan §10.4](AVGRS-Client-Server-Architecture-Plan.md#104-milestone-m4--rust-v10-port--formal-verification-scope). If still open, notify the user before starting that work. Summarize which public behaviors still depend on Python-only tests and propose a portable HTTP test round before the v1.0 conformance suite is frozen.
+
 ## 1. Execution Mode: Discussion-First Default
 
 Always default to **discussion and analysis only**. Do not modify files, write code to disk, run mutating commands, or create commits unless explicitly instructed to implement.
