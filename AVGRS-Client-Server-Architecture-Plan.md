@@ -775,13 +775,13 @@ These are acceptance criteria for the planned service changes. Replay the same n
 > - **Service boundary:** Keep `avgrs.core` (`core/lineage.py`, event formats, projection, and replay semantics) pure and unchanged. New scheduling, cooling-off, WIP, summary-pointer, and accounting guards live in `avgrs.protocol`, `avgrs.service`, `avgrs.server`, and `avgrs.client`.
 > - **Explicitly deferred (out of `v0.2.4`):** Mechanical mutation clones (revisit alongside [§12 v0.2.2 canary generation](#12-v022-hardening-plan-draft)), cross-sponsor dispute deduplication (low urgency after `v0.2.3` Run `06`), and unscheduled E4/E5 items. Note for future plan: revisit the Shadow Quorum `pool_size < 4` Neutral fallback in a later milestone.
 
-### 14.1 Shadow Quorums, Multi-Slot Scheduling & Commit-Reveal
+### 14.1 Shadow Quorums, Multi-Slot Scheduling & Multi-Evidencer Hiding
 
 - **Shadow overlap:** Add configurable `shadow_overlap_rate` on `SEMANTIC_AUDIT` (and optionally `ACCEPTANCE_REVIEW`) so a random fraction of reviews is secretly assigned to an additional independent reviewer.
 - **Multi-slot plumbing:** Extend `work_assignments` (`PRIMARY KEY(item_id, work_kind, slot_idx)`, currently hardcoded to `slot_idx = 0`) to support concurrent overlapped slots (`required_acceptance_count + shadow_extra`). Hide `shadow_extra` from public read responses (`active_lease_count`, lease/activity feeds).
 - **Pending hold:** Hold the stage transition in `PENDING` until the shadow check completes (reviewers already know random checks occur, so latency hiding is not required).
 - **Disagreement resolution:** On shadow disagreement (`PASS` vs. `FAIL`), escalate to an **independent 3rd tiebreaker** (`slot_idx = 2`) to determine the verdict and slash the outlier. When `pool_size < 4` leaves no eligible 3rd sponsor, record **Neutral** (zero credit, zero slash) and finalize cleanly. *(Future-plan note: revisit `pool_size < 4` fallback behavior in a later milestone.)*
-- **Evidence commit-reveal:** Support `sha256(evidence_payload || salt)` commit-reveal for multi-evidencer (`k >= 2`) `EVIDENCE_RUN` directions (complementing blinded stripping of `evidence_attestations` / `output_artifacts` / `metrics`), ensuring independent evidencers commit before any payload is revealed.
+- **Direct upload + server-side hiding (no commit-reveal):** For multi-evidencer (`k >= 2`) `EVIDENCE_RUN` directions, evidencers upload payloads directly in a single async submission while the server hides partial `evidence_attestations` / `output_artifacts` / `metrics` from other evidencers (including under `OPEN_PICK` anonymized `VERIFIED` views) until all `k` submissions complete. Commit-reveal is dropped to avoid two-phase synchronization overhead and reveal-withholding griefing under AVGRS's trusted-server model.
 - *(Deferred)* Mechanical mutation clones remain out of scope for `v0.2.4`.
 
 ### 14.2 Asymmetric per-`(Direction, work_kind)` Scheduling & `OPEN_PICK` Blinding Exception
