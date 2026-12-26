@@ -151,7 +151,7 @@ def test_an_unavailable_tiebreaker_can_return_before_expiry(swarm):
 
 
 @pytest.mark.parametrize("assigned", [False, True])
-def test_only_one_acceptance_lease_even_with_parallel_capacity(
+def test_parallel_acceptance_lease_slots_then_one_tiebreaker(
     swarm, monkeypatch, assigned
 ):
     from avgrs.service import AssignedLeaseScheduler
@@ -170,14 +170,11 @@ def test_only_one_acceptance_lease_even_with_parallel_capacity(
     s = swarm(assigned=assigned)
     s.direction(required_acceptance_count=2, max_concurrent_leases=3)
     nid = s.evidenced()
-    for who, rival, verdict in (
-        ("first", "second", "PASS"),
-        ("second", "third", "FAIL"),
-        ("third", "fresh", "PASS"),
-    ):
-        lease = s.claim(who, VOTE)
+    leases = {who: s.claim(who, VOTE) for who in ("first", "second")}
+    for who, verdict in (("first", "PASS"), ("second", "FAIL"), ("third", "PASS")):
+        lease = leases[who] if who in leases else s.claim(who, VOTE)
         assert lease["node_id"] == nid
-        s.claim(rival, VOTE, status=204)
+        s.claim("fresh", VOTE, status=204)
         extra = (
             {"rejection_scope": "EMPIRICAL_FAILURE"} if verdict == "FAIL" else {}
         )

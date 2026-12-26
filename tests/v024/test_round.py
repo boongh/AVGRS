@@ -252,3 +252,52 @@ def test_scope(swarm):
     s.direction(scope_rubric="Only mathematical contradictions are semantic.")
     s.propose()
     assert "mathematical contradictions" in str(s.claim("first", AUDIT))
+
+
+def test_conflicting_reupload_is_metadata_conflict(swarm):
+    s = swarm()
+
+    def upload(media_type):
+        return s.client.post(
+            "/api/v1/artifacts",
+            content=b"trial",
+            headers={"Authorization": "Bearer author", "Content-Type": media_type},
+        )
+
+    assert upload("text/plain").is_success
+    res = upload("application/octet-stream")
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "ARTIFACT_METADATA_CONFLICT"
+
+
+def test_mcp_dispute_and_missing_node_friction(swarm):
+    s = swarm(mcp=True)
+    s.client.headers["host"] = "127.0.0.1:8000"
+    s.direction()
+    nid = s.accepted()
+    tx = s.node(nid)["head_tx_id"]
+    result = rpc(
+        s,
+        "challenger",
+        "tools/call",
+        name="openDispute",
+        arguments={
+            "node_id": nid,
+            "target_tx_id": tx,
+            "reason_code": "REVIEW",
+            "rationale": "Please check.",
+        },
+    )
+    assert result["structuredContent"]["target_tx_id"] == tx
+    rpc(s, "challenger", "tools/call", name="getNode", arguments={"node_id": "missing"})
+    assert s.service.friction_buffer.snapshot()[-1].status_code == 404
+
+
+def test_no_shadow_switch(swarm):
+    s = swarm()
+    s.direction(enable_shadow_quorum=True, status=400)
+    for rate in (-0.1, 1.1):
+        s.direction(shadow_overlap_rate=rate, status=400)
+    s.direction(shadow_overlap_rate=0)
+    s.propose()
+    assert s.audit()["gate_outcome"] == "COMMIT"

@@ -276,22 +276,12 @@ def test_failure_boundary_runner_infra_release_vs_candidate_failure(
     assert rel_data["released"] is True
     assert isinstance(rel_data["available_at"], (int, float))
 
-    # Node stays VERIFIED with 0 active leases and is temporarily held back.
+    # Node stays VERIFIED. The retry hint cannot delay a different worker.
     mid = proposer_client.get(f"{API_PREFIX}/nodes/{node_id}").json_dict()
     assert mid["effective_stage"] == "VERIFIED"
     assert mid["active_lease_count"] == 0
 
-    during_backoff = claim_lease(
-        evidencer2_client,
-        "EVIDENCE_RUN",
-        direction_ids=[dir_id],
-        worker_id="runner-retry-early",
-    )
-    assert during_backoff.status == 204
-
-    # Advance clock past retry_after_sec -> node is claimable again.
-    advance_clock(admin_client, 95.0)
-
+    # The next worker must be able to claim immediately, without a clock advance.
     # Part B: Candidate failure (code crash / guardrail violation) is submitted
     # as empirical evidence -> EVIDENCED, then Acceptance Gate rejects it.
     _, evid_res = advance_node_to_evidenced(
@@ -670,8 +660,10 @@ def test_multi_evidencer_k_gt_1_pending_then_commit(
 
     after_first = proposer_client.get(f"{API_PREFIX}/nodes/{node_id}").json_dict()
     assert after_first["effective_stage"] == "VERIFIED"
-    assert len(after_first["evidence_attestations"]) == 1
-    first_actor = after_first["evidence_attestations"][0]["actor_id"]
+    assert after_first["evidence_attestations"] == []
+    inspection = admin_client.get(f"{API_PREFIX}/nodes/{node_id}").json_dict()
+    assert len(inspection["evidence_attestations"]) == 1
+    first_actor = inspection["evidence_attestations"][0]["actor_id"]
 
     # Evidencer 1 cannot self-satisfy k=2 (either claim returns 204 or submit -> 403).
     self_claim = claim_lease(

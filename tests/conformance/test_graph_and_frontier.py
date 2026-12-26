@@ -856,6 +856,7 @@ def test_supports_contradicts_accepted_only_and_void_redo_activation(
             "claim_token": fail_lease["claim_token"],
             "verdict": "FAIL",
             "reason_code": "WEAK_RESULT",
+            "rejection_scope": "EMPIRICAL_FAILURE",
             "review_receipt": {"ok": False},
             "informational_edges": [
                 {"target_node_id": target_a_id, "relation": "CONTRADICTS"}
@@ -877,6 +878,7 @@ def test_supports_contradicts_accepted_only_and_void_redo_activation(
             "claim_token": fail_lease["claim_token"],
             "verdict": "FAIL",
             "reason_code": "WEAK_RESULT",
+            "rejection_scope": "EMPIRICAL_FAILURE",
             "review_receipt": {"ok": False},
             "informational_edges": [],
         },

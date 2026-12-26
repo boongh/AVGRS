@@ -38,6 +38,7 @@ from ._http import (
     claim_lease,
     claim_lease_ok,
     create_accepted_node,
+    get_clock,
     idempotency_key,
     make_artifact_ref,
     register_active_direction,
@@ -46,8 +47,10 @@ from ._http import (
 )
 
 
-def _get_node(client: ApiClient, node_id: str) -> dict[str, object]:
-    resp = client.get(f"{API_PREFIX}/nodes/{node_id}", auth=False)
+def _get_node(
+    client: ApiClient, node_id: str, *, auth: bool = False
+) -> dict[str, object]:
+    resp = client.get(f"{API_PREFIX}/nodes/{node_id}", auth=auth)
     assert resp.status == 200, f"GET /nodes/{node_id} failed: {resp.text()}"
     return resp.json_dict()
 
@@ -1651,11 +1654,12 @@ def test_item16_partial_evidence_preserved_across_quarantine_and_reset_on_own_ro
     assert b_p2["gate_outcome"] == "PENDING"
     assert b_p2["effective_stage"] == "VERIFIED"
 
-    b_before_undo = _get_node(proposer_client, b_id)
+    b_before_undo = _get_node(admin_client, b_id, auth=True)
     preserved_ids = {
         a["attestation_id"] for a in b_before_undo["evidence_attestations"]
     }
     assert len(preserved_ids) == 2
+    assert _get_node(evidencer3_client, b_id, auth=True)["evidence_attestations"] == []
 
     # Evidencer 3 claims an active 3rd EVIDENCE_RUN lease (not yet submitted).
     lease3 = claim_lease_ok(
@@ -1710,7 +1714,7 @@ def test_item16_partial_evidence_preserved_across_quarantine_and_reset_on_own_ro
 
     # stage_deadline keeps ticking during quarantine (neither paused nor extended).
     advance_clock(anon_client, 120.0)
-    b_tainted = _get_node(proposer_client, b_id)
+    b_tainted = _get_node(admin_client, b_id, auth=True)
     assert b_tainted["tainted"] is True
     assert b_tainted["effective_stage"] == "VERIFIED"
     assert float(b_tainted["stage_deadline"]) == pytest.approx(
@@ -1725,7 +1729,7 @@ def test_item16_partial_evidence_preserved_across_quarantine_and_reset_on_own_ro
     _, redo_a = _adjudicate_dispute(arbiter_client, dir_id, verdict="UPHOLD_ROLLBACK")
     assert redo_a["effective_stage"] == "ACCEPTED"
 
-    b_healed = _get_node(proposer_client, b_id)
+    b_healed = _get_node(admin_client, b_id, auth=True)
     assert b_healed["tainted"] is False
     assert b_healed["effective_stage"] == "VERIFIED"
     assert float(b_healed["stage_deadline"]) == pytest.approx(
@@ -1785,7 +1789,7 @@ def test_item16_partial_evidence_preserved_across_quarantine_and_reset_on_own_ro
         worker_id="d-old-1",
     )
     assert d_old_p1["gate_outcome"] == "PENDING"
-    d_atts_before = _get_node(proposer_client, d_id)["evidence_attestations"]
+    d_atts_before = _get_node(admin_client, d_id, auth=True)["evidence_attestations"]
     assert len(d_atts_before) == 1
     old_att_id = d_atts_before[0]["attestation_id"]
     old_epoch = d_atts_before[0].get("attempt_epoch")
@@ -2169,7 +2173,7 @@ def test_a2_uphold_kill_works_on_accepted_but_rejected_on_redo_target(
     assert ok_redo.json_dict()["effective_stage"] == "ACCEPTED"
 
 
-def test_m1_stage_rollback_clears_prior_release_backoff(
+def test_stage_rollback_does_not_inherit_client_retry_hint(
     admin_client: ApiClient,
     proposer_client: ApiClient,
     auditor_client: ApiClient,
@@ -2179,7 +2183,7 @@ def test_m1_stage_rollback_clears_prior_release_backoff(
     anon_client: ApiClient,
     evidencer2_client: ApiClient,
 ) -> None:
-    """M1: Prior RELEASE retry_after_sec backoff must not survive a stage rollback."""
+    """Client retry hints cannot delay a new attempt after rollback."""
     direction = register_active_direction(admin_client, appeal_cooldown_sec=0.0)
     dir_id = str(direction["direction_id"])
     node = submit_proposal(proposer_client, dir_id)
@@ -2188,7 +2192,7 @@ def test_m1_stage_rollback_clears_prior_release_backoff(
     _, ver_res = advance_node_to_verified(dir_id, auditor_client=auditor_client)
     ver_tx = str(ver_res["tx_ids"][0])
 
-    # Evidencer claims VERIFIED and releases with a long 600s backoff.
+    # Client hints cannot impose backoff on other workers (§13 P0).
     ev_lease = claim_lease_ok(
         evidencer_client,
         "EVIDENCE_RUN",
@@ -2204,10 +2208,7 @@ def test_m1_stage_rollback_clears_prior_release_backoff(
         },
     )
     assert rel.status == 200, rel.text()
-    assert (
-        claim_lease(evidencer_client, "EVIDENCE_RUN", direction_ids=[dir_id]).status
-        == 204
-    )
+    assert rel.json_dict()["available_at"] == get_clock(anon_client)["now"]
 
     # Roll back VERIFIED -> PROPOSAL and re-verify as a brand-new attempt at t+5s.
     _open_dispute(disputer_client, node_id, ver_tx, reason_code="M1_UNDO_VER")

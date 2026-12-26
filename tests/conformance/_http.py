@@ -747,6 +747,8 @@ def advance_node_to_accepted(
         else {"verified_independently": verdict == "PASS"},
         "informational_edges": informational_edges or [],
     }
+    if verdict == "FAIL":
+        submit_body["rejection_scope"] = "EMPIRICAL_FAILURE"
     if reason_code is not None:
         submit_body["reason_code"] = reason_code
     resp = reviewer_client.post(
