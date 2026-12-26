@@ -147,8 +147,22 @@ Always end a daily upkeep run with this concise report:
 
 ---
 
-## 7. Ready-to-Use Daily Automation Prompt
+## 7. Ready-to-Use Daily Automation Setup (Orca ADE / `/schedule`)
 
-Use this prompt with `/schedule` (e.g., daily cron `0 9 * * *`) or any recurring agent job:
+### Orca ADE Precheck Command (Recommended)
+
+Paste this into the Orca ADE **Precheck** field (timeout `30s`–`60s`) to skip quiet days with zero model calls:
+
+```bash
+bash scripts/precheck_protocol_docs.sh
+```
+
+- **Exit `0`:** Watched commits landed since `last-reviewed-commit`, the cursor is missing/invalid, or OpenAPI parity failed → Orca launches the upkeep agent.
+- **Exit `1`:** `docs/protocol/` has uncommitted local WIP edits, or no watched paths changed and OpenAPI parity holds → Orca skips the run cleanly (`0` tokens).
+- See [scripts/precheck_protocol_docs.sh](../../scripts/precheck_protocol_docs.sh) for the full script.
+
+### Automation Prompt
+
+Use this prompt in Orca ADE's **Prompt** field (or with `/schedule`, e.g., daily cron `0 9 * * *`):
 
 > Run the `protocol-docs-upkeep` skill following `docs/protocol/UPKEEP.md`. Check watched paths since `last-reviewed-commit` in `docs/protocol/CHANGELOG.md`, verify code/OpenAPI/version invariants, update only `docs/protocol/**` if needed (short-circuiting as `NO_OP` if nothing changed), validate links, commit staged `docs/protocol/` changes as `docs(protocol): daily sync (<short-sha>)` without running `git push`, and output the Daily Protocol Docs Upkeep Report.
