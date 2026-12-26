@@ -35,7 +35,7 @@ Single dashboard for the currently active protocol patch, code-verified version 
 
 ## Open Findings & Triage Queue (From `v0.2.3` Lab Campaign)
 
-Distilled from [AVGRS-Swarm-Lab-Log.md (`v0.2.3 controlled campaign`)](../../docs/archive/AVGRS-Swarm-Lab-Log.md#campaign-findings-v023); unscheduled candidates are mirrored in [planned.md](planned.md#candidates-unscheduled--from-v023-lab-triage):
+Distilled from [AVGRS-Swarm-Lab-Log.md (`v0.2.3 controlled campaign`)](../../docs/archive/AVGRS-Swarm-Lab-Log.md#campaign-findings-v023); promoted into the locked `v0.2.4` plan in [planned.md](planned.md#v024-hardening--scheduling-plan-locked--14):
 
 ### Protocol, Accounting & Observability Gaps
 - **MCP errors missing from `FrictionRingBuffer` (`00`):** `/mcp` tool-call errors (`400`, `404`, `429`) bypass the REST friction recorder, leaving `GET /api/v1/activity?kinds=friction` empty (`0` events) across all MCP runs.
