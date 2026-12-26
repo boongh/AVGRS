@@ -197,8 +197,25 @@ class DirectionSpec:
     rejected_unseal_delay_sec: float = 0
     blind_redacted_pointers: tuple[str, ...] = ()
     blind_review_leases: bool = False
+    scheduling_policies: Mapping[str, str] = field(default_factory=dict)
+    capability_tags: tuple[str, ...] = ()
+    require_worker_checkin: bool = False
+    dealt_hand_size: int = 3
+    dealt_hand_ttl_sec: float = 300
+    shortlist_interval_sec: float = 30
+    shadow_overlap_rate: float = 0
+    max_in_flight_per_sponsor: int = 20
+    acceptance_finality_delay_sec: float = 0
+    indexed_summary_pointers: tuple[str, ...] = ()
+    scope_rubric: str = ""
+    deterministic_verifier: str | None = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "scheduling_policies",
+            MappingProxyType(dict(self.scheduling_policies)),
+        )
         criteria = dict(self.acceptance_criteria)
         mode = criteria.get("mode", "REVIEWER_LEASE")
         if mode != "REVIEWER_LEASE":
@@ -279,6 +296,17 @@ class DirectionSpec:
         if self.direction_id is not None:
             payload["direction_id"] = self.direction_id
         payload.update(
+            scheduling_policies=dict(self.scheduling_policies),
+            capability_tags=list(self.capability_tags),
+            require_worker_checkin=self.require_worker_checkin,
+            dealt_hand_size=self.dealt_hand_size,
+            dealt_hand_ttl_sec=self.dealt_hand_ttl_sec,
+            shortlist_interval_sec=self.shortlist_interval_sec,
+            shadow_overlap_rate=self.shadow_overlap_rate,
+            max_in_flight_per_sponsor=self.max_in_flight_per_sponsor,
+            acceptance_finality_delay_sec=self.acceptance_finality_delay_sec,
+            indexed_summary_pointers=list(self.indexed_summary_pointers),
+            scope_rubric=self.scope_rubric,
             role_separation_mode=self.role_separation_mode,
             required_acceptance_count=self.required_acceptance_count,
             credit_settlement_mode=self.credit_settlement_mode,
@@ -287,6 +315,8 @@ class DirectionSpec:
         )
         if self.proposer_can_evidence is not None:
             payload["proposer_can_evidence"] = self.proposer_can_evidence
+        if self.deterministic_verifier is not None:
+            payload["deterministic_verifier"] = self.deterministic_verifier
         if self.blind_review_leases:
             payload["blind_review_leases"] = True
         return payload
@@ -357,6 +387,12 @@ class WorkItem:
     disputes: DisputesSummary = field(default_factory=DisputesSummary)
     dispute: Mapping[str, JsonValue] | None = None
     repin: Mapping[str, JsonValue] | None = None
+    scope_rubric: str = ""
+    opaque_work_id: str | None = None
+
+    @property
+    def payload(self) -> JsonValue:
+        return self.node["payload"]
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "node", MappingProxyType(dict(self.node)))
@@ -1065,6 +1101,245 @@ class AvgrsClient:
 
     # ---- Unified Pull-Based Leases ----
 
+    def get_me(self) -> dict[str, JsonValue]:
+        return self._json("GET", "/me")
+
+    def get_my_reputation(self) -> dict[str, JsonValue]:
+        return self._json("GET", "/me/reputation")
+
+    def list_leases(
+        self,
+        *,
+        direction_id: str | None = None,
+        work_kind: WorkKind | str | None = None,
+        actor_id: str | None = None,
+        status: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> Page[dict[str, JsonValue]]:
+        return self._page(
+            "/leases",
+            direction_id=direction_id,
+            work_kind=work_kind,
+            actor_id=actor_id,
+            status=status,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    def list_activity(
+        self,
+        *,
+        direction_id: str | None = None,
+        actor_id: str | None = None,
+        kinds: Sequence[str] | str | None = None,
+        since: float | None = None,
+        order: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> Page[dict[str, JsonValue]]:
+        if kinds is not None and not isinstance(kinds, str):
+            kinds = ",".join(kinds)
+        return self._page(
+            "/activity",
+            direction_id=direction_id,
+            actor_id=actor_id,
+            kinds=kinds,
+            since=since,
+            order=order,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    def list_actors(
+        self, *, direction_id: str | None = None
+    ) -> tuple[dict[str, JsonValue], ...]:
+        return self._page("/actors", direction_id=direction_id).items
+
+    def list_external_refs(
+        self,
+        *,
+        direction_id: str | None = None,
+        q: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> Page[dict[str, JsonValue]]:
+        return self._page(
+            "/external-refs", direction_id=direction_id, q=q, cursor=cursor, limit=limit
+        )
+
+    def list_all_repins(
+        self,
+        *,
+        direction_id: str | None = None,
+        status: str | None = None,
+        node_id: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> Page[dict[str, JsonValue]]:
+        return self._page(
+            "/repins",
+            direction_id=direction_id,
+            status=status,
+            node_id=node_id,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    def checkin_worker(
+        self,
+        *,
+        runner_types: Sequence[str],
+        capability_tags: Sequence[str],
+        free_slots: int,
+        ttl_sec: float = 90,
+    ) -> dict[str, JsonValue]:
+        return self._json(
+            "POST",
+            "/workers/checkin",
+            {
+                "runner_types": list(runner_types),
+                "capability_tags": list(capability_tags),
+                "free_slots": free_slots,
+                "ttl_sec": ttl_sec,
+            },
+        )
+
+    def get_hand(
+        self, direction_id: str, work_kind: WorkKind | str
+    ) -> tuple[dict[str, JsonValue], ...]:
+        return self._page(
+            "/leases/hand", direction_id=direction_id, work_kind=work_kind
+        ).items
+
+    def list_open_work(
+        self, direction_id: str, work_kind: WorkKind | str
+    ) -> tuple[dict[str, JsonValue], ...]:
+        return self._page(
+            "/leases/open", direction_id=direction_id, work_kind=work_kind
+        ).items
+
+    def create_invite(
+        self,
+        *,
+        label: str,
+        roles: Sequence[str],
+        expires_in_sec: float,
+        existing_actor_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, JsonValue]:
+        body: dict[str, object] = {
+            "label": label,
+            "roles": list(roles),
+            "expires_in_sec": expires_in_sec,
+        }
+        if existing_actor_id is not None:
+            body["existing_actor_id"] = existing_actor_id
+        return self._json("POST", "/admin/invites", body, idempotency_key)
+
+    def accept_invite(
+        self, *, invite_code: str, username: str, idempotency_key: str | None = None
+    ) -> dict[str, JsonValue]:
+        return self._json(
+            "POST",
+            "/invites/accept",
+            {"invite_code": invite_code, "username": username},
+            idempotency_key,
+        )
+
+    def register_user(
+        self, actor_id: str, *, idempotency_key: str | None = None
+    ) -> dict[str, JsonValue]:
+        return self._json(
+            "POST", "/auth/register", {"actor_id": actor_id}, idempotency_key
+        )
+
+    def mint_token(
+        self,
+        label: str,
+        *,
+        scopes: Sequence[str] | None = None,
+        expires_in_sec: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, JsonValue]:
+        body: dict[str, object] = {"label": label}
+        if scopes is not None:
+            body["scopes"] = list(scopes)
+        if expires_in_sec is not None:
+            body["expires_in_sec"] = expires_in_sec
+        return self._json("POST", "/me/tokens", body, idempotency_key)
+
+    def list_tokens(self) -> dict[str, JsonValue]:
+        return self._json("GET", "/me/tokens")
+
+    def revoke_token(self, token_id: str) -> None:
+        self._json("DELETE", f"/me/tokens/{_segment(token_id)}")
+
+    def admin_get_reputation(self) -> dict[str, JsonValue]:
+        return self._json("GET", "/admin/reputation")
+
+    def admin_list_rep_ledger(
+        self,
+        *,
+        sponsor_actor_id: str | None = None,
+        kind: str | None = None,
+        node_id: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> dict[str, JsonValue]:
+        return self._json(
+            "GET",
+            "/admin/reputation/ledger",
+            sponsor_actor_id=sponsor_actor_id,
+            kind=kind,
+            node_id=node_id,
+            cursor=cursor,
+            limit=limit,
+        )
+
+    def admin_list_rep_pairs(self, *, limit: int | None = None) -> dict[str, JsonValue]:
+        return self._json("GET", "/admin/reputation/pairs", limit=limit)
+
+    def admin_get_canaries_summary(self) -> dict[str, JsonValue]:
+        return self._json("GET", "/admin/canaries/summary")
+
+    def admin_get_scheduler(self) -> dict[str, JsonValue]:
+        return self._json("GET", "/admin/scheduler")
+
+    def admin_list_users(
+        self, *, invited_by: str | None = None
+    ) -> dict[str, JsonValue]:
+        return self._json("GET", "/admin/users", invited_by=invited_by)
+
+    def admin_disable_user(self, actor_id: str) -> dict[str, JsonValue]:
+        return self._json("POST", f"/admin/users/{_segment(actor_id)}/disable")
+
+    def admin_list_invites(
+        self, *, created_by: str | None = None
+    ) -> dict[str, JsonValue]:
+        return self._json("GET", "/admin/invites", created_by=created_by)
+
+    def set_test_reputation(
+        self, sponsor_actor_id: str, rep: float, *, created_at: float | None = None
+    ) -> dict[str, JsonValue]:
+        body: dict[str, object] = {"sponsor_actor_id": sponsor_actor_id, "rep": rep}
+        if created_at is not None:
+            body["created_at"] = created_at
+        return self._json("POST", "/_test/reputation", body)
+
+    def register_test_canary(
+        self, direction_id: str, payload: Mapping[str, JsonValue], expected_verdict: str
+    ) -> dict[str, JsonValue]:
+        return self._json(
+            "POST",
+            "/_test/canaries",
+            {
+                "direction_id": direction_id,
+                "payload": dict(payload),
+                "expected_verdict": expected_verdict,
+            },
+        )
+
     def claim_lease(
         self,
         *,
@@ -1074,6 +1349,8 @@ class AvgrsClient:
         runner_types: Sequence[str] | None = None,
         exclude_disputed: bool = False,
         requested_ttl_sec: float | None = None,
+        target_node_id: str | None = None,
+        opaque_work_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> WorkItem | None:
         """Atomically claim a work lease (`POST /api/v1/leases/claim`).
@@ -1090,6 +1367,16 @@ class AvgrsClient:
                 "runner_types": runner_types,
                 "exclude_disputed": exclude_disputed,
                 "requested_ttl_sec": requested_ttl_sec,
+                **(
+                    {"target_node_id": target_node_id}
+                    if target_node_id is not None
+                    else {}
+                ),
+                **(
+                    {"opaque_work_id": opaque_work_id}
+                    if opaque_work_id is not None
+                    else {}
+                ),
             },
             idempotency_key,
         )
@@ -1117,6 +1404,8 @@ class AvgrsClient:
             ),
             dispute=result.get("dispute"),
             repin=result.get("repin"),
+            scope_rubric=result.get("scope_rubric", ""),
+            opaque_work_id=result.get("opaque_work_id"),
         )
 
     def renew_lease(
