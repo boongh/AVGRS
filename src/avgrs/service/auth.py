@@ -73,6 +73,7 @@ class Actor:
     sponsor_actor_id: str | None = None
     scopes: frozenset[str] | None = None
     token_id: str | None = None
+    capability_tags: frozenset[str] = frozenset()
 
     @property
     def effective_actor_id(self) -> str:
@@ -163,6 +164,15 @@ class BearerTokenAuthPolicy:
 
     def _lease_actors(self) -> tuple[Actor, ...]:
         return tuple(self._tokens.values())
+
+    def worker_profiles(self) -> dict[str, frozenset[str]]:
+        profiles: dict[str, frozenset[str]] = {}
+        for actor in self._lease_actors():
+            sponsor = actor.effective_actor_id
+            profiles[sponsor] = (
+                profiles.get(sponsor, frozenset()) | actor.capability_tags
+            )
+        return profiles
 
     def lease_sponsors(self, work_kind: WorkKind) -> dict[str, frozenset[str] | None]:
         """Return sponsors with a credential that can claim this kind of work."""
@@ -704,9 +714,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
             if not result.rowcount:
                 self._error(ApiErrorCode.NOT_FOUND, "Unknown token")
 
-    def disable_user(
-        self, *, actor: Actor, target_actor_id: str
-    ) -> dict[str, object]:
+    def disable_user(self, *, actor: Actor, target_actor_id: str) -> dict[str, object]:
         from .handlers import ServiceError
 
         now = self._clock.now()
@@ -730,6 +738,9 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                 )
             disabled_at = float(row[0]) if row[0] is not None else float(now)
             if row[0] is None:
+                self.store.set_actor_reputation(
+                    target_actor_id, rep=0, created_at=now, now=now
+                )
                 self._db.execute(
                     "UPDATE users SET disabled_at=coalesce(disabled_at,?) "
                     "WHERE actor_id=?",
@@ -848,9 +859,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                         else None
                     ),
                     "used_by_actor_id": (
-                        str(used_by_actor_id)
-                        if used_by_actor_id is not None
-                        else None
+                        str(used_by_actor_id) if used_by_actor_id is not None else None
                     ),
                     "expires_at": float(expires_at),
                     "used_at": float(used_at) if used_at is not None else None,

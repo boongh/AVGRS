@@ -20,6 +20,7 @@ class Visibility:
     owned_private: frozenset[str] = frozenset()
     private_disputes: frozenset[str] = frozenset()
     private_leases: frozenset[str] = frozenset()
+    admin_directions: frozenset[str] = frozenset()
 
     def hide_activity(self, nid: str | None, lease_id: str | None = None) -> bool:
         return (

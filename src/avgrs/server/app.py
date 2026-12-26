@@ -614,6 +614,20 @@ def mount_mcp(
             return [inline(v) for v in schema]
         return schema
 
+    flat_operations = {"claimLease", "openDispute"}
+    hints = {
+        "claimLease": (
+            "Claim work with flat arguments or body. Returns null for an empty queue. "
+            "Read payload or node.payload. "
+            "A blinded opaque_work_id is a work reference, not a public node ID. "
+            "Rolled-back parents may be hidden on tainted children."
+        ),
+        "submitLease": (
+            "A blinded submission or a pending quorum may return tx_ids: []. "
+            "Check gate_outcome for completion."
+        ),
+    }
+
     def tool(spec: EndpointSchemaSpec) -> types.Tool:
         props = {k: {"type": "string", "minLength": 1} for k, _ in spec.path_params}
         required = list(props)
@@ -623,7 +637,9 @@ def mount_mcp(
                 required.append(param.name)
         if spec.request_schema:
             props["body"] = inline(COMPONENT_SCHEMAS[spec.request_schema])
-            if spec.request_required:
+            if spec.operation_id in flat_operations:
+                props.update(props["body"]["properties"])
+            elif spec.request_required:
                 required.append("body")
         if spec.method == "POST":
             props["idempotency_key"] = {"type": "string", "minLength": 1}
@@ -631,7 +647,7 @@ def mount_mcp(
                 required.append("idempotency_key")
         return types.Tool(
             name=spec.operation_id,
-            description=spec.summary,
+            description=hints.get(spec.operation_id, spec.summary),
             inputSchema=dict(
                 type="object",
                 properties=props,
@@ -653,18 +669,31 @@ def mount_mcp(
         spec = endpoints.get(params.name)
         args = params.arguments or {}
         failed = False
+        actor_id = "anonymous"
         try:
             if not spec:
                 raise invalid("Unknown tool")
             auth = ctx.request.headers.get("authorization") if ctx.request else None
             force_auth = spec.operation_id == "lookupExternalRef" and "uri" not in args
             actor = _actor(service, spec, auth, force_auth=force_auth)
+            actor_id = actor.effective_actor_id
             if any(
                 not isinstance(args.get(k), str) or not args[k]
                 for k, _ in spec.path_params
             ):
                 raise invalid("Missing or invalid path parameter")
             route = {k: args[k] for k, _ in spec.path_params}
+            body = args.get("body", {})
+            if spec.operation_id in flat_operations:
+                flat = {
+                    k: v
+                    for k, v in args.items()
+                    if k not in route and k not in ("body", "idempotency_key")
+                }
+                if flat and "body" in args:
+                    raise invalid("Use either flat arguments or body")
+                if flat:
+                    body = flat
             result = await run_in_threadpool(
                 dispatch,
                 service,
@@ -672,13 +701,27 @@ def mount_mcp(
                 actor,
                 route,
                 args,
-                args.get("body", {}),
+                body,
                 args.get("idempotency_key"),
             )
         except (CoreError, ServiceError) as exc:
             err = (
                 ServiceError.from_core_error(exc) if isinstance(exc, CoreError) else exc
             )
+            if err.status_code in {400, 404, 429}:
+                service.record_friction(
+                    kind=FrictionKind.HTTP_ERROR,
+                    actor_id=actor_id,
+                    method="POST",
+                    path=path,
+                    status_code=err.status_code,
+                    error_code=str(err.code),
+                    message=err.message,
+                    direction_id=_str_or_none(args.get("direction_id")),
+                    node_id=_str_or_none(args.get("node_id")),
+                    lease_id=_str_or_none(args.get("lease_id")),
+                    retry_after_sec=_float_or_none(err.details.get("retry_after_sec")),
+                )
             result = err.to_envelope()
             failed = True
         return types.CallToolResult(

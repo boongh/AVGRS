@@ -547,6 +547,17 @@ class SqliteReputation:
         open_dispute_targets: set[str] | None = None,
     ) -> tuple[float, dict[int, tuple[float, float]]]:
         """Option B read-time chronological fold in `(created_at, commit_seq)` order."""
+        # Disabled accounts have no spendable balance, including for bounty traces.
+        if (
+            self._db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"
+            ).fetchone()
+            and self._db.execute(
+                "SELECT 1 FROM users WHERE actor_id=? AND disabled_at IS NOT NULL",
+                (sponsor_actor_id,),
+            ).fetchone()
+        ):
+            return 0.0, {}
         cfg = self.reputation_config or ReputationConfig()
         cache = node_cache if node_cache is not None else {}
         held = (
@@ -562,6 +573,12 @@ class SqliteReputation:
             (sponsor_actor_id,),
         ).fetchall()
 
+        # An explicit zeroing closes the earlier accounting period. Neither
+        # delayed settlement nor a subsequent dispute may reopen those events.
+        for i in range(len(rows) - 1, -1, -1):
+            if rows[i][2] == "RESET" and rows[i][10] <= now:
+                rows = rows[i + 1 :]
+                break
         balance = 0.0
         trace: dict[int, tuple[float, float]] = {}
 
@@ -593,7 +610,9 @@ class SqliteReputation:
                     nstate = self._node_fold_state(str(node_id), now, cache)
                     proj = nstate.projected
                     tx_s = str(tx_id)
-                    if tx_s not in proj.active_tx_ids:
+                    if _reason == "SHADOW_OUTLIER":
+                        step = -slash_f if tx_s in proj.active_tx_ids else 0.0
+                    elif tx_s not in proj.active_tx_ids:
                         if tx_s in nstate.effective_overturn_targets:
                             step = -slash_f
                         else:
@@ -683,7 +702,7 @@ class SqliteReputation:
         created_at: float,
         now: float,
     ) -> None:
-        """Seed or adjust a sponsor's balance and record an UNCONDITIONAL INIT delta."""
+        """Seed or adjust a balance. An explicit zero closes the prior period."""
         if not math.isfinite(rep) or rep < 0:
             raise ValueError("Reputation must be finite and non-negative")
         self._last_now = now
@@ -705,11 +724,12 @@ class SqliteReputation:
                 "updated_at=excluded.updated_at",
                 (sponsor_actor_id, rep, epoch, created_at, now),
             )
-            if prior is None or prior != rep:
+            reset = prior is not None and rep == 0
+            if reset or prior is None or prior != rep:
                 self._append_rep_event(
                     sponsor_actor_id=sponsor_actor_id,
                     rule="UNCONDITIONAL",
-                    reason="INIT",
+                    reason="RESET" if reset else "INIT",
                     credit_delta=rep - (prior or 0.0),
                     slash_amount=0.0,
                     settle_at=now,
@@ -867,7 +887,7 @@ class SqliteReputation:
                 "SELECT tx FROM events WHERE node=? AND seq=?", (nid, event.seq - 1)
             ).fetchone()
             return self._attestations_for_tx(nid, void[0])
-        if getattr(event, "gate", None) == GateType.ACCEPTANCE:
+        if getattr(event, "gate", None) in (GateType.ACCEPTANCE, GateType.SEMANTIC):
             verdict = "FAIL" if isinstance(event, NodeRejectedEvent) else "PASS"
             return tuple(a for a in votes if a.payload["verdict"] == verdict)
         return votes
@@ -965,6 +985,32 @@ class SqliteReputation:
         self._last_now = now
         nid = view.projected.node_id
         winners = self._signers(nid, event)
+        if getattr(event, "gate", None) == GateType.SEMANTIC:
+            votes = self._attestations_for_tx(nid, event.tx_id)
+            neutral = len(votes) == 2 and len(winners) == 1
+            if neutral:
+                winners = ()
+            for vote in votes:
+                if vote in winners:
+                    continue
+                sponsor = vote.sponsor_actor_id or vote.actor_id
+                loss = (
+                    0.0 if neutral
+                    else self._frozen_slash_for(sponsor, GateType.SEMANTIC, now)
+                )
+                self._append_rep_event(
+                    sponsor_actor_id=sponsor,
+                    rule="TX_ACTIVE",
+                    reason="SHADOW_NEUTRAL" if neutral else "SHADOW_OUTLIER",
+                    node_id=nid,
+                    tx_id=event.tx_id,
+                    gate=GateType.SEMANTIC,
+                    attestation_id=vote.attestation_id,
+                    credit_delta=0.0,
+                    slash_amount=loss,
+                    settle_at=now,
+                    created_at=now,
+                )
         for att in winners:
             self._credit_pending(
                 att.sponsor_actor_id or att.actor_id,

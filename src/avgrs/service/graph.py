@@ -29,6 +29,7 @@ def _export(nodes: dict[str, NodeView], include_info: bool) -> dict:
                 tainted=view.taint.tainted,
                 disputes=asdict(view.disputes),
                 metrics=view.metrics,
+                summaries=view.summaries,
                 created_at=view.created_at,
             )
         )

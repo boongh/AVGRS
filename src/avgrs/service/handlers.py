@@ -179,6 +179,7 @@ class ClaimLeaseResult:
     node: NodeView
     dispute: DisputeRecord | None = None
     repin: RepinRequest | None = None
+    scope_rubric: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -600,6 +601,7 @@ class AvgrsService:
         if (
             friction_kind == FrictionKind.HTTP_ERROR
             and status_code not in RECORDED_FRICTION_STATUS_CODES
+            and not (path == "/mcp" and status_code == 404)
         ):
             return None
         entry = FrictionEvent(
@@ -718,6 +720,16 @@ class AvgrsService:
             if verifier_name not in self._deterministic_verifiers:
                 raise _invalid(f"Unknown deterministic_verifier {verifier_name!r}")
         store = self._state_store
+        if (
+            self._scheduler_config is not None
+            and "max_in_flight_per_sponsor" not in payload
+        ):
+            payload = dict(
+                payload,
+                max_in_flight_per_sponsor=(
+                    self._scheduler_config.max_active_proposals_per_sponsor
+                ),
+            )
         return store.create_direction_atomic(
             _direction(
                 payload, actor.effective_actor_id, now, self._auto_approve_directions
@@ -904,10 +916,6 @@ class AvgrsService:
             direction.execution_profile.input_slots, input_artifacts
         ):
             raise ServiceError(code=error, message="Invalid proposal artifacts")
-        if self._scheduler_config is not None and isinstance(
-            self._state_store, SqliteStateStore
-        ):
-            self._state_store.check_proposal_capacity(actor.effective_actor_id, now)
         node_id, tx_id = uuid4().hex, uuid4().hex
         edges = tuple(
             replace(e, source_node_id=node_id, source_tx_id=tx_id)
@@ -1000,6 +1008,8 @@ class AvgrsService:
         node_id: str,
     ) -> NodeView:
         """`GET /api/v1/nodes/{node_id}` — Full projected node state."""
+        if isinstance(self._state_store, SqliteStateStore):
+            return self._state_store.node_detail(node_id, now=self._clock.now())
         return _required(self._state_store.get_node(node_id, now=self._clock.now()))
 
     def get_node_events(
@@ -1152,6 +1162,95 @@ class AvgrsService:
         return tuple(direction_ids) if direction_ids else None
 
     @_write
+    def checkin_worker(
+        self,
+        actor: Actor,
+        *,
+        runner_types: Sequence[str],
+        capability_tags: Sequence[str],
+        free_slots: int,
+        ttl_sec: float = 90,
+    ) -> JsonObject:
+        now = self._clock.now()
+        self._auth_policy.authorize(actor, AuthAction.READ_DIRECTION, now=now)
+        if not actor.is_authenticated:
+            raise ServiceError(code=ApiErrorCode.UNAUTHORIZED, message="Login required")
+        if not 60 <= ttl_sec <= 120 or free_slots < 0:
+            raise _invalid("Invalid worker capacity or heartbeat lifetime")
+        self._state_store.checkin_atomic(
+            actor.effective_actor_id,
+            runner_types,
+            capability_tags,
+            free_slots,
+            ttl_sec,
+            now,
+        )
+        return {"expires_at": now + ttl_sec}
+
+    def get_hand(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str,
+        work_kind: WorkKind,
+    ) -> JsonObject:
+        return self._discover(actor, direction_id, work_kind, "DEALT_HAND")
+
+    def list_open_work(
+        self,
+        actor: Actor,
+        *,
+        direction_id: str,
+        work_kind: WorkKind,
+    ) -> JsonObject:
+        return self._discover(actor, direction_id, work_kind, "OPEN_PICK")
+
+    def _discover(
+        self,
+        actor: Actor,
+        direction_id: str,
+        work_kind: WorkKind,
+        policy: str,
+    ) -> JsonObject:
+        now = self._clock.now()
+        work_kind = WorkKind(work_kind)
+        self._authorize_claim_directions(actor, work_kind, [direction_id], now)
+        if not actor.is_authenticated or (
+            work_kind == WorkKind.EVIDENCE_RUN
+            and not actor.has_role(ActorRole.EVIDENCER)
+        ):
+            raise ServiceError(
+                code=ApiErrorCode.FORBIDDEN, message="Worker role required"
+            )
+        _required(self._state_store.get_direction(direction_id))
+        items: list[JsonObject] = []
+        self._state_store.claim_lease_atomic(
+            actor_id=actor.effective_actor_id,
+            worker_id="",
+            work_kind=work_kind,
+            direction_ids=[direction_id],
+            runner_types=None,
+            exclude_disputed=False,
+            requested_ttl_sec=None,
+            now=now,
+            scheduler=self._lease_scheduler,
+            discovery=policy,
+            previews=items,
+            **self._worker_options(work_kind),
+        )
+        return {"items": items}
+
+    def _worker_options(self, work_kind: WorkKind) -> dict[str, object]:
+        options: dict[str, object] = {}
+        if isinstance(self._state_store, SqliteStateStore) and hasattr(
+            self._auth_policy, "lease_sponsors"
+        ):
+            options["eligible_sponsors"] = self._auth_policy.lease_sponsors(work_kind)
+            if hasattr(self._auth_policy, "worker_profiles"):
+                options["profiles"] = self._auth_policy.worker_profiles()
+        return options
+
+    @_write
     def claim_lease(
         self,
         actor: Actor,
@@ -1162,6 +1261,8 @@ class AvgrsService:
         runner_types: Sequence[str] | None = None,
         exclude_disputed: bool = False,
         requested_ttl_sec: float | None = None,
+        target_node_id: str | None = None,
+        opaque_work_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> ClaimLeaseResult | None:
         """`POST /api/v1/leases/claim` — Claim lease, or `None` (`204 No Content`).
@@ -1178,11 +1279,17 @@ class AvgrsService:
         effective_direction_ids = self._authorize_claim_directions(
             actor, work_kind, direction_ids, now
         )
-        options = {}
-        if isinstance(self._state_store, SqliteStateStore) and hasattr(
-            self._auth_policy, "lease_sponsors"
-        ):
-            options["eligible_sponsors"] = self._auth_policy.lease_sponsors(work_kind)
+        options = self._worker_options(work_kind)
+        if target_node_id == "" or opaque_work_id == "":
+            raise _invalid("Empty work target")
+        if target_node_id is not None or opaque_work_id is not None:
+            if (
+                not direction_ids
+                or len(direction_ids) != 1
+                or (target_node_id is not None and opaque_work_id is not None)
+            ):
+                raise _invalid("Targeted claims require one Direction and one target")
+            options.update(target_node_id=target_node_id, opaque_work_id=opaque_work_id)
         result = self._state_store.claim_lease_atomic(
             actor_id=actor.effective_actor_id,
             worker_id=worker_id,
@@ -1203,6 +1310,9 @@ class AvgrsService:
             node,
             review if isinstance(review, DisputeRecord) else None,
             review if isinstance(review, RepinRequest) else None,
+            _required(
+                self._state_store.get_direction(lease.direction_id)
+            ).config.scope_rubric,
         )
 
     @_write
@@ -1366,6 +1476,16 @@ class AvgrsService:
         history = ()
         if gate_type == GateType.DISPUTE:
             history = store.get_node_events(lease.node_id)
+        shadow = False
+        has_tiebreaker = True
+        if gate_type == GateType.SEMANTIC and isinstance(store, SqliteStateStore):
+            shadow = store._shadow_enabled(ctx.node_view, ctx.direction)
+            if shadow and len(prior) == 1:
+                # Prior signers are excluded. The submitting sponsor still counts.
+                structural, _ = store._sponsor_progress_counts(
+                    ctx.node_view, ctx.direction, lease.work_kind, None, now
+                )
+                has_tiebreaker = structural > 1
         decision = self._gates.for_type(gate_type).evaluate(
             GateInput(
                 direction=ctx.direction,
@@ -1378,6 +1498,9 @@ class AvgrsService:
                 secondary_tx_id=uuid4().hex,
                 attempt_epoch=ctx.attempt_epoch,
                 history=history,
+                slot_idx=lease.slot_idx,
+                shadow=shadow,
+                has_tiebreaker=has_tiebreaker,
             )
         )
         if decision.outcome == GateOutcome.DENY:
@@ -1843,18 +1966,12 @@ class AvgrsService:
     ) -> dict[str, object]:
         """`GET /api/v1/admin/users` — List accounts & invitation attribution."""
         self._require_system_admin(actor)
-        return self._token_policy().list_users_admin(
-            actor=actor, invited_by=invited_by
-        )
+        return self._token_policy().list_users_admin(actor=actor, invited_by=invited_by)
 
-    def admin_disable_user(
-        self, actor: Actor, *, actor_id: str
-    ) -> dict[str, object]:
+    def admin_disable_user(self, actor: Actor, *, actor_id: str) -> dict[str, object]:
         """`POST /api/v1/admin/users/{actor_id}/disable` — Disable user account."""
         self._require_system_admin(actor)
-        return self._token_policy().disable_user(
-            actor=actor, target_actor_id=actor_id
-        )
+        return self._token_policy().disable_user(actor=actor, target_actor_id=actor_id)
 
     def admin_list_invites(
         self, actor: Actor, *, created_by: str | None = None

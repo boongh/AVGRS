@@ -31,8 +31,8 @@ from avgrs.protocol.errors import (
     http_status_for_error,
 )
 
-PROTOCOL_VERSION: str = "0.2.1"
-SCHEMA_VERSION: str = "0.2.1"
+PROTOCOL_VERSION: str = "0.2.4"
+SCHEMA_VERSION: str = "0.2.4"
 API_PREFIX: str = "/api/v1"
 MAX_ARTIFACT_BYTES: int = 100 * 1024 * 1024  # 100 MiB (104,857,600 bytes)
 DEFAULT_PAGE_LIMIT: int = 50
@@ -180,6 +180,40 @@ class DirectionEventKind(StrEnum):
     CONFIG_UPDATED = "CONFIG_UPDATED"
 
 
+_TAGS: JsonSchema = {
+    "type": "array",
+    "uniqueItems": True,
+    "items": {"type": "string", "minLength": 1},
+}
+_DELAY: JsonSchema = {"type": "number", "minimum": 0, "default": 0}
+_SCHEDULING_FIELDS: dict[str, JsonSchema] = {
+    "shadow_overlap_rate": {"type": "number", "minimum": 0, "maximum": 1, "default": 0},
+    "scheduling_policies": {
+        "type": "object",
+        "propertyNames": {"enum": [k.value for k in WorkKind]},
+        "additionalProperties": {
+            "type": "string",
+            "enum": ["OPEN_PICK", "BLIND_RANDOM", "DEALT_HAND"],
+        },
+    },
+    "capability_tags": _TAGS,
+    "require_worker_checkin": {"type": "boolean", "default": False},
+    "dealt_hand_size": {"type": "integer", "minimum": 1, "default": 3},
+    "dealt_hand_ttl_sec": {"type": "number", "exclusiveMinimum": 0, "default": 300},
+    "shortlist_interval_sec": {"type": "number", "exclusiveMinimum": 0, "default": 30},
+    "max_in_flight_per_sponsor": {"type": "integer", "minimum": 1, "default": 20},
+    "indexed_summary_pointers": {
+        "type": "array",
+        "uniqueItems": True,
+        "items": {"type": "string", "pattern": r"^(?:/(?:[^~/]|~[01])*)*$"},
+    },
+    "scope_rubric": {
+        "type": "string",
+        "default": "",
+        "description": "Distinguish audit errors from empirical failures.",
+    },
+}
+
 IMMUTABLE_DIRECTION_FIELDS: frozenset[str] = frozenset(
     {
         "direction_id",
@@ -202,12 +236,14 @@ IMMUTABLE_DIRECTION_FIELDS: frozenset[str] = frozenset(
         "blind_redacted_pointers",
         "blind_review_leases",
         "deterministic_verifier",
+        *_SCHEDULING_FIELDS,
     }
 )
 
 MUTABLE_DIRECTION_CONFIG_FIELDS: frozenset[str] = frozenset(
     {
         "stage_ttls",
+        "acceptance_finality_delay_sec",
         "appeal_cooldown_sec",
         "dispute_ttl",
         "max_voids_per_node",
@@ -807,6 +843,8 @@ CREATE_DIRECTION_REQUEST_SCHEMA: JsonSchema = {
             "type": "array",
             "items": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
         },
+        **_SCHEDULING_FIELDS,
+        "acceptance_finality_delay_sec": _DELAY,
         "blind_review_leases": {"type": "boolean", "default": False},
         "deterministic_verifier": {
             "type": ["string", "null"],
@@ -837,6 +875,7 @@ UPDATE_DIRECTION_CONFIG_REQUEST_SCHEMA: JsonSchema = {
         "Semantic and execution contract fields are immutable and rejected."
     ),
     "properties": {
+        "acceptance_finality_delay_sec": _DELAY,
         "stage_ttls": _ref("StageTTLs"),
         "appeal_cooldown_sec": {"type": "number", "minimum": 0},
         "dispute_ttl": {"type": "number", "exclusiveMinimum": 0},
@@ -936,6 +975,8 @@ DIRECTION_RESPONSE_SCHEMA: JsonSchema = {
             "type": "array",
             "items": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
         },
+        **_SCHEDULING_FIELDS,
+        "acceptance_finality_delay_sec": _DELAY,
         "blind_review_leases": {"type": "boolean"},
         "deterministic_verifier": {"type": ["string", "null"], "default": None},
         "metadata": {"type": "object", "additionalProperties": True},
@@ -1012,6 +1053,7 @@ NODE_SUMMARY_SCHEMA: JsonSchema = {
         "created_at",
     ],
     "properties": {
+        "summaries": {"type": "object", "additionalProperties": {"type": "string"}},
         "node_id": {"type": "string", "minLength": 1},
         "direction_id": {"type": "string", "minLength": 1},
         "lineage_kind": {
@@ -1080,6 +1122,7 @@ GRAPH_NODE_SUMMARY_SCHEMA: JsonSchema = {
         "created_at",
     ],
     "properties": {
+        "summaries": {"type": "object", "additionalProperties": {"type": "string"}},
         "node_id": {"type": "string", "minLength": 1},
         "direction_id": {"type": "string", "minLength": 1},
         "lineage_kind": {
@@ -1158,6 +1201,8 @@ NODE_DETAIL_RESPONSE_SCHEMA: JsonSchema = {
         "created_at",
     ],
     "properties": {
+        "summaries": {"type": "object", "additionalProperties": {"type": "string"}},
+        "disputable_tx_ids": _TAGS,
         "node_id": {"type": "string", "minLength": 1},
         "direction_id": {"type": "string", "minLength": 1},
         "lineage_kind": {
@@ -1348,6 +1393,8 @@ LEASE_CLAIM_REQUEST_SCHEMA: JsonSchema = {
     "additionalProperties": False,
     "required": ["work_kind", "worker_id"],
     "properties": {
+        "target_node_id": {"type": "string", "minLength": 1},
+        "opaque_work_id": {"type": "string", "minLength": 1},
         "work_kind": {
             "type": "string",
             "enum": [w.value for w in WorkKind],
@@ -1384,6 +1431,7 @@ LEASE_CLAIM_RESPONSE_SCHEMA: JsonSchema = {
         "dispute",
     ],
     "properties": {
+        "scope_rubric": {"type": "string"},
         "lease_id": {"type": "string", "minLength": 1},
         "claim_token": {"type": "string", "minLength": 1},
         "work_kind": {
@@ -2652,6 +2700,42 @@ COMPONENT_SCHEMAS: Mapping[str, JsonSchema] = MappingProxyType(
         "ExternalRefSummary": EXTERNAL_REF_SUMMARY_SCHEMA,
         "ExternalRefListResponse": EXTERNAL_REF_LIST_RESPONSE_SCHEMA,
         "ExternalRefQueryResponse": EXTERNAL_REF_QUERY_RESPONSE_SCHEMA,
+        "WorkerCheckinRequest": _closed_object(
+            {
+                "runner_types": _TAGS,
+                "capability_tags": _TAGS,
+                "free_slots": {"type": "integer", "minimum": 0},
+                "ttl_sec": {
+                    "type": "number",
+                    "minimum": 60,
+                    "maximum": 120,
+                    "default": 90,
+                },
+            },
+            "runner_types",
+            "capability_tags",
+            "free_slots",
+        ),
+        "WorkerCheckinResponse": _closed_object(
+            {"expires_at": {"type": "number"}}, "expires_at"
+        ),
+        "WorkPreviewResponse": _closed_object(
+            {
+                "items": {
+                    "type": "array",
+                    "items": _closed_object(
+                        {
+                            "opaque_work_id": {"type": "string"},
+                            "payload": {"type": "object"},
+                            "node_id": {"type": "string"},
+                        },
+                        "opaque_work_id",
+                        "payload",
+                    ),
+                }
+            },
+            "items",
+        ),
         "LeaseClaimRequest": LEASE_CLAIM_REQUEST_SCHEMA,
         "LeaseClaimResponse": LEASE_CLAIM_RESPONSE_SCHEMA,
         "LeaseRenewRequest": LEASE_RENEW_REQUEST_SCHEMA,
@@ -3043,6 +3127,45 @@ _V02_ENDPOINTS = (
 )
 
 ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
+    EndpointSchemaSpec(
+        "POST",
+        f"{API_PREFIX}/workers/checkin",
+        "checkinWorker",
+        "Leases",
+        "Report worker capabilities and available capacity.",
+        request_schema="WorkerCheckinRequest",
+        response_schema="WorkerCheckinResponse",
+        error_codes=(*_COMMON_AUTH_ERRORS, ApiErrorCode.SCHEMA_VALIDATION_FAILED),
+    ),
+    *(
+        EndpointSchemaSpec(
+            "GET",
+            f"{API_PREFIX}/leases/{suffix}",
+            operation,
+            "Leases",
+            summary,
+            response_schema="WorkPreviewResponse",
+            query_params=(
+                QueryParamSpec(
+                    "direction_id", {"type": "string", "minLength": 1}, required=True
+                ),
+                QueryParamSpec(
+                    "work_kind",
+                    {"type": "string", "enum": [w.value for w in WorkKind]},
+                    required=True,
+                ),
+            ),
+            error_codes=(
+                *_COMMON_AUTH_ERRORS,
+                ApiErrorCode.NOT_FOUND,
+                ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+            ),
+        )
+        for suffix, operation, summary in (
+            ("hand", "getHand", "Fetch a sponsor's persistent DEALT_HAND previews."),
+            ("open", "listOpenWork", "Preview eligible anonymized OPEN_PICK work."),
+        )
+    ),
     # ---- Directions ----
     EndpointSchemaSpec(
         method="POST",
@@ -3196,6 +3319,7 @@ ENDPOINT_SPECS: tuple[EndpointSchemaSpec, ...] = (
             ApiErrorCode.ARTIFACT_HASH_MISMATCH,
             ApiErrorCode.ARTIFACT_SIZE_EXCEEDED,
             ApiErrorCode.ARTIFACT_MEDIA_TYPE_MISMATCH,
+            ApiErrorCode.ARTIFACT_METADATA_CONFLICT,
             ApiErrorCode.IDEMPOTENCY_CONFLICT,
         ),
         supports_idempotency=True,

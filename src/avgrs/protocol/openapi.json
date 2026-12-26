@@ -3,7 +3,7 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "AVGRS REST API",
-    "version": "0.2.1",
+    "version": "0.2.4",
     "description": "Field-agnostic AVGRS REST wire contract shared across the Python server, client SDK, HTTP black-box conformance suite, and future Rust v1.0 implementation."
   },
   "servers": [
@@ -13,6 +13,292 @@
     }
   ],
   "paths": {
+    "/api/v1/workers/checkin": {
+      "post": {
+        "operationId": "checkinWorker",
+        "summary": "Report worker capabilities and available capacity.",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerCheckinResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerCheckinRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leases/hand": {
+      "get": {
+        "operationId": "getHand",
+        "summary": "Fetch a sponsor's persistent DEALT_HAND previews.",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "work_kind",
+            "in": "query",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SEMANTIC_AUDIT",
+                "EVIDENCE_RUN",
+                "ACCEPTANCE_REVIEW",
+                "ATTRIBUTION_REVIEW",
+                "DISPUTE_REVIEW",
+                "REPIN_REVIEW"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/leases/open": {
+      "get": {
+        "operationId": "listOpenWork",
+        "summary": "Preview eligible anonymized OPEN_PICK work.",
+        "tags": [
+          "Leases"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured error response (SCHEMA_VALIDATION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "direction_id",
+            "in": "query",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "work_kind",
+            "in": "query",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SEMANTIC_AUDIT",
+                "EVIDENCE_RUN",
+                "ACCEPTANCE_REVIEW",
+                "ATTRIBUTION_REVIEW",
+                "DISPUTE_REVIEW",
+                "REPIN_REVIEW"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/directions": {
       "post": {
         "operationId": "createDirection",
@@ -742,7 +1028,7 @@
             }
           },
           "409": {
-            "description": "Structured error response (IDEMPOTENCY_CONFLICT).",
+            "description": "Structured error response (ARTIFACT_METADATA_CONFLICT, IDEMPOTENCY_CONFLICT).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4978,6 +5264,7 @@
               "ARTIFACT_HASH_MISMATCH",
               "ARTIFACT_SIZE_EXCEEDED",
               "ARTIFACT_MEDIA_TYPE_MISMATCH",
+              "ARTIFACT_METADATA_CONFLICT",
               "IDEMPOTENCY_CONFLICT",
               "INVALID_TRANSITION",
               "INVALID_POLICY",
@@ -5978,6 +6265,83 @@
               "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
             }
           },
+          "shadow_overlap_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "default": 0
+          },
+          "scheduling_policies": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "SEMANTIC_AUDIT",
+                "EVIDENCE_RUN",
+                "ACCEPTANCE_REVIEW",
+                "ATTRIBUTION_REVIEW",
+                "DISPUTE_REVIEW",
+                "REPIN_REVIEW"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "OPEN_PICK",
+                "BLIND_RANDOM",
+                "DEALT_HAND"
+              ]
+            }
+          },
+          "capability_tags": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "require_worker_checkin": {
+            "type": "boolean",
+            "default": false
+          },
+          "dealt_hand_size": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 3
+          },
+          "dealt_hand_ttl_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 300
+          },
+          "shortlist_interval_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 30
+          },
+          "max_in_flight_per_sponsor": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 20
+          },
+          "indexed_summary_pointers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+            }
+          },
+          "scope_rubric": {
+            "type": "string",
+            "default": "",
+            "description": "Distinguish audit errors from empirical failures."
+          },
+          "acceptance_finality_delay_sec": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
           "blind_review_leases": {
             "type": "boolean",
             "default": false
@@ -6011,6 +6375,11 @@
         "additionalProperties": false,
         "description": "Prospective updates to admin-tunable operational knobs only. Semantic and execution contract fields are immutable and rejected.",
         "properties": {
+          "acceptance_finality_delay_sec": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
           "stage_ttls": {
             "$ref": "#/components/schemas/StageTTLs"
           },
@@ -6210,6 +6579,83 @@
               "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
             }
           },
+          "shadow_overlap_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "default": 0
+          },
+          "scheduling_policies": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "SEMANTIC_AUDIT",
+                "EVIDENCE_RUN",
+                "ACCEPTANCE_REVIEW",
+                "ATTRIBUTION_REVIEW",
+                "DISPUTE_REVIEW",
+                "REPIN_REVIEW"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "OPEN_PICK",
+                "BLIND_RANDOM",
+                "DEALT_HAND"
+              ]
+            }
+          },
+          "capability_tags": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "require_worker_checkin": {
+            "type": "boolean",
+            "default": false
+          },
+          "dealt_hand_size": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 3
+          },
+          "dealt_hand_ttl_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 300
+          },
+          "shortlist_interval_sec": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 30
+          },
+          "max_in_flight_per_sponsor": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 20
+          },
+          "indexed_summary_pointers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+            }
+          },
+          "scope_rubric": {
+            "type": "string",
+            "default": "",
+            "description": "Distinguish audit errors from empirical failures."
+          },
+          "acceptance_finality_delay_sec": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
           "blind_review_leases": {
             "type": "boolean"
           },
@@ -6323,6 +6769,12 @@
           "created_at"
         ],
         "properties": {
+          "summaries": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "node_id": {
             "type": "string",
             "minLength": 1
@@ -6480,6 +6932,12 @@
           "created_at"
         ],
         "properties": {
+          "summaries": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "node_id": {
             "type": "string",
             "minLength": 1
@@ -6598,6 +7056,20 @@
           "created_at"
         ],
         "properties": {
+          "summaries": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "disputable_tx_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "node_id": {
             "type": "string",
             "minLength": 1
@@ -6981,6 +7453,86 @@
           }
         ]
       },
+      "WorkerCheckinRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "runner_types": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "capability_tags": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "free_slots": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ttl_sec": {
+            "type": "number",
+            "minimum": 60,
+            "maximum": 120,
+            "default": 90
+          }
+        },
+        "required": [
+          "runner_types",
+          "capability_tags",
+          "free_slots"
+        ]
+      },
+      "WorkerCheckinResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "expires_at"
+        ]
+      },
+      "WorkPreviewResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "opaque_work_id": {
+                  "type": "string"
+                },
+                "payload": {
+                  "type": "object"
+                },
+                "node_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "opaque_work_id",
+                "payload"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "LeaseClaimRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -6989,6 +7541,14 @@
           "worker_id"
         ],
         "properties": {
+          "target_node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "opaque_work_id": {
+            "type": "string",
+            "minLength": 1
+          },
           "work_kind": {
             "type": "string",
             "enum": [
@@ -7055,6 +7615,9 @@
           "dispute"
         ],
         "properties": {
+          "scope_rubric": {
+            "type": "string"
+          },
           "lease_id": {
             "type": "string",
             "minLength": 1
@@ -8785,6 +9348,20 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "summaries": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "disputable_tx_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
               "node_id": {
                 "type": "string",
                 "minLength": 1

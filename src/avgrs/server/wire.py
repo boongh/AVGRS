@@ -15,6 +15,7 @@ from avgrs.core.types import (
     MetricOrder,
     NodeStage,
     PinnedParent,
+    StageAdvancedEvent,
     StageTTLs,
 )
 from avgrs.protocol.errors import ApiErrorCode
@@ -42,6 +43,7 @@ from avgrs.service import (
     OperationalConfigPatch,
     ServiceError,
 )
+from avgrs.service.redaction import redact_payload
 from avgrs.service.visibility import reader
 
 if TYPE_CHECKING:
@@ -112,41 +114,6 @@ def _query(spec: EndpointSchemaSpec, raw: dict) -> dict:
     return result
 
 
-def _redact_payload(payload: dict, pointers: tuple[str, ...]) -> object:
-    """Apply all RFC 6901 paths against the original array indices."""
-    paths = [
-        tuple(
-            part.replace("~1", "/").replace("~0", "~")
-            for part in pointer.split("/")[1:]
-        )
-        for pointer in pointers
-    ]
-
-    def visit(value: object, paths: list[tuple[str, ...]] | None) -> object:
-        if not paths:
-            return value
-        children = {}
-        for path in paths:
-            if not path:
-                return {}
-            children.setdefault(path[0], []).append(path[1:])
-        if isinstance(value, dict):
-            return {
-                k: visit(v, children.get(k))
-                for k, v in value.items()
-                if () not in children.get(k, ())
-            }
-        if isinstance(value, list):
-            return [
-                visit(v, children.get(str(i)))
-                for i, v in enumerate(value)
-                if () not in children.get(str(i), ())
-            ]
-        return value
-
-    return visit(payload, paths)
-
-
 def _redact_signers(records: list[dict]) -> None:
     for record in records:
         record.pop("actor_id", None)
@@ -155,6 +122,10 @@ def _redact_signers(records: list[dict]) -> None:
 
 def _node(view: NodeView, *, detail: bool, frontier: bool = False) -> dict:
     p = view.projected
+    hide_partial = p.direction_id not in reader.get().admin_directions and not any(
+        isinstance(e, StageAdvancedEvent) and e.to_stage == NodeStage.EVIDENCED
+        for e in p.active_chain
+    )
     node = dict(
         node_id=p.node_id,
         direction_id=p.direction_id,
@@ -175,7 +146,8 @@ def _node(view: NodeView, *, detail: bool, frontier: bool = False) -> dict:
         max_concurrent_leases=view.max_concurrent_leases,
         stage_deadline=p.stage_deadline,
         cooldown_until=p.cooldown_until,
-        metrics=view.metrics,
+        metrics={} if hide_partial else view.metrics,
+        summaries=view.summaries,
         created_by=view.created_by,
         created_at=view.created_at,
     )
@@ -184,8 +156,11 @@ def _node(view: NodeView, *, detail: bool, frontier: bool = False) -> dict:
     if detail:
         node.update(
             payload=view.payload,
+            disputable_tx_ids=view.disputable_tx_ids,
             input_artifacts=[asdict(ref) for ref in view.input_artifacts],
-            output_artifacts=[asdict(ref) for ref in view.output_artifacts],
+            output_artifacts=[]
+            if hide_partial
+            else [asdict(ref) for ref in view.output_artifacts],
             evidence_attestations=[
                 dict(
                     attestation_id=a.attestation_id,
@@ -197,6 +172,7 @@ def _node(view: NodeView, *, detail: bool, frontier: bool = False) -> dict:
                     attempt_epoch=a.attempt_epoch,
                 )
                 for a in view.evidence_attestations
+                if not hide_partial
             ],
             active_chain=[asdict(event) for event in p.active_chain],
             redo_stack=dict(
@@ -279,6 +255,7 @@ def _record(result: object, *, detail: bool = True) -> object:
         if result.dispute:
             artifacts.extend(asdict(ref) for ref in result.dispute.evidence_artifacts)
         if lease.opaque_work_id is not None:
+            evidence = node["evidence_attestations"]
             node = {
                 key: node[key]
                 for key in (
@@ -294,11 +271,10 @@ def _record(result: object, *, detail: bool = True) -> object:
             node["node_id"] = lease.opaque_work_id
             node["evidence_attestations"] = [
                 {
-                    "evidence_payload": att.payload["evidence_payload"],
-                    "output_artifacts": [asdict(ref) for ref in att.artifact_refs],
-                    "receipt": att.receipt,
+                    key: att[key]
+                    for key in ("evidence_payload", "output_artifacts", "receipt")
                 }
-                for att in result.node.evidence_attestations
+                for att in evidence
             ]
         response = dict(
             lease_id=lease.lease_id,
@@ -344,6 +320,9 @@ _METHODS = {
     "listEdges": "list_edges",
     "lookupExternalRef": "find_external_refs",
     "listLeases": "list_leases",
+    "checkinWorker": "checkin_worker",
+    "getHand": "get_hand",
+    "listOpenWork": "list_open_work",
     "claimLease": "claim_lease",
     "renewLease": "renew_lease",
     "submitLease": "submit_lease",
@@ -398,6 +377,12 @@ def dispatch(
     *,
     client_id: str = "local",
 ) -> object:
+    # Worker previews use claim eligibility and redaction, even when the
+    # underlying node is hidden from graph reads. Issuing a hand writes tickets.
+    if spec.operation_id in {"getHand", "listOpenWork"}:
+        return _dispatch(
+            service, spec, actor, path, query, body, key, client_id=client_id
+        )
     if spec.method == "GET" or spec.operation_id == "querySubgraph":
         with service.read_visibility(actor) as access:
             if path.get("node_id") in access.hidden:
@@ -532,7 +517,12 @@ def _dispatch(
         node = response["node"]
         if lease.work_kind == WorkKind.EVIDENCE_RUN:
             if config.required_evidence_count >= 2:
-                for field in ("output_artifacts", "metrics", "evidence_attestations"):
+                for field in (
+                    "output_artifacts",
+                    "metrics",
+                    "evidence_attestations",
+                    "summaries",
+                ):
                     node.pop(field, None)
                 response["artifacts"] = node["input_artifacts"]
             if config.blind_review_leases:
@@ -545,14 +535,14 @@ def _dispatch(
                         "stage_deadline",
                     )
                 }
-        if lease.work_kind == WorkKind.EVIDENCE_RUN and config.blind_review_leases:
-            node["payload"] = _redact_payload(
+        if lease.opaque_work_id is not None or (
+            lease.work_kind == WorkKind.EVIDENCE_RUN and config.blind_review_leases
+        ):
+            node["payload"] = redact_payload(
                 node["payload"], config.blind_redacted_pointers
             )
-        if lease.opaque_work_id is not None:
-            response["payload"] = node["payload"] = _redact_payload(
-                node["payload"], config.blind_redacted_pointers
-            )
+        response["payload"] = node["payload"]
+        response["scope_rubric"] = result.scope_rubric
         if (
             result.dispute
             and not actor.is_admin_for(lease.direction_id)

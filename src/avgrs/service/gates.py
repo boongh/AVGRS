@@ -114,6 +114,9 @@ class GateInput:
     secondary_tx_id: str | None = None
     attempt_epoch: int = 1
     history: tuple[NodeEvent, ...] = ()
+    slot_idx: int = 0
+    shadow: bool = False
+    has_tiebreaker: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,6 +351,11 @@ _PASS_BOOLEAN_RECEIPT_FLAGS: tuple[str, ...] = (
     "valid",
     "ok",
     "compatible",
+    "correct",
+    "is_correct",
+    "is_valid",
+    "consistent",
+    "accurate",
 )
 
 
@@ -390,6 +398,7 @@ def _attest(g: GateInput, gate: GateType, receipt_key: str) -> StageAttestation:
         receipt=receipt,
         receipt_hash=digest(receipt if receipt is not None else s.payload),
         attempt_epoch=g.attempt_epoch,
+        slot_idx=g.slot_idx,
     )
 
 
@@ -456,7 +465,7 @@ def _metrics(g: GateInput, evidence: Sequence[StageAttestation]) -> dict[str, fl
 
 
 class SingleAuditorSemanticGate:
-    """v0.1 single-auditor `SemanticGate`."""
+    """Semantic review with optional independent overlap and a deciding vote."""
 
     @property
     def gate_type(self) -> GateType:
@@ -469,7 +478,44 @@ class SingleAuditorSemanticGate:
             "fault_attestation_indices",
         } & gate_input.incoming_submission.payload.keys():
             return _deny("Fault fields require acceptance review")
-        return _review(gate_input, self.gate_type, "rubric_receipt", NodeStage.VERIFIED)
+        g = gate_input
+        result = _review(g, self.gate_type, "rubric_receipt", NodeStage.VERIFIED)
+        if not g.shadow or result.attestation is None:
+            return result
+        prior = [
+            a
+            for a in g.prior_stage_attestations
+            if a.gate == GateType.SEMANTIC
+            and a.attempt_epoch == g.attempt_epoch
+            and a.pinned_tx_id == g.incoming_submission.pinned_tx_id
+        ]
+        vote = result.attestation
+        if any(a.actor_id == vote.actor_id for a in prior):
+            return _deny(
+                "Audit requires an independent sponsor",
+                ApiErrorCode.SELF_ATTESTATION_FORBIDDEN,
+            )
+        agrees = any(a.payload["verdict"] == vote.payload["verdict"] for a in prior)
+        if not prior or (not agrees and g.has_tiebreaker):
+            return GateDecision(GateOutcome.PENDING, attestation=vote)
+        # Cite the primary on agreement or structural exhaustion. A deciding
+        # vote resolves a split, but the public event cites a winning auditor.
+        if vote.slot_idx == 0:
+            return result
+        primary = min(
+            prior,
+            key=lambda a: (a.payload["verdict"] != vote.payload["verdict"], a.slot_idx),
+        )
+        submission = replace(
+            g.incoming_submission, actor_id=primary.actor_id, payload=primary.payload
+        )
+        primary_result = _review(
+            replace(g, incoming_submission=submission),
+            self.gate_type,
+            "rubric_receipt",
+            NodeStage.VERIFIED,
+        )
+        return replace(result, events=primary_result.events)
 
 
 class QuorumEvidenceGate:
