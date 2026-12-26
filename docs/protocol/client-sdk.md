@@ -26,7 +26,7 @@ Every module under `src/avgrs/client/` uses **100% Python stdlib** (`http.client
 
 `AvgrsClient` opens a fresh `HTTPConnection`/`HTTPSConnection` per request (avoiding shared socket state between runner and concurrent heartbeat threads, proxies, and redirects).
 
-It covers **32 of 55 endpoints** (the 30 Stage 5.2 endpoints plus per-node structural re-pins):
+It covers **57 of 58 endpoints**:
 - **System & Test Clock:** `health()`, `get_test_clock()`, `advance_test_clock(seconds)`
 - **Directions:** `create_direction`, `list_directions`, `get_direction`, `approve_direction`, `deny_direction`, `archive_direction`, `update_direction_config`
 - **Artifacts:** `upload_artifact` (raw streaming + local SHA-256 check), `head_artifact` (returns `exists=False` on `404`), `download_artifact` (streams into `SpooledTemporaryFile`, verifies SHA-256 before writing to `dest` or returning bytes)
@@ -34,7 +34,7 @@ It covers **32 of 55 endpoints** (the 30 Stage 5.2 endpoints plus per-node struc
 - **Leases:** `claim_lease` (`None` on `204`), `renew_lease`, `submit_lease` (auto-generates UUIDv4 `Idempotency-Key` if omitted), typed helpers (`submit_semantic_audit`, `submit_evidence`, `submit_acceptance_review` [accepts `rejection_scope` (required on `FAIL` in v0.2.3), optional `fault_attestation_indices`], `submit_dispute_review` [accepts optional `dismissal_kind`]), `release_lease` (`retry_after_sec` sent for compatibility; v0.2.3 servers compute item availability from `item_release_delay_sec`)
 - **Disputes & Re-Pins:** `open_dispute`, `list_disputes`, `get_dispute`, `request_repin`, `list_repins`
 
-> **Gap note:** The 6 observability endpoints (`GET /me`, `GET /me/reputation`, `GET /leases`, `GET /activity`, `GET /actors`, `GET /events/stream`), the authenticated directory-list mode of `GET /external-refs` (without `uri`), global `GET /repins`, the 6 `Onboarding` routes (`/admin/invites`, `/invites/accept`, `/auth/register`, `/me/tokens*`), the 8 `Admin` routes (`/admin/reputation*`, `/admin/canaries/summary`, `/admin/scheduler`, `/admin/users*`, `GET /admin/invites`), and the 2 test-only reputation/canary hooks (`/_test/reputation`, `/_test/canaries`) are defined in [wire-protocol.md](wire-protocol.md) but do not yet have wrapper methods on `AvgrsClient`.
+- **New wrappers** include checkin_worker, get_hand, list_open_work, account and onboarding operations, observability, global re-pins, governance and test hooks. Only GET /events/stream lacks a wrapper.
 
 ## `LeaseWorker` Runtime ([worker.py](../../src/avgrs/client/worker.py))
 

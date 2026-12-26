@@ -1,10 +1,15 @@
-<!-- last-reviewed-commit: 20844da956564e1f7de903612803126b0dcd2824cf60fa8ea966b31bb3125c38 -->
+<!-- last-reviewed-commit: 02541ae8784033df467389679c2fd6c813ecd94123e19306c8d521064a70a6d3 -->
 
 # Protocol, Server & Client Changelog
 
 Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client,v02,v021,v023}/`). Spec, architecture-plan, and swarm-lab deltas are tracked separately under [Spec, Plan & Lab Deltas](#spec-plan--lab-deltas).
 
 ## Implemented Core, Protocol, Server & Client
+
+### v0.2.4 · 2026-12-27 · `20844da..02541ae`
+
+- `0ecac1a` adds parallel reviews, shadow arbitration, worker routing, delayed finality, scope guidance, summary pointers, MCP friction and disabled-account fixes. All four version identifiers now agree.
+- `30ddd56` expands the SDK to 57 of 58 endpoints. `dbbd1b7` and `110ddf9` cover scheduling, privacy, accounting and finality in tests/v024.
 
 ### v0.2.3 & Admin Observability Sync — `0e0c25dd04c3` (`2026-12-26`)
 
@@ -54,6 +59,8 @@ Initial baseline documentation build covering all implemented milestones through
 ---
 
 ## Spec, Plan & Lab Deltas
+
+- `4caa797` records §14 implementation decisions and scripted attribution verification. `02541ae` flags portability gaps. The preceding v0.2.3 lab completed 550 turns with zero false acceptances and no split attribution cases.
 
 Non-core deltas across [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md), [AVGRS-Swarm-Lab-Log.md](../../docs/archive/AVGRS-Swarm-Lab-Log.md), and `scripts/mcp_lab.py` (graduated pre-`v0.2.3` plan edits are reflected in the `Implemented` entries above):
 

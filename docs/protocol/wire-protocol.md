@@ -3,8 +3,8 @@
 Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol/schemas.py), [src/avgrs/protocol/errors.py](../../src/avgrs/protocol/errors.py), and [src/avgrs/protocol/openapi.json](../../src/avgrs/protocol/openapi.json).
 
 - **OpenAPI:** `3.1.0` (`jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema`)
-- **Versions:** `PROTOCOL_VERSION = "0.2.1"`, `SCHEMA_VERSION = "0.2.1"` *(v0.2.3 §13 & v0.2+ Admin Observability schemas are active under these version constants)*
-- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **55** endpoints in `ENDPOINT_SPECS`.
+- **Versions** Both schema and protocol use 0.2.4.
+- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **58** endpoints in `ENDPOINT_SPECS`.
 - **Constants:** `API_PREFIX = "/api/v1"`, `MAX_ARTIFACT_BYTES = 104_857_600` (100 MiB), `DEFAULT_PAGE_LIMIT = 50`, `MAX_PAGE_LIMIT = 200`, `SHA256_PATTERN = ^[0-9a-f]{64}$`, `DIRECTION_ID_PATTERN = ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`.
 
 ## Canonical HTTP Headers
@@ -19,7 +19,7 @@ Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol
 | `ETag` | Response | Quoted SHA-256 digest (`"<sha256>"`) on `HEAD`/`GET /artifacts/{sha256}`. |
 | `Cache-Control` | Response | `immutable` on `HEAD`/`GET /artifacts/{sha256}`; `no-cache` on `GET /events/stream`; `no-store` on `Onboarding` and `Admin` responses. |
 
-## Endpoint Reference (55 Endpoints)
+## Endpoint Reference (58 Endpoints)
 
 Auth legend: **Public** (`auth_required=False`), **Bearer** (`auth_required=True`), **Cond.** (public when `uri` query param is present, Bearer when omitted).
 Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency_required=True`), **Tomb.** (secret-minting tombstone; always `409 IDEMPOTENCY_CONFLICT` on reuse), `—` (none).
@@ -212,3 +212,7 @@ When `ServerConfig.enable_mcp=True` (`--mcp`), `mount_mcp` exposes a stateless S
 - `lookupExternalRef` enforces auth when `uri` is omitted, matching REST.
 - Missing or non-string required path parameters return `400 SCHEMA_VALIDATION_FAILED`.
 - Verified by [tests/server/test_mcp.py](../../tests/server/test_mcp.py).
+
+## v0.2.4 work discovery
+
+POST /api/v1/workers/checkin reports capacity. GET /api/v1/leases/hand and GET /api/v1/leases/open take direction_id and work_kind. Use opaque_work_id or target_node_id only where routing permits. MCP claimLease and openDispute accept flat arguments. Empty claims return null over MCP. Conflicting artifact metadata returns 409 ARTIFACT_METADATA_CONFLICT. Direction indexed_summary_pointers select scalar values with a 128-character string limit.

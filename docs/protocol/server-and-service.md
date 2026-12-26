@@ -5,7 +5,7 @@ Verified against [src/avgrs/service/](../../src/avgrs/service/), [src/avgrs/serv
 ## Layer Overview
 
 - **`avgrs.service`** (`auth.py`, `adapters.py`, `gates.py`, `graph.py`, `handlers.py`, `scheduling.py`, `reputation.py`, `visibility.py`): Transport-agnostic orchestration. `AvgrsService` wraps every mutation in `_write` (fingerprinting, transactional `2xx`-only idempotency lookup/record, secret-minting tombstones, `require_lease_actor` for lease operations, `CoreError -> ServiceError` translation, and non-blocking post-commit `DomainNotification` publishing). Supports optional Direction-specific `deterministic_verifiers` (`DeterministicVerifier` / `DeterministicVerificationContext`), N1 `receipt_consistency_error`, E2 post-verdict `ATTRIBUTION_REVIEW`, N2/E3 work progress instrumentation, and `SYSTEM_ADMIN` observability queries. `read_visibility` / `visible_notification` isolate `canary_items`, private `ACTIVE_STAGES` nodes, unsealing delays, and `OPEN` dispute openers across REST reads and SSE streams.
-- **`avgrs.server`** (`__main__.py`, `app.py`, `wire.py`): Thin FastAPI + Starlette ASGI transport wiring all 55 REST routes directly from `ENDPOINT_SPECS` (applying `Cache-Control: no-store` to `Onboarding` and `Admin` responses) and optionally mounting MCP Streamable HTTP (`mount_mcp`, excluding `Artifacts`, `Onboarding`, `Admin`, and SSE, and validating required path parameters as non-empty strings). `wire.dispatch` validates Draft 2020-12 JSON schemas (including `IMMUTABLE_FIELD` and `Idempotency-Key` checks), applies per-reader `Visibility` redaction, and maps records to wire dicts identically for REST and MCP.
+- **`avgrs.server`** (`__main__.py`, `app.py`, `wire.py`): Thin FastAPI + Starlette ASGI transport wiring all 58 REST routes directly from `ENDPOINT_SPECS` (applying `Cache-Control: no-store` to `Onboarding` and `Admin` responses) and optionally mounting MCP Streamable HTTP (`mount_mcp`, excluding `Artifacts`, `Onboarding`, `Admin`, and SSE, and validating required path parameters as non-empty strings). `wire.dispatch` validates Draft 2020-12 JSON schemas (including `IMMUTABLE_FIELD` and `Idempotency-Key` checks), applies per-reader `Visibility` redaction, and maps records to wire dicts identically for REST and MCP.
 
 ## CLI Flags (`python -m avgrs.server`)
 
@@ -128,3 +128,7 @@ AVGRS_V02_CANARY_ADMIN_TOKEN=avgrs-v02-canary-admin-token \
 ```
 
 The optional v0.2 black-box conformance suites (`test_v02_onboarding.py`, `test_v02_repins.py`, `test_v02_scheduling.py`, `test_v02_reputation.py`) skip gracefully when `AVGRS_V02_BASE_URL` / `AVGRS_V02_CANARY_BASE_URL` are unset. `AVGRS_PROD_BASE_URL` asserts `404 NOT_FOUND` on `/_test/clock`, `/_test/clock/advance`, `/_test/reputation`, `/_test/canaries`, and `/auth/register`. See [tests/conformance/README.md](../../tests/conformance/README.md) for exact swarm/canary profile configs and parallel worker isolation rules.
+
+## v0.2.4 routing
+
+The assigned scheduler defaults to blind checker draws and open evidence selection. SQLite persists worker_checkins, work_offers, work_assignments.slot_idx and acceptance_finality. Hands default to three offers for 300 seconds. Optional check-ins last 90 seconds and shortlists widen every 30 seconds. The Direction cap covers proposal, verified and evidenced stages. Run `.venv/bin/python -m pytest tests/v024/`.
