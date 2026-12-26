@@ -1240,3 +1240,28 @@ def test_v02_prompt_and_autonomous_multi_pat_tracking(tmp_path: Path) -> None:
     assert all(c["session_id"] not in c["id"] for c in last)
     assert all(c["actor"] == "adv-sybil" for c in saved["cases"][-2:])
     assert "secret-" not in (tmp_path / "array-auto.json").read_text()
+
+
+def test_discovery_catalog_matches_production_mcp():
+    from avgrs.protocol.schemas import ENDPOINT_SPECS
+
+    expected = {
+        s.operation_id
+        for s in ENDPOINT_SPECS
+        if s.tag not in {"Artifacts", "Onboarding", "Admin"}
+        and not s.dev_only
+        and s.response_content_type != "text/event-stream"
+    }
+    assert set(lab.DISCOVERY_TOOLS) == expected
+    assert {"checkinWorker", "getHand", "listOpenWork"} <= set(lab.V02_TOOLS)
+
+
+def test_routing_snapshot(tmp_path):
+    db = tmp_path / "lab.db"
+    store = lab.SqliteStateStore(db)
+    try:
+        assert lab.local_v02_telemetry(db)["routing"] == dict.fromkeys(
+            ["slots", "attestations", "offers", "checkins", "finality"], []
+        )
+    finally:
+        store._db.close()

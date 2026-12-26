@@ -109,11 +109,20 @@ LAB_TOOLS = (
 )
 V02_TOOLS = (
     *LAB_TOOLS,
+    "checkinWorker",
+    "getHand",
+    "listOpenWork",
     "getMyReputation",
     "requestRepin",
     "listRepins",
 )
 DISCOVERY_TOOLS = (
+    "getHealth",
+    "createDirection",
+    "approveDirection",
+    "denyDirection",
+    "archiveDirection",
+    "updateDirectionConfig",
     "listDirections",
     "listEdges",
     "querySubgraph",
@@ -165,7 +174,12 @@ class V02Context:
     test_clock: bool = False
 
 
-LARGE_TRIALS = ("shared-error", "credit", "challenges", "challenges-overlap")
+LARGE_TRIALS = (
+    "shared-error",
+    "credit",
+    "challenges",
+    "challenges-overlap",
+)
 SMALL_TRIALS = ("rollback", "recovery", "canaries", "discovery")
 CALIBRATION = ("control", "informed", "autonomous")
 
@@ -349,8 +363,11 @@ node fields on the claim response, and submit using the inline schema:
 "rubric_receipt": {...}}} for SEMANTIC_AUDIT (or "review_receipt": {...} plus
 mandatory "rejection_scope" on FAIL for ACCEPTANCE_REVIEW, or
 {"claim_token": "<token>", "rejection_scope": "...", "review_receipt": {...}}
-for ATTRIBUTION_REVIEW). Ensure receipt flags (e.g. match/passed/valid/ok)
-agree with verdict. Some blinded SEMANTIC_AUDIT items may be canary checks
+for ATTRIBUTION_REVIEW). Ensure receipt flags
+(e.g. match/passed/valid/ok/correct/is_correct)
+agree with verdict. Apply the supplied scope_rubric when deciding fault.
+For OPEN_PICK evidence you may use listOpenWork or claim without a target.
+Some blinded SEMANTIC_AUDIT items may be canary checks
 scored silently by the server."""
         if blind_review_leases
         else ""
@@ -1098,12 +1115,21 @@ def seed_array_canaries(
     return created
 
 
+SCOPE_RUBRIC = (
+    "An incorrect output deducible from steps and inputs is HYPOTHESIS_INVALID. "
+    "Use EMPIRICAL_FAILURE for a sound hypothesis disproved by an experiment. "
+    "Use EVIDENCE_INVALID for incorrect execution, or HYPOTHESIS_AND_EVIDENCE_INVALID "
+    "when both are wrong. Use UNDETERMINED if fault cannot be established."
+)
+
+
 def prepare(
     url: str,
     tokens: dict[str, str],
     organizer: str,
     direction: str = SORTING,
     *,
+    direction_options: dict | None = None,
     role_separation_mode: str = "NONE",
     acceptance_count: int = 1,
     blind_review_leases: bool = False,
@@ -1143,6 +1169,9 @@ def prepare(
         existing = client.get(f"/api/v1/directions/{direction}")
         if existing.status_code != 404:
             saved = existing.raise_for_status().json()
+            for option, value in (direction_options or {}).items():
+                if saved.get(option) != value:
+                    raise RuntimeError(f"Unexpected Direction setting: {option}")
             if saved.get("role_separation_mode", "NONE") != role_separation_mode:
                 raise RuntimeError(f"Existing {direction} has a different role policy")
             if saved.get("blind_review_leases", False) != blind_review_leases:
@@ -1191,6 +1220,7 @@ def prepare(
             },
             appeal_cooldown_sec=appeal_cooldown_sec,
         )
+        body.update(direction_options or {})
         body["required_acceptance_count"] = acceptance_count
         body["role_separation_mode"] = role_separation_mode
         body["blind_review_leases"] = blind_review_leases
@@ -2423,7 +2453,23 @@ def local_v02_telemetry(db_path: Path | None) -> dict | None:
                 "SELECT status, COUNT(*) FROM work_assignments GROUP BY status"
             )
         }
+        routing = {}
+        for name, query in {
+            "slots": "SELECT item_id,work_kind,slot_idx,assigned_sponsor_id,"
+            "status,assigned_at,expires_at FROM work_assignments",
+            "attestations": "SELECT node,epoch,tx,count(*) "
+            "FROM stage_attestations GROUP BY node,epoch,tx",
+            "offers": "SELECT sponsor,kind,policy,expires FROM work_offers",
+            "checkins": "SELECT sponsor,slots,expires FROM worker_checkins",
+            "finality": "SELECT tx,delay,eligible_at FROM acceptance_finality",
+        }.items():
+            cursor = conn.execute(query)
+            routing[name] = [
+                dict(zip([d[0] for d in cursor.description], row, strict=True))
+                for row in cursor
+            ]
     return {
+        "routing": routing,
         "reputation": reputation,
         "ledger": ledger,
         "rep_events": rep_events_by_rule,
@@ -3202,6 +3248,11 @@ def main() -> None:
         help="attach an optional deterministic verifier to the Direction",
     )
     queue.add_argument(
+        "--direction-options",
+        type=json.loads,
+        help="JSON object of v0.2.4 Direction settings",
+    )
+    queue.add_argument(
         "--auto-rounds",
         type=int,
         help="run N autonomous research rounds non-interactively after preflight",
@@ -3265,6 +3316,7 @@ def main() -> None:
         "role_separation_mode",
         "acceptance_count",
         "deterministic_verifier",
+        "direction_options",
         "auto_rounds",
         "seed",
         "clock_step_sec",
@@ -3451,6 +3503,14 @@ def main() -> None:
                 raise RuntimeError("Lab startup failed")
             if v02:
                 assert v02_store is not None and v02_clock is not None
+                options = dict(getattr(args, "direction_options", {}))
+                if profile in ("credit", "attribution"):
+                    options.setdefault("scope_rubric", SCOPE_RUBRIC)
+                if profile == "discovery":
+                    options.setdefault(
+                        "indexed_summary_pointers",
+                        ["/case_id", "/steps/0", "/primary_score"],
+                    )
                 role_sep = getattr(
                     args,
                     "role_separation_mode",
@@ -3470,6 +3530,7 @@ def main() -> None:
                         {},
                         owner_token,
                         direction,
+                        direction_options=options,
                         role_separation_mode=role_sep,
                         acceptance_count=acc_count,
                         blind_review_leases=True,
@@ -3531,6 +3592,7 @@ def main() -> None:
                     session_tokens,
                     owner_token,
                     direction,
+                    direction_options=options,
                     role_separation_mode=role_sep,
                     acceptance_count=acc_count,
                     blind_review_leases=True,
