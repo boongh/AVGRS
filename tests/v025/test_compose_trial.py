@@ -21,6 +21,38 @@ WEB = "http://127.0.0.1:8100"
 AGENT = "http://127.0.0.1:8101"
 
 
+def check_log_rotation(compose):
+    """Exercise Docker's local driver with tiny segments and synthetic data."""
+    image = compose("images", "-q", "api", capture=True).strip()
+    container = subprocess.check_output(
+        [
+            "docker",
+            "create",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--memory=64m",
+            "--pids-limit=16",
+            "--log-driver=local",
+            "--log-opt=max-size=16k",
+            "--log-opt=max-file=2",
+            "--entrypoint=python",
+            image,
+            "-c",
+            "print('oldest-marker')\nfor _ in range(256): print('x'*1024)\n"
+            "print('newest-marker')",
+        ],
+        text=True,
+    ).strip()
+    try:
+        subprocess.run(["docker", "start", container], check=True)
+        assert subprocess.check_output(["docker", "wait", container]).strip() == b"0"
+        log = subprocess.check_output(["docker", "logs", container])
+        assert b"newest-marker" in log and b"oldest-marker" not in log
+    finally:
+        subprocess.run(["docker", "rm", "-f", container], check=True)
+
+
 def check_observatory(directory, env):
     from test_browser import SIGN_IN, SIGN_IN_SUBMIT, Browser
 
@@ -180,7 +212,9 @@ def isolated_stack(tmp_path):
             assert config["CapDrop"] == ["ALL"]
             assert config["Memory"] > 0 and config["NanoCpus"] > 0
             assert config["PidsLimit"] > 0
+            assert config["LogConfig"]["Type"] == "local"
             assert config["LogConfig"]["Config"]["max-size"]
+            assert config["LogConfig"]["Config"]["max-file"] == "4"
             assert not item["Config"]["User"].startswith("0:")
             for bindings in config["PortBindings"].values():
                 assert all(b["HostIp"] == "127.0.0.1" for b in bindings)
@@ -225,6 +259,7 @@ def rehearse(tmp_path, monkeypatch):
                 assert (
                     http.get(base, headers={"Host": "other.invalid"}).status_code == 421
                 )
+        check_log_rotation(compose)
         trial = run_trial(WEB, AGENT, admin)
         check_observatory(tmp_path, env)
         with httpx.Client(trust_env=False) as http:
