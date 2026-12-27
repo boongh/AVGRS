@@ -560,3 +560,34 @@ Run 05 follow-up: settlement at the last observed event time on an isolated in-m
 
 - Rollbacks on two arithmetically correct but multi-step NOVEL nodes exposed a liveness cost. On `2704477a` two auditors missed reversal or flagged equal arrays. After rollback `81fbb5c3`, a fresh majority again voted FAIL, followed by rollback `cb4f1487`. Four overturned auditors lost 6, 6, 6.8 and 6. The final semantic queue showed zero eligible sponsors (BLOCKED, 730s). `85bca27a` was also rolled back. Two duplicates superseded. Meanwhile `950f6fd6` waited for evidence with seven eligible, zero available. Remaining 25 READY.
 - On valid `ff23ed28` the third vote corrected a mistaken FAIL, costing honest-1 6.8. Keep the verifier for deterministic Directions. Full overlap and extra evidence changed together, so the acceptance drop from five to three cannot be attributed to either alone. Wave 3 keeps DOER_CHECKER recovery and avoids stacking shadow reviews on the small pool.
+
+### 08 · v024-08-finality · ef423d5
+
+50/50 ok. Five sponsors, DOER_CHECKER, k=1 escalating to 2, recovery fixture. Test clock advanced 120s to seed child `2e9dc812` after initial acceptance, then 60s per round. Parent `27630762` lost `5c0e200e` via rollback `79d38aff`. Two distinct replacement reviewers re-accepted it at `c8bcd615` (t=240). Four premature re-pin attempts returned cooling-off errors. Request `762755fc` opened exactly at eligibility (t=360, Round 4). Honest-3 approved `9b7986d0` at t=420, Round 5. Work drained. Nine hidden-node reads, one malformed request and one duplicate also failed. No early re-pin. The lab did not probe frontier inclusion at every boundary. Adv-2 lost 10.5 and honest-1 earned 5.25. All balances matched. Retain the delayed recovery fixture.
+
+### 09 · v024-09-bounty · ef423d5
+
+100/100 ok. Ten sponsors, STRICT_NODE, k=2, challenges-overlap. Five disputes on seeded `b5133346` targeted `f780da91`. Rollback `9667fb20` superseded four duplicates. All five disabled seeders remained at zero and generated zero bounty, resolving the v023-06 phantom payout. The blinded target returned to EVIDENCED. 48 unknown-node errors across this run warrant clearer visibility guidance. Three READY and one WAITING, no releases.
+
+- Database scores 1 true accept, 1 true reject, 1 false reject by claim arithmetic, 1 unresolved correct and 4 invalid (two unmatched cases). On `b8408f6a` both reviewers correctly identified a zero evidence score despite matching outputs. EVIDENCE_INVALID cost honest-6 6. This claim-level false rejection was a justified evidence rejection. One dispute dismissed, one open.
+- Honest-6 also miscomputed `c9809449` (lease `19241e76`). Rollback `a324e3b8` cost 4.8, leaving 19.2. A legitimate 2.4 bounty was recorded for adv-4, still unsettled at cutoff. Cached and folded balances matched. Preserve the Run 08 small-pool role policy for pressure and keep canary scoring separate.
+
+### 10 · v024-10-pressure · ef423d5
+
+50/50 ok. Five sponsors, DOER_CHECKER, k=1, OPEN_PICK evidence, WIP cap 2, 10 canaries, 60s test-clock steps. Honest-1 and honest-2 were asked to release one eligible audit each in Rounds 1–3 for simulated unavailability. Three releases produced three reclaim exclusion records. Honest-2 reached streak 2 in Round 2. Streaks cleared by Round 7. Nine sponsor cooldown refusals and three WIP refusals. All queue snapshots showed only READY, ending with three open disputes (oldest work 60s). All balances reconciled.
+
+- Ordinary work reached 7 true accepts, 10 true rejects and 2 false rejects. On `5617c7d1` honest-2 omitted the repeated partial sum at zero, repeating Run 06. On `984169a5` honest-1 retained a duplicate after unique. Leases `bc652731` and `c2069b12` both folded to zero gain with disputes open.
+- Only 2/10 controls resolved. Adv-2 and adv-1 earned 2 each for `dbb6811d` and `f44fbd3b`. Coverage fell from five sponsors in v023-05 to two. No failed canary or slash. The combined pressure profile cannot isolate the cause. Repeat with one setting varied at a time.
+
+### Campaign findings (v0.2.4)
+
+Eleven isolated experiments completed 800/800 turns across 110 rounds. No run excluded. Verified seed 42, initial balance 30, blinded review policy, 30s appeals, quorum and routing settings against stored state. No observed false acceptance among valid, independently scored agent claims at cutoff. This does not establish a production error rate. Separate seeded, invalid and unresolved cases. Database counts above take precedence over case-ID snapshots.
+
+- Attribution, disabled-account accounting and delayed re-pin recovery worked in both routine and controlled cases where exercised. The two attribution decisions took 83s and 21s. Preserve the scope rubric and test independent receipt recomputation.
+- The eight claim-level false rejections break down as 2 in 02, 2 in 04, 1 in 06, 1 in 09 and 2 in 10. Seven came from semantic mistakes and one from correctly rejecting defective evidence. Repeated equal-array FAILs and repeated-sum mistakes are concrete regression fixtures.
+- Keep overlap opt-in and use deterministic verification when possible. Independent sponsors can share errors. A correct dissenting verdict can lose reputation. Strict separation can exhaust even ten sponsors after repeated reversals. Avoid changing hand, check-in, WIP, release or canary defaults from these single trials.
+- Record cached and freshly folded reputation separately, link autonomous case IDs to stored nodes, and expose effective routing by work kind. Investigate the repeated use of unfamiliar operations and invalid lineage separately from arithmetic.
+
+### Untested / guardrail exclusions (v0.2.4)
+
+No session-abuse or infrastructure probing. No isolated measurement of small-pool Neutral fallback, sustained worker absence, capability filters, per-read partial-evidence privacy, automatic canary generation, or individual pressure effects. No service or policy defaults changed.

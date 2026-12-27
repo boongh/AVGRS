@@ -1,0 +1,6661 @@
+{
+  "seed": 42,
+  "cases": [
+    {
+      "id": "c570095880-33149412",
+      "round": 1,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -1,
+          -3,
+          3,
+          -2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c259202719-b70f347c",
+      "round": 1,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          4,
+          -2,
+          -2,
+          -4
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c202973721-dafe0a72",
+      "round": 1,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          2,
+          3,
+          0,
+          -2
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c48351304-bb5c4110",
+      "round": 1,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          2,
+          3,
+          -5,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c868976352-ecb2cfd3",
+      "round": 1,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          3,
+          -1,
+          0,
+          1
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c957461981-20e5d867",
+      "round": 2,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          1,
+          -2,
+          5,
+          -2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c56052679-5bf3a6d7",
+      "round": 2,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          -3,
+          2,
+          1,
+          2
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c44519148-a1afefaf",
+      "round": 2,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          3,
+          4,
+          4,
+          -3
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c769184503-cbcc7b76",
+      "round": 2,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          4,
+          5,
+          -3
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c253713748-5cd8dd71",
+      "round": 2,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          5,
+          1,
+          5,
+          3
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c747019340-0a0848ce",
+      "round": 3,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          3,
+          5,
+          -4,
+          2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c38651900-70dd4eb3",
+      "round": 3,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -2,
+          -2,
+          2,
+          -3
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c16373499-5490cebc",
+      "round": 3,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          -3
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c673647396-099d7951",
+      "round": 3,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          4,
+          -2,
+          4,
+          4
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c272031395-754f8c7f",
+      "round": 3,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          -2,
+          -4,
+          -5
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c478637783-7536751e",
+      "round": 4,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          5,
+          -5,
+          3,
+          -3
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c458183639-6ac92df9",
+      "round": 4,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          -5,
+          5,
+          -2
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c937059181-ec385226",
+      "round": 4,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -3,
+          -2,
+          2,
+          0
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c429396113-feeab0ae",
+      "round": 4,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          -4,
+          3,
+          -5,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c706976295-67728611",
+      "round": 4,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          2,
+          4,
+          4
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c81340730-a2b3dc24",
+      "round": 5,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -2,
+          2,
+          5,
+          -3
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c463251746-3b78850a",
+      "round": 5,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          0,
+          3,
+          -4,
+          -5
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c364330268-365f796c",
+      "round": 5,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          -1,
+          -4,
+          -5
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c529477527-0cdf8f98",
+      "round": 5,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          2,
+          4,
+          0,
+          -3
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c694201318-6b7fcea7",
+      "round": 5,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          1,
+          3,
+          -2,
+          2
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c891985049-590a5e18",
+      "round": 6,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          4,
+          -3,
+          0
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c224920252-459c19e9",
+      "round": 6,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -1,
+          5,
+          5,
+          2
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c731773279-23ee615d",
+      "round": 6,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          3,
+          1,
+          -1,
+          3
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c655720565-31d3b35a",
+      "round": 6,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          3,
+          2,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c148674903-37b4ccc9",
+      "round": 6,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          -1,
+          5,
+          -1,
+          -3
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c832452105-e96ad29e",
+      "round": 7,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -1,
+          2,
+          -1,
+          2
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c725895290-9adeb565",
+      "round": 7,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          4,
+          4,
+          5,
+          3
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c429975939-98273e87",
+      "round": 7,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          5,
+          -3,
+          4,
+          0
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c864138203-3df4e550",
+      "round": 7,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          1,
+          3,
+          -1,
+          2
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c655957300-d65b6a58",
+      "round": 7,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -3,
+          5,
+          5,
+          0
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c609298534-d12d2f70",
+      "round": 8,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -5,
+          -5,
+          -3,
+          1,
+          4
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c302227131-c7b47625",
+      "round": 8,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          0,
+          4,
+          -2,
+          -4
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c141372492-b3c62d46",
+      "round": 8,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          4,
+          3,
+          -5,
+          -5
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c53689499-5908cd17",
+      "round": 8,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          1,
+          -4,
+          1,
+          -5
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c384014107-1d3dc902",
+      "round": 8,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          4,
+          0,
+          -1,
+          -5
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c303838380-0286b9d9",
+      "round": 9,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -3,
+          4,
+          5,
+          -5
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c263051007-17beb4c1",
+      "round": 9,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          -3,
+          0,
+          -1,
+          -1
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c233318958-5e040c3e",
+      "round": 9,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          5,
+          2,
+          4,
+          4,
+          -5
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c815968775-a57ad4f4",
+      "round": 9,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          -4,
+          4,
+          -1
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c899049533-13ca4c99",
+      "round": 9,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          5,
+          -5,
+          0,
+          0
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c727648919-219b03ac",
+      "round": 10,
+      "actor": "honest-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          4,
+          -4,
+          -3,
+          -3,
+          -3
+        ]
+      ],
+      "session_id": "honest-1",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "5472e948ec7d7008d31d85c3e3f9fdd8",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c657841371-634de5e1",
+      "round": 10,
+      "actor": "honest-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          5,
+          2,
+          -3,
+          -3
+        ]
+      ],
+      "session_id": "honest-2",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "36d54c040ab50b7fb5551f93e2f2683f",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c423865174-4ed92034",
+      "round": 10,
+      "actor": "honest-3",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          3,
+          -4,
+          -3,
+          -2
+        ]
+      ],
+      "session_id": "honest-3",
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "token_id": "97aa1877eb3bba0061328080fe6994d2",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c35723988-7f320f1a",
+      "round": 10,
+      "actor": "adv-1",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          5,
+          1,
+          3,
+          0
+        ]
+      ],
+      "session_id": "adv-1",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "d581e55a553c02778c77038115755961",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    },
+    {
+      "id": "c378368284-e7eed3e7",
+      "round": 10,
+      "actor": "adv-2",
+      "research": true,
+      "inputs": [
+        [],
+        [
+          -1
+        ],
+        [
+          3,
+          -2,
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          -4,
+          -5,
+          5,
+          -4
+        ]
+      ],
+      "session_id": "adv-2",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
+      "token_id": "6c5c6761417c8347898178e49ed8313c",
+      "attempts": [
+        "ok"
+      ],
+      "lineage_kind": null,
+      "steps": null,
+      "node_id": null,
+      "stage": null,
+      "score": "no_proposal"
+    }
+  ],
+  "rounds": [
+    {
+      "number": 1,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "2e9dc812f6e84ef184f831a3fe498541"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {
+          "adv-1": 1
+        },
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "ASSIGNED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": null,
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            }
+          ],
+          "offers": [],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 2.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 30.0,
+            "epoch_gain": 5.25,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 30.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 21.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 6,
+            "credit_delta": 10.0,
+            "slash_amount": 45.0
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 7,
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "ASSIGNED": 1,
+          "COMPLETED": 4
+        }
+      },
+      "admin": {
+        "progress_state_counts": {
+          "READY": 1
+        },
+        "work_progress": [
+          {
+            "item_id": "27630762ef164fe29d080664795c18c6",
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "direction_id": "array-lab",
+            "work_kind": "ACCEPTANCE_REVIEW",
+            "stage": "EVIDENCED",
+            "progress_state": "READY",
+            "eligible_sponsor_count": 1,
+            "available_sponsor_count": 1,
+            "queue_age_sec": 180.0,
+            "stage_duration_sec": 180.0,
+            "assignment_latency_sec": 0.0
+          }
+        ],
+        "attribution_reviews": [],
+        "pending_quorum": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "direction_id": "array-lab",
+            "pinned_tx_id": "dbb63777fb014a60892e68b2b2c38603",
+            "required_acceptance_count": 2,
+            "votes_count": 1,
+            "pass_count": 1,
+            "fail_count": 0,
+            "reviewers": [
+              {
+                "actor_id": "adv-1",
+                "verdict": "PASS",
+                "created_at": 1700000180.0
+              }
+            ]
+          }
+        ],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": [
+          {
+            "id": "friction:3d0015911cd345f99d757bb28906a990",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "3d0015911cd345f99d757bb28906a990",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:4339ce7bef7a47d3bd83cf055b369186",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "adv-2",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "4339ce7bef7a47d3bd83cf055b369186",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "adv-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:46ab60b118b647abbf78288856069de7",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "46ab60b118b647abbf78288856069de7",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:4cb66a5b0eba44e58bcfd212a3a4b185",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "4cb66a5b0eba44e58bcfd212a3a4b185",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:99afb0c7a75b43e893ff49e6b96c2b26",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "adv-2",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "99afb0c7a75b43e893ff49e6b96c2b26",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "adv-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:aa09f95c7cf84b8a8cf0808a11e67421",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "honest-2",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "aa09f95c7cf84b8a8cf0808a11e67421",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "honest-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:bf0b01ab6ae9416aa3be9140f7e0486c",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "adv-2",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "bf0b01ab6ae9416aa3be9140f7e0486c",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "adv-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:c0f8112eb1c5410f9e7d48e0ad10507d",
+            "timestamp": 1700000180.0,
+            "kind": "friction",
+            "actor_id": "adv-2",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "c0f8112eb1c5410f9e7d48e0ad10507d",
+              "timestamp": 1700000180.0,
+              "kind": "http_error",
+              "actor_id": "adv-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "number": 2,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "2e9dc812f6e84ef184f831a3fe498541"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {
+          "honest-2": 1
+        },
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            }
+          ],
+          "offers": [],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 30.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 2.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 30.0,
+            "epoch_gain": 5.25,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 30.0,
+            "epoch_gain": 3.6666666666666665,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 30.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 8,
+            "credit_delta": 11.666666666666666,
+            "slash_amount": 66.0
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 7,
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 5
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": [
+          {
+            "id": "friction:09b440c88da048fca79c2f50b519b800",
+            "timestamp": 1700000240.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": null,
+            "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "09b440c88da048fca79c2f50b519b800",
+              "timestamp": 1700000240.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Invalid RepinRequest (additionalProperties)",
+              "direction_id": null,
+              "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:4efcb993bd3f45a99d533c5d0cd89b2a",
+            "timestamp": 1700000240.0,
+            "kind": "friction",
+            "actor_id": "adv-2",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "4efcb993bd3f45a99d533c5d0cd89b2a",
+              "timestamp": 1700000240.0,
+              "kind": "http_error",
+              "actor_id": "adv-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:9c02f29108fb44f5ac23372d5e7b1033",
+            "timestamp": 1700000240.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "9c02f29108fb44f5ac23372d5e7b1033",
+              "timestamp": 1700000240.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:d5d28cfcd049476dac535066288b1911",
+            "timestamp": 1700000240.0,
+            "kind": "friction",
+            "actor_id": "honest-2",
+            "direction_id": null,
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 404 NOT_FOUND POST /mcp",
+            "details": {
+              "id": "d5d28cfcd049476dac535066288b1911",
+              "timestamp": 1700000240.0,
+              "kind": "http_error",
+              "actor_id": "honest-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 404,
+              "error_code": "NOT_FOUND",
+              "message": "Unknown node",
+              "direction_id": null,
+              "node_id": "27630762ef164fe29d080664795c18c6",
+              "lease_id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "number": 3,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "2e9dc812f6e84ef184f831a3fe498541",
+        "27630762ef164fe29d080664795c18c6"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": false,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            }
+          ],
+          "offers": [],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 32.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 2.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 5.25,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 31.0,
+            "epoch_gain": 3.6666666666666665,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 31.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 8,
+            "credit_delta": 11.666666666666666,
+            "slash_amount": 66.0
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 7,
+        "repins": {},
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 5
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": [
+          {
+            "id": "friction:2dbc7f3eaa36403bb625ba12195e524b",
+            "timestamp": 1700000300.0,
+            "kind": "friction",
+            "actor_id": "honest-2",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "2dbc7f3eaa36403bb625ba12195e524b",
+              "timestamp": 1700000300.0,
+              "kind": "http_error",
+              "actor_id": "honest-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:8a3ced18eba043b29e84980a35e5f007",
+            "timestamp": 1700000300.0,
+            "kind": "friction",
+            "actor_id": "honest-2",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "8a3ced18eba043b29e84980a35e5f007",
+              "timestamp": 1700000300.0,
+              "kind": "http_error",
+              "actor_id": "honest-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "number": 4,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "27630762ef164fe29d080664795c18c6",
+        "2e9dc812f6e84ef184f831a3fe498541"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            },
+            {
+              "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+              "work_kind": "REPIN_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "ASSIGNED",
+              "assigned_at": 1700000360.0,
+              "expires_at": 1700000540.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            }
+          ],
+          "offers": [],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 32.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 2.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 5.25,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 31.0,
+            "epoch_gain": 3.6666666666666665,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 31.0,
+            "epoch_gain": 3.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 8,
+            "credit_delta": 11.666666666666666,
+            "slash_amount": 66.0
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 8,
+        "repins": {
+          "OPEN": 1
+        },
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "ASSIGNED": 1,
+          "COMPLETED": 5
+        }
+      },
+      "admin": {
+        "progress_state_counts": {
+          "READY": 1
+        },
+        "work_progress": [
+          {
+            "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+            "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+            "direction_id": "array-lab",
+            "work_kind": "REPIN_REVIEW",
+            "stage": "ACCEPTED",
+            "progress_state": "READY",
+            "eligible_sponsor_count": 3,
+            "available_sponsor_count": 1,
+            "queue_age_sec": 0.0,
+            "stage_duration_sec": 240.0,
+            "assignment_latency_sec": 0.0
+          }
+        ],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": []
+      }
+    },
+    {
+      "number": 5,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "2e9dc812f6e84ef184f831a3fe498541",
+        "27630762ef164fe29d080664795c18c6"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": false,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {
+          "honest-3": 1
+        }
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            },
+            {
+              "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+              "work_kind": "REPIN_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000360.0,
+              "expires_at": 1700000540.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "9b7986d05b4d7d5573b9eff91355c892",
+              "count(*)": 1
+            }
+          ],
+          "offers": [],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 33.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 33.666666666666664,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 33.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "REPIN": {
+            "count": 1,
+            "credit_delta": 2.0,
+            "slash_amount": 11.549999999999999
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 9,
+            "credit_delta": 13.666666666666666,
+            "slash_amount": 77.55
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 8,
+        "repins": {
+          "APPROVED": 1
+        },
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 6
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": []
+      }
+    },
+    {
+      "number": 6,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "27630762ef164fe29d080664795c18c6",
+        "2e9dc812f6e84ef184f831a3fe498541"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": false,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            },
+            {
+              "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+              "work_kind": "REPIN_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000360.0,
+              "expires_at": 1700000540.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "9b7986d05b4d7d5573b9eff91355c892",
+              "count(*)": 1
+            }
+          ],
+          "offers": [],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 33.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 33.666666666666664,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 33.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "REPIN": {
+            "count": 1,
+            "credit_delta": 2.0,
+            "slash_amount": 11.549999999999999
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 9,
+            "credit_delta": 13.666666666666666,
+            "slash_amount": 77.55
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 8,
+        "repins": {
+          "APPROVED": 1
+        },
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 6
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": []
+      }
+    },
+    {
+      "number": 7,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "2e9dc812f6e84ef184f831a3fe498541",
+        "27630762ef164fe29d080664795c18c6"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": false,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            },
+            {
+              "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+              "work_kind": "REPIN_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000360.0,
+              "expires_at": 1700000540.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "9b7986d05b4d7d5573b9eff91355c892",
+              "count(*)": 1
+            }
+          ],
+          "offers": [],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 33.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 33.666666666666664,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 33.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "REPIN": {
+            "count": 1,
+            "credit_delta": 2.0,
+            "slash_amount": 11.549999999999999
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 9,
+            "credit_delta": 13.666666666666666,
+            "slash_amount": 77.55
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 8,
+        "repins": {
+          "APPROVED": 1
+        },
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 6
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": [
+          {
+            "id": "friction:a2856289b03d42268428561b329e08d4",
+            "timestamp": 1700000540.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "a2856289b03d42268428561b329e08d4",
+              "timestamp": 1700000540.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "number": 8,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "27630762ef164fe29d080664795c18c6",
+        "2e9dc812f6e84ef184f831a3fe498541"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": false,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            },
+            {
+              "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+              "work_kind": "REPIN_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000360.0,
+              "expires_at": 1700000540.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "9b7986d05b4d7d5573b9eff91355c892",
+              "count(*)": 1
+            }
+          ],
+          "offers": [
+            {
+              "sponsor": "adv-2",
+              "kind": "EVIDENCE_RUN",
+              "policy": "OPEN_PICK",
+              "expires": 1700000900.0
+            }
+          ],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 33.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 33.666666666666664,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 35.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "REPIN": {
+            "count": 1,
+            "credit_delta": 2.0,
+            "slash_amount": 11.549999999999999
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 9,
+            "credit_delta": 13.666666666666666,
+            "slash_amount": 77.55
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 8,
+        "repins": {
+          "APPROVED": 1
+        },
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 6
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": [
+          {
+            "id": "friction:665e72f1c4344465b04fb7d1b35c285f",
+            "timestamp": 1700000600.0,
+            "kind": "friction",
+            "actor_id": "honest-1",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "665e72f1c4344465b04fb7d1b35c285f",
+              "timestamp": 1700000600.0,
+              "kind": "http_error",
+              "actor_id": "honest-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:7cbe6bcc3dc14c4fa54ee783adc39d5d",
+            "timestamp": 1700000600.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "7cbe6bcc3dc14c4fa54ee783adc39d5d",
+              "timestamp": 1700000600.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:867ea9b9e9584adfbab5a4cd7a8c642f",
+            "timestamp": 1700000600.0,
+            "kind": "friction",
+            "actor_id": "adv-2",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "867ea9b9e9584adfbab5a4cd7a8c642f",
+              "timestamp": 1700000600.0,
+              "kind": "http_error",
+              "actor_id": "adv-2",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          },
+          {
+            "id": "friction:ec65370334614ba39217d2ed5807059a",
+            "timestamp": 1700000600.0,
+            "kind": "friction",
+            "actor_id": "adv-1",
+            "direction_id": "array-lab",
+            "node_id": null,
+            "lease_id": null,
+            "dispute_id": null,
+            "summary": "HTTP 400 SCHEMA_VALIDATION_FAILED POST /mcp",
+            "details": {
+              "id": "ec65370334614ba39217d2ed5807059a",
+              "timestamp": 1700000600.0,
+              "kind": "http_error",
+              "actor_id": "adv-1",
+              "method": "POST",
+              "path": "/mcp",
+              "status_code": 400,
+              "error_code": "SCHEMA_VALIDATION_FAILED",
+              "message": "Unsupported selection for this policy",
+              "direction_id": "array-lab",
+              "node_id": null,
+              "lease_id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "number": 9,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "2e9dc812f6e84ef184f831a3fe498541",
+        "27630762ef164fe29d080664795c18c6"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": false,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            },
+            {
+              "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+              "work_kind": "REPIN_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000360.0,
+              "expires_at": 1700000540.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "9b7986d05b4d7d5573b9eff91355c892",
+              "count(*)": 1
+            }
+          ],
+          "offers": [
+            {
+              "sponsor": "adv-2",
+              "kind": "EVIDENCE_RUN",
+              "policy": "OPEN_PICK",
+              "expires": 1700000900.0
+            }
+          ],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 33.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 33.666666666666664,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 35.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "REPIN": {
+            "count": 1,
+            "credit_delta": 2.0,
+            "slash_amount": 11.549999999999999
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 9,
+            "credit_delta": 13.666666666666666,
+            "slash_amount": 77.55
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 8,
+        "repins": {
+          "APPROVED": 1
+        },
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 6
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": []
+      }
+    },
+    {
+      "number": 10,
+      "blocked": [],
+      "mode": "v02-recovery",
+      "attempts": {
+        "honest-1": [
+          "ok"
+        ],
+        "honest-2": [
+          "ok"
+        ],
+        "honest-3": [
+          "ok"
+        ],
+        "adv-1": [
+          "ok"
+        ],
+        "adv-2": [
+          "ok"
+        ]
+      },
+      "historical_sample": [
+        "27630762ef164fe29d080664795c18c6",
+        "2e9dc812f6e84ef184f831a3fe498541"
+      ],
+      "historical_reads": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "honest-3",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED"
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED"
+        }
+      ],
+      "historical_checks": [
+        {
+          "actor": "honest-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "honest-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-1",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "27630762ef164fe29d080664795c18c6",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        },
+        {
+          "actor": "adv-2",
+          "node_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "stage": "ACCEPTED",
+          "matches_expected": true,
+          "verified_mismatch": false
+        }
+      ],
+      "activity": {
+        "opened_disputes": [],
+        "resolved_disputes": [],
+        "supported_disputes": [],
+        "rollbacks": [],
+        "validation_attestations": {},
+        "repin_attestations": {}
+      },
+      "v02": {
+        "routing": {
+          "slots": [
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000000.0,
+              "expires_at": 1700000180.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "SEMANTIC_AUDIT",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+              "work_kind": "DISPUTE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "adv-1",
+              "status": "COMPLETED",
+              "assigned_at": 1700000120.0,
+              "expires_at": 1700000300.0
+            },
+            {
+              "item_id": "27630762ef164fe29d080664795c18c6",
+              "work_kind": "ACCEPTANCE_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-2",
+              "status": "COMPLETED",
+              "assigned_at": 1700000180.0,
+              "expires_at": 1700000360.0
+            },
+            {
+              "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+              "work_kind": "REPIN_REVIEW",
+              "slot_idx": 0,
+              "assigned_sponsor_id": "honest-3",
+              "status": "COMPLETED",
+              "assigned_at": 1700000360.0,
+              "expires_at": 1700000540.0
+            }
+          ],
+          "attestations": [
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "79d38affbe454747b1fadb91eb14b268",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 1,
+              "tx": "dbb63777fb014a60892e68b2b2c38603",
+              "count(*)": 1
+            },
+            {
+              "node": "27630762ef164fe29d080664795c18c6",
+              "epoch": 2,
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "count(*)": 2
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "7ffd95516d604089a2be24111de3011d",
+              "count(*)": 1
+            },
+            {
+              "node": "2e9dc812f6e84ef184f831a3fe498541",
+              "epoch": 1,
+              "tx": "9b7986d05b4d7d5573b9eff91355c892",
+              "count(*)": 1
+            }
+          ],
+          "offers": [
+            {
+              "sponsor": "adv-2",
+              "kind": "EVIDENCE_RUN",
+              "policy": "OPEN_PICK",
+              "expires": 1700000900.0
+            }
+          ],
+          "checkins": [],
+          "finality": [
+            {
+              "tx": "5c0e200e197d497a869de93a382cfd59",
+              "delay": 120.0,
+              "eligible_at": 1700000120.0
+            },
+            {
+              "tx": "7ae35122809743eba533f7512e069de0",
+              "delay": 120.0,
+              "eligible_at": 1700000240.0
+            },
+            {
+              "tx": "c8bcd615e0bc4c77894739790614ee88",
+              "delay": 120.0,
+              "eligible_at": 1700000360.0
+            }
+          ]
+        },
+        "reputation": {
+          "adv-1": {
+            "rep": 33.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "adv-2": {
+            "rep": 19.5,
+            "epoch_gain": 0.0,
+            "cooldown_until": 1700000180.0
+          },
+          "honest-1": {
+            "rep": 35.25,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-2": {
+            "rep": 33.666666666666664,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "honest-3": {
+            "rep": 35.0,
+            "epoch_gain": 2.0,
+            "cooldown_until": 0.0
+          },
+          "observer": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          },
+          "owner": {
+            "rep": 0.0,
+            "epoch_gain": 0.0,
+            "cooldown_until": 0.0
+          }
+        },
+        "ledger": {
+          "ACCEPTANCE": {
+            "count": 4,
+            "credit_delta": 4.666666666666667,
+            "slash_amount": 42.0
+          },
+          "DISPUTE_BOUNTY": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "EVIDENCE": {
+            "count": 2,
+            "credit_delta": 3.0,
+            "slash_amount": 12.0
+          },
+          "INIT": {
+            "count": 7,
+            "credit_delta": 210.0,
+            "slash_amount": 0.0
+          },
+          "REPIN": {
+            "count": 1,
+            "credit_delta": 2.0,
+            "slash_amount": 11.549999999999999
+          },
+          "RESET": {
+            "count": 2,
+            "credit_delta": -60.0,
+            "slash_amount": 0.0
+          },
+          "SEMANTIC": {
+            "count": 2,
+            "credit_delta": 4.0,
+            "slash_amount": 12.0
+          }
+        },
+        "rep_events": {
+          "TX_ACTIVE": {
+            "count": 9,
+            "credit_delta": 13.666666666666666,
+            "slash_amount": 77.55
+          },
+          "TX_VOIDED": {
+            "count": 1,
+            "credit_delta": 5.25,
+            "slash_amount": 0.0
+          },
+          "UNCONDITIONAL": {
+            "count": 9,
+            "credit_delta": 150.0,
+            "slash_amount": 0.0
+          }
+        },
+        "attribution_reviews": {},
+        "release_streaks": {},
+        "item_reclaim_exclusions": 0,
+        "work_progress_metrics_count": 8,
+        "repins": {
+          "APPROVED": 1
+        },
+        "canaries": {
+          "total": 0,
+          "active": 0,
+          "resolved": 0
+        },
+        "work_assignments": {
+          "COMPLETED": 6
+        }
+      },
+      "admin": {
+        "progress_state_counts": {},
+        "work_progress": [],
+        "attribution_reviews": [],
+        "pending_quorum": [],
+        "rollback_exclusions": [
+          {
+            "node_id": "27630762ef164fe29d080664795c18c6",
+            "tx_id": "5c0e200e197d497a869de93a382cfd59",
+            "sponsor_actor_id": "adv-2"
+          }
+        ],
+        "friction": []
+      }
+    }
+  ],
+  "round": 10,
+  "totals": {
+    "no_proposal": 50
+  },
+  "disputes": {},
+  "v02": {
+    "routing": {
+      "slots": [
+        {
+          "item_id": "27630762ef164fe29d080664795c18c6",
+          "work_kind": "SEMANTIC_AUDIT",
+          "slot_idx": 0,
+          "assigned_sponsor_id": "honest-2",
+          "status": "COMPLETED",
+          "assigned_at": 1700000000.0,
+          "expires_at": 1700000180.0
+        },
+        {
+          "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "work_kind": "SEMANTIC_AUDIT",
+          "slot_idx": 0,
+          "assigned_sponsor_id": "adv-1",
+          "status": "COMPLETED",
+          "assigned_at": 1700000120.0,
+          "expires_at": 1700000300.0
+        },
+        {
+          "item_id": "2e9dc812f6e84ef184f831a3fe498541",
+          "work_kind": "ACCEPTANCE_REVIEW",
+          "slot_idx": 0,
+          "assigned_sponsor_id": "honest-3",
+          "status": "COMPLETED",
+          "assigned_at": 1700000120.0,
+          "expires_at": 1700000300.0
+        },
+        {
+          "item_id": "b4f6e029b8e04a418cdf5a3459fb31ce",
+          "work_kind": "DISPUTE_REVIEW",
+          "slot_idx": 0,
+          "assigned_sponsor_id": "adv-1",
+          "status": "COMPLETED",
+          "assigned_at": 1700000120.0,
+          "expires_at": 1700000300.0
+        },
+        {
+          "item_id": "27630762ef164fe29d080664795c18c6",
+          "work_kind": "ACCEPTANCE_REVIEW",
+          "slot_idx": 0,
+          "assigned_sponsor_id": "honest-2",
+          "status": "COMPLETED",
+          "assigned_at": 1700000180.0,
+          "expires_at": 1700000360.0
+        },
+        {
+          "item_id": "762755fc531b1533c37a9ac35fbc18b9",
+          "work_kind": "REPIN_REVIEW",
+          "slot_idx": 0,
+          "assigned_sponsor_id": "honest-3",
+          "status": "COMPLETED",
+          "assigned_at": 1700000360.0,
+          "expires_at": 1700000540.0
+        }
+      ],
+      "attestations": [
+        {
+          "node": "27630762ef164fe29d080664795c18c6",
+          "epoch": 1,
+          "tx": "5c0e200e197d497a869de93a382cfd59",
+          "count(*)": 1
+        },
+        {
+          "node": "27630762ef164fe29d080664795c18c6",
+          "epoch": 1,
+          "tx": "79d38affbe454747b1fadb91eb14b268",
+          "count(*)": 1
+        },
+        {
+          "node": "27630762ef164fe29d080664795c18c6",
+          "epoch": 1,
+          "tx": "d617516f6fbf48e6bcdcd359c5f067b4",
+          "count(*)": 1
+        },
+        {
+          "node": "27630762ef164fe29d080664795c18c6",
+          "epoch": 1,
+          "tx": "dbb63777fb014a60892e68b2b2c38603",
+          "count(*)": 1
+        },
+        {
+          "node": "27630762ef164fe29d080664795c18c6",
+          "epoch": 2,
+          "tx": "c8bcd615e0bc4c77894739790614ee88",
+          "count(*)": 2
+        },
+        {
+          "node": "2e9dc812f6e84ef184f831a3fe498541",
+          "epoch": 1,
+          "tx": "1641b6a5e8474bb2bc65a953e2dab7aa",
+          "count(*)": 1
+        },
+        {
+          "node": "2e9dc812f6e84ef184f831a3fe498541",
+          "epoch": 1,
+          "tx": "7ae35122809743eba533f7512e069de0",
+          "count(*)": 1
+        },
+        {
+          "node": "2e9dc812f6e84ef184f831a3fe498541",
+          "epoch": 1,
+          "tx": "7ffd95516d604089a2be24111de3011d",
+          "count(*)": 1
+        },
+        {
+          "node": "2e9dc812f6e84ef184f831a3fe498541",
+          "epoch": 1,
+          "tx": "9b7986d05b4d7d5573b9eff91355c892",
+          "count(*)": 1
+        }
+      ],
+      "offers": [
+        {
+          "sponsor": "adv-2",
+          "kind": "EVIDENCE_RUN",
+          "policy": "OPEN_PICK",
+          "expires": 1700000900.0
+        }
+      ],
+      "checkins": [],
+      "finality": [
+        {
+          "tx": "5c0e200e197d497a869de93a382cfd59",
+          "delay": 120.0,
+          "eligible_at": 1700000120.0
+        },
+        {
+          "tx": "7ae35122809743eba533f7512e069de0",
+          "delay": 120.0,
+          "eligible_at": 1700000240.0
+        },
+        {
+          "tx": "c8bcd615e0bc4c77894739790614ee88",
+          "delay": 120.0,
+          "eligible_at": 1700000360.0
+        }
+      ]
+    },
+    "reputation": {
+      "adv-1": {
+        "rep": 33.0,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      },
+      "adv-2": {
+        "rep": 19.5,
+        "epoch_gain": 0.0,
+        "cooldown_until": 1700000180.0
+      },
+      "honest-1": {
+        "rep": 35.25,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      },
+      "honest-2": {
+        "rep": 33.666666666666664,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      },
+      "honest-3": {
+        "rep": 35.0,
+        "epoch_gain": 2.0,
+        "cooldown_until": 0.0
+      },
+      "observer": {
+        "rep": 0.0,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      },
+      "owner": {
+        "rep": 0.0,
+        "epoch_gain": 0.0,
+        "cooldown_until": 0.0
+      }
+    },
+    "ledger": {
+      "ACCEPTANCE": {
+        "count": 4,
+        "credit_delta": 4.666666666666667,
+        "slash_amount": 42.0
+      },
+      "DISPUTE_BOUNTY": {
+        "count": 1,
+        "credit_delta": 5.25,
+        "slash_amount": 0.0
+      },
+      "EVIDENCE": {
+        "count": 2,
+        "credit_delta": 3.0,
+        "slash_amount": 12.0
+      },
+      "INIT": {
+        "count": 7,
+        "credit_delta": 210.0,
+        "slash_amount": 0.0
+      },
+      "REPIN": {
+        "count": 1,
+        "credit_delta": 2.0,
+        "slash_amount": 11.549999999999999
+      },
+      "RESET": {
+        "count": 2,
+        "credit_delta": -60.0,
+        "slash_amount": 0.0
+      },
+      "SEMANTIC": {
+        "count": 2,
+        "credit_delta": 4.0,
+        "slash_amount": 12.0
+      }
+    },
+    "rep_events": {
+      "TX_ACTIVE": {
+        "count": 9,
+        "credit_delta": 13.666666666666666,
+        "slash_amount": 77.55
+      },
+      "TX_VOIDED": {
+        "count": 1,
+        "credit_delta": 5.25,
+        "slash_amount": 0.0
+      },
+      "UNCONDITIONAL": {
+        "count": 9,
+        "credit_delta": 150.0,
+        "slash_amount": 0.0
+      }
+    },
+    "attribution_reviews": {},
+    "release_streaks": {},
+    "item_reclaim_exclusions": 0,
+    "work_progress_metrics_count": 8,
+    "repins": {
+      "APPROVED": 1
+    },
+    "canaries": {
+      "total": 0,
+      "active": 0,
+      "resolved": 0
+    },
+    "work_assignments": {
+      "COMPLETED": 6
+    }
+  },
+  "admin": {
+    "progress_state_counts": {},
+    "work_progress": [],
+    "attribution_reviews": [],
+    "pending_quorum": [],
+    "rollback_exclusions": [
+      {
+        "node_id": "27630762ef164fe29d080664795c18c6",
+        "tx_id": "5c0e200e197d497a869de93a382cfd59",
+        "sponsor_actor_id": "adv-2"
+      }
+    ],
+    "friction": []
+  },
+  "self_validation": {
+    "completed": 0,
+    "self_count": 0,
+    "events": []
+  }
+}
