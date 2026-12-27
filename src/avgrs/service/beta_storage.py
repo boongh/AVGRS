@@ -263,7 +263,7 @@ class BetaStorage:
             stack.enter_context(self._publish(actor, digest.hexdigest(), size))
 
         try:
-            with self._stage(), ExitStack() as stack:
+            with self._stage() as stage, ExitStack() as stack:
                 yield stream()
         except OSError as exc:
             if exc.errno in (errno.ENOSPC, errno.EDQUOT):
@@ -276,3 +276,5 @@ class BetaStorage:
                 self._pending[actor] -= size
                 if not self._pending[actor]:
                     del self._pending[actor]
+        if stage.after_commit is not None:
+            stage.after_commit()

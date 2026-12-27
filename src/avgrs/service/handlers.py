@@ -382,18 +382,29 @@ def _write(method: Callable) -> Callable:
                     node_id = result.lease.opaque_work_id or result.lease.node_id
                 elif hasattr(result, "projected"):
                     node_id = result.projected.node_id
-            try:
-                self._event_sink.publish(
-                    DomainNotification(
-                        name,
-                        now,
-                        direction_id=direction_id,
-                        node_id=node_id,
-                        tx_ids=getattr(result, "tx_ids", ()),
+
+            def publish() -> None:
+                try:
+                    self._event_sink.publish(
+                        DomainNotification(
+                            name,
+                            now,
+                            direction_id=direction_id,
+                            node_id=node_id,
+                            tx_ids=getattr(result, "tx_ids", ()),
+                        )
                     )
-                )
-            except Exception:
-                logging.getLogger(__name__).exception("Post-commit notification failed")
+                except Exception:
+                    logging.getLogger(__name__).exception(
+                        "Post-commit notification failed"
+                    )
+
+            stage = adapters.upload_stage.get() if name == "upload_artifact" else None
+            if stage is None:
+                publish()
+            else:
+                # The beta upload's outer transaction can still fail its quota check.
+                stage.after_commit = publish
         return result
 
     return run
