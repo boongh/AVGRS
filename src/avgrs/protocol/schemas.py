@@ -31,8 +31,8 @@ from avgrs.protocol.errors import (
     http_status_for_error,
 )
 
-PROTOCOL_VERSION: str = "0.2.4"
-SCHEMA_VERSION: str = "0.2.4"
+PROTOCOL_VERSION: str = "0.2.5"
+SCHEMA_VERSION: str = "0.2.5"
 API_PREFIX: str = "/api/v1"
 MAX_ARTIFACT_BYTES: int = 100 * 1024 * 1024  # 100 MiB (104,857,600 bytes)
 DEFAULT_PAGE_LIMIT: int = 50

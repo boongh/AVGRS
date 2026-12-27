@@ -3,7 +3,7 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "AVGRS REST API",
-    "version": "0.2.4",
+    "version": "0.2.5",
     "description": "Field-agnostic AVGRS REST wire contract shared across the Python server, client SDK, HTTP black-box conformance suite, and future Rust v1.0 implementation."
   },
   "servers": [
