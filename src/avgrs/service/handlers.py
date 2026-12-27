@@ -348,6 +348,12 @@ def _write(method: Callable) -> Callable:
                                 now,
                             )
                         )
+            except ServiceError as exc:
+                # Failed invite issuance rolls back its idempotency transaction.
+                # Write only the result code after rollback, never request data.
+                if name == "create_invite" and actor.has_role(ActorRole.SYSTEM_ADMIN):
+                    self._token_policy().record_invite_failure(actor, exc.code)
+                raise
             except CoreError as exc:
                 raise ServiceError.from_core_error(exc) from exc
         if result is not None and not secret_mint and name != "extract_subgraph":
@@ -1629,14 +1635,14 @@ class AvgrsService:
         existing_actor_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        code = self._token_policy().create_invite(
+        invite_id, code = self._token_policy().issue_invite(
             created_by=actor,
             label=label,
             roles=frozenset(roles),
             expires_at=self._clock.now() + expires_in_sec,
             existing_actor_id=existing_actor_id,
         )
-        return {"invite_code": code}
+        return {"invite_code": code, "invite_id": invite_id}
 
     @_write
     def accept_invite(
@@ -1960,6 +1966,29 @@ class AvgrsService:
             now=now,
             eligible_sponsors_by_kind=eligible_by_kind,
         )
+
+    def admin_overview(self, actor: Actor) -> dict[str, object]:
+        self._require_system_admin(actor)
+        return self._token_policy().overview_admin(
+            actor=actor, version=self._protocol_version
+        )
+
+    def admin_list_user_tokens(self, actor: Actor, *, actor_id: str) -> JsonObject:
+        self._require_system_admin(actor)
+        tokens = self._token_policy().list_tokens_admin(actor=actor, actor_id=actor_id)
+        return {"items": [adapters._to_json(item) for item in tokens]}
+
+    def admin_revoke_user_token(
+        self, actor: Actor, *, actor_id: str, token_id: str
+    ) -> None:
+        self._require_system_admin(actor)
+        self._token_policy().revoke_token_admin(
+            actor=actor, actor_id=actor_id, token_id=token_id
+        )
+
+    def admin_revoke_invite(self, actor: Actor, *, invite_id: str) -> None:
+        self._require_system_admin(actor)
+        self._token_policy().revoke_invite(actor=actor, invite_id=invite_id)
 
     def admin_list_users(
         self, actor: Actor, *, invited_by: str | None = None

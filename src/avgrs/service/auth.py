@@ -30,6 +30,7 @@ from avgrs.service.adapters import (
     WorkKind,
 )
 
+from . import governance
 from .scheduling import ReputationConfig
 
 
@@ -335,13 +336,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                 CREATE INDEX IF NOT EXISTS api_tokens_by_actor
                   ON api_tokens(actor_id);
             """)
-            invite_cols = {
-                row[1] for row in self._db.execute("PRAGMA table_info(invites)")
-            }
-            if "created_by" not in invite_cols:
-                self._db.execute("ALTER TABLE invites ADD COLUMN created_by TEXT")
-            if "used_by_actor_id" not in invite_cols:
-                self._db.execute("ALTER TABLE invites ADD COLUMN used_by_actor_id TEXT")
+            governance.migrate_invites(self._db)
             user_cols = {row[1] for row in self._db.execute("PRAGMA table_info(users)")}
             if "invited_by" not in user_cols:
                 self._db.execute("ALTER TABLE users ADD COLUMN invited_by TEXT")
@@ -583,20 +578,39 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         expires_at: float,
         existing_actor_id: str | None = None,
     ) -> str:
+        _, code = self.issue_invite(
+            created_by=created_by,
+            label=label,
+            roles=roles,
+            expires_at=expires_at,
+            existing_actor_id=existing_actor_id,
+        )
+        return code
+
+    def issue_invite(
+        self,
+        *,
+        created_by: Actor,
+        label: str,
+        roles: frozenset[str],
+        expires_at: float,
+        existing_actor_id: str | None = None,
+    ) -> tuple[str, str]:
         now = self._clock.now()
         self.authorize(created_by, AuthAction.CREATE_INVITE, now=now)
         self._expiration(expires_at, now)
         if roles - ({r.value for r in ActorRole} | {"DISPUTE_ARBITER"}):
             self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown invite role")
         self._check_beta_invite(roles, existing_actor_id)
+        invite_id = secrets.token_hex(16)
         code = f"{secrets.token_hex(16)}.{secrets.token_urlsafe(32)}"
         with self.store.transaction():
             if existing_actor_id is not None and self._user(existing_actor_id) is None:
                 self._error(ApiErrorCode.NOT_FOUND, "Unknown active account")
             self._db.execute(
                 "INSERT INTO invites(invite_hash,label,roles,existing_actor_id,"
-                "expires_at,used_at,created_by,used_by_actor_id) "
-                "VALUES(?,?,?,?,?,NULL,?,NULL)",
+                "expires_at,used_at,created_by,used_by_actor_id,invite_id,created_at) "
+                "VALUES(?,?,?,?,?,NULL,?,NULL,?,?)",
                 (
                     self._secret_hash(code.partition(".")[0], code),
                     label,
@@ -604,9 +618,25 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     existing_actor_id,
                     expires_at,
                     created_by.effective_actor_id,
+                    invite_id,
+                    now,
                 ),
             )
-        return code
+            governance.record_action(
+                self._db, created_by.effective_actor_id, "create_invite", invite_id, now
+            )
+        return invite_id, code
+
+    def record_invite_failure(self, actor: Actor, code: ApiErrorCode) -> None:
+        with self.store.transaction():
+            governance.record_action(
+                self._db,
+                actor.effective_actor_id,
+                "create_invite",
+                "unknown",
+                self._clock.now(),
+                code.value,
+            )
 
     def _limit_public(self, action: str, client_id: str, now: float) -> None:
         if not self._rate_limiter.check_and_consume(
@@ -628,7 +658,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         with self.store.transaction():
             row = self._db.execute(
                 "SELECT roles,existing_actor_id,expires_at,used_at,created_by "
-                "FROM invites WHERE invite_hash=?",
+                "FROM invites WHERE invite_hash=? AND revoked_at IS NULL",
                 (digest,),
             ).fetchone()
             if row is None or row[2] <= now:
@@ -740,12 +770,25 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
 
     def list_tokens(self, *, actor: Actor) -> tuple[TokenMetadata, ...]:
         self.authorize(actor, AuthAction.MANAGE_TOKENS, now=self._clock.now())
+        return self._tokens_for(actor.actor_id)
+
+    def list_tokens_admin(
+        self, *, actor: Actor, actor_id: str
+    ) -> tuple[TokenMetadata, ...]:
+        self.authorize(actor, AuthAction.CREATE_INVITE, now=self._clock.now())
+        return self._tokens_for(actor_id)
+
+    def _tokens_for(self, actor_id: str) -> tuple[TokenMetadata, ...]:
         with self.store.transaction(write=False):
+            if not self._db.execute(
+                "SELECT 1 FROM users WHERE actor_id=?", (actor_id,)
+            ).fetchone():
+                self._error(ApiErrorCode.NOT_FOUND, "Unknown user")
             rows = self._db.execute(
                 "SELECT token_id,actor_id,label,scopes,expires_at,revoked_at,"
                 "last_used_at,created_at FROM api_tokens "
                 "WHERE actor_id=? ORDER BY rowid",
-                (actor.actor_id,),
+                (actor_id,),
             )
             return tuple(
                 TokenMetadata(
@@ -763,36 +806,97 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         if token_id != actor.token_id:
             self.authorize(actor, AuthAction.MANAGE_TOKENS, now=now)
         with self.store.transaction():
-            result = self._db.execute(
-                "UPDATE api_tokens SET revoked_at=coalesce(revoked_at,?) "
-                "WHERE actor_id=? AND token_id=?",
-                (now, actor.actor_id, token_id),
-            )
-            if not result.rowcount:
-                self._error(ApiErrorCode.NOT_FOUND, "Unknown token")
+            self._revoke(actor.actor_id, token_id, now)
 
-    def disable_user(self, *, actor: Actor, target_actor_id: str) -> dict[str, object]:
-        from .handlers import ServiceError
+    def _revoke(self, actor_id: str, token_id: str, now: float) -> None:
+        result = self._db.execute(
+            "UPDATE api_tokens SET revoked_at=coalesce(revoked_at,?) "
+            "WHERE actor_id=? AND token_id=?",
+            (now, actor_id, token_id),
+        )
+        if not result.rowcount:
+            self._error(ApiErrorCode.NOT_FOUND, "Unknown token")
+        if token_id == "bootstrap":
+            self._error(ApiErrorCode.INVALID_TRANSITION, "Protected owner credential")
+        self._check_admin_access(actor_id, now)
 
+    def _check_admin_access(self, actor_id: str, now: float) -> None:
+        """Roll back any change removing the final usable administrator login."""
+        roles = self._db.execute(
+            "SELECT roles FROM users WHERE actor_id=?", (actor_id,)
+        ).fetchone()[0]
+        if (
+            ActorRole.SYSTEM_ADMIN in json.loads(roles)
+            and not self._db.execute(
+                """SELECT 1 FROM users JOIN api_tokens USING(actor_id)
+               WHERE disabled_at IS NULL AND revoked_at IS NULL AND scopes IS NULL
+               AND (expires_at IS NULL OR expires_at>?)
+               AND 'SYSTEM_ADMIN' IN (SELECT value FROM json_each(users.roles))
+               LIMIT 1""",
+                (now,),
+            ).fetchone()
+        ):
+            self._error(ApiErrorCode.INVALID_TRANSITION, "Last administrator login")
+
+    def revoke_token_admin(self, *, actor: Actor, actor_id: str, token_id: str) -> None:
         now = self._clock.now()
         self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
-        if target_actor_id in {actor.actor_id, actor.effective_actor_id}:
-            raise ServiceError(
-                code=ApiErrorCode.INVALID_TRANSITION,
-                status_code=409,
-                message="cannot disable your own account",
+        with governance.admin_write(
+            self.store,
+            actor.effective_actor_id,
+            "revoke_token",
+            f"{actor_id}/{token_id}",
+            now,
+        ):
+            self._revoke(actor_id, token_id, now)
+
+    def revoke_invite(self, *, actor: Actor, invite_id: str) -> None:
+        now = self._clock.now()
+        self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
+        with governance.admin_write(
+            self.store, actor.effective_actor_id, "revoke_invite", invite_id, now
+        ):
+            row = self._db.execute(
+                "SELECT used_at,expires_at,revoked_at FROM invites WHERE invite_id=?",
+                (invite_id,),
+            ).fetchone()
+            if row is None:
+                self._error(ApiErrorCode.NOT_FOUND, "Unknown invitation")
+            if row[2] is not None:
+                return
+            if row[0] is not None or row[1] <= now:
+                self._error(
+                    ApiErrorCode.INVALID_TRANSITION, "Invitation is not pending"
+                )
+            self._db.execute(
+                "UPDATE invites SET revoked_at=? WHERE invite_id=?", (now, invite_id)
             )
-        with self.store.transaction():
+
+    def overview_admin(self, *, actor: Actor, version: str) -> dict[str, object]:
+        now = self._clock.now()
+        self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
+        with self.store.transaction(write=False):
+            return governance.overview(self.store, now, version)
+
+    def disable_user(self, *, actor: Actor, target_actor_id: str) -> dict[str, object]:
+        now = self._clock.now()
+        self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
+        with governance.admin_write(
+            self.store, actor.effective_actor_id, "disable_user", target_actor_id, now
+        ):
+            if target_actor_id in {actor.actor_id, actor.effective_actor_id}:
+                self._error(ApiErrorCode.INVALID_TRANSITION, "Cannot disable yourself")
             row = self._db.execute(
                 "SELECT disabled_at FROM users WHERE actor_id=?",
                 (target_actor_id,),
             ).fetchone()
             if row is None:
-                raise ServiceError(
-                    code=ApiErrorCode.NOT_FOUND,
-                    status_code=404,
-                    message=f"unknown user {target_actor_id!r}",
-                )
+                self._error(ApiErrorCode.NOT_FOUND, "Unknown user")
+            if self._db.execute(
+                "SELECT 1 FROM api_tokens WHERE actor_id=? AND token_id='bootstrap'",
+                (target_actor_id,),
+            ).fetchone():
+                self._error(ApiErrorCode.INVALID_TRANSITION, "Protected owner account")
             disabled_at = float(row[0]) if row[0] is not None else float(now)
             if row[0] is None:
                 self.store.set_actor_reputation(
@@ -803,6 +907,12 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     "WHERE actor_id=?",
                     (disabled_at, target_actor_id),
                 )
+                self._db.execute(
+                    "UPDATE api_tokens SET revoked_at=? "
+                    "WHERE actor_id=? AND revoked_at IS NULL",
+                    (now, target_actor_id),
+                )
+                self._check_admin_access(target_actor_id, now)
             return {"actor_id": target_actor_id, "disabled_at": disabled_at}
 
     def list_users_admin(
@@ -811,17 +921,6 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         now = self._clock.now()
         self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
         with self.store.transaction(write=False):
-            totals = self._db.execute(
-                """SELECT
-                     COUNT(*),
-                     SUM(CASE WHEN disabled_at IS NULL THEN 1 ELSE 0 END),
-                     SUM(CASE WHEN disabled_at IS NOT NULL THEN 1 ELSE 0 END)
-                   FROM users"""
-            ).fetchone()
-            total_users = int(totals[0] or 0) if totals else 0
-            active_users = int(totals[1] or 0) if totals else 0
-            disabled_users = int(totals[2] or 0) if totals else 0
-
             invited_counts = {
                 str(inviter): int(cnt)
                 for inviter, cnt in self._db.execute(
@@ -829,13 +928,12 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     "WHERE invited_by IS NOT NULL GROUP BY invited_by"
                 )
             }
-            active_token_counts = {
-                str(aid): int(cnt)
-                for aid, cnt in self._db.execute(
-                    "SELECT actor_id, COUNT(*) FROM api_tokens "
-                    "WHERE revoked_at IS NULL "
-                    "AND (expires_at IS NULL OR expires_at > ?) "
-                    "GROUP BY actor_id",
+            token_stats = {
+                aid: (count, last_used)
+                for aid, count, last_used in self._db.execute(
+                    """SELECT actor_id,COUNT(*) FILTER (WHERE revoked_at IS NULL
+                       AND (expires_at IS NULL OR expires_at>?)),MAX(last_used_at)
+                       FROM api_tokens GROUP BY actor_id""",
                     (now,),
                 )
             }
@@ -860,7 +958,13 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     "admin_direction_ids": sorted(json.loads(raw_admin_dirs)),
                     "invited_by": str(inviter) if inviter is not None else None,
                     "invited_count": invited_counts.get(str(actor_id), 0),
-                    "active_token_count": active_token_counts.get(str(actor_id), 0),
+                    "active_token_count": (
+                        token_stats.get(actor_id, (0, None))[0]
+                        if disabled_at is None
+                        else 0
+                    ),
+                    "last_active_at": token_stats.get(actor_id, (0, None))[1],
+                    "storage_bytes": governance.storage_bytes(self.store, actor_id),
                     "created_at": float(created_at),
                     "disabled_at": (
                         float(disabled_at) if disabled_at is not None else None
@@ -876,12 +980,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     disabled_at,
                 ) in rows
             ]
-            return {
-                "total_users": total_users,
-                "active_users": active_users,
-                "disabled_users": disabled_users,
-                "users": users,
-            }
+            return {**governance.user_counts(self._db), "users": users}
 
     def list_invites_admin(
         self, *, actor: Actor, created_by: str | None = None
@@ -889,22 +988,18 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         now = self._clock.now()
         self.authorize(actor, AuthAction.CREATE_INVITE, now=now)
         with self.store.transaction(write=False):
-            if created_by is not None:
-                rows = self._db.execute(
-                    "SELECT label,roles,created_by,existing_actor_id,"
-                    "used_by_actor_id,expires_at,used_at FROM invites "
-                    "WHERE created_by=? "
-                    "ORDER BY COALESCE(used_at, expires_at) DESC, rowid DESC",
-                    (created_by,),
-                ).fetchall()
-            else:
-                rows = self._db.execute(
-                    "SELECT label,roles,created_by,existing_actor_id,"
-                    "used_by_actor_id,expires_at,used_at FROM invites "
-                    "ORDER BY COALESCE(used_at, expires_at) DESC, rowid DESC"
-                ).fetchall()
+            rows = self._db.execute(
+                "SELECT label,roles,created_by,existing_actor_id,used_by_actor_id,"
+                "expires_at,used_at,invite_id,created_at,revoked_at FROM invites "
+                "WHERE (? IS NULL OR created_by=?) "
+                "ORDER BY COALESCE(used_at, expires_at) DESC, rowid DESC",
+                (created_by, created_by),
+            )
             invites = [
                 {
+                    "invite_id": invite_id,
+                    "created_at": created_at,
+                    "revoked_at": revoked_at,
                     "label": str(label),
                     "roles": sorted(json.loads(raw_roles)),
                     "created_by": (
@@ -921,7 +1016,9 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     "expires_at": float(expires_at),
                     "used_at": float(used_at) if used_at is not None else None,
                     "status": (
-                        "used"
+                        "revoked"
+                        if revoked_at is not None
+                        else "used"
                         if used_at is not None
                         else ("expired" if float(expires_at) <= now else "active")
                     ),
@@ -934,6 +1031,9 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     used_by_actor_id,
                     expires_at,
                     used_at,
+                    invite_id,
+                    created_at,
+                    revoked_at,
                 ) in rows
             ]
             return {"invites": invites}

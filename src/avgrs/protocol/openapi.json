@@ -4276,6 +4276,16 @@
               }
             }
           },
+          "409": {
+            "description": "Structured error response (INVALID_TRANSITION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Structured error response (RATE_LIMITED).",
             "content": {
@@ -5025,6 +5035,354 @@
             }
           }
         },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "operationId": "adminOverview",
+        "summary": "Summarize accounts, leases, storage and recent administrative actions.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `\"no-store\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{actor_id}/tokens": {
+      "get": {
+        "operationId": "adminListUserTokens",
+        "summary": "List a participant's personal access token metadata.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response (200).",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `\"no-store\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "actor_id",
+            "in": "path",
+            "required": true,
+            "description": "Target user actor identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{actor_id}/tokens/{token_id}": {
+      "delete": {
+        "operationId": "adminRevokeUserToken",
+        "summary": "Revoke one participant token while protecting administrator access.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful response (204).",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `\"no-store\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (INVALID_TRANSITION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "actor_id",
+            "in": "path",
+            "required": true,
+            "description": "Target user actor identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "description": "Token identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/invites/{invite_id}": {
+      "delete": {
+        "operationId": "adminRevokeInvite",
+        "summary": "Revoke a pending invitation by its non-secret identifier.",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful response (204).",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always `\"no-store\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Structured error response (UNAUTHORIZED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured error response (FORBIDDEN).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured error response (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Structured error response (INVALID_TRANSITION).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Structured error response (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "invite_id",
+            "in": "path",
+            "required": true,
+            "description": "Invitation identifier.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
         "security": [
           {
             "BearerAuth": []
@@ -8859,10 +9217,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "invite_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [
-          "invite_code"
+          "invite_code",
+          "invite_id"
         ]
       },
       "AcceptInviteRequest": {
@@ -10271,6 +10635,101 @@
           "work_progress"
         ]
       },
+      "AdminAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "operation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "result": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "timestamp": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "actor_id",
+          "operation",
+          "target",
+          "result",
+          "timestamp"
+        ]
+      },
+      "AdminOverviewResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "total_users": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active_users": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "disabled_users": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active_leases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pending_invites": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "server_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recent_actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAction"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "total_users",
+          "active_users",
+          "disabled_users",
+          "active_leases",
+          "pending_invites",
+          "storage_bytes",
+          "server_version",
+          "warnings",
+          "recent_actions"
+        ]
+      },
       "AdminUserSummary": {
         "type": "object",
         "additionalProperties": false,
@@ -10307,6 +10766,16 @@
             "type": "integer",
             "minimum": 0
           },
+          "last_active_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
           "active_token_count": {
             "type": "integer",
             "minimum": 0
@@ -10328,6 +10797,8 @@
           "admin_direction_ids",
           "invited_by",
           "invited_count",
+          "last_active_at",
+          "storage_bytes",
           "active_token_count",
           "created_at",
           "disabled_at"
@@ -10384,6 +10855,23 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "invite_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "created_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "label": {
             "type": "string",
             "minLength": 1
@@ -10427,11 +10915,15 @@
             "enum": [
               "active",
               "used",
-              "expired"
+              "expired",
+              "revoked"
             ]
           }
         },
         "required": [
+          "invite_id",
+          "created_at",
+          "revoked_at",
           "label",
           "roles",
           "created_by",
