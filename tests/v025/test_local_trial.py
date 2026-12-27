@@ -1,0 +1,174 @@
+"""End-to-end SDK rehearsal using fresh storage and real loopback HTTP."""
+
+import socket
+import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from secrets import token_bytes, token_urlsafe
+
+import pytest
+
+from avgrs.client import (
+    ApiClientError,
+    ArtifactSlotSpec,
+    AvgrsClient,
+    DirectionSpec,
+    ExecutionProfileSpec,
+)
+from avgrs.core.types import StageTTLs
+
+SAMPLE = b"2 + 2 = 4\n"
+DIRECTION = "beta-arithmetic"
+
+
+@dataclass(frozen=True)
+class Trial:
+    node_id: str
+    digest: str
+    token_id: str
+    participant: str = field(repr=False)
+    agent: str = field(repr=False)
+    auditor: str = field(repr=False)
+
+
+def _join(owner, browser_url, username, role):
+    invite = owner.create_invite(label=username, roles=[role], expires_in_sec=600)
+    joined = AvgrsClient(browser_url).accept_invite(
+        invite_code=invite["invite_code"], username=username
+    )
+    return AvgrsClient(browser_url, bearer_token=joined["token"])
+
+
+def run_trial(browser_url, agent_url, admin_token):
+    """Use only on an empty, disposable local deployment."""
+    owner = AvgrsClient(browser_url, bearer_token=admin_token)
+    alice = _join(owner, browser_url, "alice", "CONTRIBUTOR")
+    bob = _join(owner, browser_url, "bob", "AUDITOR")
+    common = ["READ_DIRECTION", "READ_OBSERVABILITY"]
+    writer = alice.mint_token(
+        "writer",
+        scopes=[*common, "UPLOAD_ARTIFACT", "SUBMIT_PROPOSAL"],
+        expires_in_sec=3600,
+    )
+    reader = bob.mint_token(
+        "auditor", scopes=[*common, "CLAIM_LEASE"], expires_in_sec=3600
+    )
+    proposer = AvgrsClient(agent_url, bearer_token=writer["token"])
+    auditor = AvgrsClient(agent_url, bearer_token=reader["token"])
+    owner.create_direction(
+        DirectionSpec(
+            direction_id=DIRECTION,
+            title="Arithmetic rehearsal",
+            hypothesis_schema={"type": "object", "required": ["claim"]},
+            verification_rubric="Check the sum against the input.",
+            execution_profile=ExecutionProfileSpec(
+                runner_type="arithmetic",
+                evidence_schema={"type": "object"},
+                input_slots=(ArtifactSlotSpec("sample", "text/plain", 1024),),
+            ),
+            stage_ttls=StageTTLs(600, 600, 600),
+        )
+    )
+    owner.approve_direction(DIRECTION)
+    sample = proposer.upload_artifact(SAMPLE, media_type="text/plain")
+    node = proposer.create_node(
+        DIRECTION,
+        lineage_kind="NOVEL",
+        payload={"claim": "2 + 2 = 4"},
+        input_artifacts=[sample.to_artifact_ref("sample")],
+    )
+    lease = auditor.claim_lease(
+        worker_id="bob-local",
+        work_kind="SEMANTIC_AUDIT",
+        direction_ids=[DIRECTION],
+        requested_ttl_sec=60,
+    )
+    assert lease and lease.node_id == node["node_id"]
+    renewal = auditor.renew_lease(
+        lease.lease_id, claim_token=lease.claim_token, extend_sec=60
+    )
+    assert renewal.lease_id == lease.lease_id
+    assert auditor.download_artifact(sample.sha256) == SAMPLE
+    result = auditor.submit_semantic_audit(
+        lease.lease_id,
+        claim_token=lease.claim_token,
+        verdict="PASS",
+        reason_code="OK",
+        rubric_receipt={"matches": True},
+    )
+    assert result.effective_stage == "VERIFIED"
+    return Trial(
+        node["node_id"],
+        sample.sha256,
+        writer["token_id"],
+        alice.bearer_token,
+        writer["token"],
+        reader["token"],
+    )
+
+
+def verify_persistence(trial, browser_url, agent_url):
+    participant = AvgrsClient(browser_url, bearer_token=trial.participant)
+    agent = AvgrsClient(agent_url, bearer_token=trial.agent)
+    auditor = AvgrsClient(agent_url, bearer_token=trial.auditor)
+    assert participant.get_me()["actor_id"] == "alice"
+    assert agent.get_me()["actor_id"] == "alice"
+    assert auditor.get_node(trial.node_id)["node_id"] == trial.node_id
+    assert agent.download_artifact(trial.digest) == SAMPLE
+    with pytest.raises(ApiClientError) as forbidden:
+        participant.admin_list_users()
+    assert forbidden.value.status_code == 403
+    participant.revoke_token(trial.token_id)
+    with pytest.raises(ApiClientError) as revoked:
+        agent.get_me()
+    assert revoked.value.status_code == 401
+    assert participant.get_me()["actor_id"] == "alice"
+    assert auditor.get_me()["actor_id"] == "bob"
+
+
+@contextmanager
+def _serve(config):
+    import uvicorn
+
+    from avgrs.server.app import create_app
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(
+            uvicorn.Config(
+                create_app(config=config), access_log=False, log_level="warning"
+            )
+        )
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline
+                time.sleep(0.01)
+            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            thread.join(10)
+            assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("beta", [False, True], ids=["ordinary", "beta"])
+def test_two_participants_across_restart(tmp_path, beta):
+    pytest.importorskip("uvicorn")
+    from avgrs.server.app import ServerConfig
+
+    admin = token_urlsafe(32)
+    config = ServerConfig(
+        db_path=str(tmp_path / "trial.db"),
+        blob_root=str(tmp_path / "blobs"),
+        bootstrap_admin_token=admin,
+        assignment_secret=token_bytes(32),
+        use_sqlite_auth=True,
+        **({"beta": True} if beta else {}),
+    )
+    with _serve(config) as url:
+        trial = run_trial(url, url, admin)
+    with _serve(config) as url:
+        verify_persistence(trial, url, url)
