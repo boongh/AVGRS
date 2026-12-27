@@ -258,6 +258,20 @@ _WORKER_ROLES = {
     WorkKind.REPIN_REVIEW: "DISPUTE_ARBITER",
 }
 
+_BETA_MAX_TTL = 30 * 86400
+_BETA_INVITE_ROLES = frozenset({ActorRole.CONTRIBUTOR, *_WORKER_ROLES.values()})
+_BETA_AGENT_SCOPES = frozenset(
+    {
+        AuthAction.READ_DIRECTION,
+        AuthAction.READ_OBSERVABILITY,
+        AuthAction.SUBMIT_PROPOSAL,
+        AuthAction.UPLOAD_ARTIFACT,
+        AuthAction.CLAIM_LEASE,
+        AuthAction.OPEN_DISPUTE,
+        AuthAction.REQUEST_REPIN,
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class TokenMetadata:
@@ -285,6 +299,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         enable_free_registration: bool = False,
         state_store: SqliteStateStore | None = None,
         reputation_config: ReputationConfig | None = None,
+        beta: bool = False,
     ) -> None:
         super().__init__(rate_limiter=rate_limiter or InMemoryRateLimiter())
         if state_store is None:
@@ -293,6 +308,9 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
             state_store = SqliteStateStore(db_path)
         self.store = state_store
         self._clock = clock
+        self._beta = beta
+        if beta and enable_free_registration:
+            raise ValueError("Free registration is unavailable in beta")
         self.enable_free_registration = enable_free_registration
         self._rep_config = reputation_config or ReputationConfig()
         self._db = self.store._db
@@ -441,14 +459,18 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                         raise ValueError(
                             "Bootstrap credential differs from the stored owner"
                         )
-                    return Actor(actor_id, frozenset({ActorRole.SYSTEM_ADMIN})), token
+                    return Actor(
+                        actor_id,
+                        frozenset({ActorRole.SYSTEM_ADMIN}),
+                        token_id="bootstrap",
+                    ), token
             actor = self._create_user(
                 actor_id,
                 display_name,
                 frozenset({ActorRole.SYSTEM_ADMIN}),
                 now,
             )
-            _, raw = self._mint(
+            metadata, raw = self._mint(
                 actor_id,
                 "Bootstrap owner",
                 None,
@@ -456,7 +478,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                 now,
                 bootstrap=token,
             )
-            return actor, raw
+            return replace(actor, token_id=metadata.token_id), raw
 
     def _mint(
         self,
@@ -542,6 +564,16 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         ):
             self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid expiration")
 
+    def _check_beta_invite(
+        self, roles: frozenset[str], existing_actor_id: str | None
+    ) -> None:
+        if self._beta and (
+            existing_actor_id is not None
+            or not roles
+            or not roles <= _BETA_INVITE_ROLES
+        ):
+            self._error(ApiErrorCode.FORBIDDEN, "Beta requires a new ordinary account")
+
     def create_invite(
         self,
         *,
@@ -556,6 +588,7 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         self._expiration(expires_at, now)
         if roles - ({r.value for r in ActorRole} | {"DISPUTE_ARBITER"}):
             self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown invite role")
+        self._check_beta_invite(roles, existing_actor_id)
         code = f"{secrets.token_hex(16)}.{secrets.token_urlsafe(32)}"
         with self.store.transaction():
             if existing_actor_id is not None and self._user(existing_actor_id) is None:
@@ -602,11 +635,13 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                 self._error(ApiErrorCode.NOT_FOUND, "Invite is unavailable")
             if row[3] is not None:
                 self._error(ApiErrorCode.IDEMPOTENCY_CONFLICT, "Invite already used")
+            roles = frozenset(json.loads(row[0]))
+            self._check_beta_invite(roles, row[1])
             if row[1] is None:
                 actor = self._create_user(
                     self._slug(username),
                     username,
-                    frozenset(json.loads(row[0])),
+                    roles,
                     now,
                     invited_by=row[4],
                 )
@@ -614,12 +649,15 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                 actor = self._user(row[1])
                 if actor is None:
                     self._error(ApiErrorCode.NOT_FOUND, "Account is unavailable")
-            _, token = self._mint(actor.actor_id, "Invited", None, None, now)
+            expires_at = now + _BETA_MAX_TTL if self._beta else None
+            metadata, token = self._mint(
+                actor.actor_id, "Invited", None, expires_at, now
+            )
             self._db.execute(
                 "UPDATE invites SET used_at=?, used_by_actor_id=? WHERE invite_hash=?",
                 (now, actor.actor_id, digest),
             )
-            return actor, token
+            return replace(actor, token_id=metadata.token_id), token
 
     def register(self, actor_id: str, *, client_id: str = "local") -> tuple[Actor, str]:
         if not self.enable_free_registration:
@@ -661,13 +699,32 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
         if scopes is not None and scopes - {a.value for a in AuthAction}:
             self._error(ApiErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown token scope")
         self._expiration(expires_at, now)
+        if self._beta:
+            if (
+                not label.strip()
+                or expires_at is None
+                or expires_at > now + _BETA_MAX_TTL
+            ):
+                self._error(
+                    ApiErrorCode.SCHEMA_VALIDATION_FAILED,
+                    "Beta tokens require a name and an expiry within 30 days",
+                )
+            # Only the local bootstrap can issue a full owner browser credential.
+            owner_session = (
+                scopes is None
+                and actor.token_id == "bootstrap"
+                and actor.has_role(ActorRole.SYSTEM_ADMIN)
+            )
+            if not owner_session and (not scopes or not scopes <= _BETA_AGENT_SCOPES):
+                self._error(ApiErrorCode.FORBIDDEN, "Beta requires agent scopes")
         with self.store.transaction():
             if self._user(actor.actor_id) is None:
                 self._error(ApiErrorCode.UNAUTHORIZED, "Account is unavailable")
             if actor.token_id is not None:
                 row = self._db.execute(
-                    "SELECT expires_at,revoked_at FROM api_tokens WHERE token_id=?",
-                    (actor.token_id,),
+                    "SELECT expires_at,revoked_at FROM api_tokens "
+                    "WHERE token_id=? AND actor_id=?",
+                    (actor.token_id, actor.actor_id),
                 ).fetchone()
                 if (
                     not row
