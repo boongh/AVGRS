@@ -2,7 +2,7 @@
 
 Organized, code-verified reference documentation for the field-agnostic AVGRS core state machine, `/api/v1/*` wire protocol, service/server layers, and pure-stdlib client SDK.
 
-- **Last scheduled sync:** `02541ae8784033df467389679c2fd6c813ecd94123e19306c8d521064a70a6d3` (`2026-12-27`)
+- **Last scheduled sync:** `4d905eaf727db73763ee33d1826d31d9b78177a5e03f6b2699466bac8bf35ae2` (`2026-12-27`)
 - **Active patch** [v0.2.5 local private beta](v0.2.5-beta.md)
 - **Protocol / schema version constants:** `0.2.5` (`PROTOCOL_VERSION` / `SCHEMA_VERSION` in [schemas.py](../../src/avgrs/protocol/schemas.py); `pyproject.toml` and `web/package.json` also `0.2.5`)
 - **Sync cursor:** tracked in [CHANGELOG.md](CHANGELOG.md) (maintained via [UPKEEP.md](UPKEEP.md))

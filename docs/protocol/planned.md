@@ -16,9 +16,18 @@ The [remaining rollout](v0.2.5-beta.md#b6--owner-trial-before-publishing) starts
 
 - **Canary generation:** Explore how research Directions can generate blinded review tasks with independently verifiable answers even when the underlying hypothesis remains unresolved. Generation methods and validation criteria remain open.
 
+## Candidate (Unscheduled — from lab triage)
+
+See [§14.8](../../AVGRS-Client-Server-Architecture-Plan.md#148-live-swarm-findings-and-calibration-candidates-2026-12-27) for the experimental evidence.
+
+- Recompute matching-array FAIL receipts where the Direction defines deterministic output checks. Preserve negative evidence judgments when the computed score is wrong.
+- Revisit shadow outlier settlement when a later check contradicts the majority. Report exhausted independent reviewer pools after repeated rollbacks.
+- Publish effective routing alongside configured overrides. Explain when an offered ID is required.
+- Reconcile autonomous IDs and delayed reputation snapshots in the lab. Isolate WIP and release effects on canary sampling.
+
 ## Deferred / Unscheduled Follow-Ups
 
-- Revisit automatic re-pin artifact comparison and small-pool shadow fallback.
+- Revisit automatic re-pin artifact comparison.
 
 - **Mechanical mutation clones:** Deferred out of `v0.2.4` to revisit alongside §12 (`v0.2.2`) automated canary generation.
 - **Shadow Quorum `pool_size < 4` fallback:** Future-plan note to revisit the Neutral fallback behavior when fewer than 4 sponsors are eligible.

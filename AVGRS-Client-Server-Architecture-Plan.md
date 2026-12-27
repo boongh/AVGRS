@@ -857,6 +857,15 @@ All open triage findings from the `v0.2.3` swarm lab campaign are promoted into 
 - **Repository checks.** Ruff passed on all changed areas. Repository-wide Ruff reported 1,161 findings in untouched files. Bare pytest encountered conflicting archived worktree imports. With temporary CPU dependencies and a fresh conformance server, `pytest tests/` reported 1,087 passed, 29 skipped, 95 subtests passed and 10 failures. All ten also failed against the original source. They concern workspace defaults, Python 3.12 expectations, nested Git/worktrees, smoke imports, hook checks and unrelated lint.
 - **Changes.** `dbbd1b7` added the failing contracts. `0ecac1a` updated service, server, protocol, regenerated OpenAPI, Python/web manifests and lockfiles. `30ddd56` added client coverage. `110ddf9` expanded `tests/v024/` and updated v0.2.1 and HTTP conformance expectations for concurrent acceptance, administrator-only partial evidence inspection, server-controlled release delays and mandatory FAIL scope. Generated OpenAPI matched the checked-in artifact, with protocol, schema and package versions aligned at 0.2.4.
 
+### 14.8 Live swarm findings and calibration candidates (2026-12-27)
+
+The [v0.2.4 campaign](docs/archive/AVGRS-Swarm-Lab-Log.md#v024-controlled-campaign) completed eleven ten-round trials. These are follow-up candidates, with no policy changes approved by the experiment.
+
+- **Review quality.** Keep shadow overlap opt-in. On `9eb7df35` a shared error cost the correct dissenting verdict 7 reputation. Evaluate outlier settlement against later independent evidence. Test repeated-sum and equal-array FAIL receipts, including `face12c5`. Preserve honest negative results where scoring or evidence is wrong despite correct claim outputs (`b8408f6a`).
+- **Liveness.** After two rollbacks `2704477a` exhausted a ten-sponsor strict pool. Expose the need for additional independent sponsors without weakening separation. Five-sponsor DOER_CHECKER recovery completed in Round 5 with a 120s finality delay.
+- **Worker UX.** Return effective per-kind selection policies and document offered IDs. Hands produced 16 missing-ID refusals with the same number of accepted claims as open evidence. Keep defaults pending replication.
+- **Calibration.** Repeat canary trials varying voluntary releases and WIP separately. Pressure resolved 2/10 compared with 6/10 in v023-05. Distinguish cached from settled balances and reconcile arbitrary agent case IDs before comparing throughput.
+
 ## 15. v0.2.5 private beta
 
 See the [patch checklist](docs/protocol/v0.2.5-beta.md) and [operator runbook](deploy/beta/README.md).
