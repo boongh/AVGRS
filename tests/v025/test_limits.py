@@ -1,6 +1,8 @@
 """Local beta admission, recovery and quota contracts."""
 
+import asyncio
 import time
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from secrets import token_urlsafe
@@ -9,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from avgrs.server.app import ServerConfig, create_app
+from avgrs.service import ServiceError, SqliteStateStore
 
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
@@ -172,28 +175,175 @@ def test_actor_rate(config: ServerConfig) -> None:
         assert c.get(API + "/directions").status_code == 429
 
 
+@pytest.mark.parametrize("budget", ["streams", "requests", "actor_requests"])
+def test_slots(config: ServerConfig, budget: str) -> None:
+    cfg = limited(config, **{budget: 1})
+    with TestClient(create_app(config=cfg), headers=headers(cfg)) as c:
+        with c.stream("GET", STREAM) as first:
+            lines = first.iter_lines()
+            assert next(lines) == ": keepalive"
+            with c.stream("GET", STREAM) as second:
+                assert second.status_code == 429
+        with c.stream("GET", STREAM) as third:
+            assert third.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("limits", "status"),
+    [
+        ({"uploads": 1}, 429),
+        ({"actor_uploads": 1}, 429),
+        ({"temp_bytes": 4}, 507),
+        ({"actor_bytes": 4}, 507),
+    ],
+)
+def test_concurrent_uploads(
+    config: ServerConfig, limits: dict[str, int], status: int
+) -> None:
+    app = create_app(config=limited(config, **limits))
+    policy = app.state.service.auth_policy
+    owner = policy.authenticate(headers(config)["Authorization"])
+    _, token = policy.mint_token(
+        actor=owner,
+        label="upload",
+        scopes=frozenset({"UPLOAD_ARTIFACT"}),
+        expires_at=time.time() + 900,
+    )
+
+    async def run() -> None:
+        waiting, finish = asyncio.Event(), asyncio.Event()
+
+        async def upload(bearer: str, first: bool) -> int:
+            result = 0
+            sent = False
+
+            async def receive() -> Mapping[str, object]:
+                nonlocal sent
+                if first and sent:
+                    waiting.set()
+                    await finish.wait()
+                    return {"type": "http.request", "body": b""}
+                sent = True
+                return {
+                    "type": "http.request",
+                    "body": b"abc" if first else b"de",
+                    "more_body": first,
+                }
+
+            async def send(message: Mapping[str, object]) -> None:
+                nonlocal result
+                if message["type"] == "http.response.start":
+                    value = message["status"]
+                    assert isinstance(value, int)
+                    result = value
+
+            await app(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": BLOBS,
+                    "headers": [(b"authorization", bearer.encode())],
+                    "query_string": b"",
+                },
+                receive,
+                send,
+            )
+            return result
+
+        async with asyncio.timeout(4):
+            first = asyncio.create_task(upload(headers(config)["Authorization"], True))
+            await waiting.wait()
+            try:
+                assert await upload("Bearer " + token, False) == status
+            finally:
+                finish.set()
+            assert await first == 201
+            assert policy.store.beta_storage_usage("owner") == 3
+
+    asyncio.run(run())
+
+
+def join(c: TestClient, config: ServerConfig) -> dict[str, str]:
+    code = c.post(
+        API + "/admin/invites",
+        headers=headers(config),
+        json={"label": "trial", "roles": ["CONTRIBUTOR"], "expires_in_sec": 900},
+    ).json()["invite_code"]
+    token = c.post(
+        API + "/invites/accept", json={"invite_code": code, "username": "Taylor"}
+    ).json()["token"]
+    return {"Authorization": "Bearer " + token}
+
+
+def test_cross_actor_accounting(config: ServerConfig) -> None:
+    app = create_app(config=limited(config, actor_bytes=3))
+    with TestClient(app) as c:
+        participant = join(c, config)
+        for auth in (headers(config), participant):
+            assert c.post(BLOBS, content=b"abc", headers=auth).status_code == 201
+            assert c.post(BLOBS, content=b"x", headers=auth).status_code == 507
+        with patch.object(Path, "rglob", side_effect=AssertionError("rescan")):
+            assert c.get(API + "/directions", headers=participant).status_code == 200
+            assert c.post(BLOBS, content=b"abc", headers=participant).status_code == 201
+    reopened = SqliteStateStore(config.db_path)
+    assert reopened.beta_storage_usage() == 3
+    assert reopened.beta_storage_usage("owner") == 3
+    assert reopened.beta_storage_usage("taylor") == 3
+
+
+def test_publication_rollback(config: ServerConfig) -> None:
+    from avgrs.service.beta_storage import full
+
+    app = create_app(config=config)
+    store = app.state.service.auth_policy.store
+    with TestClient(app, headers=headers(config)) as c:
+        with patch.object(
+            store, "register_blob_metadata", side_effect=lambda _: full()
+        ):
+            assert c.post(BLOBS, content=b"abc").status_code == 507
+        assert not [p for p in Path(config.blob_root).rglob("*") if p.is_file()]
+        assert store.beta_storage_usage() == store.beta_storage_usage("owner") == 0
+        assert c.post(BLOBS, content=b"abc").status_code == 201
+
+
+def test_streamed_json_stops_reading() -> None:
+    from starlette.requests import Request
+    from starlette.types import Message
+
+    from avgrs.server.limits import bounded_body
+
+    async def run() -> None:
+        parts = iter([b"123", b"45"])
+
+        async def receive() -> Message:
+            return {"type": "http.request", "body": next(parts), "more_body": True}
+
+        request = Request({"type": "http", "headers": []}, receive)
+        with pytest.raises(ServiceError) as caught:
+            await bounded_body(request, 4)
+        assert caught.value.status_code == 413
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("change", ["revoke", "disable", "expire"])
 def test_live_stream(config: ServerConfig, change: str) -> None:
     app = create_app(config=limited(config, actor_streams=1))
     policy = app.state.service.auth_policy
     owner = policy.authenticate(headers(config)["Authorization"])
-    code = policy.create_invite(
-        created_by=owner,
-        label="trial",
-        roles=frozenset({"CONTRIBUTOR"}),
-        expires_at=time.time() + 900,
-    )
     with TestClient(app) as c:
-        token = c.post(
-            API + "/invites/accept", json={"invite_code": code, "username": "Taylor"}
-        ).json()["token"]
-        auth = {"Authorization": "Bearer " + token}
+        auth = join(c, config)
         actor = policy.authenticate(auth["Authorization"])
-        meta, other = policy.mint_token(
-            actor=actor, label="second", expires_at=time.time() + 900
+        _, other = policy.mint_token(
+            actor=actor,
+            label="second",
+            scopes=frozenset({"READ_OBSERVABILITY"}),
+            expires_at=time.time() + 900,
         )
         with c.stream("GET", STREAM, headers=auth) as response:
-            assert next(response.iter_lines()) == ": keepalive"
+            lines = response.iter_lines()
+            assert next(lines) == ": keepalive"
+            assert app.state.service.event_sink.subscriber_count == 1
             with c.stream(
                 "GET", STREAM, headers={"Authorization": "Bearer " + other}
             ) as r:
