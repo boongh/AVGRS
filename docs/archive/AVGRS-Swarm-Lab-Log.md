@@ -525,7 +525,7 @@ Protocol `02541ae`. Fresh SQLite and blobs per experiment, array-lab, ten rounds
 
 100/100 ok. Ten sponsors, STRICT_NODE, k=2. Scripted HYPOTHESIS_INVALID and EMPIRICAL_FAILURE votes opened a live case on `64c41b80`. Independent honest-3 resolved it in 21s as hypothesis fault. Head `70d6d556` remained unchanged. Event folding charged honest-6 6 and credited honest-2 2. All ending balances reconciled. One release, 14 READY and 2 WAITING, no structural block.
 
-- Side work used independent IDs again. Of 14 agent-created nodes, 7 failed strict validation, 5 correct remained unresolved and 2 correct were rejected. On `39f90411` honest-2 reported incorrect outputs (lease `c7a57666`). On `74a7d579` honest-6 listed exactly the claimed outputs yet declared both match flags false (lease `13030fba`). Both semantic FAILs earned 2 at cutoff with two and one open disputes respectively. Boolean consistency alone cannot detect this. On `85486e89` a reviewer computed 6 instead of 10, splitting acceptance. Seven disputes remained open overall, one dismissed. Keep independent recomputation in the parallel trial and track false negatives separately.
+- Side work used independent IDs again. Of 14 agent-created nodes, 7 failed strict validation, 5 correct remained unresolved and 2 correct were rejected. On `39f90411` honest-2 reported incorrect outputs (lease `c7a57666`). On `74a7d579` honest-6 listed exactly the claimed outputs yet declared both match flags false (lease `13030fba`). Both semantic FAILs recorded nominal credits of 2 but folded to zero at cutoff with two and one open disputes respectively. Boolean consistency alone cannot detect this. On `85486e89` a reviewer computed 6 instead of 10, splitting acceptance. Seven disputes remained open overall, one dismissed. Keep independent recomputation in the parallel trial and track false negatives separately.
 
 ### 03 · v024-03-shadow · ef423d5
 
@@ -533,3 +533,30 @@ Protocol `02541ae`. Fresh SQLite and blobs per experiment, array-lab, ten rounds
 
 - Four splits reached distinct third sponsors. Majority PASS corrected two false FAILs (`7e3d0274`, `ab3def44`) and majority FAIL caught `7c27b2e3`. But on `9eb7df35` two assigned-error reviewers passed [4,9,0] instead of [4,9]. The correct FAIL verdict by honest-4 cost 7 via SHADOW_OUTLIER. Its receipt also miscomputed another row as [3,4,5] instead of [3,6,7]. The node was VERIFIED at cutoff. A separate wrong claim `83177b19` received two PASS votes and reached evidence.
 - Malformed claim `64755f67` contained [-0?]. Two FAIL votes were overturned, costing both auditors 6 and paying honest-5 a bounty of 5. Two fresh FAILs rejected it again. A majority and even a successful challenge can misassign credit. Keep overlap opt-in. Run 07 will pair it with array-math and check outlier penalties.
+
+### 04 · v024-04-open · ef423d5
+
+50/50 ok. Five sponsors, STRICT_NODE, k=1, control, explicit OPEN_PICK evidence. 5 true accepts, 10 true rejects, 2 false rejects, 2 unresolved correct, 4 invalid. 37 completed validation leases including eight evidence runs. No successful listOpenWork calls or stored offers. Six unsupported selections. Untargeted claims kept evidence moving. Four READY at cutoff (oldest 267s), no releases. Balances reconciled.
+
+- On `face12c5` (honest-1, lease `22678d41`) and `a9e9676a` (honest-2, `193f6e28`), claimed and computed rows were identical, but both flags were false. Neither audit had realized credit at cutoff. Two disputes open. This repeats the mismatch between flags and arrays in Run 02. Compare hand selection with this direct-claim baseline.
+
+### 05 · v024-05-hand · ef423d5
+
+50/50 ok. Five sponsors, STRICT_NODE, k=1, control with DEALT_HAND evidence (3 offers, 300s). 5 true accepts, 7 true rejects, 10 unresolved correct, 3 unresolved wrong. No false outcomes or invalid lineage. 53 successful getHand calls and nine evidence completions. All five sponsors had offer records. 16 claims lacked the required offered opaque ID. 13 READY at cutoff (oldest 392s). One more evidence completion than Run 04, same acceptance count, more backlog. No basis to promote hands to default.
+
+- Cached balances for honest-2, adv-1 and adv-2 were 36/34/34 versus 38/36/36 in a fresh fold at last event time. All three contributed to `c1730376` (head `00861f5b`). Its final review matured only seven seconds before that observation. Check refresh timing before interpreting the difference as lost credit. No releases or disputes.
+
+Run 05 follow-up: settlement at the last observed event time on an isolated in-memory database copy updated precisely those three balances, then changed none on a second pass. ON_TERMINAL delays audit and evidence gains until terminal time plus 180s. Treat this as snapshot timing.
+
+### 06 · v024-06-checkin · ef423d5
+
+50/50 ok. Five sponsors, STRICT_NODE, k=1, control with explicit OPEN_PICK evidence, required check-in (90s), 30s widening and 30s test-clock steps. 48 successful check-ins, all five profiles recorded each round. 36 validation completions, 5 true accepts, 10 true rejects, 5 unresolved correct, 2 invalid and 1 false rejection. No release or balance discrepancy. All ten snapshots contained only READY items, seven at cutoff (oldest 240 simulated seconds). No observed starvation, but no forced sustained worker loss to isolate widening.
+
+- On `55f70a71` honest-2 (lease `bed674b1`) omitted the repeated partial sum after zero, reporting [3,1,2] instead of [3,1,1,2]. Folded gain zero. Two disputes remained open. The deterministic verifier in Run 07 checks PASS only, so retain independent checks on FAIL.
+
+### 07 · v024-07-parallel · ef423d5
+
+100/100 ok. Ten sponsors, STRICT_NODE, shared-error, k=2, two evidencers, OPEN_PICK evidence, full shadow overlap plus array-math. 3 true accepts, 9 true rejects, 14 unresolved correct, 11 unresolved wrong (one unmatched), 5 invalid. No terminal false outcomes within strict scoring. Eleven bad PASS attempts blocked and no committed wrong PASS. Seven evidence pairs from distinct sponsors plus one partial. Live transcripts do not prove every partial-read privacy boundary. Three releases. All balances reconciled.
+
+- Rollbacks on two arithmetically correct but multi-step NOVEL nodes exposed a liveness cost. On `2704477a` two auditors missed reversal or flagged equal arrays. After rollback `81fbb5c3`, a fresh majority again voted FAIL, followed by rollback `cb4f1487`. Four overturned auditors lost 6, 6, 6.8 and 6. The final semantic queue showed zero eligible sponsors (BLOCKED, 730s). `85bca27a` was also rolled back. Two duplicates superseded. Meanwhile `950f6fd6` waited for evidence with seven eligible, zero available. Remaining 25 READY.
+- On valid `ff23ed28` the third vote corrected a mistaken FAIL, costing honest-1 6.8. Keep the verifier for deterministic Directions. Full overlap and extra evidence changed together, so the acceptance drop from five to three cannot be attributed to either alone. Wave 3 keeps DOER_CHECKER recovery and avoids stacking shadow reviews on the small pool.
