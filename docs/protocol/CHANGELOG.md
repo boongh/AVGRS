@@ -1,8 +1,8 @@
-<!-- last-reviewed-commit: 02541ae8784033df467389679c2fd6c813ecd94123e19306c8d521064a70a6d3 -->
+<!-- last-reviewed-commit: 4d905eaf727db73763ee33d1826d31d9b78177a5e03f6b2699466bac8bf35ae2 -->
 
 # Protocol, Server & Client Changelog
 
-Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client,v02,v021,v023}/`). Spec, architecture-plan, and swarm-lab deltas are tracked separately under [Spec, Plan & Lab Deltas](#spec-plan--lab-deltas).
+Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{core,protocol,service,server,client}/` and `tests/{core,conformance,server,service,client,v02,v021,v023,v024}/`). Spec, architecture-plan, and swarm-lab deltas are tracked separately under [Spec, Plan & Lab Deltas](#spec-plan--lab-deltas).
 
 ## Implemented Core, Protocol, Server & Client
 
@@ -59,6 +59,8 @@ Initial baseline documentation build covering all implemented milestones through
 ---
 
 ## Spec, Plan & Lab Deltas
+
+- **2026-12-27 · `02541ae..4d905ea`**. Harness commits `f4ce892`, `7fb5e27` and `ef423d5` cover routing, fixtures and terminal MCP events. Campaign checkpoints `45f541a`, `d10db32` and `ad903fb` record 800/800 turns, two attribution resolutions, a wrong majority and strict-pool exhaustion. Plan §14.8 records calibration candidates. No service changes.
 
 - `4caa797` records §14 implementation decisions and scripted attribution verification. `02541ae` flags portability gaps. The preceding v0.2.3 lab completed 550 turns with zero false acceptances and no split attribution cases.
 

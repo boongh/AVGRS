@@ -89,6 +89,9 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | Method | Path | `operationId` | Auth | Idem | Status | Query / Request | Response |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `GET` | `/api/v1/leases` | `listLeases` | Bearer | — | `200` | `direction_id`, `work_kind`, `actor_id`, `status`, `cursor`, `limit` | `LeaseListResponse` (`claim_token` always redacted) |
+| `POST` | `/api/v1/workers/checkin` | `checkinWorker` | Bearer | — | `200` | `WorkerCheckinRequest` | `WorkerCheckinResponse` |
+| `GET` | `/api/v1/leases/hand` | `getHand` | Bearer | — | `200` | direction_id, work_kind | `WorkPreviewResponse` |
+| `GET` | `/api/v1/leases/open` | `listOpenWork` | Bearer | — | `200` | direction_id, work_kind | `WorkPreviewResponse` |
 | `POST` | `/api/v1/leases/claim` | `claimLease` | Bearer | Opt | `200` / `204` | `LeaseClaimRequest` | `LeaseClaimResponse` (or empty `204`) |
 | `POST` | `/api/v1/leases/{lease_id}/renew` | `renewLease` | Bearer | — | `200` | `LeaseRenewRequest` | `LeaseRenewResponse` |
 | `POST` | `/api/v1/leases/{lease_id}/submit` | `submitLease` | Bearer | **Req** | `200` | `LeaseSubmitRequest` (`oneOf`: `SemanticAuditSubmission`, `EvidenceRunSubmission`, `AcceptanceReviewSubmission` [required `rejection_scope` incl. `UNDETERMINED` + optional `fault_attestation_indices` on `FAIL`, forbidden on `PASS`], `AttributionReviewSubmission` [post-verdict attribution tiebreaker], `DisputeReviewSubmission` [required `dismissal_kind: "GOOD_FAITH" \| "FRIVOLOUS"` on `DISMISS`, forbidden on `UPHOLD_*`], `RepinReviewSubmission`, `InlineReviewSubmission`) | `LeaseSubmitResponse` (adds nullable `submission_ref`) |

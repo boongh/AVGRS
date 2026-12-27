@@ -2,7 +2,7 @@
 
 Organized, code-verified reference documentation for the field-agnostic AVGRS core state machine, `/api/v1/*` wire protocol, service/server layers, and pure-stdlib client SDK.
 
-- **Last synced commit:** `02541ae8784033df467389679c2fd6c813ecd94123e19306c8d521064a70a6d3` (`2026-12-27`)
+- **Last synced commit:** `4d905eaf727db73763ee33d1826d31d9b78177a5e03f6b2699466bac8bf35ae2` (`2026-12-27`)
 - **Active patch** v0.2.4 scheduling and review safeguards
 - **Protocol / schema version constants:** `0.2.4` (`PROTOCOL_VERSION` / `SCHEMA_VERSION` in [schemas.py](../../src/avgrs/protocol/schemas.py); `pyproject.toml` and `web/package.json` also `0.2.4`)
 - **Sync cursor:** tracked in [CHANGELOG.md](CHANGELOG.md) (maintained via [UPKEEP.md](UPKEEP.md))
@@ -41,9 +41,9 @@ client -> {protocol, core}   (pure stdlib HTTP; zero server/service imports)
 | --- | --- | --- |
 | Pure core (M1-T / M1-I + v0.2 `PARENT_REPINNED`) | Implemented | Verified by [tests/core/](../../tests/core/) |
 | Wire protocol & OpenAPI 3.1 (`v0.2.4` schemas; version constants `0.2.4`) | Implemented | 58 endpoints; `build_openapi_spec() == load_openapi_spec()` |
-| Service & server REST + MCP (M2-I + v0.1.1 + v0.2 + v0.2.4 + Admin Observability + v0.2.4) | Implemented | Verified by [tests/conformance/](../../tests/conformance/), [tests/server/](../../tests/server/), [tests/service/](../../tests/service/), [tests/test_observability_api.py](../../tests/test_observability_api.py), [tests/v02/](../../tests/v02/), [tests/v021/](../../tests/v021/), and [tests/v023/](../../tests/v023/) |
+| Service & server REST + MCP (M2-I + v0.1.1 + v0.2 through v0.2.4 and Admin Observability) | Implemented | Verified by [tests/conformance/](../../tests/conformance/), [tests/server/](../../tests/server/), [tests/service/](../../tests/service/), [tests/test_observability_api.py](../../tests/test_observability_api.py), [tests/v02/](../../tests/v02/), [tests/v021/](../../tests/v021/), and [tests/v023/](../../tests/v023/) |
 | Client SDK, worker & runners (M3-T / M3-I + v0.2.4 helpers) | Implemented | Pure stdlib; covers 57 of 58 endpoints (see [client-sdk.md](client-sdk.md#avgrsclient-endpoint-coverage)) |
-| Active patch (v0.2.4) | Implemented | See [campaign status](active-patch.md) |
+| Active patch (v0.2.4) | Implemented and tested in 11 trials | See [campaign status](active-patch.md) |
 | v0.2.2 draft (§12 canary generation), lab-triage candidates | **Planned (not implemented)** | Tracked in [planned.md](planned.md) |
 | Production identity, scale swaps & Rust v1.0 (M4) | **Planned (not implemented)** | Tracked in [planned.md](planned.md#post-v02-backlog-10--not-yet-implemented) |
 
