@@ -121,3 +121,46 @@ snapshot.restore(Path(sys.argv[1]), Path(sys.argv[2]))
     )
     assert run.returncode != 0 and "Artifact hash mismatch" in run.stderr
     assert not list(empty.iterdir())
+
+
+def test_recover_participant_offline(tmp_path, monkeypatch):
+    from avgrs.service import ServiceError, SqliteTokenAuthPolicy, SystemClock
+
+    monkeypatch.syspath_prepend(str(BETA))
+    import manage
+    from storage import lock_directory
+
+    private = tmp_path / "private"
+    data = tmp_path / "data"
+    data.mkdir()
+    old_mask = os.umask(0o077)
+    try:
+        manage.initialize(private)
+    finally:
+        os.umask(old_mask)
+    policy = SqliteTokenAuthPolicy(
+        db_path=str(data / DB), beta=True, clock=SystemClock()
+    )
+    owner, _ = policy.bootstrap_admin(
+        token=(private / "admin_token").read_text().strip()
+    )
+    code = policy.create_invite(
+        created_by=owner,
+        label="trial",
+        roles=frozenset({"CONTRIBUTOR"}),
+        expires_at=SystemClock().now() + 60,
+    )
+    _, original = policy.accept_invite(invite_code=code, username="Lee")
+    with (
+        os.fdopen(lock_directory(data), "rb"),
+        pytest.raises(ValueError, match="already in use"),
+    ):
+        manage.recover_participant(private, data, "lee")
+    with pytest.raises(ValueError, match="refused"):
+        manage.recover_participant(private, data, "owner")
+    assert not list(private.glob("*.pat"))
+    path = manage.recover_participant(private, data, "lee")
+    assert path.parent == private and path.stat().st_mode & 0o777 == 0o600
+    assert policy.authenticate("Bearer " + path.read_text().strip()).actor_id == "lee"
+    with pytest.raises(ServiceError):
+        policy.authenticate("Bearer " + original)

@@ -9,6 +9,7 @@ import re
 import secrets
 import sqlite3
 import subprocess
+import tempfile
 from datetime import UTC, datetime
 from http.client import HTTPConnection
 from pathlib import Path
@@ -67,6 +68,41 @@ def mint_owner_pat(private: Path) -> None:
         out.write(result["token"] + "\n")
     staging.replace(path)
     print(f"Eight-hour owner browser PAT saved to {path}")
+
+
+def recover_participant(private: Path, data: Path, actor_id: str) -> Path:
+    """Run offline using the matching server environment and the API's data lock."""
+    from avgrs.service import ServiceError, SqliteTokenAuthPolicy, SystemClock
+
+    private_directory(private)
+    secret = read_secret(private / "admin_token")
+    with os.fdopen(lock_directory(data), "rb"):
+        snapshot.regular_file(data / DATABASE)
+        require_space(data, 1 << 20)
+        policy = SqliteTokenAuthPolicy(
+            db_path=str(data / DATABASE), clock=SystemClock(), beta=True
+        )
+        try:
+            owner = policy.authenticate("Bearer " + secret)
+            fd, filename = tempfile.mkstemp(
+                dir=private, prefix="participant-", suffix=".pat"
+            )
+            path = Path(filename)
+            try:
+                with os.fdopen(fd, "w") as out, policy.store.transaction():
+                    raw = policy.recover_participant(actor=owner, actor_id=actor_id)
+                    out.write(raw + "\n")
+                    out.flush()
+                    os.fsync(out.fileno())
+                    require_space(data)
+            except BaseException:
+                path.unlink(missing_ok=True)
+                raise
+            return path
+        except ServiceError as exc:
+            raise ValueError("Recovery refused for this identity") from exc
+        finally:
+            policy.store._db.close()
 
 
 def compose(
@@ -188,6 +224,10 @@ def dispatch(args: argparse.Namespace, local: Path, private: Path, data: Path) -
     elif command == "owner-pat":
         private_directory(private)
         mint_owner_pat(private)
+    elif command == "recover-participant":
+        check_capacity(data, mount_required=True)
+        path = recover_participant(private, data, args.actor_id)
+        print(f"Replacement participant login saved to {path}")
     elif command == "build":
         compose("build")
     elif command == "up":
@@ -266,6 +306,7 @@ def main() -> None:
         "disconnect",
     ):
         commands.add_parser(command)
+    commands.add_parser("recover-participant").add_argument("actor_id")
     commands.add_parser("backup").add_argument("path", type=Path, nargs="?")
     commands.add_parser("restore").add_argument("path", type=Path)
     os.umask(0o077)

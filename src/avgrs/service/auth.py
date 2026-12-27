@@ -768,6 +768,32 @@ class SqliteTokenAuthPolicy(BearerTokenAuthPolicy):
                     )
             return self._mint(actor.actor_id, label, scopes, expires_at, now)
 
+    def recover_participant(self, *, actor: Actor, actor_id: str) -> str:
+        """Local operator only. Rotate the participant login, preserving agent PATs."""
+        if (
+            not self._beta
+            or actor.token_id != "bootstrap"
+            or not actor.has_role(ActorRole.SYSTEM_ADMIN)
+        ):
+            self._error(ApiErrorCode.FORBIDDEN, "Local beta bootstrap required")
+        now = self._clock.now()
+        with governance.admin_write(
+            self.store, actor.effective_actor_id, "recover_participant", actor_id, now
+        ):
+            target = self._user(actor_id)
+            if target is None:
+                self._error(ApiErrorCode.NOT_FOUND, "Unknown active account")
+            self._check_beta_invite(target.roles, None)
+            if target.admin_direction_ids:
+                self._error(ApiErrorCode.FORBIDDEN, "Cannot recover an administrator")
+            self._db.execute(
+                "UPDATE api_tokens SET revoked_at=? WHERE actor_id=? "
+                "AND scopes IS NULL AND revoked_at IS NULL",
+                (now, actor_id),
+            )
+            _, raw = self._mint(actor_id, "Recovered", None, now + _BETA_MAX_TTL, now)
+            return raw
+
     def list_tokens(self, *, actor: Actor) -> tuple[TokenMetadata, ...]:
         self.authorize(actor, AuthAction.MANAGE_TOKENS, now=self._clock.now())
         return self._tokens_for(actor.actor_id)
