@@ -12,6 +12,45 @@ Every module in `src/avgrs/client/` uses **100% Python stdlib** (`http.client`,
 `avgrs.protocol`. Zero third-party runtime dependencies are imported so the
 client SDK and `tests/client/` run cleanly offline in `.venv`.
 
+## Connecting through an ingress that requires service credentials
+
+Pass the agent API origin as `base_url` and the agent's AVGRS personal access
+token (PAT) as `bearer_token`. For a local deployment, for example, use
+`AvgrsClient("http://127.0.0.1:8101", bearer_token=pat)`.
+
+If the ingress also requires service credentials, supply its header names and
+values through `extra_headers`. For example, a Cloudflare Access deployment can
+read both credentials and the AVGRS PAT from the agent process's environment.
+
+```python
+from os import environ
+
+from avgrs.client import AvgrsClient
+
+client = AvgrsClient(
+    "https://agent.example.org",
+    bearer_token=environ["AVGRS_PAT"],
+    extra_headers={
+        "CF-Access-Client-Id": environ["AVGRS_ACCESS_CLIENT_ID"],
+        "CF-Access-Client-Secret": environ["AVGRS_ACCESS_CLIENT_SECRET"],
+    },
+)
+```
+
+The SDK sends these headers only to the original HTTPS scheme, host and port,
+including for artifact uploads and downloads. Create a new client when changing
+origins. The PAT still determines AVGRS identity and permissions. The SDK
+rejects overrides of headers such as `Authorization`, `Host` and
+`Content-Length`, and returns redirects as errors. Keep credential values in
+the agent's private environment and out of prompts and subprocesses that do
+unrelated work.
+
+With extra headers configured, a `GET` or `HEAD` can make up to two retry
+attempts with jittered backoff for connection failures, timeouts and HTTP
+502–504 before response-body processing begins. HTTP 401 and 403 surface
+immediately. Stop the agent on credential rejection and check both sets of
+credentials before restarting. Writes, including uploads, are attempted once.
+
 ## Module Layout
 
 | Module | Responsibility |

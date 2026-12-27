@@ -8,16 +8,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
+import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, field
-from http.client import HTTPConnection, HTTPResponse, HTTPSConnection
+from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
 from pathlib import Path
+from random import uniform
 from tempfile import SpooledTemporaryFile
 from types import MappingProxyType, TracebackType
 from typing import BinaryIO, Self, overload
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import SplitResult, quote, urlencode, urlsplit
 from uuid import uuid4
 
 from avgrs.client.errors import ApiClientError, ArtifactIntegrityError
@@ -577,6 +580,75 @@ def _segment(value: str) -> str:
     return quote(value, safe="")
 
 
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_HEADER_VALUE = re.compile(r"[\t\x20-\x7e\x80-\xff]*")
+_PROTECTED_HEADERS = frozenset(
+    {
+        "accept-encoding",
+        "authorization",
+        "connection",
+        "content-encoding",
+        "content-length",
+        "content-type",
+        "expect",
+        "forwarded",
+        "host",
+        "idempotency-key",
+        "keep-alive",
+        "range",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "user-agent",
+        "x-expected-sha256",
+        "x-http-method-override",
+        "x-real-ip",
+    }
+)
+_TRANSIENT_HTTP_STATUSES = frozenset({502, 503, 504})
+
+
+def _transport_headers(headers: Mapping[str, str]) -> Mapping[str, str]:
+    copied: dict[str, str] = {}
+    seen: set[str] = set()
+    for name, value in headers.items():
+        normalized = name.lower()
+        if (
+            not _HEADER_NAME.fullmatch(name)
+            or normalized in _PROTECTED_HEADERS
+            or normalized.startswith(("if-", "proxy-", "x-forwarded-"))
+            or normalized in seen
+        ):
+            raise ValueError("Invalid, duplicate, or protected extra header name")
+        if not _HEADER_VALUE.fullmatch(value):
+            raise ValueError("Invalid extra header value")
+        copied[name] = value
+        seen.add(normalized)
+    return MappingProxyType(copied)
+
+
+def _https_origin(url: SplitResult) -> tuple[str, int]:
+    if url.scheme != "https" or not url.hostname or url.username is not None:
+        raise ValueError(
+            "Extra headers require a configured HTTPS origin without userinfo"
+        )
+    return url.hostname, 443 if url.port is None else url.port
+
+
+def _redact_error(value: JsonValue, secrets: re.Pattern[str]) -> JsonValue:
+    if isinstance(value, str):
+        return secrets.sub("[redacted]", value)
+    if isinstance(value, list):
+        return [_redact_error(item, secrets) for item in value]
+    if isinstance(value, dict):
+        return {
+            secrets.sub("[redacted]", key): _redact_error(item, secrets)
+            for key, item in value.items()
+        }
+    return value
+
+
 class AvgrsClient:
     """Thin pure-stdlib HTTP client for the AVGRS `/api/v1/*` REST API.
 
@@ -584,6 +656,9 @@ class AvgrsClient:
     `urllib.request`, `urllib.parse`, `hashlib`, `json`) with zero external
     runtime dependencies. Structured error envelopes are parsed into
     `ApiClientError` (or `StageInvalidatedError` / `LeaseExpiredError`).
+
+    Optional `extra_headers` carry ingress credentials on the configured
+    HTTPS origin. Supply the AVGRS PAT separately as `bearer_token`.
     """
 
     def __init__(
@@ -591,6 +666,7 @@ class AvgrsClient:
         base_url: str,
         *,
         bearer_token: str | None = None,
+        extra_headers: Mapping[str, str] | None = None,
         timeout_sec: float = 30.0,
         chunk_size: int = 65536,
         user_agent: str = "avgrs-python-client/0.1.0",
@@ -606,6 +682,35 @@ class AvgrsClient:
         self.timeout_sec: float = timeout_sec
         self.chunk_size: int = chunk_size
         self.user_agent: str = user_agent
+        self._extra_headers = _transport_headers(extra_headers or {})
+        self._extra_headers_origin = (
+            _https_origin(urlsplit(self.base_url)) if self._extra_headers else None
+        )
+
+    def _response_error(
+        self, response: HTTPResponse, bearer_token: str | None
+    ) -> ApiClientError:
+        if 300 <= response.status < 400:
+            return ApiClientError(
+                response.status, "UNEXPECTED_REDIRECT", "Unexpected HTTP redirect"
+            )
+        try:
+            envelope: JsonValue = json.load(response)
+        except (ValueError, UnicodeError):
+            envelope = {}
+        request_id = response.getheader("X-Request-Id")
+        values = {*self._extra_headers.values(), bearer_token or ""} - {""}
+        if values:
+            alternatives = sorted(values, key=len, reverse=True)
+            secrets = re.compile("|".join(map(re.escape, alternatives)))
+            envelope = _redact_error(envelope, secrets)
+            if request_id is not None:
+                request_id = secrets.sub("[redacted]", request_id)
+        return ApiClientError.from_envelope(
+            response.status,
+            envelope if isinstance(envelope, dict) else {},
+            request_id=request_id,
+        )
 
     @contextmanager
     def _request(
@@ -622,31 +727,59 @@ class AvgrsClient:
         url = urlsplit(self.base_url)
         if url.scheme not in ("http", "https") or not url.hostname:
             raise ValueError("Expected HTTP(S) base URL")
+        if self._extra_headers_origin is not None and (
+            url.scheme != "https" or _https_origin(url) != self._extra_headers_origin
+        ):
+            raise ValueError(
+                "Extra headers are restricted to the original HTTPS origin"
+            )
         transport = HTTPSConnection if url.scheme == "https" else HTTPConnection
-        conn = transport(url.hostname, url.port, timeout=self.timeout_sec)
-        fields = {"User-Agent": self.user_agent, **(headers or {})}
-        if self.bearer_token is not None:
-            fields["Authorization"] = f"Bearer {self.bearer_token}"
+        fields = {
+            **self._extra_headers,
+            "User-Agent": self.user_agent,
+            **(headers or {}),
+        }
+        bearer_token = self.bearer_token
+        if bearer_token is not None:
+            fields["Authorization"] = f"Bearer {bearer_token}"
         if key is not None:
             fields["Idempotency-Key"] = key
-        try:
-            conn.request(method, url.path + API_PREFIX + path, data, fields)
-            with conn.getresponse() as response:
-                if not 200 <= response.status < 300 and not (
-                    method == "HEAD" and response.status == 404
-                ):
-                    try:
-                        envelope = json.load(response)
-                    except (ValueError, UnicodeError):
-                        envelope = {}
-                    raise ApiClientError.from_envelope(
-                        response.status,
-                        envelope if isinstance(envelope, dict) else {},
-                        request_id=response.getheader("X-Request-Id"),
-                    )
-                yield response
-        finally:
-            conn.close()
+        # Retry only safe requests with ingress credentials and only before
+        # handing the response to a caller that may be consuming its body.
+        retries = 2 if self._extra_headers and method in {"GET", "HEAD"} else 0
+        for attempt in range(retries + 1):
+            with closing(
+                transport(url.hostname, url.port, timeout=self.timeout_sec)
+            ) as conn:
+                if self._extra_headers:
+                    conn.set_debuglevel(0)
+                try:
+                    conn.request(method, url.path + API_PREFIX + path, data, fields)
+                    response = conn.getresponse()
+                except (ConnectionError, TimeoutError):
+                    if attempt == retries:
+                        raise
+                except HTTPException:
+                    if not self._extra_headers:
+                        raise
+                    # BadStatusLine and similar errors may quote ingress data.
+                    raise HTTPException(
+                        "Invalid HTTP response from configured origin"
+                    ) from None
+                else:
+                    with response:
+                        if 200 <= response.status < 300 or (
+                            method == "HEAD" and response.status == 404
+                        ):
+                            yield response
+                            return
+                        if (
+                            attempt == retries
+                            or response.status not in _TRANSIENT_HTTP_STATUSES
+                        ):
+                            raise self._response_error(response, bearer_token)
+            ceiling = 0.25 * 2**attempt
+            time.sleep(uniform(ceiling / 2, ceiling))
 
     def _json(
         self,
