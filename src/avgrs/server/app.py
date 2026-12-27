@@ -13,8 +13,16 @@ import os
 import queue
 import secrets
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
-from dataclasses import asdict, dataclass
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+)
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from avgrs.core.errors import CoreError
@@ -54,8 +62,17 @@ from avgrs.service import (
     SystemClock,
     TestClock,
 )
+from avgrs.service.beta_storage import BetaStorage
 from avgrs.service.handlers import AvgrsService
 
+from .limits import (
+    Admission,
+    BetaLimits,
+    BetaMiddleware,
+    beta_events,
+    bounded_body,
+    check_length,
+)
 from .wire import dispatch, invalid
 
 if TYPE_CHECKING:
@@ -102,11 +119,57 @@ class ServerConfig:
     cors_origins: tuple[str, ...] = ()
     sse_keepalive_sec: float = 15.0
     use_sqlite_auth: bool = False
-    bootstrap_admin_token: str | None = None
+    bootstrap_admin_token: str | None = field(default=None, repr=False)
     enable_free_registration: bool = False
     reputation_config: ReputationConfig = ReputationConfig()
     scheduler_config: AssignmentSchedulerConfig = AssignmentSchedulerConfig()
-    assignment_secret: bytes | None = None
+    assignment_secret: bytes | None = field(default=None, repr=False)
+    beta: bool = False
+    beta_limits: BetaLimits = BetaLimits()
+
+    def validated_beta(self) -> ServerConfig:
+        """Resolve the beta bootstrap exactly once, before opening any files."""
+        if not self.use_sqlite_auth or any(
+            (
+                self.enable_test_clock,
+                self.enable_mcp,
+                self.auto_approve_directions,
+                self.enable_free_registration,
+                self.allow_unauthenticated_dev,
+                self.conformance_tokens,
+                self.cors_origins,
+            )
+        ):
+            raise ValueError("Beta requires SQLite authentication and production flags")
+        if self.db_path in ("", ":memory:") or not self.blob_root:
+            raise ValueError("Beta requires persistent SQLite and blob paths")
+        token = self.bootstrap_admin_token
+        if token is None:
+            token = os.environ.get("AVGRS_ADMIN_TOKEN")
+        if (
+            not token
+            or len(token) < 32
+            or not token.isascii()
+            or not token.isprintable()
+            or " " in token
+        ):
+            raise ValueError(
+                "Beta requires a private ASCII admin token (32+ characters)"
+            )
+        secret = self.assignment_secret
+        if (
+            not isinstance(secret, bytes)
+            or len(secret) < 32
+            or secret == token.encode()
+        ):
+            raise ValueError("Beta requires a distinct assignment secret (32+ bytes)")
+        return replace(
+            self,
+            bootstrap_admin_token=token,
+            max_artifact_bytes=min(
+                self.max_artifact_bytes, self.beta_limits.artifact_bytes
+            ),
+        )
 
 
 def _tokens(conformance: bool) -> dict[str, Actor]:
@@ -173,9 +236,12 @@ def _service(
             allow_open_dev=cfg.allow_unauthenticated_dev,
         )
         scheduler = EarliestDeadlineLeaseScheduler()
+    blobs = LocalFsBlobStore(cfg.blob_root, clock=clock)
+    if cfg.beta:
+        store.beta_storage = BetaStorage(store, cfg.blob_root, cfg.beta_limits)
     return AvgrsService(
         state_store=store,
-        blob_store=LocalFsBlobStore(cfg.blob_root, clock=clock),
+        blob_store=blobs,
         auth_policy=auth,
         gates=GateRegistry(
             SingleAuditorSemanticGate(),
@@ -209,6 +275,17 @@ def _actor(
     return Actor("anonymous", is_authenticated=False)
 
 
+def _beta_actor(
+    service: AvgrsService, spec: EndpointSchemaSpec, auth: str | None
+) -> Actor:
+    policy = service.auth_policy
+    assert isinstance(policy, SqliteTokenAuthPolicy)
+    public = spec.operation_id in {"getHealth", "acceptInvite"}
+    with policy.store.transaction(activity_only=True):
+        actor = _actor(service, spec, auth, force_auth=not public)
+    return actor
+
+
 def _stream(request: Request) -> Iterator[bytes]:
     """Pull from ASGI on demand in the synchronous blob worker, with backpressure."""
     from anyio import from_thread
@@ -228,17 +305,31 @@ def _artifact(
     actor: Actor,
     request: Request,
     key: str | None,
+    storage: BetaStorage | None,
+    maximum: int,
 ) -> Response:
     from starlette.responses import JSONResponse, Response, StreamingResponse
 
     if request.method == "POST":
-        result = service.upload_artifact(
-            actor,
-            _stream(request),
-            media_type=request.headers.get("content-type", "application/octet-stream"),
-            expected_sha256=request.headers.get("x-expected-sha256"),
-            idempotency_key=key,
-        )
+        stream = _stream(request)
+        if storage:
+            check_length(request, maximum, artifact=True)
+        with (
+            storage.upload(
+                actor.effective_actor_id, stream, keyed=bool(key), maximum=maximum
+            )
+            if storage
+            else nullcontext(stream)
+        ) as chunks:
+            result = service.upload_artifact(
+                actor,
+                chunks,
+                media_type=request.headers.get(
+                    "content-type", "application/octet-stream"
+                ),
+                expected_sha256=request.headers.get("x-expected-sha256"),
+                idempotency_key=key,
+            )
         return JSONResponse(asdict(result), status_code=201)
     digest = request.path_params["sha256"]
     if request.method == "HEAD":
@@ -251,6 +342,15 @@ def _artifact(
         "ETag": f'"{meta.sha256}"',
         "Cache-Control": "immutable",
     }
+    if storage:
+        headers.update(
+            {
+                "Content-Disposition": "attachment",
+                "Content-Type": "application/octet-stream",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            }
+        )
     if request.method == "HEAD":
         return Response(headers=headers)
     return StreamingResponse(chunks, headers=headers)
@@ -321,17 +421,23 @@ def _sse_endpoint(
     spec: EndpointSchemaSpec,
     *,
     keepalive_sec: float,
+    admission: Admission | None,
 ) -> Callable:
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import StreamingResponse
 
     async def handle(request: Request) -> StreamingResponse:
-        actor = _actor(service, spec, request.headers.get("authorization"))
+        auth = request.headers.get("authorization")
+        if admission:
+            actor = await run_in_threadpool(_beta_actor, service, spec, auth)
+            admission.admit(request, actor, "stream")
+        else:
+            actor = _actor(service, spec, auth)
         request.state.actor_id = actor.actor_id
         await run_in_threadpool(service.authorize_observability, actor)
         sink = service.event_sink
 
-        async def event_stream() -> AsyncIterator[str]:
+        async def event_stream() -> AsyncGenerator[str]:
             subscriber = (
                 sink.subscribe() if isinstance(sink, BroadcasterEventSink) else None
             )
@@ -346,9 +452,15 @@ def _sse_endpoint(
                         try:
                             item: BroadcastEvent | None = subscriber.get_nowait()
                         except queue.Empty:
-                            item = await run_in_threadpool(
-                                _next_event, subscriber, poll_sec
-                            )
+                            if admission:
+                                # Leave worker threads for uploads, SQLite and
+                                # credential checks even at the full SSE budget.
+                                await asyncio.sleep(poll_sec)
+                                item = None
+                            else:
+                                item = await run_in_threadpool(
+                                    _next_event, subscriber, poll_sec
+                                )
                         if item is not None:
                             if not await run_in_threadpool(
                                 service.visible_notification, actor, item.data
@@ -373,6 +485,10 @@ def _sse_endpoint(
                 if subscriber is not None and isinstance(sink, BroadcasterEventSink):
                     sink.unsubscribe(subscriber)
 
+        if admission:
+            policy = service.auth_policy
+            assert isinstance(policy, SqliteTokenAuthPolicy)
+            return beta_events(event_stream(), actor, policy.store)
         return StreamingResponse(
             event_stream(),
             media_type="text/event-stream",
@@ -385,7 +501,12 @@ def _sse_endpoint(
     return handle
 
 
-def _endpoint(service: AvgrsService, spec: EndpointSchemaSpec) -> Callable:
+def _endpoint(
+    service: AvgrsService,
+    spec: EndpointSchemaSpec,
+    admission: Admission | None,
+    maximum: int,
+) -> Callable:
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse, Response
 
@@ -394,19 +515,38 @@ def _endpoint(service: AvgrsService, spec: EndpointSchemaSpec) -> Callable:
             spec.operation_id == "lookupExternalRef"
             and "uri" not in request.query_params
         )
-        actor = _actor(
-            service,
-            spec,
-            request.headers.get("authorization"),
-            force_auth=force_auth,
-        )
+        storage = None
+        auth = request.headers.get("authorization")
+        if admission:
+            actor = await run_in_threadpool(_beta_actor, service, spec, auth)
+            admission.admit(request, actor, spec.operation_id)
+            policy = service.auth_policy
+            assert isinstance(policy, SqliteTokenAuthPolicy)
+            storage = policy.store.beta_storage
+            assert storage is not None
+            if (
+                spec.method not in {"GET", "HEAD"}
+                and spec.operation_id != "querySubgraph"
+            ) or spec.operation_id == "getHand":
+                await run_in_threadpool(storage.check_write)
+        else:
+            actor = _actor(service, spec, auth, force_auth=force_auth)
         request.state.actor_id = actor.actor_id
         key = request.headers.get("idempotency-key")
+        if admission and spec.operation_id == "getHealth":
+            # Health does not need the graph visibility scan used by GET dispatch.
+            return JSONResponse(asdict(service.health()))
         if spec.tag == "Artifacts":
-            return await run_in_threadpool(_artifact, service, actor, request, key)
+            return await run_in_threadpool(
+                _artifact, service, actor, request, key, storage, maximum
+            )
         body = {}
         if spec.request_schema:
-            raw = await request.body()
+            raw = (
+                await bounded_body(request, admission.limits.json_bytes)
+                if admission
+                else await request.body()
+            )
             if raw or spec.request_required:
                 try:
                     body = json.loads(raw)
@@ -497,6 +637,13 @@ def create_app(
 
     cfg = config or ServerConfig()
     test_clock = enable_test_clock or cfg.enable_test_clock
+    admission = None
+    if cfg.beta:
+        if service is not None or actor_tokens is not None or test_clock:
+            raise ValueError("Beta requires the production service and clock")
+        cfg = cfg.validated_beta()
+        admission = Admission(cfg.beta_limits)
+        actor_tokens = {}
     if service is None:
         service = _service(
             cfg,
@@ -507,7 +654,9 @@ def create_app(
             event_sink=event_sink,
             friction_buffer=friction_buffer,
         )
-    app = FastAPI(title="AVGRS")
+    app = FastAPI(title="AVGRS", openapi_url=None if cfg.beta else "/openapi.json")
+    if admission:
+        app.add_middleware(BetaMiddleware, admission=admission)
     if cfg.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -532,9 +681,11 @@ def create_app(
             document["paths"].pop(spec.path, None)
             continue
         handler = (
-            _sse_endpoint(service, spec, keepalive_sec=cfg.sse_keepalive_sec)
+            _sse_endpoint(
+                service, spec, keepalive_sec=cfg.sse_keepalive_sec, admission=admission
+            )
             if spec.response_content_type == "text/event-stream"
-            else _endpoint(service, spec)
+            else _endpoint(service, spec, admission, cfg.max_artifact_bytes)
         )
         app.add_route(
             spec.path,
