@@ -9,11 +9,15 @@ import type {
   StructuralEdgeRecord,
 } from '../../api/types';
 
-export const NODE_WIDTH = 228;
-export const NODE_HEIGHT = 86;
-const COL_GAP = 88;
-const ROW_GAP = 32;
-const CANVAS_PAD = 48;
+import {
+  CANVAS_PAD, NODE_HEIGHT, NODE_WIDTH, computeLayeredLayout, computeStructuralDepths,
+  type LayeredGeometry,
+} from './layeredLayout.ts';
+
+export {
+  NODE_HEIGHT, NODE_WIDTH, computeLayeredLayout, computeStructuralDepths,
+  routeStructuralEdge, routeInformationalEdge,
+} from './layeredLayout.ts';
 
 const NETWORK_PAD_X = 28;
 const NETWORK_PAD_Y = 24;
@@ -40,6 +44,7 @@ export interface DagLayoutResult {
   width: number;
   height: number;
   maxRank: number;
+  layered?: LayeredGeometry;
 }
 
 export interface DagLayoutOptions {
@@ -194,221 +199,6 @@ export function computeRectBorderSegment(
     midY: (p1.y + p2.y) / 2,
     angleDeg: (Math.atan2(finalDy, finalDx) * 180) / Math.PI,
     length,
-  };
-}
-
-export function routeInformationalEdge(source: LayoutNode, target: LayoutNode) {
-  if (source.rank === target.rank) {
-    // Keep links between stacked cards in the gutter so the full path stays visible.
-    const direction = Math.sign(target.y - source.y) || 1;
-    const x = direction > 0 ? source.x + source.width : source.x;
-    const y1 = source.y + source.height / 2;
-    const y2 = target.y + target.height / 2;
-    const gutterX = x + direction * 32;
-    const bend = direction * 8;
-    const turnX = gutterX - bend;
-    const path = [
-      `M ${x} ${y1} H ${turnX}`,
-      `Q ${gutterX} ${y1}, ${gutterX} ${y1 + bend}`,
-      `V ${y2 - bend}`,
-      `Q ${gutterX} ${y2}, ${turnX} ${y2}`,
-      `H ${x}`,
-    ].join(' ');
-    return { path, labelX: gutterX, labelY: (y1 + y2) / 2, labelAngle: -90 };
-  }
-
-  const x1 = source.x + source.width / 2;
-  const x2 = target.x + target.width / 2;
-  const y1 = source.y;
-  const y2 = target.y;
-  const arch = Math.min(72, 26 + Math.abs(x2 - x1) * 0.14);
-  const controlY = Math.min(y1, y2) - arch;
-  const labelX = (x1 + x2) / 2;
-  return {
-    path: `M ${x1} ${y1} Q ${labelX} ${controlY}, ${x2} ${y2}`,
-    labelX,
-    labelY: (y1 + 2 * controlY + y2) / 4,
-    labelAngle: 0,
-  };
-}
-
-/**
- * Computes structural depth (longest path from a root node) for every node.
- */
-export function computeStructuralDepths(
-  nodes: GraphNodeSummary[],
-  structuralEdges: StructuralEdgeRecord[],
-): Map<string, number> {
-  const parentsByChild = new Map<string, string[]>();
-  const childrenByParent = new Map<string, string[]>();
-  const inDegree = new Map<string, number>();
-
-  for (const n of nodes) {
-    parentsByChild.set(n.node_id, []);
-    childrenByParent.set(n.node_id, []);
-    inDegree.set(n.node_id, 0);
-  }
-
-  for (const e of structuralEdges) {
-    if (!inDegree.has(e.parent_node_id) || !inDegree.has(e.child_node_id)) {
-      continue;
-    }
-    parentsByChild.get(e.child_node_id)!.push(e.parent_node_id);
-    childrenByParent.get(e.parent_node_id)!.push(e.child_node_id);
-    inDegree.set(e.child_node_id, (inDegree.get(e.child_node_id) ?? 0) + 1);
-  }
-
-  // Kahn's topological sort with deterministic tie-breaking by created_at then node_id
-  const nodeById = new Map(nodes.map((n) => [n.node_id, n]));
-  const queue: string[] = [];
-  for (const n of nodes) {
-    if ((inDegree.get(n.node_id) ?? 0) === 0) {
-      queue.push(n.node_id);
-    }
-  }
-  queue.sort((a, b) => {
-    const na = nodeById.get(a)!;
-    const nb = nodeById.get(b)!;
-    return na.created_at - nb.created_at || a.localeCompare(b);
-  });
-
-  const depth = new Map<string, number>();
-  let idx = 0;
-  while (idx < queue.length) {
-    const id = queue[idx++];
-    if (id === undefined) continue;
-    const parents = parentsByChild.get(id) ?? [];
-    let d = 0;
-    for (const p of parents) {
-      d = Math.max(d, (depth.get(p) ?? 0) + 1);
-    }
-    depth.set(id, d);
-
-    for (const c of childrenByParent.get(id) ?? []) {
-      const nextDeg = (inDegree.get(c) ?? 1) - 1;
-      inDegree.set(c, nextDeg);
-      if (nextDeg === 0) {
-        queue.push(c);
-      }
-    }
-  }
-
-  // Safety fallback for any unvisited nodes
-  for (const n of nodes) {
-    if (!depth.has(n.node_id)) {
-      depth.set(n.node_id, 0);
-    }
-  }
-
-  return depth;
-}
-
-/**
- * Deterministic left-to-right layered topological DAG layout with
- * parent-barycenter vertical ordering to minimize edge crossings.
- */
-export function computeLayeredLayout(
-  nodes: GraphNodeSummary[],
-  structuralEdges: StructuralEdgeRecord[],
-): DagLayoutResult {
-  if (nodes.length === 0) {
-    return {
-      nodes: [],
-      nodeMap: new Map(),
-      width: 640,
-      height: 360,
-      maxRank: 0,
-    };
-  }
-
-  const depths = computeStructuralDepths(nodes, structuralEdges);
-  const parentsByChild = new Map<string, string[]>();
-  for (const n of nodes) parentsByChild.set(n.node_id, []);
-  for (const e of structuralEdges) {
-    if (parentsByChild.has(e.child_node_id) && depths.has(e.parent_node_id)) {
-      parentsByChild.get(e.child_node_id)!.push(e.parent_node_id);
-    }
-  }
-
-  const columns = new Map<number, GraphNodeSummary[]>();
-  let maxRank = 0;
-  for (const n of nodes) {
-    const r = depths.get(n.node_id) ?? 0;
-    maxRank = Math.max(maxRank, r);
-    const list = columns.get(r);
-    if (list) {
-      list.push(n);
-    } else {
-      columns.set(r, [n]);
-    }
-  }
-
-  // Order column 0 by created_at, then each subsequent column by parent barycenter
-  const rowIndex = new Map<string, number>();
-  for (let r = 0; r <= maxRank; r++) {
-    const col = columns.get(r) ?? [];
-    if (r === 0) {
-      col.sort((a, b) => a.created_at - b.created_at || a.node_id.localeCompare(b.node_id));
-    } else {
-      col.sort((a, b) => {
-        const pa = parentsByChild.get(a.node_id) ?? [];
-        const pb = parentsByChild.get(b.node_id) ?? [];
-        const avgA =
-          pa.length > 0
-            ? pa.reduce((acc, p) => acc + (rowIndex.get(p) ?? 0), 0) / pa.length
-            : Number.MAX_SAFE_INTEGER;
-        const avgB =
-          pb.length > 0
-            ? pb.reduce((acc, p) => acc + (rowIndex.get(p) ?? 0), 0) / pb.length
-            : Number.MAX_SAFE_INTEGER;
-        if (avgA !== avgB) return avgA - avgB;
-        return a.created_at - b.created_at || a.node_id.localeCompare(b.node_id);
-      });
-    }
-    col.forEach((n, i) => rowIndex.set(n.node_id, i));
-  }
-
-  let maxColSize = 1;
-  for (const col of columns.values()) {
-    maxColSize = Math.max(maxColSize, col.length);
-  }
-
-  const totalHeight =
-    CANVAS_PAD * 2 + maxColSize * NODE_HEIGHT + Math.max(0, maxColSize - 1) * ROW_GAP;
-  const totalWidth =
-    CANVAS_PAD * 2 + (maxRank + 1) * NODE_WIDTH + maxRank * COL_GAP;
-
-  const layoutNodes: LayoutNode[] = [];
-  const nodeMap = new Map<string, LayoutNode>();
-
-  for (let r = 0; r <= maxRank; r++) {
-    const col = columns.get(r) ?? [];
-    const colHeight = col.length * NODE_HEIGHT + Math.max(0, col.length - 1) * ROW_GAP;
-    const startY = Math.max(CANVAS_PAD, (totalHeight - colHeight) / 2);
-
-    col.forEach((node, row) => {
-      const x = CANVAS_PAD + r * (NODE_WIDTH + COL_GAP);
-      const y = startY + row * (NODE_HEIGHT + ROW_GAP);
-      const ln: LayoutNode = {
-        node,
-        rank: r,
-        row,
-        x,
-        y,
-        width: NODE_WIDTH,
-        height: NODE_HEIGHT,
-      };
-      layoutNodes.push(ln);
-      nodeMap.set(node.node_id, ln);
-    });
-  }
-
-  return {
-    nodes: layoutNodes,
-    nodeMap,
-    width: Math.max(640, totalWidth),
-    height: Math.max(360, totalHeight),
-    maxRank,
   };
 }
 
@@ -831,17 +621,17 @@ export function computeNetworkLayout(
 }
 
 /**
- * Computes graph layout in either 2D force-directed `'network'` mode (default)
- * or left-to-right topological `'layered'` mode.
+ * Computes graph layout in either 2D force-directed `'network'` mode
+ * or left-to-right topological `'layered'` mode (default).
  */
 export function computeDagLayout(
   nodes: GraphNodeSummary[],
   structuralEdges: StructuralEdgeRecord[],
   options?: DagLayoutOptions,
 ): DagLayoutResult {
-  const mode: GraphLayoutMode = options?.mode ?? 'network';
+  const mode: GraphLayoutMode = options?.mode ?? 'layered';
   if (mode === 'layered') {
-    return computeLayeredLayout(nodes, structuralEdges);
+    return computeLayeredLayout(nodes, structuralEdges, options?.previousPositions);
   }
   return computeNetworkLayout(nodes, structuralEdges, options);
 }

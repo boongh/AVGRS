@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -30,6 +31,7 @@ import {
   NODE_HEIGHT,
   NODE_WIDTH,
   routeInformationalEdge,
+  routeStructuralEdge,
   type DagLayoutResult,
   type GraphLayoutMode,
   type LayoutNode,
@@ -134,7 +136,7 @@ export function DagCanvas({
   onSelectNode,
   onInspectNode,
 }: DagCanvasProps) {
-  const [layoutMode, setLayoutMode] = useState<GraphLayoutMode>('network');
+  const [layoutMode, setLayoutMode] = useState<GraphLayoutMode>('layered');
   const [showInfoEdges, setShowInfoEdges] = useState(true);
   const [highlightTainted, setHighlightTainted] = useState(false);
   const [highlightContested, setHighlightContested] = useState(false);
@@ -170,20 +172,15 @@ export function DagCanvas({
   const suppressNextClickNodeRef = useRef<string | null>(null);
   const activeDragCleanupRef = useRef<(() => void) | null>(null);
 
-  // Warm-start cache per direction for smooth SSE / TimeScrubber / filter transitions
-  const prevPositionsByDirRef = useRef<
-    Map<string, Map<string, { x: number; y: number }>>
-  >(new Map());
-  const lastNetworkCacheRef = useRef<{
-    dirId: string;
-    sig: string;
-    width: number;
-    height: number;
-    maxRank: number;
-    ranks: Map<string, { rank: number; row: number; x: number; y: number }>;
-  } | null>(null);
+  // Keep live layout history separate from filtered and replay snapshots.
+  const cache = useRef<Partial<Record<GraphLayoutMode, {
+    direction: string;
+    signature: string;
+    result: DagLayoutResult;
+  }>>>({});
 
   const fittedKeyRef = useRef<string | null>(null);
+  const followGrowth = useRef(true);
 
   // Clear manual node drag offsets when switching directions
   useEffect(() => {
@@ -243,107 +240,39 @@ export function DagCanvas({
     );
   }, [graph.informational_edges, isHideMode, matchedNodeIds]);
 
-  const layout: DagLayoutResult = useMemo(() => {
-    if (layoutMode === 'layered') {
-      return computeDagLayout(visibleNodes, visibleStructuralEdges, {
-        mode: 'layered',
-      });
+  const snapshot = replayMode || isHideMode;
+  const signature = useMemo(() => JSON.stringify([
+    visibleNodes.map(n => n.node_id).sort(),
+    visibleStructuralEdges.map(e => [e.parent_node_id, e.child_node_id]).sort(),
+    layoutMode === 'network'
+      ? visibleInfoEdges.filter(e => e.active).map(e => [e.source_node_id, e.target_node_id]).sort()
+      : [],
+  ]), [layoutMode, visibleInfoEdges, visibleNodes, visibleStructuralEdges]);
+
+  const layout = useMemo(() => {
+    const cached = cache.current[layoutMode];
+    const previous = !snapshot && cached?.direction === graph.direction_id
+      ? cached : undefined;
+    if (previous?.signature === signature) {
+      // Reuse geometry only. Stage, dispute, metric and lease fields are live.
+      const nodes = visibleNodes.map(node => ({
+        ...previous.result.nodeMap.get(node.node_id)!, node,
+      }));
+      return { ...previous.result, nodes, nodeMap: new Map(nodes.map(n => [n.node.node_id, n])) };
     }
-
-    // Topology signature so stage/metric SSE updates with unchanged topology keep exact coordinates
-    const nodeSig = visibleNodes
-      .map((n) => n.node_id)
-      .sort()
-      .join(',');
-    const structSig = visibleStructuralEdges
-      .map((e) => `${e.parent_node_id}->${e.child_node_id}`)
-      .sort()
-      .join(',');
-    const activeInfoSig = visibleInfoEdges
-      .filter((e) => e.active)
-      .map((e) => `${e.source_node_id}->${e.target_node_id}`)
-      .sort()
-      .join(',');
-    const sig = `${nodeSig}|${structSig}|${activeInfoSig}`;
-
-    const cached = lastNetworkCacheRef.current;
-    if (
-      cached &&
-      cached.dirId === graph.direction_id &&
-      cached.sig === sig &&
-      visibleNodes.length > 0
-    ) {
-      const nodes: LayoutNode[] = [];
-      const nodeMap = new Map<string, LayoutNode>();
-      let allFound = true;
-      for (const n of visibleNodes) {
-        const entry = cached.ranks.get(n.node_id);
-        if (!entry) {
-          allFound = false;
-          break;
-        }
-        const ln: LayoutNode = {
-          node: n,
-          rank: entry.rank,
-          row: entry.row,
-          x: entry.x,
-          y: entry.y,
-          width: NODE_WIDTH,
-          height: NODE_HEIGHT,
-        };
-        nodes.push(ln);
-        nodeMap.set(n.node_id, ln);
-      }
-      if (allFound) {
-        return {
-          nodes,
-          nodeMap,
-          width: cached.width,
-          height: cached.height,
-          maxRank: cached.maxRank,
-        };
-      }
-    }
-
-    let dirPrevMap = prevPositionsByDirRef.current.get(graph.direction_id);
-    if (!dirPrevMap) {
-      dirPrevMap = new Map();
-      prevPositionsByDirRef.current.set(graph.direction_id, dirPrevMap);
-    }
-
-    const res = computeDagLayout(visibleNodes, visibleStructuralEdges, {
-      mode: 'network',
-      previousPositions: dirPrevMap.size > 0 ? dirPrevMap : undefined,
+    return computeDagLayout(visibleNodes, visibleStructuralEdges, {
+      mode: layoutMode,
+      previousPositions: previous?.result.nodeMap,
       informationalEdges: visibleInfoEdges,
     });
+  }, [graph.direction_id, layoutMode, signature, snapshot, visibleInfoEdges,
+      visibleNodes, visibleStructuralEdges]);
 
-    const ranks = new Map<string, { rank: number; row: number; x: number; y: number }>();
-    for (const ln of res.nodes) {
-      dirPrevMap.set(ln.node.node_id, { x: ln.x, y: ln.y });
-      ranks.set(ln.node.node_id, {
-        rank: ln.rank,
-        row: ln.row,
-        x: ln.x,
-        y: ln.y,
-      });
+  useLayoutEffect(() => {
+    if (!snapshot) {
+      cache.current[layoutMode] = { direction: graph.direction_id, signature, result: layout };
     }
-    lastNetworkCacheRef.current = {
-      dirId: graph.direction_id,
-      sig,
-      width: res.width,
-      height: res.height,
-      maxRank: res.maxRank,
-      ranks,
-    };
-
-    return res;
-  }, [
-    graph.direction_id,
-    layoutMode,
-    visibleInfoEdges,
-    visibleNodes,
-    visibleStructuralEdges,
-  ]);
+  }, [graph.direction_id, layoutMode, signature, snapshot, layout]);
 
   // Apply manual drag offsets onto layout positions for rendering nodes and edges
   const positioned = useMemo(() => {
@@ -427,7 +356,7 @@ export function DagCanvas({
     );
   }, [repinPairs, visibleStructuralEdges]);
 
-  const fitToView = useCallback(() => {
+  const fitToView = useCallback((onlyIfClipped = false) => {
     const el = viewportRef.current;
     if (!el || positioned.nodes.length === 0) {
       setTransform({ x: 24, y: 24, scale: 1 });
@@ -454,19 +383,31 @@ export function DagCanvas({
     const cy = (minY + maxY) / 2;
     const x = Math.round(vw / 2 - cx * scale);
     const y = Math.round(vh / 2 - cy * scale);
-    setTransform({ x, y, scale });
+    setTransform(prev => {
+      if (
+        onlyIfClipped &&
+        minX * prev.scale + prev.x >= 12 && maxX * prev.scale + prev.x <= vw - 12 &&
+        minY * prev.scale + prev.y >= 12 && maxY * prev.scale + prev.y <= vh - 12
+      ) return prev;
+      return { x, y, scale };
+    });
   }, [positioned.nodes]);
 
-  // Fit on initial mount, direction switch, or layout mode toggle
-  useEffect(() => {
-    const key = `${graph.direction_id}:${layoutMode}`;
-    if (fittedKeyRef.current !== key && positioned.nodes.length > 0) {
+  // Keep new nodes visible until the user takes control of the viewport.
+  useLayoutEffect(() => {
+    if (!positioned.nodes.length) return;
+    const key = `${graph.direction_id}:${layoutMode}:${isHideMode}:${replayMode}`;
+    if (fittedKeyRef.current !== key) {
       fittedKeyRef.current = key;
+      followGrowth.current = true;
       fitToView();
+    } else if (followGrowth.current) {
+      fitToView(true);
     }
-  }, [fitToView, graph.direction_id, layoutMode, positioned.nodes.length]);
+  }, [fitToView, graph.direction_id, layoutMode, isHideMode, replayMode, positioned.nodes.length]);
 
   const zoomAt = useCallback((factor: number) => {
+    followGrowth.current = false;
     const el = viewportRef.current;
     const cx = el ? el.clientWidth / 2 : 450;
     const cy = el ? el.clientHeight / 2 : 260;
@@ -482,6 +423,7 @@ export function DagCanvas({
   }, []);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    followGrowth.current = false;
     e.preventDefault();
     const el = viewportRef.current;
     if (!el) return;
@@ -523,6 +465,7 @@ export function DagCanvas({
     const dy = e.clientY - start.clientY;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
       start.moved = true;
+      followGrowth.current = false;
     }
     setTransform((prev) => ({
       ...prev,
@@ -575,6 +518,7 @@ export function DagCanvas({
       }
       if (!drag.moved) {
         drag.moved = true;
+        followGrowth.current = false;
         setDraggingNodeId(drag.nodeId);
       }
       const scale = transformScaleRef.current || 1;
@@ -616,6 +560,12 @@ export function DagCanvas({
     window.addEventListener('pointercancel', finishDrag);
   };
 
+  const switchLayout = (mode: GraphLayoutMode) => {
+    if (mode === layoutMode) return;
+    setManualOffsets({});
+    setLayoutMode(mode);
+  };
+
   const handleResetLayout = () => {
     setManualOffsets({});
     fittedKeyRef.current = null;
@@ -653,29 +603,30 @@ export function DagCanvas({
           <div className="segmented" role="group" aria-label="Graph layout mode">
             <button
               type="button"
+              className={`segmented-btn ${layoutMode === 'layered' ? 'active' : ''}`}
+              aria-pressed={layoutMode === 'layered'}
+              onClick={() => switchLayout('layered')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <GitBranch size={13} strokeWidth={1.5} />
+              <span>Clustered DAG</span>
+            </button>
+            <button
+              type="button"
               className={`segmented-btn ${layoutMode === 'network' ? 'active' : ''}`}
               aria-pressed={layoutMode === 'network'}
-              onClick={() => setLayoutMode('network')}
+              onClick={() => switchLayout('network')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
             >
               <Network size={13} strokeWidth={1.5} />
               <span>Network</span>
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${layoutMode === 'layered' ? 'active' : ''}`}
-              aria-pressed={layoutMode === 'layered'}
-              onClick={() => setLayoutMode('layered')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-            >
-              <GitBranch size={13} strokeWidth={1.5} />
-              <span>Layered</span>
             </button>
           </div>
 
           <button
             type="button"
             className={`toggle-chip ${showInfoEdges ? 'active' : ''}`}
+            aria-pressed={showInfoEdges}
             onClick={() => setShowInfoEdges((v) => !v)}
           >
             {showInfoEdges ? (
@@ -886,12 +837,7 @@ export function DagCanvas({
                   );
                 }
 
-                const x1 = src.x + NODE_WIDTH;
-                const y1 = src.y + NODE_HEIGHT / 2;
-                const x2 = tgt.x;
-                const y2 = tgt.y + NODE_HEIGHT / 2;
-                const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
-                const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+                const d = routeStructuralEdge(src, tgt, layout);
 
                 return (
                   <path
@@ -927,7 +873,7 @@ export function DagCanvas({
                       ? markerMap[edge.relation]
                       : 'url(#arrow-info-inactive)';
 
-                    const baseOpacity = edge.active ? 0.85 : 0.35;
+                    const baseOpacity = edge.active ? 0.62 : 0.28;
                     const incident = isIncidentEdge(
                       edge.source_node_id,
                       edge.target_node_id,
@@ -952,7 +898,7 @@ export function DagCanvas({
                       filterMatched &&
                       (isHovered ||
                         incident ||
-                        (visibleInfoEdges.length <= 6 && activeSelectionId === null));
+                        (layoutMode === 'network' && visibleInfoEdges.length <= 6 && activeSelectionId === null));
 
                     if (layoutMode === 'network') {
                       const offset = infoEdgeOffsets[idx] ?? 0;
@@ -1014,8 +960,7 @@ export function DagCanvas({
                     }
 
                     const { path, labelX, labelY, labelAngle } = routeInformationalEdge(
-                      src,
-                      tgt,
+                      src, tgt, layout, infoEdgeOffsets[idx],
                     );
 
                     return (
@@ -1025,6 +970,7 @@ export function DagCanvas({
                         onMouseEnter={() => setHoveredInfoEdgeIdx(idx)}
                         onMouseLeave={() => setHoveredInfoEdgeIdx(null)}
                       >
+                        <path d={path} fill="none" stroke="transparent" strokeWidth={12} />
                         <path
                           d={path}
                           fill="none"
@@ -1347,7 +1293,10 @@ export function DagCanvas({
             <button
               type="button"
               className="btn btn-ghost btn-xs"
-              onClick={fitToView}
+              onClick={() => {
+                followGrowth.current = true;
+                fitToView();
+              }}
               title="Fit graph to view"
               aria-label="Fit graph to view"
             >

@@ -214,7 +214,7 @@
 .dag-viewport {
   position: relative;
   width: 100%;
-  height: 520px;
+  height: clamp(520px, 67vh, 800px);
   background-color: var(--bg-canvas);
   overflow: hidden;
   user-select: none;
@@ -239,8 +239,9 @@
   cursor: grabbing;
 }
 
-.dag-node-group:focus {
-  outline: none;
+.dag-node-group:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 
 /* Conditional Node Filter Bar */
