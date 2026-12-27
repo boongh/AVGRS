@@ -218,6 +218,7 @@ def _service(
             state_store=store,
             clock=clock,
             rate_limiter=limiter,
+            beta=cfg.beta,
             enable_free_registration=cfg.enable_free_registration,
             reputation_config=cfg.reputation_config,
         )
