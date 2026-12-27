@@ -11,6 +11,7 @@ import type {
   AdminCanariesSummaryResponse,
   AdminDisableUserResponse,
   AdminInviteListResponse,
+  AdminOverviewResponse,
   AdminRepLedgerResponse,
   AdminRepPairsResponse,
   AdminReputationResponse,
@@ -284,7 +285,7 @@ export class AvgrsApiClient {
     roles: string[],
     expiresInSec: number,
     existingActorId?: string,
-  ): Promise<{ invite_code: string }> {
+  ): Promise<{ invite_code: string; invite_id?: string }> {
     const body: Record<string, unknown> = {
       label,
       roles,
@@ -1028,6 +1029,22 @@ export class AvgrsApiClient {
       undefined,
       { signal },
     );
+  }
+
+  adminOverview(signal?: AbortSignal): Promise<AdminOverviewResponse> {
+    return this.requestJson('GET', '/api/v1/admin/overview', undefined, { signal });
+  }
+
+  adminListUserTokens(actorId: string, signal?: AbortSignal): Promise<{ items: PersonalToken[] }> {
+    return this.requestJson('GET', `/api/v1/admin/users/${encodeURIComponent(actorId)}/tokens`, undefined, { signal });
+  }
+
+  adminRevokeUserToken(actorId: string, tokenId: string): Promise<void> {
+    return this.requestJson('DELETE', `/api/v1/admin/users/${encodeURIComponent(actorId)}/tokens/${encodeURIComponent(tokenId)}`);
+  }
+
+  adminRevokeInvite(inviteId: string): Promise<void> {
+    return this.requestJson('DELETE', `/api/v1/admin/invites/${encodeURIComponent(inviteId)}`);
   }
 
   async adminDisableUser(

@@ -903,6 +903,8 @@ export interface AdminUserSummary {
   active_token_count: number;
   created_at: number;
   disabled_at: number | null;
+  last_active_at?: number | null;
+  storage_bytes?: number;
 }
 
 export interface AdminUserListResponse {
@@ -917,9 +919,12 @@ export interface AdminDisableUserResponse {
   disabled_at: number;
 }
 
-export type AdminInviteStatus = 'active' | 'used' | 'expired';
+export type AdminInviteStatus = 'active' | 'used' | 'expired' | 'revoked';
 
 export interface AdminInviteSummary {
+  invite_id?: string;
+  created_at?: number | null;
+  revoked_at?: number | null;
   label: string;
   roles: string[];
   created_by: string | null;
@@ -932,6 +937,26 @@ export interface AdminInviteSummary {
 
 export interface AdminInviteListResponse {
   invites: AdminInviteSummary[];
+}
+
+export interface AdminAction {
+  actor_id: string;
+  operation: string;
+  target: string;
+  result: string;
+  timestamp: number;
+}
+
+export interface AdminOverviewResponse {
+  total_users: number;
+  active_users: number;
+  disabled_users: number;
+  active_leases: number;
+  pending_invites: number;
+  storage_bytes: number;
+  server_version: string;
+  warnings: string[];
+  recent_actions: AdminAction[];
 }
 
 // ---------------------------------------------------------------------------

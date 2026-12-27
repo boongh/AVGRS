@@ -15,6 +15,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { ApiError } from '../api/client';
+import { IS_BETA } from '../beta';
 import type {
   AdminCanariesSummaryResponse,
   AdminRepLedgerResponse,
@@ -488,9 +489,9 @@ export function EconomyView() {
           />
           <p className="econ-banner-text">
             Economy and integrity telemetry is restricted to unscoped{' '}
-            <span className="mono">SYSTEM_ADMIN</span> sessions (HTTP-only,
-            excluded from <span className="mono">/mcp</span>). Switch to an
-            unscoped system admin token to inspect these diagnostics.
+            <span className="mono">SYSTEM_ADMIN</span> sessions
+            {!IS_BETA && <> (HTTP-only, excluded from <span className="mono">/mcp</span>)</>}.
+            {IS_BETA ? ' Sign in with an owner browser credential.' : ' Switch to an unscoped system admin token to inspect these diagnostics.'}
           </p>
         </div>
       </div>
@@ -562,8 +563,8 @@ export function EconomyView() {
           <p className="econ-banner-text">
             This token does not hold unscoped{' '}
             <span className="mono">SYSTEM_ADMIN</span> HTTP access. Economy and
-            integrity endpoints require an unscoped system admin token and are
-            excluded from <span className="mono">/mcp</span>.
+            integrity endpoints require an unscoped system admin token
+            {!IS_BETA && <> and are excluded from <span className="mono">/mcp</span></>}.
           </p>
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { IS_BETA } from './beta';
+import { isJoinPath, IS_BETA } from './beta';
 import { AuthModal } from './components/AuthModal';
 import { JoinView } from './views/JoinView';
 import { Shell } from './components/Shell';
@@ -39,9 +39,12 @@ const EconomyView = lazy(() =>
 const TokensView = lazy(() =>
   import('./views/TokensView').then((m) => ({ default: m.TokensView })),
 );
+const BetaOverviewView = IS_BETA ? lazy(() =>
+  import('./views/BetaOverviewView').then((m) => ({ default: m.BetaOverviewView })),
+) : null;
 
 function ViewRouter() {
-  const { activeView, isConnected, isAuthenticated, isConnecting, setAuthModalOpen } =
+  const { activeView, isConnected, isAuthenticated, isSystemAdmin, isConnecting, setAuthModalOpen } =
     useConnection();
 
   if (IS_BETA && isConnecting) {
@@ -89,12 +92,13 @@ function ViewRouter() {
       {activeView === 'activity' ? <ActivityAuditView /> : null}
       {activeView === 'economy' ? <EconomyView /> : null}
       {activeView === 'tokens' ? <TokensView /> : null}
+      {BetaOverviewView && activeView === 'overview' && isSystemAdmin ? <BetaOverviewView /> : null}
     </Suspense>
   );
 }
 
 export function App() {
-  const [joining, setJoining] = useState(() => window.location.pathname === '/join');
+  const [joining, setJoining] = useState(isJoinPath);
   return (
     <ConnectionProvider>
       {joining ? (

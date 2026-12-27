@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ApiError, type PersonalToken } from '../api/client';
-import { inviteLink } from '../beta';
+import { inviteLink, IS_BETA } from '../beta';
 import type {
   AdminInviteListResponse,
+  AdminInviteSummary,
   AdminInviteStatus,
   AdminUserListResponse,
 } from '../api/types';
@@ -13,7 +14,11 @@ import {
   useLiveNow,
 } from '../components/ops/format';
 import { useConnection } from '../state/connection';
+import { formatBytes } from '../components/graph/formatters';
 import { CopyValue } from './JoinView';
+import { BetaAgentSetup } from './BetaAgentSetup';
+import { PersonalTokensTable } from './PersonalTokensTable';
+import { ParticipantTokens } from './ParticipantTokens';
 import './onboarding.css';
 
 const PAT_SCOPES = [
@@ -65,6 +70,11 @@ const ALL_INVITE_ROLES = [
   'SYSTEM_ADMIN',
 ] as const;
 
+const BETA_PAT_SCOPES = PAT_SCOPES.filter((scope) => scope !== 'MANAGE_TOKENS');
+const BETA_PAT_MAX_SECONDS = 30 * 86400;
+const BETA_PAT_TTL_OPTIONS = PAT_TTL_OPTIONS.filter(({ value }) => value !== 'none' && value !== '7776000');
+const BETA_INVITE_ROLES = ALL_INVITE_ROLES.filter((role) => role !== 'DIRECTION_ADMIN' && role !== 'SYSTEM_ADMIN');
+
 const DEFAULT_INVITE_ROLES: readonly string[] = [
   'CONTRIBUTOR',
   'AUDITOR',
@@ -85,9 +95,23 @@ type InviteTtlOption = (typeof INVITE_TTL_OPTIONS)[number]['value'];
 type InviteCreatorScope = 'all' | 'mine';
 type InviteStatusFilter = 'all' | AdminInviteStatus;
 
+const INVITE_STATUS_LABELS: Record<AdminInviteStatus, string> = {
+  active: 'Pending',
+  used: 'Redeemed',
+  expired: 'Expired',
+  revoked: 'Revoked',
+};
+
 interface IssuedInviteReveal {
   link: string;
   code: string;
+  id?: string;
+}
+
+function inviteStatus(invite: AdminInviteSummary, now: number): AdminInviteStatus {
+  return IS_BETA && invite.status === 'active' && invite.expires_at <= now
+    ? 'expired'
+    : invite.status;
 }
 
 function parsePositiveSeconds(raw: string): number | null {
@@ -126,11 +150,11 @@ export function TokensView() {
   const [tokensUnavailable, setTokensUnavailable] = useState(false);
 
   const [label, setLabel] = useState('');
-  const [accessMode, setAccessMode] = useState<'unscoped' | 'scoped'>('unscoped');
+  const [accessMode, setAccessMode] = useState<'unscoped' | 'scoped'>(IS_BETA ? 'scoped' : 'unscoped');
   const [selectedScopes, setSelectedScopes] = useState<PatScope[]>([
     ...READ_ONLY_PRESET,
   ]);
-  const [patTtlOption, setPatTtlOption] = useState<PatTtlOption>('none');
+  const [patTtlOption, setPatTtlOption] = useState<PatTtlOption>(IS_BETA ? '604800' : 'none');
   const [patCustomSeconds, setPatCustomSeconds] = useState('3600');
   const [secret, setSecret] = useState('');
 
@@ -153,6 +177,7 @@ export function TokensView() {
   const [confirmDisableActorId, setConfirmDisableActorId] = useState<string | null>(
     null,
   );
+  const [tokenActorId, setTokenActorId] = useState<string | null>(null);
 
   const [invitesData, setInvitesData] = useState<AdminInviteListResponse | null>(
     null,
@@ -197,6 +222,7 @@ export function TokensView() {
     setInvitedByFilter('');
     setKnownInviters([]);
     setConfirmDisableActorId(null);
+    setTokenActorId(null);
     setInviteCreatorScope('all');
     setInviteStatusFilter('all');
     setError('');
@@ -291,6 +317,7 @@ export function TokensView() {
   useEffect(() => {
     if (!isAuthenticated || !isSystemAdmin) return;
     setConfirmDisableActorId(null);
+    setTokenActorId(null);
     const abort = new AbortController();
     void fetchAdminUsers(invitedByFilter, abort.signal);
     return () => abort.abort();
@@ -339,15 +366,13 @@ export function TokensView() {
   const filteredInvites = useMemo(() => {
     const list = invitesData?.invites ?? [];
     if (inviteStatusFilter === 'all') return list;
-    return list.filter((inv) => inv.status === inviteStatusFilter);
-  }, [invitesData, inviteStatusFilter]);
+    return list.filter((inv) => inviteStatus(inv, liveNow) === inviteStatusFilter);
+  }, [invitesData, inviteStatusFilter, liveNow]);
 
   const resolvedPatExpiresInSec = useMemo<number | undefined | null>(() => {
-    if (patTtlOption === 'none') return undefined;
-    if (patTtlOption === 'custom') {
-      return parsePositiveSeconds(patCustomSeconds);
-    }
-    return Number(patTtlOption);
+    if (patTtlOption === 'none') return IS_BETA ? null : undefined;
+    const seconds = patTtlOption === 'custom' ? parsePositiveSeconds(patCustomSeconds) : Number(patTtlOption);
+    return IS_BETA && seconds !== null && seconds > BETA_PAT_MAX_SECONDS ? null : seconds;
   }, [patTtlOption, patCustomSeconds]);
 
   const resolvedInviteExpiresInSec = useMemo<number | null>(() => {
@@ -439,15 +464,15 @@ export function TokensView() {
   function handleGenerateInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canCreateInvite || resolvedInviteExpiresInSec === null) return;
-    const actorOverride = existingActorId.trim() || undefined;
+    const actorOverride = IS_BETA ? undefined : existingActorId.trim() || undefined;
     void runAction(async () => {
-      const { invite_code } = await client.createInvite(
+      const { invite_code, invite_id } = await client.createInvite(
         inviteLabel.trim(),
         inviteRoles,
         resolvedInviteExpiresInSec,
         actorOverride,
       );
-      setIssuedInvite({ link: inviteLink(client.baseUrl, invite_code), code: invite_code });
+      setIssuedInvite({ link: inviteLink(client.baseUrl, invite_code), code: invite_code, id: invite_id });
       setInviteLabel('');
       setExistingActorId('');
       await fetchAdminInvites(inviteCreatorScope);
@@ -458,7 +483,17 @@ export function TokensView() {
     void runAction(async () => {
       await client.adminDisableUser(actorId);
       setConfirmDisableActorId(null);
+      if (tokenActorId === actorId) setTokenActorId(null);
       await fetchAdminUsers(invitedByFilter);
+    });
+  }
+
+  function handleRevokeInvite(inviteId: string, inviteLabel: string) {
+    if (!window.confirm(`Revoke invitation “${inviteLabel}”? The link will stop working immediately.`)) return;
+    void runAction(async () => {
+      await client.adminRevokeInvite(inviteId);
+      setIssuedInvite((current) => current?.id === inviteId ? null : current);
+      await fetchAdminInvites(inviteCreatorScope);
     });
   }
 
@@ -492,10 +527,12 @@ export function TokensView() {
       <div className="view-header">
         <div>
           <h1 className="view-title">
-            {isSystemAdmin ? 'Tokens & governance' : 'Personal access tokens'}
+            {isSystemAdmin ? 'Tokens & governance' : IS_BETA ? 'My credentials' : 'Personal access tokens'}
           </h1>
           <p className="view-description">
-            {isSystemAdmin
+            {IS_BETA
+              ? 'Set up your agents and manage their access.'
+              : isSystemAdmin
               ? 'Issue least-privilege personal access tokens, manage onboarding invitations, and govern platform user accounts.'
               : 'Issue and revoke personal access tokens with optional least-privilege scopes and expiration.'}
           </p>
@@ -515,13 +552,17 @@ export function TokensView() {
         </div>
       )}
 
+      {IS_BETA && <BetaAgentSetup />}
+
       {/* ---- 1. Personal Access Tokens (All Authenticated Users) ---- */}
       <section className="panel">
         <header className="panel-header">
           <div>
             <h2 className="panel-title">Personal access tokens</h2>
             <p className="panel-subtitle">
-              Credentials bound to your account ({me?.actor_id}).
+              {IS_BETA
+                ? 'Give each agent only the scopes it needs. Agent tokens expire within 30 days and by the expiry of the issuing credential.'
+                : `Credentials bound to your account (${me?.actor_id}).`}
             </p>
           </div>
           {tokensLoaded && (
@@ -562,7 +603,7 @@ export function TokensView() {
                         setPatTtlOption(event.target.value as PatTtlOption)
                       }
                     >
-                      {PAT_TTL_OPTIONS.map((opt) => (
+                      {(IS_BETA ? BETA_PAT_TTL_OPTIONS : PAT_TTL_OPTIONS).map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -577,6 +618,7 @@ export function TokensView() {
                         type="number"
                         className="input mono"
                         min={1}
+                        max={IS_BETA ? BETA_PAT_MAX_SECONDS : undefined}
                         step={1}
                         value={patCustomSeconds}
                         placeholder="3600"
@@ -590,7 +632,7 @@ export function TokensView() {
                 </div>
 
                 <div className="token-selector-block">
-                  <div className="token-selector-header">
+                  {IS_BETA ? <span className="field-label">Agent scopes</span> : <div className="token-selector-header">
                     <span className="field-label">Access mode</span>
                     <div
                       className="segmented"
@@ -612,12 +654,12 @@ export function TokensView() {
                         Restricted scopes (least-privilege)
                       </button>
                     </div>
-                  </div>
+                  </div>}
 
                   {accessMode === 'scoped' && (
                     <>
                       <div className="token-preset-row">
-                        <span className="field-hint">Quick presets:</span>
+                        <span className="field-hint">Presets</span>
                         <button
                           type="button"
                           className="btn btn-xs"
@@ -639,7 +681,7 @@ export function TokensView() {
                       </div>
 
                       <div className="token-checkbox-grid">
-                        {PAT_SCOPES.map((scope) => {
+                        {(IS_BETA ? BETA_PAT_SCOPES : PAT_SCOPES).map((scope) => {
                           const checked = selectedScopes.includes(scope);
                           return (
                             <label
@@ -679,7 +721,7 @@ export function TokensView() {
                   {patTtlOption === 'custom' &&
                     resolvedPatExpiresInSec === null && (
                       <span className="field-hint">
-                        Enter a positive whole number of seconds.
+                        {IS_BETA ? 'Enter a whole number of seconds, up to 30 days.' : 'Enter a positive whole number of seconds.'}
                       </span>
                     )}
                 </div>
@@ -701,95 +743,7 @@ export function TokensView() {
             )}
 
             {tokens.length > 0 ? (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Label</th>
-                      <th>Scopes</th>
-                      <th>Created</th>
-                      <th>Last used</th>
-                      <th>Expires</th>
-                      <th>Status</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tokens.map((entry) => {
-                      const revoked = entry.revoked_at !== null;
-                      const expired =
-                        entry.expires_at !== null && entry.expires_at <= liveNow;
-                      return (
-                        <tr key={entry.token_id}>
-                          <td>{entry.label}</td>
-                          <td>
-                            {entry.scopes === null ? (
-                              <span className="badge badge-accent">
-                                Full access
-                              </span>
-                            ) : entry.scopes.length > 0 ? (
-                              <div className="token-pill-wrap">
-                                {entry.scopes.map((scope) => (
-                                  <span
-                                    key={scope}
-                                    className="token-scope-pill"
-                                  >
-                                    {scope}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-muted">None</span>
-                            )}
-                          </td>
-                          <td className="mono">
-                            {formatTimestamp(entry.created_at)}
-                          </td>
-                          <td className="mono">
-                            {formatTimestamp(entry.last_used_at)}
-                          </td>
-                          <td className="mono">
-                            {entry.expires_at === null ? (
-                              <span className="text-muted">Never</span>
-                            ) : (
-                              formatTimestamp(entry.expires_at)
-                            )}
-                          </td>
-                          <td>
-                            {revoked ? (
-                              <span
-                                className="badge badge-danger"
-                                title={`Revoked at ${formatTimestamp(entry.revoked_at)}`}
-                              >
-                                Revoked
-                              </span>
-                            ) : expired ? (
-                              <span className="badge">Expired</span>
-                            ) : (
-                              <span className="badge badge-ok">Active</span>
-                            )}
-                          </td>
-                          <td>
-                            {!revoked && !expired ? (
-                              <button
-                                type="button"
-                                className="btn btn-xs btn-danger"
-                                disabled={busy}
-                                aria-label={`Revoke ${entry.label}`}
-                                onClick={() => handleRevokeToken(entry)}
-                              >
-                                Revoke
-                              </button>
-                            ) : (
-                              <span className="text-muted">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <PersonalTokensTable tokens={tokens} liveNow={liveNow} busy={busy} tableLabel="My personal access tokens" onRevoke={handleRevokeToken} />
             ) : tokensLoaded ? (
               <p>No personal access tokens yet.</p>
             ) : null}
@@ -813,7 +767,7 @@ export function TokensView() {
         ) : (
           <>
             {/* Platform Totals Stat Row */}
-            <div className="stat-row" aria-label="Platform governance totals">
+            {!IS_BETA && <div className="stat-row" aria-label="Platform governance totals">
               <div className="stat-tile">
                 <span className="stat-label">Total registered users</span>
                 <span className="stat-value">
@@ -849,16 +803,16 @@ export function TokensView() {
                     : 'Loading…'}
                 </span>
               </div>
-            </div>
+            </div>}
 
             {/* Create Invite Form */}
             <section className="panel">
               <header className="panel-header">
                 <div>
                   <h2 className="panel-title">Create invitation</h2>
-                  <p className="panel-subtitle">
-                    Issue a single-use onboarding link or recovery invitation
-                    with explicit roles and TTL.
+                  <p className="panel-subtitle">{IS_BETA
+                    ? 'Issue a single-use invitation for a new participant.'
+                    : 'Issue a single-use onboarding link or recovery invitation with explicit roles and TTL.'}
                   </p>
                 </div>
               </header>
@@ -917,7 +871,7 @@ export function TokensView() {
                       </label>
                     )}
 
-                    <label className="field field-wide">
+                    {!IS_BETA && <label className="field field-wide">
                       <span className="field-label">
                         Existing actor ID (optional)
                       </span>
@@ -934,7 +888,7 @@ export function TokensView() {
                         Leave blank to onboard a new user; set to issue a
                         recovery invite for an existing actor.
                       </span>
-                    </label>
+                    </label>}
                   </div>
 
                   <div className="token-selector-block">
@@ -945,7 +899,7 @@ export function TokensView() {
                       </span>
                     </div>
                     <div className="token-checkbox-grid">
-                      {ALL_INVITE_ROLES.map((role) => {
+                      {(IS_BETA ? BETA_INVITE_ROLES : ALL_INVITE_ROLES).map((role) => {
                         const checked = inviteRoles.includes(role);
                         return (
                           <label
@@ -989,17 +943,18 @@ export function TokensView() {
                 {issuedInvite && (
                   <div className="credential-issued">
                     <p>
-                      Save this invitation now. The invite link and code are
-                      shown only once.
+                      {IS_BETA
+                        ? 'Copy this link and share it privately. The link is shown once.'
+                        : 'Save this invitation now. The invite link and code are shown only once.'}
                     </p>
                     <CopyValue
                       label="invitation link"
                       value={issuedInvite.link}
                     />
-                    <CopyValue
+                    {!IS_BETA && <CopyValue
                       label="invitation code"
                       value={issuedInvite.code}
-                    />
+                    />}
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -1016,7 +971,7 @@ export function TokensView() {
             <section className="panel">
               <header className="panel-header">
                 <div>
-                  <h2 className="panel-title">Registered users</h2>
+                  <h2 className="panel-title">{IS_BETA ? 'Participants' : 'Registered users'}</h2>
                   <p className="panel-subtitle">
                     {usersData
                       ? invitedByFilter
@@ -1094,6 +1049,7 @@ export function TokensView() {
                         <th>Invited</th>
                         <th className="num">Active PATs</th>
                         <th>Created</th>
+                        {IS_BETA && <><th>Last active</th><th className="num">Storage used</th></>}
                         <th>Status</th>
                         <th>Action</th>
                       </tr>
@@ -1104,133 +1060,158 @@ export function TokensView() {
                         const isDisabled = u.disabled_at !== null;
                         const isConfirming =
                           confirmDisableActorId === u.actor_id;
+                        const showTokens = tokenActorId === u.actor_id;
 
                         return (
-                          <tr key={u.actor_id}>
-                            <td>
-                              <div className="admin-actor-cell">
-                                <span className="mono">{u.actor_id}</span>
-                                {isSelf && (
-                                  <span className="badge badge-accent">
-                                    (You)
+                          <Fragment key={u.actor_id}>
+                            <tr>
+                              <td>
+                                <div className="admin-actor-cell">
+                                  <span className="mono">{u.actor_id}</span>
+                                  {isSelf && (
+                                    <span className="badge badge-accent">
+                                      (You)
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td>{u.display_name}</td>
+                              <td>
+                                <div className="token-pill-wrap">
+                                  {u.roles.map((role) => (
+                                    <span
+                                      key={role}
+                                      className={`badge${role === 'SYSTEM_ADMIN' ? ' badge-accent' : ''}`}
+                                    >
+                                      {role}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              <td>
+                                {u.invited_by ? (
+                                  <button
+                                    type="button"
+                                    className="link-btn"
+                                    title={`Filter users invited by ${u.invited_by}`}
+                                    onClick={() =>
+                                      setInvitedByFilter(u.invited_by ?? '')
+                                    }
+                                  >
+                                    {u.invited_by}
+                                  </button>
+                                ) : (
+                                  <span className="text-muted">
+                                    Bootstrap / Direct
                                   </span>
                                 )}
-                              </div>
-                            </td>
-                            <td>{u.display_name}</td>
-                            <td>
-                              <div className="token-pill-wrap">
-                                {u.roles.map((role) => (
-                                  <span
-                                    key={role}
-                                    className={`badge${role === 'SYSTEM_ADMIN' ? ' badge-accent' : ''}`}
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className={`admin-count-pill${u.invited_count > 0 ? ' has-invites' : ''}`}
+                                  title={`Show users invited by ${u.actor_id}`}
+                                  aria-label={`Show ${u.invited_count} users invited by ${u.actor_id}`}
+                                  onClick={() => setInvitedByFilter(u.actor_id)}
+                                >
+                                  {u.invited_count}
+                                </button>
+                              </td>
+                              <td className="num tabular">
+                                {u.active_token_count}
+                              </td>
+                              <td className="mono">
+                                {formatTimestamp(u.created_at)}
+                              </td>
+                              {IS_BETA && (
+                                <>
+                                  <td className="mono">{formatTimestamp(u.last_active_at ?? null)}</td>
+                                  <td className="num tabular">{u.storage_bytes === undefined ? '—' : formatBytes(u.storage_bytes)}</td>
+                                </>
+                              )}
+                              <td>
+                                {isDisabled ? (
+                                  <span className="badge badge-danger" title={`Disabled at ${formatTimestamp(u.disabled_at)}`}>
+                                    Disabled
+                                  </span>
+                                ) : (
+                                  <span className="badge badge-ok">Active</span>
+                                )}
+                              </td>
+                              <td className={IS_BETA ? 'admin-participant-actions' : undefined}>
+                                {IS_BETA && (
+                                  <button type="button" className="btn btn-xs"
+                                    aria-label={`${showTokens ? 'Hide' : 'View'} tokens for ${u.actor_id}`}
+                                    aria-expanded={showTokens}
+                                    aria-controls={showTokens ? 'participant-token-row' : undefined}
+                                    onClick={() => setTokenActorId(showTokens ? null : u.actor_id)}>
+                                    {showTokens ? 'Hide tokens' : 'View tokens'}
+                                  </button>
+                                )}
+                                {isDisabled ? (
+                                  <span className="text-muted">Disabled</span>
+                                ) : isSelf ? (
+                                  <button
+                                    type="button"
+                                    className="btn btn-xs"
+                                    disabled
+                                    title="You cannot disable your own account"
                                   >
-                                    {role}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                            <td>
-                              {u.invited_by ? (
-                                <button
-                                  type="button"
-                                  className="link-btn"
-                                  title={`Filter users invited by ${u.invited_by}`}
-                                  onClick={() =>
-                                    setInvitedByFilter(u.invited_by ?? '')
-                                  }
-                                >
-                                  {u.invited_by}
-                                </button>
-                              ) : (
-                                <span className="text-muted">
-                                  Bootstrap / Direct
-                                </span>
-                              )}
-                            </td>
-                            <td>
-                              <button
-                                type="button"
-                                className={`admin-count-pill${u.invited_count > 0 ? ' has-invites' : ''}`}
-                                title={`Show users invited by ${u.actor_id}`}
-                                aria-label={`Show ${u.invited_count} users invited by ${u.actor_id}`}
-                                onClick={() => setInvitedByFilter(u.actor_id)}
-                              >
-                                {u.invited_count}
-                              </button>
-                            </td>
-                            <td className="num tabular">
-                              {u.active_token_count}
-                            </td>
-                            <td className="mono">
-                              {formatTimestamp(u.created_at)}
-                            </td>
-                            <td>
-                              {isDisabled ? (
-                                <span
-                                  className="badge badge-danger"
-                                  title={`Disabled at ${formatTimestamp(u.disabled_at)}`}
-                                >
-                                  Disabled
-                                </span>
-                              ) : (
-                                <span className="badge badge-ok">Active</span>
-                              )}
-                            </td>
-                            <td>
-                              {isDisabled ? (
-                                <span className="text-muted">Disabled</span>
-                              ) : isSelf ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-xs"
-                                  disabled
-                                  title="You cannot disable your own account"
-                                >
-                                  Disable
-                                </button>
-                              ) : isConfirming ? (
-                                <div className="admin-disable-confirm">
-                                  <span className="admin-disable-warn">
-                                    All PATs stop working immediately
-                                  </span>
-                                  <div className="admin-disable-buttons">
-                                    <button
-                                      type="button"
-                                      className="btn btn-xs btn-danger"
-                                      disabled={busy}
-                                      onClick={() =>
-                                        handleConfirmDisableUser(u.actor_id)
-                                      }
-                                    >
-                                      Confirm disable
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn btn-xs"
-                                      disabled={busy}
-                                      onClick={() =>
-                                        setConfirmDisableActorId(null)
-                                      }
-                                    >
-                                      Cancel
-                                    </button>
+                                    Disable
+                                  </button>
+                                ) : isConfirming ? (
+                                  <div className="admin-disable-confirm">
+                                    <span className="admin-disable-warn">
+                                      {IS_BETA
+                                        ? 'Disabling sets reputation to zero and revokes all tokens.'
+                                        : 'All PATs stop working immediately'}
+                                    </span>
+                                    <div className="admin-disable-buttons">
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs btn-danger"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          handleConfirmDisableUser(u.actor_id)
+                                        }
+                                      >
+                                        Confirm disable
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          setConfirmDisableActorId(null)
+                                        }
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="btn btn-xs btn-danger"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    setConfirmDisableActorId(u.actor_id)
-                                  }
-                                >
-                                  Disable
-                                </button>
-                              )}
-                            </td>
-                          </tr>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-xs btn-danger"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setConfirmDisableActorId(u.actor_id)
+                                    }
+                                  >
+                                    Disable
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                            {IS_BETA && showTokens && (
+                              <tr id="participant-token-row" className="ops-expand-row">
+                                <td colSpan={11}>
+                                  <ParticipantTokens actorId={u.actor_id} liveNow={liveNow}
+                                    onRevoked={() => { void fetchAdminUsers(invitedByFilter); }} />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         );
                       })}
                     </tbody>
@@ -1265,10 +1246,11 @@ export function TokensView() {
             <section className="panel">
               <header className="panel-header">
                 <div>
-                  <h2 className="panel-title">Invitation audit log</h2>
+                  <h2 className="panel-title">{IS_BETA ? 'Invitations' : 'Invitation audit log'}</h2>
                   <p className="panel-subtitle">
-                    Metadata only — invite hashes and plaintext codes are never
-                    stored or returned.
+                    {IS_BETA
+                      ? 'Review invitation status or revoke a pending link.'
+                      : 'The log shows invitation metadata.'}
                   </p>
                 </div>
                 <button
@@ -1311,20 +1293,15 @@ export function TokensView() {
                     aria-label="Filter invites by status"
                   >
                     {(
-                      [
-                        ['all', 'All'],
-                        ['active', 'active'],
-                        ['used', 'used'],
-                        ['expired', 'expired'],
-                      ] as const
-                    ).map(([statusKey, statusLabel]) => (
+                      (IS_BETA ? ['all', 'active', 'used', 'expired', 'revoked'] : ['all', 'active', 'used', 'expired']) as InviteStatusFilter[]
+                    ).map((statusKey) => (
                       <button
                         key={statusKey}
                         type="button"
                         className={`segmented-btn${inviteStatusFilter === statusKey ? ' active' : ''}`}
                         onClick={() => setInviteStatusFilter(statusKey)}
                       >
-                        {statusLabel}
+                        {statusKey === 'all' ? 'All' : IS_BETA ? INVITE_STATUS_LABELS[statusKey] : statusKey}
                       </button>
                     ))}
                   </div>
@@ -1339,73 +1316,92 @@ export function TokensView() {
                         <th>Label</th>
                         <th>Roles</th>
                         <th>Created by</th>
+                        {IS_BETA && <th>Created</th>}
                         <th>Accepted by</th>
                         <th>Expires</th>
                         <th>Used</th>
                         <th>Status</th>
+                        {IS_BETA && <th>Action</th>}
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredInvites.map((inv, idx) => (
-                        <tr
-                          key={`${inv.label}-${inv.expires_at}-${inv.created_by ?? ''}-${inv.used_at ?? ''}-${idx}`}
-                        >
-                          <td>{inv.label}</td>
-                          <td>
-                            <div className="token-pill-wrap">
-                              {inv.roles.map((role) => (
-                                <span
-                                  key={role}
-                                  className={`badge${role === 'SYSTEM_ADMIN' ? ' badge-accent' : ''}`}
-                                >
-                                  {role}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td>
-                            {inv.created_by ? (
-                              <span className="mono">{inv.created_by}</span>
-                            ) : (
-                              <span className="text-muted">—</span>
-                            )}
-                          </td>
-                          <td>
-                            {inv.used_by_actor_id ? (
-                              <div className="admin-actor-cell">
-                                <span className="mono">
-                                  {inv.used_by_actor_id}
-                                </span>
-                                {inv.existing_actor_id && (
-                                  <span className="badge">Recovery</span>
-                                )}
+                      {filteredInvites.map((inv, idx) => {
+                        const status = inviteStatus(inv, liveNow);
+                        const statusLabel = IS_BETA ? INVITE_STATUS_LABELS[status] : status;
+                        const statusTone = { active: 'badge-ok', used: 'badge-accent', expired: '', revoked: 'badge-danger' }[status];
+                        const inviteId = inv.invite_id;
+                        return (
+                          <tr
+                            key={inviteId ?? `${inv.label}-${inv.expires_at}-${inv.created_by ?? ''}-${inv.used_at ?? ''}-${idx}`}
+                          >
+                            <td>
+                              <div className="beta-invite-label">
+                                <span>{inv.label}</span>
+                                {IS_BETA && inviteId && <span className="mono text-muted">{inviteId}</span>}
                               </div>
-                            ) : inv.existing_actor_id ? (
-                              <span className="mono">
-                                <span className="text-muted">Recovery: </span>
-                                {inv.existing_actor_id}
+                            </td>
+                            <td>
+                              <div className="token-pill-wrap">
+                                {inv.roles.map((role) => (
+                                  <span
+                                    key={role}
+                                    className={`badge${role === 'SYSTEM_ADMIN' ? ' badge-accent' : ''}`}
+                                  >
+                                    {role}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td>
+                              {inv.created_by ? (
+                                <span className="mono">{inv.created_by}</span>
+                              ) : (
+                                <span className="text-muted">—</span>
+                              )}
+                            </td>
+                            {IS_BETA && <td className="mono">{formatTimestamp(inv.created_at ?? null)}</td>}
+                            <td>
+                              {inv.used_by_actor_id ? (
+                                <div className="admin-actor-cell">
+                                  <span className="mono">
+                                    {inv.used_by_actor_id}
+                                  </span>
+                                  {inv.existing_actor_id && (
+                                    <span className="badge">Recovery</span>
+                                  )}
+                                </div>
+                              ) : inv.existing_actor_id ? (
+                                <span className="mono">
+                                  <span className="text-muted">Recovery: </span>
+                                  {inv.existing_actor_id}
+                                </span>
+                              ) : (
+                                <span className="text-muted">—</span>
+                              )}
+                            </td>
+                            <td className="mono">
+                              {formatTimestamp(inv.expires_at)}
+                            </td>
+                            <td className="mono">
+                              {formatTimestamp(inv.used_at)}
+                            </td>
+                            <td>
+                              <span className={`badge ${statusTone}`} title={inv.revoked_at == null ? undefined : `Revoked at ${formatTimestamp(inv.revoked_at)}`}>
+                                {statusLabel}
                               </span>
-                            ) : (
-                              <span className="text-muted">—</span>
-                            )}
-                          </td>
-                          <td className="mono">
-                            {formatTimestamp(inv.expires_at)}
-                          </td>
-                          <td className="mono">
-                            {formatTimestamp(inv.used_at)}
-                          </td>
-                          <td>
-                            {inv.status === 'active' ? (
-                              <span className="badge badge-ok">active</span>
-                            ) : inv.status === 'used' ? (
-                              <span className="badge badge-accent">used</span>
-                            ) : (
-                              <span className="badge">expired</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            {IS_BETA && <td>
+                              {status === 'active' && inviteId && (
+                                <button type="button" className="btn btn-xs btn-danger" disabled={busy}
+                                  aria-label={`Revoke invitation ${inv.label}`}
+                                  onClick={() => handleRevokeInvite(inviteId, inv.label)}>
+                                  Revoke
+                                </button>
+                              )}
+                            </td>}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 import { ApiError, AvgrsApiClient } from '../api/client';
 import { AvgrsSseClient, type SseConnectionState } from '../api/sse';
-import { IS_BETA } from '../beta';
+import { isJoinPath, IS_BETA } from '../beta';
 import type {
   DirectionResponse,
   HealthResponse,
@@ -26,6 +26,7 @@ export type AppViewId =
   | 'external-refs'
   | 'activity'
   | 'economy'
+  | 'overview'
   | 'tokens';
 
 export interface DevTokenPreset {
@@ -511,12 +512,12 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
     initializedRef.current = true;
     if (IS_BETA) {
       const saved = readBetaSession();
-      if (window.location.pathname === '/join') return;
+      if (isJoinPath()) return;
       if (saved) void signInBeta(saved);
       else setAuthModalOpen(true);
       return;
     }
-    if (window.location.pathname === '/join') return;
+    if (isJoinPath()) return;
     const savedUrl = readSession(SESSION_BASE_URL_KEY, DEFAULT_BASE_URL);
     const savedToken = readSession(SESSION_TOKEN_KEY, '');
     void bootstrap(savedUrl, savedToken).then((ok) => {

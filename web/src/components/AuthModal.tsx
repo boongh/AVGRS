@@ -40,6 +40,7 @@ export function AuthModal() {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void connect(draftUrl, draftToken);
+    if (IS_BETA) setDraftToken('');
   };
 
   return (

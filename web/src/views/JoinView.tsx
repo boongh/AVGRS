@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { AvgrsApiClient, type MintedToken } from '../api/client';
-import { currentInvite, forgetInvite, IS_BETA } from '../beta';
+import { currentInvite, forgetInvite, IS_BETA, subscribeInvite } from '../beta';
 import { useConnection } from '../state/connection';
 import './onboarding.css';
 
@@ -32,7 +32,7 @@ export function CopyValue({ label, value }: { label: string; value: string }) {
 
 export function JoinView({ onJoined }: { onJoined: () => void }) {
   const { connect, setActiveView } = useConnection();
-  const [invite, setInvite] = useState(currentInvite);
+  const invite = useSyncExternalStore(subscribeInvite, currentInvite);
   const [username, setUsername] = useState('');
   const [credential, setCredential] = useState<MintedToken | null>(null);
   const [error, setError] = useState('');
@@ -47,7 +47,6 @@ export function JoinView({ onJoined }: { onJoined: () => void }) {
     try {
       setCredential(await new AvgrsApiClient(base, '').acceptInvite(invite, username.trim()));
       forgetInvite();
-      setInvite(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not accept the invitation.');
     } finally {

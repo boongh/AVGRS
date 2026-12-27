@@ -3,6 +3,7 @@ import {
   Activity,
   BookMarked,
   Compass,
+  Gauge,
   Eye,
   EyeOff,
   GitBranch,
@@ -15,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReputationResponse } from '../api/types';
+import { IS_BETA } from '../beta';
 import { useConnection, type AppViewId } from '../state/connection';
 import { TestClockBar } from './TestClockBar';
 import { ThemeToggle } from './ThemeToggle';
@@ -25,17 +27,19 @@ interface NavEntry {
   section: 'Research' | 'Operations';
   icon: LucideIcon;
   adminOnly?: boolean;
+  betaOnly?: boolean;
 }
 
 const NAV_ITEMS: readonly NavEntry[] = [
   { id: 'directions', label: 'Directions', section: 'Research', icon: Compass },
   { id: 'graph', label: 'Graph & frontier', section: 'Research', icon: GitBranch },
+  { id: 'overview', label: 'Beta overview', section: 'Operations', icon: Gauge, adminOnly: true, betaOnly: true },
   { id: 'leases', label: 'Leases & friction', section: 'Operations', icon: Timer },
   { id: 'disputes', label: 'Dispute pool', section: 'Operations', icon: Scale },
   { id: 'external-refs', label: 'External refs', section: 'Operations', icon: BookMarked },
   { id: 'activity', label: 'Activity & audit', section: 'Operations', icon: Activity },
   { id: 'economy', label: 'Economy & integrity', section: 'Operations', icon: ShieldCheck, adminOnly: true },
-  { id: 'tokens', label: 'Tokens', section: 'Operations', icon: KeyRound },
+  { id: 'tokens', label: IS_BETA ? 'Credentials' : 'Tokens', section: 'Operations', icon: KeyRound },
 ] as const;
 
 const VIEW_TITLES: Record<AppViewId, string> = {
@@ -46,7 +50,8 @@ const VIEW_TITLES: Record<AppViewId, string> = {
   'external-refs': 'External refs',
   activity: 'Activity & audit',
   economy: 'Economy & integrity',
-  tokens: 'Tokens',
+  overview: 'Beta overview',
+  tokens: IS_BETA ? 'Credentials' : 'Tokens',
 };
 
 function formatReputationTooltip(rep: ReputationResponse): string {
@@ -130,7 +135,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const renderSection = (section: 'Research' | 'Operations') => {
     const items = NAV_ITEMS.filter(
-      (item) => item.section === section && (!item.adminOnly || isSystemAdmin),
+      (item) => item.section === section && (!item.adminOnly || isSystemAdmin) && (!item.betaOnly || IS_BETA),
     );
     return (
       <div className="nav-section" key={section}>
@@ -150,7 +155,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               }}
             >
               <Icon size={16} strokeWidth={1.5} />
-              <span>{item.label}</span>
+              <span>{IS_BETA && item.id === 'tokens' && isSystemAdmin ? 'Access & governance' : item.label}</span>
             </button>
           );
         })}
