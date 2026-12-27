@@ -2243,6 +2243,21 @@ _V02_COMPONENTS = {
         {
             "sponsor_actor_id": {"type": "string", "minLength": 1},
             "rep": {"type": "number", "minimum": 0},
+            "pending_rep": {
+                "type": "number",
+                "minimum": 0,
+                "description": (
+                    "Provisional positive credits, including those awaiting a "
+                    "decision or on hold. Excluded from rep."
+                ),
+            },
+            "next_settlement_at": {
+                "type": ["number", "null"],
+                "description": (
+                    "Earliest scheduled settlement in Unix seconds. "
+                    "Null when no pending credit has a known date."
+                ),
+            },
             "locked_rep": {"type": "number", "minimum": 0},
             "available_rep": {"type": "number", "minimum": 0},
             "epoch_gain": {"type": "number", "minimum": 0},

@@ -119,6 +119,21 @@ class AttributionReviewRecord:
     submission: dict[str, object] | None = None
 
 
+@dataclass(slots=True)
+class _PendingCredits:
+    """Admin projection collected during the same pass as settled balances."""
+
+    total: float = 0.0
+    next_at: float | None = None
+
+    def add(self, amount: float, due: float | None = None) -> None:
+        if amount <= 0:
+            return
+        self.total += amount
+        if due is not None and (self.next_at is None or due < self.next_at):
+            self.next_at = due
+
+
 @dataclass(frozen=True, slots=True)
 class _NodeFoldState:
     projected: ProjectedNode
@@ -545,6 +560,7 @@ class SqliteReputation:
         excluded_txs: frozenset[str] = frozenset(),
         node_cache: dict[str, _NodeFoldState] | None = None,
         open_dispute_targets: set[str] | None = None,
+        pending: _PendingCredits | None = None,
     ) -> tuple[float, dict[int, tuple[float, float]]]:
         """Option B read-time chronological fold in `(created_at, commit_seq)` order."""
         # Disabled accounts have no spendable balance, including for bounty traces.
@@ -605,6 +621,8 @@ class SqliteReputation:
             if rule == "UNCONDITIONAL":
                 if now >= settle_f:
                     step = credit_f
+                elif pending is not None:
+                    pending.add(credit_f, settle_f)
             elif rule == "TX_ACTIVE":
                 if node_id is not None and tx_id is not None:
                     nstate = self._node_fold_state(str(node_id), now, cache)
@@ -629,6 +647,8 @@ class SqliteReputation:
                         if attr_outcome == "CONFIRMED_FAULT":
                             step = -slash_f
                         elif attr_outcome in ("NEUTRAL", "PENDING"):
+                            if attr_outcome == "PENDING" and pending is not None:
+                                pending.add(credit_f)
                             step = 0.0
                         else:
                             due = settle_f
@@ -657,17 +677,18 @@ class SqliteReputation:
                                         )
                                     )
                                     due = terminal.timestamp + cfg.settle_window_sec
-                            if (
-                                not expired_before_terminal
-                                and not waiting_terminal
-                                and now >= due
-                                and tx_s not in excluded_txs
-                                and not (
+                            if not expired_before_terminal and tx_s not in excluded_txs:
+                                on_hold = (
                                     tx_s in held
                                     and now < due + cfg.max_settlement_hold_sec
                                 )
-                            ):
-                                step = credit_f
+                                if waiting_terminal or on_hold:
+                                    if pending is not None:
+                                        pending.add(credit_f)
+                                elif now >= due:
+                                    step = credit_f
+                                elif pending is not None:
+                                    pending.add(credit_f, due)
             elif rule == "TX_VOIDED":
                 if (
                     node_id is not None
@@ -680,14 +701,16 @@ class SqliteReputation:
                     if (
                         void_s not in nstate.permanently_undone_voids
                         and target_s not in nstate.projected.active_tx_ids
-                        and now >= settle_f
                         and void_s not in excluded_txs
-                        and not (
+                    ):
+                        on_hold = (
                             void_s in held
                             and now < settle_f + cfg.max_settlement_hold_sec
                         )
-                    ):
-                        step = credit_f
+                        if now >= settle_f and not on_hold:
+                            step = credit_f
+                        elif pending is not None:
+                            pending.add(credit_f, None if on_hold else settle_f)
 
             trace[seq_i] = (balance, step)
             balance = max(0.0, balance + step)
@@ -995,7 +1018,8 @@ class SqliteReputation:
                     continue
                 sponsor = vote.sponsor_actor_id or vote.actor_id
                 loss = (
-                    0.0 if neutral
+                    0.0
+                    if neutral
                     else self._frozen_slash_for(sponsor, GateType.SEMANTIC, now)
                 )
                 self._append_rep_event(
@@ -1181,11 +1205,7 @@ class SqliteReputation:
                 )
 
         # For UPHOLD_KILL, freeze the arbiter's DISPUTE ruling liability on reject tx.
-        if (
-            cfg
-            and kill_reject_event is not None
-            and arbiter_attestation is not None
-        ):
+        if cfg and kill_reject_event is not None and arbiter_attestation is not None:
             arbiter_sponsor = (
                 arbiter_attestation.sponsor_actor_id or arbiter_attestation.actor_id
             )
@@ -1340,8 +1360,13 @@ class SqliteReputation:
                 updated_at,
             ) in rows:
                 sp = str(sponsor_id)
+                pending = _PendingCredits()
                 rep_f, _ = self._fold_actor(
-                    sp, now, node_cache=node_cache, open_dispute_targets=held
+                    sp,
+                    now,
+                    node_cache=node_cache,
+                    open_dispute_targets=held,
+                    pending=pending,
                 )
                 locked_f = float(locked.get(sp, 0.0))
                 available_f = max(0.0, rep_f - locked_f)
@@ -1358,6 +1383,8 @@ class SqliteReputation:
                     {
                         "sponsor_actor_id": sp,
                         "rep": rep_f,
+                        "pending_rep": pending.total,
+                        "next_settlement_at": pending.next_at,
                         "locked_rep": locked_f,
                         "available_rep": available_f,
                         "epoch_gain": epoch_gain,

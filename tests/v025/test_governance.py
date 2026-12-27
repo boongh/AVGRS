@@ -365,6 +365,16 @@ def test_local_participant_renewal(tmp_path):
         policy.recover_participant(actor=owner, actor_id="lee")
 
 
+def test_pending_reputation_only_in_extended_admin_view(client):
+    [owner] = client.get(f"{ADMIN}/reputation").json()["sponsors"]
+    assert owner["pending_rep"] == 0 and owner["next_settlement_at"] is None
+    fields = {"pending_rep", "next_settlement_at"}
+    assert fields.isdisjoint(client.get(f"{ME}/reputation").json())
+    client.headers.pop("AVGRS-Governance")
+    [legacy] = client.get(f"{ADMIN}/reputation").json()["sponsors"]
+    assert fields.isdisjoint(legacy)
+
+
 def test_nonbeta_legacy_admin_shape(client):
     client.headers.pop("AVGRS-Governance", None)
     assert set(invite(client)) == {"invite_code"}

@@ -7,6 +7,58 @@ from avgrs.core import GateType
 from ._swarm import AUDIT, KILL, ROLLBACK
 
 
+def _balance(s, name):
+    data = s.store.list_admin_reputation(now=s.clock.now())
+    row = next(r for r in data["sponsors"] if r["sponsor_actor_id"] == name)
+    return row["rep"], row["pending_rep"], row["next_settlement_at"]
+
+
+def test_admin_pending_follows_terminal_time_and_pair_decay(swarm):
+    s = swarm()
+    s.direction()
+    s.evidenced()
+    s.clock.advance(20)
+    assert _balance(s, "auditor") == (40, 2, None)
+    assert _balance(s, "runner") == (40, 2, None)
+    assert _balance(s, "author") == (40, 0, None)
+    s.vote()
+    first_due = s.clock.now() + 10
+    s.clock.advance(4)
+    s.accepted()
+    for name in ("auditor", "runner", "first"):
+        assert _balance(s, name) == (40, 3, first_due)
+    s.clock.advance(6)
+    assert _balance(s, "runner") == (42, 1, first_due + 4)
+    s.clock.advance(4)
+    assert _balance(s, "runner") == (43, 0, None)
+
+
+def test_admin_pending_excludes_expiry_and_neutral_credit(swarm):
+    s = swarm()
+    s.direction()
+    s.evidenced()
+    s.vote(verdict="FAIL", rejection_scope="HYPOTHESIS_INVALID")
+    assert _balance(s, "auditor") == (40, 0, None)
+    s.evidenced(actor="other")
+    s.clock.advance(600)
+    assert _balance(s, "auditor") == (40, 0, None)
+
+
+def test_admin_pending_dispute_hold_and_overturn(swarm):
+    s = swarm()
+    s.direction()
+    nid = s.accepted()
+    s.dispute(nid)
+    s.clock.advance(10)
+    assert _balance(s, "first") == (40, 2, None)
+    s.decide()
+    assert _balance(s, "first")[1:] == (0, None)
+    bounty = _balance(s, "challenger")
+    assert bounty[1] > 0 and bounty[2] == s.clock.now() + 10
+    s.clock.advance(10)
+    assert _balance(s, "challenger") == (40 + bounty[1], 0, None)
+
+
 @pytest.mark.parametrize("verdict", ["PASS", "FAIL"])
 def test_terminal_clock_starts_at_decision(swarm, verdict):
     s = swarm()
@@ -69,9 +121,7 @@ def test_evidence_pair_decay_and_no_self_mint(swarm):
     nid = s.propose()
     s.audit()
     s.evidence("author-pat")
-    assert all(
-        r["credit_delta"] == 0.0 for r in s.ledger("TX_ACTIVE", "author", nid)
-    )
+    assert all(r["credit_delta"] == 0.0 for r in s.ledger("TX_ACTIVE", "author", nid))
     assert [r["credit_delta"] for r in s.ledger("TX_ACTIVE", "runner")] == [2, 1]
 
 

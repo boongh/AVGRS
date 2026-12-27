@@ -497,6 +497,10 @@ def _legacy_governance(operation: str, result: dict) -> None:
     """Project fresh HTTP responses onto the closed v0.2.4 admin schemas."""
     if operation == "createInvite":
         result.pop("invite_id", None)
+    elif operation == "adminGetReputation":
+        for sponsor in result["sponsors"]:
+            sponsor.pop("pending_rep", None)
+            sponsor.pop("next_settlement_at", None)
     elif operation == "adminListUsers":
         for user in result["users"]:
             user.pop("last_active_at", None)
@@ -685,6 +689,7 @@ def create_app(
             allow_methods=["GET", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"],
             allow_headers=[
                 "Authorization",
+                "AVGRS-Governance",
                 "Content-Type",
                 "Idempotency-Key",
                 "X-Expected-Sha256",
