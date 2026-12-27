@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from avgrs.service.adapters import BlobMetadata, encode
+
 BETA = Path(__file__).resolve().parents[2] / "deploy/beta"
 DB = "avgrs.sqlite3"
 
@@ -48,7 +50,10 @@ def test_snapshot_roundtrip_and_corrupt_restore(tmp_path: Path) -> None:
     live.mkdir(mode=0o700)
     data = b"<html>inert artifact</html>"
     digest = hashlib.sha256(data).hexdigest()
-    metadata = json.dumps({"sha256": digest, "size_bytes": len(data)})
+    record = BlobMetadata(digest, "text/html", len(data), 1_700_000_000.0)
+    tagged = encode(record)
+    assert isinstance(tagged, list) and tagged[0] == "BlobMetadata"
+    metadata = json.dumps(tagged[1])
     blob = live / "blobs" / digest[:2] / digest
     blob.parent.mkdir(parents=True)
     blob.write_bytes(data)
@@ -61,7 +66,7 @@ def test_snapshot_roundtrip_and_corrupt_restore(tmp_path: Path) -> None:
     with closing(sqlite3.connect(live / DB)) as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("CREATE TABLE blobs (sha TEXT PRIMARY KEY, data TEXT NOT NULL)")
-        db.execute("INSERT INTO blobs VALUES (?, ?)", (digest, metadata))
+        db.execute("INSERT INTO blobs VALUES (?, ?)", (digest, json.dumps(tagged)))
         db.commit()
         run = subprocess.run(
             [
