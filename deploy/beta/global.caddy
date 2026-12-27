@@ -1,0 +1,15 @@
+admin off
+auto_https off
+log default {
+	exclude http.log
+	level WARN
+}
+servers {
+	protocols h1 h2
+	max_header_size 32KiB
+	timeouts {
+		read_header 5s
+		read_body 60s
+		idle 60s
+	}
+}

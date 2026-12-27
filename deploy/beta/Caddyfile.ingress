@@ -1,0 +1,19 @@
+{
+	import /etc/caddy/global.caddy
+}
+
+import /etc/caddy/routes.caddy
+
+http://{$BETA_BROWSER_HOST}:8200 {
+	import security
+	import browser https://{$BETA_AGENT_HOST}
+}
+
+http://{$BETA_AGENT_HOST}:8201 {
+	import security
+	import agent
+}
+
+:8200, :8201 {
+	respond 421
+}

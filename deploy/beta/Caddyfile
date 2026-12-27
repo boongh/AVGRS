@@ -1,0 +1,19 @@
+{
+	import /etc/caddy/global.caddy
+}
+
+import /etc/caddy/routes.caddy
+
+http://127.0.0.1:8100, http://localhost:8100 {
+	import security
+	import browser http://127.0.0.1:8101
+}
+
+http://127.0.0.1:8101, http://localhost:8101 {
+	import security
+	import agent
+}
+
+:8100, :8101 {
+	respond 421
+}

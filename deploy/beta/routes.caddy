@@ -1,0 +1,96 @@
+(security) {
+	header {
+		-Server
+		>Cache-Control "no-store"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+	}
+}
+
+(upstream) {
+	header_up -Forwarded
+	header_up -X-Real-IP
+	header_up -CF-*
+}
+
+(api) {
+	@upload {
+		method POST
+		path /api/v1/artifacts
+	}
+	@download {
+		method GET HEAD
+		path /api/v1/artifacts/*
+	}
+	handle @upload {
+		request_body {
+			max_size 25MiB
+		}
+		reverse_proxy api:8000 {
+			import upstream
+		}
+	}
+	handle @download {
+		reverse_proxy api:8000 {
+			import upstream
+			header_down Content-Type application/octet-stream
+			header_down Content-Disposition attachment
+		}
+	}
+	handle {
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy api:8000 {
+			import upstream
+		}
+	}
+}
+
+(browser) {
+	handle /beta-config.json {
+		header Content-Type application/json
+		respond `{"agentBaseUrl":"{args[0]}"}`
+	}
+	handle /api/v1/* {
+		import api
+	}
+	@ui path / /join /join/ /assets/*
+	handle @ui {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
+
+(agent) {
+	@reads {
+		method GET
+		path_regexp ^/api/v1/(health|me(/reputation)?|directions(/[A-Za-z0-9_-][A-Za-z0-9_.:-]*(/(nodes|frontier|graph))?)?|nodes/[A-Za-z0-9_-][A-Za-z0-9_.:-]*(/(events|lineage|repins))?|edges|external-refs|leases(/(hand|open))?|disputes(/[A-Za-z0-9_-][A-Za-z0-9_.:-]*)?|repins|activity|actors|events/stream)$
+	}
+	@writes {
+		method POST
+		path_regexp ^/api/v1/(directions/[A-Za-z0-9_-][A-Za-z0-9_.:-]*/nodes|nodes/[A-Za-z0-9_-][A-Za-z0-9_.:-]*/(disputes|repins)|graph/subgraph|workers/checkin|leases/(claim|[A-Za-z0-9_-][A-Za-z0-9_.:-]*/(renew|submit|release))|artifacts)$
+	}
+	@artifacts {
+		method GET HEAD
+		path_regexp ^/api/v1/artifacts/[a-f0-9]{64}$
+	}
+	handle @reads {
+		import api
+	}
+	handle @writes {
+		import api
+	}
+	handle @artifacts {
+		import api
+	}
+	handle {
+		respond 404
+	}
+}

@@ -1,0 +1,16 @@
+.PHONY: beta-build beta-init beta-up beta-status beta-logs beta-test beta-backup \
+	beta-restore beta-down beta-connect beta-disconnect
+
+export BACKUP
+
+beta-build beta-init beta-up beta-status beta-logs beta-down beta-connect beta-disconnect:
+	python3 deploy/beta/manage.py $(@:beta-%=%)
+
+beta-backup:
+	python3 deploy/beta/manage.py backup $${BACKUP:+"$$BACKUP"}
+
+beta-restore:
+	python3 deploy/beta/manage.py restore "$${BACKUP:?Set BACKUP to a snapshot directory}"
+
+beta-test:
+	.venv/bin/python -m pytest tests/v025

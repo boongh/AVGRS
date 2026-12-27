@@ -1,0 +1,64 @@
+# Optional overlay. The base stack has no dependency on these services.
+x-sandbox: &sandbox
+  profiles: [external]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true
+  cpus: 0.5
+  mem_limit: 128m
+  memswap_limit: 128m
+  pids_limit: 64
+
+services:
+  api:
+    networks: [ingress-api]
+
+  ingress:
+    <<: *sandbox
+    image: ${COMPOSE_PROJECT_NAME:-avgrs-beta}-proxy
+    user: "10001:10001"
+    command: [caddy, run, --config, /etc/caddy/Caddyfile.ingress, --adapter, caddyfile]
+    environment:
+      BETA_BROWSER_HOST: ${BETA_BROWSER_HOST:?run make beta-connect}
+      BETA_AGENT_HOST: ${BETA_AGENT_HOST:?run make beta-connect}
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /data:rw,noexec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=0700
+      - /config:rw,noexec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=0700
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [ingress-api, tunnel]
+    logging:
+      driver: local
+      options: {max-size: 15m, max-file: "4"}
+
+  cloudflared:
+    <<: *sandbox
+    image: cloudflare/cloudflared:2026.11.0
+    user: "${BETA_UID:-1000}:${BETA_GID:-1000}"
+    command: [tunnel, --no-autoupdate, --loglevel, fatal, --config, /run/secrets/tunnel_config, run]
+    depends_on: [ingress]
+    volumes:
+      - type: bind
+        source: ${BETA_PRIVATE_DIR:-./.local/private}/tunnel_config.json
+        target: /run/secrets/tunnel_config
+        read_only: true
+        bind: {create_host_path: false, selinux: Z}
+      - type: bind
+        source: ${BETA_PRIVATE_DIR:-./.local/private}/tunnel_credentials.json
+        target: /run/secrets/tunnel_credentials
+        read_only: true
+        bind: {create_host_path: false, selinux: Z}
+    networks: [tunnel, egress]
+    logging:
+      driver: local
+      options: {max-size: 10m, max-file: "3"}
+
+networks:
+  ingress-api:
+    internal: true
+  tunnel:
+    internal: true
+  egress: {}
