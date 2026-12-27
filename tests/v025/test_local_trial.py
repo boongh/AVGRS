@@ -127,6 +127,31 @@ def verify_persistence(trial, browser_url, agent_url):
     assert auditor.get_me()["actor_id"] == "bob"
 
 
+def check_governance(owner, trial):
+    """Verify administrative actions without disclosing a participant credential."""
+    assert owner.admin_overview()["storage_bytes"] == len(SAMPLE)
+    unused = owner.create_invite(
+        label="pending", roles=["CONTRIBUTOR"], expires_in_sec=600
+    )
+    assert owner.admin_overview()["pending_invites"] == 1
+    owner.admin_revoke_invite(unused["invite_id"])
+    assert owner.admin_overview()["pending_invites"] == 0
+    items = owner.admin_list_user_tokens("alice")["items"]
+    assert {t["label"] for t in items} == {"Invited", "writer"}
+    assert all("token" not in t for t in items)
+    owner.admin_revoke_user_token("alice", trial.token_id)
+    with pytest.raises(ApiClientError) as revoked:
+        AvgrsClient(owner.base_url, bearer_token=trial.agent).get_me()
+    assert revoked.value.status_code == 401
+    session = AvgrsClient(owner.base_url, bearer_token=trial.participant)
+    assert session.get_me()["actor_id"] == "alice"
+    owner.admin_disable_user("alice")
+    with pytest.raises(ApiClientError) as disabled:
+        session.get_me()
+    assert disabled.value.status_code == 401
+    assert owner.admin_overview()["disabled_users"] == 1
+
+
 @contextmanager
 def serve_http(app, **options):
     import uvicorn
@@ -171,3 +196,26 @@ def test_two_participants_across_restart(tmp_path, beta):
         trial = run_trial(url, url, admin)
     with serve_http(create_app(config=config)) as url:
         verify_persistence(trial, url, url)
+
+
+def test_owner_credential_and_participant_governance(tmp_path):
+    pytest.importorskip("uvicorn")
+    from avgrs.server.app import ServerConfig, create_app
+
+    config = ServerConfig(
+        db_path=str(tmp_path / "trial.db"),
+        blob_root=str(tmp_path / "blobs"),
+        bootstrap_admin_token=token_urlsafe(32),
+        assignment_secret=token_bytes(32),
+        use_sqlite_auth=True,
+        beta=True,
+    )
+    with serve_http(create_app(config=config)) as url:
+        bootstrap = AvgrsClient(url, bearer_token=config.bootstrap_admin_token)
+        owner = bootstrap.mint_token("owner-browser", expires_in_sec=28800)
+        trial = run_trial(url, url, owner["token"])
+        bootstrap.revoke_token(owner["token_id"])
+    with serve_http(create_app(config=config)) as url:
+        bootstrap = AvgrsClient(url, bearer_token=config.bootstrap_admin_token)
+        new = bootstrap.mint_token("replacement", expires_in_sec=28800)
+        check_governance(AvgrsClient(url, bearer_token=new["token"]), trial)
