@@ -39,7 +39,9 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
             bootstrap_admin_token=secret,
         )
     )
-    with TestClient(app, headers=bearer(secret)) as http:
+    with TestClient(
+        app, headers={**bearer(secret), "AVGRS-Governance": "extended"}
+    ) as http:
         yield http
 
 

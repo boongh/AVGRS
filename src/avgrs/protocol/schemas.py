@@ -2088,7 +2088,6 @@ _V02_COMPONENTS = {
     "InviteResponse": _closed_object(
         {"invite_code": _ONBOARDING_TEXT, "invite_id": _ONBOARDING_TEXT},
         "invite_code",
-        "invite_id",
     ),
     "AcceptInviteRequest": _closed_object(
         {
@@ -2598,8 +2597,6 @@ _V02_COMPONENTS = {
         "admin_direction_ids",
         "invited_by",
         "invited_count",
-        "last_active_at",
-        "storage_bytes",
         "active_token_count",
         "created_at",
         "disabled_at",
@@ -2644,9 +2641,6 @@ _V02_COMPONENTS = {
                 "enum": ["active", "used", "expired", "revoked"],
             },
         },
-        "invite_id",
-        "created_at",
-        "revoked_at",
         "label",
         "roles",
         "created_by",
@@ -2909,6 +2903,14 @@ _V02_WRITE_ERRORS = (
     ApiErrorCode.IDEMPOTENCY_CONFLICT,
     ApiErrorCode.NOT_FOUND,
 )
+_GOVERNANCE_HEADERS = (
+    HeaderParamSpec(
+        name="AVGRS-Governance",
+        schema={"type": "string", "enum": ["extended"]},
+        required=False,
+        description="Include v0.2.5 governance metadata. Always enabled in beta.",
+    ),
+)
 _V02_ENDPOINTS = (
     EndpointSchemaSpec(
         "POST",
@@ -2919,6 +2921,7 @@ _V02_ENDPOINTS = (
         request_schema="CreateInviteRequest",
         success_statuses=(201,),
         response_schema="InviteResponse",
+        header_params=_GOVERNANCE_HEADERS,
         supports_idempotency=True,
         error_codes=_V02_WRITE_ERRORS,
     ),
@@ -3186,6 +3189,7 @@ _V02_ENDPOINTS = (
         "Admin",
         "List platform users, invitation attribution, and active token counts.",
         response_schema="AdminUserListResponse",
+        header_params=_GOVERNANCE_HEADERS,
         auth_required=True,
         query_params=(
             QueryParamSpec(
@@ -3224,6 +3228,7 @@ _V02_ENDPOINTS = (
         "Admin",
         "List non-secret invitation metadata and redemption status.",
         response_schema="AdminInviteListResponse",
+        header_params=_GOVERNANCE_HEADERS,
         auth_required=True,
         query_params=(
             QueryParamSpec(

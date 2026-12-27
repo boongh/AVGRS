@@ -3736,6 +3736,18 @@
         },
         "parameters": [
           {
+            "name": "AVGRS-Governance",
+            "in": "header",
+            "required": false,
+            "description": "Include v0.2.5 governance metadata. Always enabled in beta.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "extended"
+              ]
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
@@ -3847,6 +3859,18 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "AVGRS-Governance",
+            "in": "header",
+            "required": false,
+            "description": "Include v0.2.5 governance metadata. Always enabled in beta.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "extended"
+              ]
             }
           }
         ],
@@ -5476,6 +5500,18 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "AVGRS-Governance",
+            "in": "header",
+            "required": false,
+            "description": "Include v0.2.5 governance metadata. Always enabled in beta.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "extended"
+              ]
             }
           }
         ],
@@ -9225,8 +9261,7 @@
           }
         },
         "required": [
-          "invite_code",
-          "invite_id"
+          "invite_code"
         ]
       },
       "AcceptInviteRequest": {
@@ -10797,8 +10832,6 @@
           "admin_direction_ids",
           "invited_by",
           "invited_count",
-          "last_active_at",
-          "storage_bytes",
           "active_token_count",
           "created_at",
           "disabled_at"
@@ -10921,9 +10954,6 @@
           }
         },
         "required": [
-          "invite_id",
-          "created_at",
-          "revoked_at",
           "label",
           "roles",
           "created_by",

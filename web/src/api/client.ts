@@ -208,6 +208,9 @@ export class AvgrsApiClient {
     options?: RequestOptions,
   ): Promise<T> {
     const headers = this.buildHeaders({ Accept: 'application/json' });
+    if (/^\/api\/v1\/admin\/(users|invites)(\?|$)/.test(path)) {
+      headers.set('AVGRS-Governance', 'extended');
+    }
     if (body !== undefined) {
       headers.set('Content-Type', 'application/json');
     }

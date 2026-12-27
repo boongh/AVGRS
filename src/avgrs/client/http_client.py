@@ -587,6 +587,7 @@ _PROTECTED_HEADERS = frozenset(
     {
         "accept-encoding",
         "authorization",
+        "avgrs-governance",
         "connection",
         "content-encoding",
         "content-length",
@@ -785,6 +786,8 @@ class AvgrsClient:
             path += "?" + urlencode(params)
         data = None
         headers = {}
+        if path.partition("?")[0] in {"/admin/users", "/admin/invites"}:
+            headers["AVGRS-Governance"] = "extended"
         if body is not None:
             data = json.dumps(body, default=_encode, allow_nan=False).encode()
             headers["Content-Type"] = "application/json"

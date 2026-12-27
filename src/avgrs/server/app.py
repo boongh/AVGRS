@@ -493,6 +493,24 @@ def _sse_endpoint(
     return handle
 
 
+def _legacy_governance(operation: str, result: dict) -> None:
+    """Project fresh HTTP responses onto the closed v0.2.4 admin schemas."""
+    if operation == "createInvite":
+        result.pop("invite_id", None)
+    elif operation == "adminListUsers":
+        for user in result["users"]:
+            user.pop("last_active_at", None)
+            user.pop("storage_bytes", None)
+    elif operation == "adminListInvites":
+        # The old status enum cannot represent revoked invitations.
+        result["invites"] = [
+            row for row in result["invites"] if row["status"] != "revoked"
+        ]
+        for invite in result["invites"]:
+            for name in ("invite_id", "created_at", "revoked_at"):
+                invite.pop(name, None)
+
+
 def _endpoint(
     service: AvgrsService,
     spec: EndpointSchemaSpec,
@@ -575,6 +593,8 @@ def _endpoint(
                     status_code=spec.success_statuses[0],
                     headers={"Cache-Control": "no-store"},
                 )
+            if not admission and request.headers.get("AVGRS-Governance") != "extended":
+                _legacy_governance(spec.operation_id, result)
             return JSONResponse(
                 result,
                 status_code=spec.success_statuses[0],
