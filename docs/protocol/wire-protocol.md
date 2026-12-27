@@ -120,10 +120,11 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 
 ### Admin Observability & Governance
 
-Beta includes extended governance metadata by default. Outside beta, send `AVGRS-Governance: extended` on `createInvite`, `adminListInvites` and `adminListUsers`. Without the header, ordinary servers retain the closed v0.2.4 response shapes and omit revoked invites from the old status list.
+Beta includes extended governance metadata by default. Outside beta, send `AVGRS-Governance: extended` on `createInvite`, `adminListInvites`, `adminListUsers` and `adminGetReputation`. Without the header, ordinary servers retain the closed v0.2.4 response shapes and omit revoked invites from the old status list.
 
 - Creation returns a one-time `invite_code` and a non-secret `invite_id`. Extended list rows include `invite_id`, `created_at` (null for legacy rows), `revoked_at` and status `active`, `used`, `expired` or `revoked`.
 - Extended user rows include `last_active_at` and `storage_bytes`. Token lists contain metadata only. Overview includes user counts, active leases, pending invitations, storage, version, warnings and the 20 most recent administrative actions.
+- Extended sponsor rows include `pending_rep` and `next_settlement_at`. Pending credit includes provisional rewards awaiting a decision or held by a dispute. It contributes to neither settled nor available reputation. The timestamp gives the earliest scheduled payment in Unix seconds and can be null even with pending credit. For `ON_TERMINAL` audits and evidence, the settlement window starts at the terminal decision, so the ledger's original `settle_at` can be earlier. The participant reputation endpoint stays unchanged.
 - Revocation targets a pending invitation or a specific participant token. Account disable revokes all participant tokens. Existing research history remains intact.
 
 All `Admin` routes require `SYSTEM_ADMIN` Bearer auth, return `Cache-Control: no-store`, and are excluded from `/mcp`.
