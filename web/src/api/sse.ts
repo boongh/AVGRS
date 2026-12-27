@@ -5,6 +5,7 @@
  * NEVER places credentials in URL query strings.
  */
 
+import { apiBaseUrl, IS_BETA } from '../beta';
 import type { DomainSsePayload, FrictionSsePayload, SseEvent } from './types';
 
 export type SseConnectionState =
@@ -19,6 +20,9 @@ export interface SseClientOptions {
   token: string;
   onEvent: (event: SseEvent) => void;
   onStateChange: (state: SseConnectionState, errorMessage?: string) => void;
+  onUnauthorized?: () => void;
+  checkExpiry?: () => void;
+  signal?: AbortSignal;
   minBackoffMs?: number;
   maxBackoffMs?: number;
 }
@@ -36,8 +40,8 @@ export class AvgrsSseClient {
   private retryTimer: number | null = null;
   private attempt = 0;
 
-  constructor(options: SseClientOptions) {
-    const base = options.baseUrl.trim().replace(/\/+$/, '');
+  constructor(private readonly options: SseClientOptions) {
+    const base = apiBaseUrl(options.baseUrl);
     this.url = `${base}/api/v1/events/stream`;
     this.token = options.token.trim();
     this.onEvent = options.onEvent;
@@ -102,7 +106,8 @@ export class AvgrsSseClient {
   }
 
   private async connect(): Promise<void> {
-    if (this.stopped) return;
+    this.options.checkExpiry?.();
+    if (this.stopped || this.options.signal?.aborted) return;
 
     if (this.controller) {
       this.controller.abort();
@@ -123,11 +128,15 @@ export class AvgrsSseClient {
       const response = await fetch(this.url, {
         method: 'GET',
         headers,
-        signal: controller.signal,
+        ...(IS_BETA ? { cache: 'no-store', redirect: 'error', mode: 'same-origin' } : {}),
+        signal: this.options.signal
+          ? AbortSignal.any([controller.signal, this.options.signal])
+          : controller.signal,
       });
 
       if (response.status === 401 || response.status === 403) {
         this.onStateChange('unauthorized', `HTTP ${response.status} on live event stream`);
+        if (response.status === 401) this.options.onUnauthorized?.();
         return;
       }
 
@@ -145,9 +154,10 @@ export class AvgrsSseClient {
       let currentEvent = '';
       let currentData: string[] = [];
 
-      while (!this.stopped) {
+      while (!this.stopped && !this.options.signal?.aborted) {
         const { done, value } = await reader.read();
-        if (done) {
+        this.options.checkExpiry?.();
+        if (done || this.options.signal?.aborted) {
           break;
         }
         buffer += decoder.decode(value, { stream: true });
@@ -181,7 +191,7 @@ export class AvgrsSseClient {
         }
       }
 
-      if (!this.stopped) {
+      if (!this.stopped && !this.options.signal?.aborted) {
         this.scheduleReconnect('Event stream closed by server');
       }
     } catch (err) {

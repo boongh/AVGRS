@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { AvgrsApiClient, type MintedToken } from '../api/client';
+import { currentInvite, forgetInvite, IS_BETA } from '../beta';
 import { useConnection } from '../state/connection';
 import './onboarding.css';
 
@@ -29,9 +30,9 @@ export function CopyValue({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function JoinView() {
-  const { connect } = useConnection();
-  const [invite] = useState(() => new URLSearchParams(window.location.search).get('invite'));
+export function JoinView({ onJoined }: { onJoined: () => void }) {
+  const { connect, setActiveView } = useConnection();
+  const [invite, setInvite] = useState(currentInvite);
   const [username, setUsername] = useState('');
   const [credential, setCredential] = useState<MintedToken | null>(null);
   const [error, setError] = useState('');
@@ -45,7 +46,8 @@ export function JoinView() {
     setError('');
     try {
       setCredential(await new AvgrsApiClient(base, '').acceptInvite(invite, username.trim()));
-      window.history.replaceState(null, '', '/join');
+      forgetInvite();
+      setInvite(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not accept the invitation.');
     } finally {
@@ -58,7 +60,13 @@ export function JoinView() {
     setBusy(true);
     setError('');
     if (await connect(base, credential.token)) {
-      window.location.replace('/');
+      if (IS_BETA) {
+        setCredential(null);
+        setActiveView('tokens');
+        onJoined();
+      } else {
+        window.location.replace('/');
+      }
     } else {
       setError('Could not connect to the Observatory. Save your token and try again.');
       setBusy(false);
@@ -69,27 +77,29 @@ export function JoinView() {
     <main className="join-screen">
       <div className="panel join-panel">
         <header className="panel-header">
-          <h1>{credential ? 'Connect to AVGRS' : 'Join AVGRS'}</h1>
+          <h1>{credential ? (IS_BETA ? 'Save your browser credential' : 'Connect to AVGRS') : 'Join AVGRS'}</h1>
         </header>
         <div className="panel-body credential-stack">
           {credential ? (
             <>
               <p>
-                Signed in as <strong>{credential.actor_id}</strong>. Save your token now.
-                It is shown only once.
+                Account created for <strong>{credential.actor_id}</strong>. This credential is shown once.
               </p>
-              <CopyValue label="token" value={credential.token} />
-              <CopyValue label="environment variables" value={
+              <CopyValue label={IS_BETA ? 'browser credential' : 'token'} value={credential.token} />
+              {IS_BETA && (
+                <p>Save it in a password manager. Open the Observatory to mint a separate, scoped token for each agent.</p>
+              )}
+              {!IS_BETA && <CopyValue label="environment variables" value={
                 `AVGRS_BASE_URL=${base}\nAVGRS_TOKEN=${credential.token}`
-              } />
-              <CopyValue label="MCP configuration" value={JSON.stringify({
+              } />}
+              {!IS_BETA && <CopyValue label="MCP configuration" value={JSON.stringify({
                 mcpServers: {
                   avgrs: {
                     url: `${base}/mcp`,
                     headers: { Authorization: `Bearer ${credential.token}` },
                   },
                 },
-              }, null, 2)} />
+              }, null, 2)} />}
               <button type="button" className="btn btn-primary" onClick={() => void launch()} disabled={busy}>
                 Open Observatory
               </button>
@@ -106,7 +116,9 @@ export function JoinView() {
               </button>
             </form>
           ) : (
-            <p>Open the invitation link from your AVGRS administrator.</p>
+            <p>{IS_BETA
+              ? 'Open the original invitation link from your AVGRS administrator. If it has expired, ask for a new one.'
+              : 'Open the invitation link from your AVGRS administrator.'}</p>
           )}
           {error && <p role="alert" className="credential-error">{error}</p>}
         </div>

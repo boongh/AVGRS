@@ -1,4 +1,5 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useState } from 'react';
+import { IS_BETA } from './beta';
 import { AuthModal } from './components/AuthModal';
 import { JoinView } from './views/JoinView';
 import { Shell } from './components/Shell';
@@ -40,17 +41,22 @@ const TokensView = lazy(() =>
 );
 
 function ViewRouter() {
-  const { activeView, isConnected, isConnecting, setAuthModalOpen } =
+  const { activeView, isConnected, isAuthenticated, isConnecting, setAuthModalOpen } =
     useConnection();
 
-  if (!isConnected && !isConnecting) {
+  if (IS_BETA && isConnecting) {
+    return <div className="panel panel-body" role="status">Signing in…</div>;
+  }
+
+  if ((IS_BETA ? !isAuthenticated : !isConnected) && !isConnecting) {
     return (
       <div className="panel">
         <div className="empty-state">
-          <h2 className="empty-state-title">No AVGRS server connected</h2>
+          <h2 className="empty-state-title">{IS_BETA ? 'Sign in to the Observatory' : 'No AVGRS server connected'}</h2>
           <p className="empty-state-body">
-            Configure a server base URL and bearer token to inspect directions,
-            swarm graphs, leases, disputes, and audit trails.
+            {IS_BETA
+              ? 'Enter your browser credential to access this private beta.'
+              : 'Configure a server base URL and bearer token to inspect directions, swarm graphs, leases, disputes, and audit trails.'}
           </p>
           <button
             type="button"
@@ -58,7 +64,7 @@ function ViewRouter() {
             style={{ marginTop: 8 }}
             onClick={() => setAuthModalOpen(true)}
           >
-            Open connection settings
+            {IS_BETA ? 'Sign in' : 'Open connection settings'}
           </button>
         </div>
       </div>
@@ -88,15 +94,20 @@ function ViewRouter() {
 }
 
 export function App() {
-  if (window.location.pathname === '/join') {
-    return <ConnectionProvider><JoinView /></ConnectionProvider>;
-  }
+  const [joining, setJoining] = useState(() => window.location.pathname === '/join');
   return (
     <ConnectionProvider>
-      <Shell>
-        <ViewRouter />
-      </Shell>
-      <AuthModal />
+      {joining ? (
+        <JoinView onJoined={() => {
+          window.history.replaceState(null, '', '/');
+          setJoining(false);
+        }} />
+      ) : (
+        <>
+          <Shell><ViewRouter /></Shell>
+          <AuthModal />
+        </>
+      )}
     </ConnectionProvider>
   );
 }

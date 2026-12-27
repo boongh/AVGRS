@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, Server, ShieldAlert, X } from 'lucide-react';
+import { IS_BETA } from '../beta';
 import {
   DEV_TOKEN_PRESETS,
   isLoopbackUrl,
@@ -26,7 +27,7 @@ export function AuthModal() {
   useEffect(() => {
     if (authModalOpen) {
       setDraftUrl(baseUrl);
-      setDraftToken(token);
+      setDraftToken(IS_BETA ? '' : token);
     }
   }, [authModalOpen, baseUrl, token]);
 
@@ -34,7 +35,7 @@ export function AuthModal() {
     return null;
   }
 
-  const showDevPresets = isLoopbackUrl(draftUrl);
+  const showDevPresets = !IS_BETA && isLoopbackUrl(draftUrl);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -57,10 +58,12 @@ export function AuthModal() {
         <div className="panel-header">
           <div>
             <h2 id="auth-modal-title" className="panel-title">
-              Server connection
+              {IS_BETA ? 'Sign in to the Observatory' : 'Server connection'}
             </h2>
             <p className="panel-subtitle">
-              Credentials are kept in sessionStorage and sent via Authorization header
+              {IS_BETA
+                ? 'Use your browser credential. This tab keeps it for up to 8 hours.'
+                : 'Credentials are kept in sessionStorage and sent via Authorization header'}
             </p>
           </div>
           {health ? (
@@ -83,7 +86,7 @@ export function AuthModal() {
             </div>
           ) : null}
 
-          <div className="field">
+          {!IS_BETA && <div className="field">
             <label htmlFor="avgrs-base-url" className="field-label">
               Server base URL
             </label>
@@ -99,11 +102,11 @@ export function AuthModal() {
             <span className="field-hint">
               Start locally with <code className="mono">--cors-origins http://127.0.0.1:5173</code>
             </span>
-          </div>
+          </div>}
 
           <div className="field">
             <label htmlFor="avgrs-bearer-token" className="field-label">
-              Bearer token
+              {IS_BETA ? 'Browser credential' : 'Bearer token'}
             </label>
             <input
               id="avgrs-bearer-token"
@@ -111,11 +114,14 @@ export function AuthModal() {
               className="input mono"
               value={draftToken}
               onChange={(e) => setDraftToken(e.target.value)}
-              placeholder="avgrs-admin-token"
+              placeholder={IS_BETA ? undefined : 'avgrs-admin-token'}
               autoComplete="off"
+              required={IS_BETA}
             />
             <span className="field-hint">
-              Required for observability endpoints, live SSE, and role-gated actions
+              {IS_BETA
+                ? 'Use the credential issued when you joined or one provided by the owner.'
+                : 'Required for observability endpoints, live SSE, and role-gated actions'}
             </span>
           </div>
 
@@ -156,12 +162,12 @@ export function AuthModal() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 8 }}>
             {me ? (
               <button type="button" className="btn btn-ghost" onClick={disconnect}>
-                Clear token
+                {IS_BETA ? 'Sign out' : 'Clear token'}
               </button>
             ) : (
               <span className="text-muted" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Server size={14} strokeWidth={1.5} />
-                Zero direct DB access
+                {IS_BETA ? baseUrl : 'Zero direct DB access'}
               </span>
             )}
 
@@ -177,7 +183,7 @@ export function AuthModal() {
               ) : null}
               <button type="submit" className="btn btn-primary" disabled={isConnecting}>
                 <KeyRound size={15} strokeWidth={1.5} />
-                {isConnecting ? 'Connecting' : 'Connect'}
+                {IS_BETA ? (isConnecting ? 'Signing in' : 'Sign in') : (isConnecting ? 'Connecting' : 'Connect')}
               </button>
             </div>
           </div>

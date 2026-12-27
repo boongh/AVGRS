@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ApiError, type PersonalToken } from '../api/client';
+import { inviteLink } from '../beta';
 import type {
   AdminInviteListResponse,
   AdminInviteStatus,
@@ -446,9 +447,7 @@ export function TokensView() {
         resolvedInviteExpiresInSec,
         actorOverride,
       );
-      const url = new URL('/join', client.baseUrl);
-      url.searchParams.set('invite', invite_code);
-      setIssuedInvite({ link: url.toString(), code: invite_code });
+      setIssuedInvite({ link: inviteLink(client.baseUrl, invite_code), code: invite_code });
       setInviteLabel('');
       setExistingActorId('');
       await fetchAdminInvites(inviteCreatorScope);

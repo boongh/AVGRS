@@ -3,6 +3,7 @@
  * Uses Authorization: Bearer <token> header only (never query-string tokens).
  */
 
+import { apiBaseUrl, IS_BETA } from '../beta';
 import type {
   ActivityKind,
   ActivityListResponse,
@@ -86,6 +87,7 @@ export class ApiError extends Error {
     this.code = code;
     this.details = details;
   }
+
 }
 
 export interface PersonalToken {
@@ -118,10 +120,6 @@ export interface ArtifactDownloadResult {
   text: () => Promise<string>;
 }
 
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.trim().replace(/\/+$/, '');
-}
-
 function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {
   const qs = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -144,9 +142,36 @@ export class AvgrsApiClient {
   readonly baseUrl: string;
   private readonly token: string;
 
-  constructor(baseUrl: string, token: string) {
-    this.baseUrl = normalizeBaseUrl(baseUrl);
+  constructor(
+    baseUrl: string,
+    token: string,
+    private readonly session?: {
+      signal: AbortSignal;
+      checkExpiry: () => void;
+      onUnauthorized: () => void;
+    },
+  ) {
+    this.baseUrl = apiBaseUrl(baseUrl);
     this.token = token.trim();
+  }
+
+  get sessionClosed(): boolean {
+    return this.session?.signal.aborted ?? false;
+  }
+
+  private async send(path: string, init: RequestInit): Promise<Response> {
+    this.session?.checkExpiry();
+    const sessionSignal = this.session?.signal;
+    sessionSignal?.throwIfAborted();
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      ...(IS_BETA ? { cache: 'no-store', redirect: 'error', mode: 'same-origin' } : {}),
+      signal: sessionSignal && init.signal
+        ? AbortSignal.any([sessionSignal, init.signal])
+        : sessionSignal ?? init.signal,
+    });
+    if (response.status === 401) this.session?.onUnauthorized();
+    return response;
   }
 
   private buildHeaders(extra?: Record<string, string>): Headers {
@@ -189,7 +214,7 @@ export class AvgrsApiClient {
       headers.set('Idempotency-Key', options.idempotencyKey);
     }
 
-    const response = await fetch(`${this.baseUrl}${path}`, {
+    const response = await this.send(path, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -651,7 +676,7 @@ export class AvgrsApiClient {
           ? data
           : new Blob([new Uint8Array(data)], { type: mediaType });
 
-    const response = await fetch(`${this.baseUrl}/api/v1/artifacts`, {
+    const response = await this.send('/api/v1/artifacts', {
       method: 'POST',
       headers,
       body,
@@ -668,8 +693,8 @@ export class AvgrsApiClient {
     signal?: AbortSignal,
   ): Promise<ArtifactDownloadResult> {
     const headers = this.buildHeaders();
-    const response = await fetch(
-      `${this.baseUrl}/api/v1/artifacts/${encodeURIComponent(sha256)}`,
+    const response = await this.send(
+      `/api/v1/artifacts/${encodeURIComponent(sha256)}`,
       {
         method: 'GET',
         headers,
@@ -734,7 +759,7 @@ export class AvgrsApiClient {
       options?.idempotencyKey ?? generateIdempotencyKey('lease-claim'),
     );
 
-    const response = await fetch(`${this.baseUrl}/api/v1/leases/claim`, {
+    const response = await this.send('/api/v1/leases/claim', {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),

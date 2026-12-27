@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { ApiError, AvgrsApiClient } from '../api/client';
 import { AvgrsSseClient, type SseConnectionState } from '../api/sse';
+import { IS_BETA } from '../beta';
 import type {
   DirectionResponse,
   HealthResponse,
@@ -33,7 +34,7 @@ export interface DevTokenPreset {
   token: string;
 }
 
-export const DEV_TOKEN_PRESETS: readonly DevTokenPreset[] = [
+export const DEV_TOKEN_PRESETS: readonly DevTokenPreset[] = IS_BETA ? [] : [
   {
     label: 'System admin',
     roleHint: 'SYSTEM_ADMIN',
@@ -68,8 +69,10 @@ export const DEV_TOKEN_PRESETS: readonly DevTokenPreset[] = [
 
 const SESSION_BASE_URL_KEY = 'avgrs.observatory.baseUrl';
 const SESSION_TOKEN_KEY = 'avgrs.observatory.token';
+const BETA_SESSION_KEY = 'avgrs.observatory.betaSession';
+const BETA_SESSION_MS = 8 * 60 * 60 * 1000;
 const SESSION_PRIVACY_BLIND_MODE_KEY = 'avgrs.privacy_blind_mode';
-const DEFAULT_BASE_URL = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+const DEFAULT_BASE_URL = !IS_BETA && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   ? 'http://127.0.0.1:8000'
   : window.location.origin;
 
@@ -91,6 +94,32 @@ function writeSession(key: string, value: string): void {
   } catch {
     // Ignore storage unavailability in restricted contexts
   }
+}
+
+interface SavedBetaSession {
+  token: string;
+  expiresAt: number;
+}
+
+interface BetaSession extends SavedBetaSession {
+  controller: AbortController;
+}
+
+function readBetaSession(): SavedBetaSession | null {
+  // Drop credentials stored by an older, uncapped Observatory build.
+  writeSession(SESSION_TOKEN_KEY, '');
+  writeSession(SESSION_BASE_URL_KEY, '');
+  try {
+    const saved = JSON.parse(readSession(BETA_SESSION_KEY, 'null')) as SavedBetaSession | null;
+    const remaining = (saved?.expiresAt ?? 0) - Date.now();
+    if (typeof saved?.token === 'string' && saved.token && remaining > 0 && remaining <= BETA_SESSION_MS) {
+      return saved;
+    }
+  } catch {
+    // A malformed record must not start a new retention period.
+  }
+  writeSession(BETA_SESSION_KEY, '');
+  return null;
 }
 
 export function isLoopbackUrl(urlString: string): boolean {
@@ -160,10 +189,10 @@ const ConnectionContext = createContext<ConnectionContextValue | null>(null);
 
 export function ConnectionProvider({ children }: { children: React.ReactNode }) {
   const [baseUrl, setBaseUrl] = useState<string>(() =>
-    readSession(SESSION_BASE_URL_KEY, DEFAULT_BASE_URL),
+    IS_BETA ? DEFAULT_BASE_URL : readSession(SESSION_BASE_URL_KEY, DEFAULT_BASE_URL),
   );
   const [token, setToken] = useState<string>(() =>
-    readSession(SESSION_TOKEN_KEY, ''),
+    IS_BETA ? '' : readSession(SESSION_TOKEN_KEY, ''),
   );
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
@@ -187,7 +216,59 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
   const [selectedDirectionId, setSelectedDirectionId] = useState<string | null>(null);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
 
-  const client = useMemo(() => new AvgrsApiClient(baseUrl, token), [baseUrl, token]);
+  const [betaSession, setBetaSession] = useState<BetaSession | null>(null);
+  const betaSessionRef = useRef<BetaSession | null>(null);
+
+  const endBetaSession = useCallback((message: string | null) => {
+    betaSessionRef.current?.controller.abort();
+    betaSessionRef.current = null;
+    writeSession(BETA_SESSION_KEY, '');
+    setBetaSession(null);
+    setToken('');
+    setMe(null);
+    setMyReputation(null);
+    setDirections([]);
+    setSelectedDirectionId(null);
+    setFocusedNodeId(null);
+    setActiveView('directions');
+    setIsConnecting(false);
+    setConnectionError(message);
+    setAuthModalOpen(true);
+  }, []);
+
+  const betaTransport = useCallback((session: BetaSession) => ({
+    signal: session.controller.signal,
+    checkExpiry: () => {
+      const remaining = session.expiresAt - Date.now();
+      if (betaSessionRef.current === session && (remaining <= 0 || remaining > BETA_SESSION_MS)) {
+        endBetaSession('Your browser session expired. Sign in again.');
+      }
+    },
+    onUnauthorized: () => {
+      if (betaSessionRef.current === session) {
+        endBetaSession('Your credential was rejected. Sign in with a valid browser credential.');
+      }
+    },
+  }), [endBetaSession]);
+
+  const client = useMemo(() => (
+    new AvgrsApiClient(baseUrl, token, betaSession ? betaTransport(betaSession) : undefined)
+  ), [baseUrl, betaSession, betaTransport, token]);
+
+  useEffect(() => {
+    if (!betaSession) return;
+    const { checkExpiry } = betaTransport(betaSession);
+    const timer = window.setTimeout(checkExpiry, Math.max(0, betaSession.expiresAt - Date.now()));
+    window.addEventListener('focus', checkExpiry);
+    window.addEventListener('pageshow', checkExpiry);
+    document.addEventListener('visibilitychange', checkExpiry);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', checkExpiry);
+      window.removeEventListener('pageshow', checkExpiry);
+      document.removeEventListener('visibilitychange', checkExpiry);
+    };
+  }, [betaSession, betaTransport]);
 
   const setPrivacyBlindMode = useCallback((enabled: boolean) => {
     setPrivacyBlindModeState(enabled);
@@ -197,9 +278,9 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
   const refreshMyReputationWith = useCallback(async (api: AvgrsApiClient) => {
     try {
       const rep = await api.getMyReputation();
-      setMyReputation(rep);
+      if (!api.sessionClosed) setMyReputation(rep);
     } catch {
-      setMyReputation(null);
+      if (!api.sessionClosed) setMyReputation(null);
     }
   }, []);
 
@@ -221,6 +302,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
   const refreshDirectionsWith = useCallback(async (api: AvgrsApiClient) => {
     try {
       const page = await api.listDirections({ limit: 200 });
+      if (api.sessionClosed) return [];
       setDirections(page.items);
       setSelectedDirectionId((prev) => {
         if (prev && page.items.some((d) => d.direction_id === prev)) {
@@ -345,23 +427,72 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
     [refreshClockWith, refreshDirectionsWith, refreshMyReputationWith],
   );
 
+  const signInBeta = useCallback(async (saved: SavedBetaSession): Promise<boolean> => {
+    const session = { ...saved, controller: new AbortController() };
+    betaSessionRef.current?.controller.abort();
+    betaSessionRef.current = session;
+    writeSession(BETA_SESSION_KEY, '');
+    setBetaSession(session);
+    setToken('');
+    setMe(null);
+    setMyReputation(null);
+    setDirections([]);
+    setIsConnecting(true);
+    setConnectionError(null);
+
+    const api = new AvgrsApiClient(DEFAULT_BASE_URL, session.token, betaTransport(session));
+    try {
+      const nextHealth = await new AvgrsApiClient(DEFAULT_BASE_URL, '').getHealth(session.controller.signal);
+      if (api.sessionClosed) return false;
+      setHealth(nextHealth);
+      const nextMe = await api.getMe();
+      if (api.sessionClosed) return false;
+      writeSession(BETA_SESSION_KEY, JSON.stringify(saved));
+      setToken(session.token);
+      setMe(nextMe);
+      setAuthModalOpen(false);
+      void Promise.all([refreshDirectionsWith(api), refreshMyReputationWith(api)]);
+      return true;
+    } catch (err) {
+      if (betaSessionRef.current === session) {
+        endBetaSession(err instanceof Error ? err.message : 'Unable to reach AVGRS server.');
+      }
+      return false;
+    } finally {
+      if (betaSessionRef.current === session) setIsConnecting(false);
+    }
+  }, [betaTransport, endBetaSession, refreshDirectionsWith, refreshMyReputationWith]);
+
   const connect = useCallback(
     async (nextBaseUrl: string, nextToken: string): Promise<boolean> => {
+      if (IS_BETA) {
+        const credential = nextToken.trim();
+        if (!credential) return false;
+        const previous = betaSessionRef.current ?? readBetaSession();
+        return signInBeta({
+          token: credential,
+          expiresAt: previous?.token === credential ? previous.expiresAt : Date.now() + BETA_SESSION_MS,
+        });
+      }
       const ok = await bootstrap(nextBaseUrl, nextToken);
       if (ok) {
         setAuthModalOpen(false);
       }
       return ok;
     },
-    [bootstrap],
+    [bootstrap, signInBeta],
   );
 
   const reconnect = useCallback(
-    () => bootstrap(baseUrl, token),
-    [baseUrl, bootstrap, token],
+    () => IS_BETA ? connect(baseUrl, token) : bootstrap(baseUrl, token),
+    [baseUrl, bootstrap, connect, token],
   );
 
   const disconnect = useCallback(() => {
+    if (IS_BETA) {
+      endBetaSession(null);
+      return;
+    }
     setToken('');
     writeSession(SESSION_TOKEN_KEY, '');
     setMe(null);
@@ -371,13 +502,20 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
     setSseError(null);
     setConnectionError(null);
     setAuthModalOpen(true);
-  }, []);
+  }, [endBetaSession]);
 
   // Auto-bootstrap once on mount if a session token is present, otherwise probe health & open modal
   const initializedRef = useRef(false);
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
+    if (IS_BETA) {
+      const saved = readBetaSession();
+      if (window.location.pathname === '/join') return;
+      if (saved) void signInBeta(saved);
+      else setAuthModalOpen(true);
+      return;
+    }
     if (window.location.pathname === '/join') return;
     const savedUrl = readSession(SESSION_BASE_URL_KEY, DEFAULT_BASE_URL);
     const savedToken = readSession(SESSION_TOKEN_KEY, '');
@@ -386,7 +524,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
         setAuthModalOpen(true);
       }
     });
-  }, [bootstrap]);
+  }, [bootstrap, signInBeta]);
 
   // Manage live SSE subscription whenever authenticated
   useEffect(() => {
@@ -399,6 +537,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
     const sse = new AvgrsSseClient({
       baseUrl,
       token,
+      ...(betaSession ? betaTransport(betaSession) : {}),
       onEvent: (evt) => {
         if (evt.type === 'domain' && evt.data.event_type.startsWith('direction.')) {
           void refreshDirections();
@@ -420,7 +559,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
     return () => {
       sse.stop();
     };
-  }, [baseUrl, health, me, refreshDirections, token]);
+  }, [baseUrl, betaSession, betaTransport, health, me, refreshDirections, token]);
 
   const selectDirection = useCallback(
     (directionId: string | null, switchToGraph = false) => {
