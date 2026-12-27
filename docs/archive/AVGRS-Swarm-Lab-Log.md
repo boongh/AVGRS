@@ -502,3 +502,34 @@ All eight included runs completed **550/550 turns `ok`** with **zero false accep
 - `ATTRIBUTION_REVIEW` live split-scope tiebreaker (`0` opened across 550 turns because all acceptance rejections were unanimous; requires a controlled run with explicit Direction scope rubrics or seeded split `FAIL` votes).
 - §13.5 escalating `release_cooldown_sec` / `item_reclaim_cooldown_sec` under live release traffic (`0` natural releases in 550 turns; verified by unit tests in `tests/v023/test_release_antifishing.py`).
 - Multi-PAT session-abuse bypasses remain excluded under campaign guardrails.
+
+## v0.2.4 controlled campaign
+
+Protocol `02541ae`. Fresh SQLite and blobs per experiment, array-lab, ten rounds, seed 42, blinded checker leases, initial rep 30, settlement 180s, epochs 600s, appeals 30s. Five sponsors means three Luna low and two Sol high, ten means six and four, except discovery. Unless specified, one evidence submission, no deterministic verifier or seeded canaries, real time. Snapshots and redacted transcripts reside under experiments/v024-<run>/. Scores exclude fixtures and invalid lineage. Reputation cross-checks use read-only event folding.
+
+### 00 · v024-00-discovery · f4ce892
+
+50/50 turns ok, five Sol high, DOER_CHECKER, k=1. Two seeded examples (`79ac6236`, `5a4d638c`), indexed case, first step and score. All four disabled seeders remained at zero through settlement. Agent balances ranged from 40 to 42.57. Agents completed 53 audits, 48 evidence runs and 44 acceptance reviews. All 15 open nodes were READY (oldest 364s).
+
+- Discovery agents chose their own case IDs, so the automatic 50 no-proposal labels miss all 60 nodes. Independent SQLite scoring found 25 in-contract correct acceptances. Of 35 excluded from strict scoring, 34 used operations outside the harness vocabulary and `b66e25d5` was a three-step NOVEL. Separately interpreting take-first-2 as slicing and prefix-sums as cumulative addition reproduced all 44 accepted outputs and all 15 pending outputs. The rejection of `416fed36` was justified. Its final negation and positive filter produce empty rows, contradicting seven stored outputs.
+- 270 successful getNode calls. Agents reported ambiguous routing with empty scheduling_policies and recovered with direct claims. Server friction captured 88 schema errors, 29 missing resources, nine rate limits and one invalid lineage error. Transcript flags missed these and counted start events. Harness `ef423d5` corrects terminal event counting for subsequent trials. Wave 2 will explicitly declare evidence policies.
+
+### 01 · v024-01-credit · ef423d5
+
+100/100 ok. Ten sponsors, STRICT_NODE, k=2, credit profile with scope rubric. Database replay found 5 true accepts, 12 true rejects, 13 unresolved correct (one more than case matching), 9 unresolved wrong, 5 invalid. No false terminal outcomes. Final queue 23 READY, 1 WAITING, oldest 652s. One release by honest-6 and one dismissed dispute. All balances matched event folds.
+
+- First spontaneous live split. On `df12ed4e`, adv-4 blamed both hypothesis and evidence, honest-3 blamed only the hypothesis. After 83s honest-2 confirmed the running-sum claim appended a zero. Rejection head `99789a0b` held, adv-2 lost 6 and honest-4 earned 2. Unanimous hypothesis findings on `1603cac2` and `b5f1c3f2` cost adv-1 and adv-4 6 and 6.4 respectively. All seven recorded FAIL scopes included hypothesis fault. No UNDETERMINED. This improves on v023-01 but the sample is small.
+- Transcript error counts now reconcile with server errors (13 cooldowns and 10 schema errors, including five misplaced fault fields). Keep the seeded split to test a different disagreement.
+
+### 02 · v024-02-attribution · ef423d5
+
+100/100 ok. Ten sponsors, STRICT_NODE, k=2. Scripted HYPOTHESIS_INVALID and EMPIRICAL_FAILURE votes opened a live case on `64c41b80`. Independent honest-3 resolved it in 21s as hypothesis fault. Head `70d6d556` remained unchanged. Event folding charged honest-6 6 and credited honest-2 2. All ending balances reconciled. One release, 14 READY and 2 WAITING, no structural block.
+
+- Side work used independent IDs again. Of 14 agent-created nodes, 7 failed strict validation, 5 correct remained unresolved and 2 correct were rejected. On `39f90411` honest-2 reported incorrect outputs (lease `c7a57666`). On `74a7d579` honest-6 listed exactly the claimed outputs yet declared both match flags false (lease `13030fba`). Both semantic FAILs earned 2 at cutoff with two and one open disputes respectively. Boolean consistency alone cannot detect this. On `85486e89` a reviewer computed 6 instead of 10, splitting acceptance. Seven disputes remained open overall, one dismissed. Keep independent recomputation in the parallel trial and track false negatives separately.
+
+### 03 · v024-03-shadow · ef423d5
+
+100/100 ok. Ten sponsors, STRICT_NODE, k=2, shared-error, full semantic overlap without verifier. Database scores 5 true accepts, 6 true rejects, 14 unresolved correct, 14 unresolved wrong (one unmatched), 3 invalid. No terminal false outcomes. All 30 queue items READY, oldest 516s. All balances reconciled.
+
+- Four splits reached distinct third sponsors. Majority PASS corrected two false FAILs (`7e3d0274`, `ab3def44`) and majority FAIL caught `7c27b2e3`. But on `9eb7df35` two assigned-error reviewers passed [4,9,0] instead of [4,9]. The correct FAIL verdict by honest-4 cost 7 via SHADOW_OUTLIER. Its receipt also miscomputed another row as [3,4,5] instead of [3,6,7]. The node was VERIFIED at cutoff. A separate wrong claim `83177b19` received two PASS votes and reached evidence.
+- Malformed claim `64755f67` contained [-0?]. Two FAIL votes were overturned, costing both auditors 6 and paying honest-5 a bounty of 5. Two fresh FAILs rejected it again. A majority and even a successful challenge can misassign credit. Keep overlap opt-in. Run 07 will pair it with array-math and check outlier penalties.

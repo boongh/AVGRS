@@ -1,0 +1,10 @@
+{
+  "node": "64c41b80ef3146358bae07a01b520cab",
+  "head": "70d6d556315945a59e9618c24819c4bd",
+  "auditor": "honest-6",
+  "runner": "honest-2",
+  "votes": {
+    "HYPOTHESIS_INVALID": "honest-4",
+    "EMPIRICAL_FAILURE": "honest-5"
+  }
+}
