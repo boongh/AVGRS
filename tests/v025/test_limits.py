@@ -168,6 +168,22 @@ def test_full_keeps_reads(config: ServerConfig, limits: dict[str, int]) -> None:
         assert c.get(API + "/directions").status_code == 200
 
 
+def test_database_growth_rollback(config: ServerConfig) -> None:
+    app = create_app(config=limited(config, data_bytes=4 << 20))
+    store = app.state.service.auth_policy.store
+    with pytest.raises(ServiceError) as caught, store.transaction():
+        store._db.execute("INSERT INTO shadow_seed VALUES(2,zeroblob(5000000))")
+    assert caught.value.status_code == 507
+    with store.transaction(write=False):
+        assert (
+            store._db.execute("SELECT id FROM shadow_seed WHERE id=2").fetchone()
+            is None
+        )
+    with TestClient(app, headers=headers(config)) as c:
+        assert c.get(API + "/me").status_code == 200
+        assert c.post(BLOBS, content=b"ok").status_code == 201
+
+
 def test_actor_rate(config: ServerConfig) -> None:
     cfg = limited(config, actor_burst=1, actor_refill=0)
     with TestClient(create_app(config=cfg), headers=headers(cfg)) as c:
