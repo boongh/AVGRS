@@ -126,7 +126,11 @@ def isolated_stack(tmp_path):
         ).stdout
 
     def start():
-        compose("up", "--wait", "--wait-timeout", "60", "--no-build", "-d")
+        try:
+            compose("up", "--wait", "--wait-timeout", "60", "--no-build", "-d")
+        except subprocess.CalledProcessError:
+            compose("logs", "--tail", "12", "proxy")
+            raise
         assert set(compose("ps", "--services", capture=True).split()) == {
             "api",
             "proxy",
