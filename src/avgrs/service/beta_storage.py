@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import re
+import secrets
 import shutil
+import stat
 import tempfile
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -14,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Never
 
 from avgrs.protocol.errors import ApiErrorCode
+from avgrs.service.adapters import UploadStage, upload_stage
 from avgrs.service.handlers import ServiceError
 
 if TYPE_CHECKING:
@@ -45,6 +49,23 @@ def _size(path: Path) -> int:
         return 0
 
 
+def _blob_usage(root: Path) -> int:
+    """Count allocated files once even when multiple names share an inode."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    for path in root.rglob("*"):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        if info.st_nlink > 1:
+            identity = (info.st_dev, info.st_ino)
+            if identity in seen:
+                continue
+            seen.add(identity)
+        total += max(info.st_size, getattr(info, "st_blocks", 0) * 512)
+    return total
+
+
 class BetaStorage:
     """Use the SQLite store lock for both temporary reservations and publication.
 
@@ -63,7 +84,19 @@ class BetaStorage:
         self._pending: Counter[str] = Counter()
         self._temp = 0
         self._spooled = 0
-        self._blob_bytes = sum(_size(p) for p in self.root.rglob("*") if p.is_file())
+        self._staging = self.root / ".avgrs-staging"
+        if self._staging.is_symlink():
+            raise ValueError("Beta staging must be a private directory")
+        if self._staging.exists():
+            with store.transaction(write=False):
+                for folder in self._staging.iterdir():
+                    if re.fullmatch("[0-9a-f]{32}", folder.name) and folder.is_dir(
+                        follow_symlinks=False
+                    ):
+                        self._recover(folder)
+            if not any(self._staging.iterdir()):
+                self._staging.rmdir()
+        self._blob_bytes = _blob_usage(self.root)
         store._db.executescript("""
             CREATE TABLE IF NOT EXISTS beta_uploads(
                 actor TEXT NOT NULL, sha TEXT NOT NULL, size INTEGER NOT NULL,
@@ -72,6 +105,57 @@ class BetaStorage:
             PRAGMA journal_size_limit=524288;
         """)
         self._page_size = store._db.execute("PRAGMA page_size").fetchone()[0]
+
+    def _recover(self, folder: Path) -> None:
+        """Reconcile only links proven to belong to this interrupted stage."""
+        data = folder / "data"
+        for manifest in folder.iterdir():
+            if not re.fullmatch(r"[0-9a-f]{64}\.json", manifest.name):
+                continue
+            if not manifest.is_file(follow_symlinks=False):
+                continue
+            sha = manifest.stem
+            dest = self.root / sha[:2] / sha
+            if (
+                not dest.parent.is_symlink()
+                and self.store.get_blob_metadata(sha) is None
+            ):
+                for source, target in (
+                    (data, dest),
+                    (manifest, dest.with_suffix(".json")),
+                ):
+                    if (
+                        source.is_file(follow_symlinks=False)
+                        and target.is_file(follow_symlinks=False)
+                        and source.samefile(target)
+                    ):
+                        target.unlink()
+            # Drop the recovery evidence only after checking both links.
+            manifest.unlink()
+        if data.is_file(follow_symlinks=False):
+            data.unlink()
+        if not any(folder.iterdir()):
+            folder.rmdir()
+
+    @contextmanager
+    def _stage(self) -> Iterator[UploadStage]:
+        # Hard links require the same filesystem. Keep the private directory
+        # alive past put_stream so even a crash immediately before SQL commit
+        # leaves evidence for recovery.
+        with self.store._lock:
+            self._staging.mkdir(mode=0o700, exist_ok=True)
+            folder = self._staging / secrets.token_hex(16)
+            folder.mkdir(mode=0o700)
+        stage = UploadStage(folder)
+        token = upload_stage.set(stage)
+        try:
+            yield stage
+        finally:
+            upload_stage.reset(token)
+            with self.store._lock:
+                shutil.rmtree(folder)
+                if not any(self._staging.iterdir()):
+                    self._staging.rmdir()
 
     def _remaining(self) -> int:
         database = sum(
@@ -179,7 +263,7 @@ class BetaStorage:
             stack.enter_context(self._publish(actor, digest.hexdigest(), size))
 
         try:
-            with ExitStack() as stack:
+            with self._stage(), ExitStack() as stack:
                 yield stream()
         except OSError as exc:
             if exc.errno in (errno.ENOSPC, errno.EDQUOT):

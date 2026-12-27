@@ -21,7 +21,8 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
 from functools import cache, wraps
@@ -1767,6 +1768,16 @@ class InMemoryRateLimiter:
             return RateLimitDecision(allowed, int(tokens), delay)
 
 
+@dataclass(slots=True)
+class UploadStage:
+    """The beta transaction owns the staged links until SQLite commits."""
+
+    folder: Path
+
+
+upload_stage: ContextVar[UploadStage | None] = ContextVar("upload_stage", default=None)
+
+
 class LocalFsBlobStore:
     """v0.1 local filesystem `BlobStore` (`<blob_root>/<sha256[:2]>/<sha256>`)."""
 
@@ -1792,7 +1803,12 @@ class LocalFsBlobStore:
         """Stream bytes to temp file, verify SHA-256 & size cap, atomic rename."""
         digest = hashlib.sha256()
         size = 0
-        with tempfile.TemporaryDirectory(dir=self._blob_root) as folder:
+        stage = upload_stage.get()
+        with (
+            nullcontext(stage.folder)
+            if stage is not None
+            else tempfile.TemporaryDirectory(dir=self._blob_root)
+        ) as folder:
             tmp = Path(folder) / "data"
             with tmp.open("wb") as out:
                 for chunk in stream:
@@ -1815,7 +1831,7 @@ class LocalFsBlobStore:
             dest = self._path(sha)
             dest.parent.mkdir(parents=True, exist_ok=True)
             meta = BlobMetadata(sha, media_type, size, self._clock.now())
-            metadata = Path(folder) / "metadata"
+            metadata = Path(folder) / (f"{sha}.json" if stage else "metadata")
             metadata.write_text(json.dumps(asdict(meta)), encoding="utf-8")
             with self._lock:
                 # Atomic, no-clobber publication. The metadata link is the commit point.
