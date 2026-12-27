@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "test:graph": "node --experimental-strip-types tests/dagLayout.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
