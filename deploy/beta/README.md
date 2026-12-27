@@ -23,7 +23,7 @@ mkdir -m 0700 -- "$BETA_DATA_DIR"
 df -h -- "$beta_home"
 ```
 
-Check for at least 12 GiB free on the backing filesystem before allocating a 10 GiB image. For a disposable smoke test, a 1 GiB image can hold small fixtures and the reserve. Create a fresh image using a unique filename. On Btrfs, set `+C` on the empty image before allocating it. Keep the path printed by `mktemp` for future mounts.
+Check for at least 12 GiB free on the backing filesystem before allocating a 10 GiB image. For a disposable smoke test, a 2 GiB image can hold small fixtures and the reserve. Create a fresh image using a unique filename. On Btrfs, set `+C` on the empty image before allocating it. Keep the path printed by `mktemp` for future mounts.
 
 ```bash
 beta_image=$(mktemp "$beta_home/data.XXXXXX.img")
@@ -44,7 +44,7 @@ findmnt --mountpoint "$BETA_DATA_DIR" && \
     sudo chmod 0700 "$BETA_DATA_DIR"
 ```
 
-The operator checks that the path is a mount, and the API checks its capacity and ownership again before opening SQLite. The API has 2 CPUs, 2 GiB memory with no extra swap allowance, 128 processes, one Uvicorn worker, a read-only image and a 256 MiB temporary filesystem. The app enforces its beta write reserve and transfer budgets. The operator preserves a 512 MiB free-space reserve for startup on empty storage and for backup or restore copies. Caddy limits JSON requests to 1 MiB and artifact uploads to 25 MiB. Artifact downloads are attachments served as `application/octet-stream`. Access logging is disabled and Docker rotates service logs within 250 MiB of configured log segments across the base and optional ingress.
+The operator checks that the path is a mount, and the API checks its capacity and ownership again before opening SQLite. The API has 2 CPUs, 2 GiB memory with no extra swap allowance, 128 processes, one Uvicorn worker, a read-only image and a 256 MiB temporary filesystem. The app enforces a 1 GiB write reserve and its beta transfer budgets. The operator checks the same free-space reserve for startup on empty storage and for backup or restore copies. Caddy limits JSON requests to 1 MiB and artifact uploads to 25 MiB. Artifact downloads are attachments served as `application/octet-stream`. Access logging is disabled and Docker rotates service logs within 250 MiB of configured log segments across the base and optional ingress.
 
 ## Start, use and stop
 

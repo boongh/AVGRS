@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 
 DATA_LIMIT = 10 * 1024**3
-RESERVE = 512 * 1024**2
+RESERVE = 1024**3
 DATABASE = "avgrs.sqlite3"
 
 
@@ -30,7 +30,7 @@ def free_bytes(path: Path) -> int:
 
 def require_space(path: Path, incoming: int = 0) -> None:
     if free_bytes(path) < RESERVE + incoming:
-        raise ValueError("Insufficient space to retain the 512 MiB free-space reserve")
+        raise ValueError("Insufficient space to retain the 1 GiB free-space reserve")
 
 
 def lock_directory(path: Path, filename: str = ".run.lock") -> int:
