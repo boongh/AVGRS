@@ -289,6 +289,8 @@ Test the protocol with `python -m pytest tests/core tests/service tests/server t
 
 ## Local private beta (v0.2.5)
 
+Run `make beta-preview` to explore the [local Observatory](http://127.0.0.1:8100) with disposable data. Follow the [sign-in instructions](deploy/beta/README.md#interactive-preview). Use `make beta-preview-down` to stop it and erase its data.
+
 Use the [operator runbook](deploy/beta/README.md) to prepare dependencies and run `make beta-rehearse`. It starts a disposable FastAPI, SQLite and Observatory stack on loopback, tests onboarding and recovery, then shuts down. For a persistent local preview, follow the bounded storage instructions and use `make beta-up`. Both paths work without Cloudflare.
 
 The [v0.2.5 checklist](docs/protocol/v0.2.5-beta.md) tracks the remaining owner trial and separately approved rollout. The research state machine is unchanged.

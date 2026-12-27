@@ -1,6 +1,6 @@
 # Local private beta
 
-Use Docker Engine 28 or newer, Docker Compose v2, Python 3.12 or newer for the operator commands, and a dedicated Linux filesystem of at most 10 GiB. Run the operator commands from the repository root as your workstation user with access to the local Docker daemon. Use a local rootful daemon with ordinary UID mapping so the API can use your UID and GID on the mounted data and private files.
+Use Docker Engine 28 or newer, Docker Compose v2, Python 3.12 or newer for the operator commands, and Linux. Only the persistent setup requires a dedicated filesystem of at most 10 GiB. Run the operator commands from the repository root as your workstation user with access to the local Docker daemon. Use a local rootful daemon with ordinary UID mapping so the API can use your UID and GID on the mounted data and private files.
 
 | Local endpoint | Access |
 | --- | --- |
@@ -8,6 +8,28 @@ Use Docker Engine 28 or newer, Docker Compose v2, Python 3.12 or newer for the o
 | `http://127.0.0.1:8101` | Agent health, research, work and artifact API |
 
 The agent endpoint excludes invitations, token management, direction administration, development routes and the UI. Every forwarded request still uses the AVGRS authorization policy. The browser fetches `/beta-config.json` to discover the agent URL. API port 8000 stays on an internal Docker network. A beta build uses `VITE_BETA=true`.
+
+## Interactive preview
+
+To explore the compiled Observatory on this machine, keep ports 8100 and 8101 free and run the following from the repo root. Docker builds the images and runs them in the background. No sudo, permanent mount, `beta-init` or Cloudflare setup is needed.
+
+```sh
+make beta-preview
+```
+
+Open [the Observatory](http://127.0.0.1:8100). Paste the contents of `deploy/beta/.preview/owner_browser_pat` into the sign-in field. On Wayland, copy it without printing the credential in your terminal.
+
+```sh
+wl-copy --trim-newline < deploy/beta/.preview/owner_browser_pat
+```
+
+Clear the clipboard after signing in. Use **Tokens** to invite a second browser profile. The agent endpoint is `http://127.0.0.1:8101`. Running `make beta-preview` again issues a fresh eight-hour owner token and keeps the running containers. Previous tokens remain valid until expiry or revocation.
+
+**Stopping the preview API erases all preview data**, including users and uploaded artifacts. The preview uses a separate Docker project with a 1.5 GiB in-memory filesystem and the usual 1 GiB reserve. For a clean reset, to pick up code changes or to free the ports before running the automated rehearsal or persistent beta, stop the preview and remove its credentials with the following command.
+
+```sh
+make beta-preview-down
+```
 
 ## Rehearse without permanent setup
 
