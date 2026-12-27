@@ -133,8 +133,7 @@ def test_notify_only_after_commit(tmp_path: Path) -> None:
         observed.append(store._db.in_transaction)
 
     def send() -> None:
-        with storage.upload("owner", [PAYLOAD], keyed=False, maximum=100) as stream:
-            service.upload_artifact(actor, stream, media_type="text/plain")
+        service.upload_artifact(actor, [PAYLOAD], media_type="text/plain")
 
     with patch.object(service.event_sink, "publish", side_effect=record):
         with (

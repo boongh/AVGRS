@@ -277,6 +277,25 @@ def _write(method: Callable) -> Callable:
             else self._state_store
         )
         with ExitStack() as stack:
+            storage = (
+                store.beta_storage if isinstance(store, SqliteStateStore) else None
+            )
+            replay = None
+            if storage and name == "upload_artifact":
+                if key:
+                    replay = store.idempotency.lookup(
+                        actor_id=actor_id, endpoint=endpoint, key=key
+                    )
+                if replay is None:
+                    storage.check_write()
+                    request["stream"] = stack.enter_context(
+                        storage.upload(
+                            actor_id,
+                            request["stream"],
+                            keyed=bool(key),
+                            maximum=self._max_artifact_bytes,
+                        )
+                    )
             if key:
                 data = {
                     k: v
@@ -284,18 +303,26 @@ def _write(method: Callable) -> Callable:
                     if k not in ("self", "actor", "idempotency_key", "client_id")
                 }
                 if "stream" in data:
-                    spool = stack.enter_context(TemporaryFile())
+                    # Committed uploads only need fingerprint verification.
+                    # Do not reserve disk or spool a second copy at the limit.
+                    spool = (
+                        stack.enter_context(TemporaryFile()) if replay is None else None
+                    )
                     sha = hashlib.sha256()
+                    size = 0
                     for chunk in data["stream"]:
-                        if spool.tell() + len(chunk) > self._max_artifact_bytes:
+                        size += len(chunk)
+                        if size > self._max_artifact_bytes:
                             raise ServiceError(
                                 code=ApiErrorCode.ARTIFACT_SIZE_EXCEEDED,
                                 message="Upload exceeds size limit",
                             )
                         sha.update(chunk)
-                        spool.write(chunk)
-                    spool.seek(0)
-                    request["stream"] = iter(lambda: spool.read(65536), b"")
+                        if spool is not None:
+                            spool.write(chunk)
+                    if spool is not None:
+                        spool.seek(0)
+                        request["stream"] = iter(lambda: spool.read(65536), b"")
                     data["stream"] = sha.hexdigest()
                 fingerprint = digest(adapters.encode(data))
             try:
@@ -305,7 +332,7 @@ def _write(method: Callable) -> Callable:
                 streaming = "stream" in request and not key
                 with nullcontext() if streaming else store.transaction():
                     if key:
-                        old = store.idempotency.lookup(
+                        old = replay or store.idempotency.lookup(
                             actor_id=actor_id, endpoint=endpoint, key=key
                         )
                         if old is not None:
@@ -319,8 +346,8 @@ def _write(method: Callable) -> Callable:
                             # A previously public seed may have been rolled back.
                             # Re-evaluate this read under the current visibility policy.
                             return method(*bound.args, **bound.kwargs)
-                        if isinstance(store, SqliteStateStore) and store.beta_storage:
-                            store.beta_storage.check_write()
+                        if storage:
+                            storage.check_write()
                     if resource == "lease_id":
                         store.require_lease_actor(request[resource], actor_id)
                     result = method(*bound.args, **bound.kwargs)
@@ -356,7 +383,12 @@ def _write(method: Callable) -> Callable:
                 # Failed invite issuance rolls back its idempotency transaction.
                 # Write only the result code after rollback, never request data.
                 if name == "create_invite" and actor.has_role(ActorRole.SYSTEM_ADMIN):
-                    self._token_policy().record_invite_failure(actor, exc.code)
+                    try:
+                        self._token_policy().record_invite_failure(actor, exc.code)
+                    except ServiceError as audit_error:
+                        # A full audit store must not mask a committed tombstone.
+                        if audit_error.status_code != 507:
+                            raise
                 raise
             except CoreError as exc:
                 raise ServiceError.from_core_error(exc) from exc
@@ -399,12 +431,8 @@ def _write(method: Callable) -> Callable:
                         "Post-commit notification failed"
                     )
 
-            stage = adapters.upload_stage.get() if name == "upload_artifact" else None
-            if stage is None:
-                publish()
-            else:
-                # The beta upload's outer transaction can still fail its quota check.
-                stage.after_commit = publish
+            # ExitStack has committed any beta upload and released its stage.
+            publish()
         return result
 
     return run

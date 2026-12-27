@@ -21,7 +21,6 @@ from collections.abc import (
     Iterator,
     Mapping,
 )
-from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -315,22 +314,13 @@ def _artifact(
         stream = _stream(request)
         if storage:
             check_length(request, maximum, artifact=True)
-        with (
-            storage.upload(
-                actor.effective_actor_id, stream, keyed=bool(key), maximum=maximum
-            )
-            if storage
-            else nullcontext(stream)
-        ) as chunks:
-            result = service.upload_artifact(
-                actor,
-                chunks,
-                media_type=request.headers.get(
-                    "content-type", "application/octet-stream"
-                ),
-                expected_sha256=request.headers.get("x-expected-sha256"),
-                idempotency_key=key,
-            )
+        result = service.upload_artifact(
+            actor,
+            stream,
+            media_type=request.headers.get("content-type", "application/octet-stream"),
+            expected_sha256=request.headers.get("x-expected-sha256"),
+            idempotency_key=key,
+        )
         return JSONResponse(asdict(result), status_code=201)
     digest = request.path_params["sha256"]
     if request.method == "HEAD":
@@ -529,13 +519,9 @@ def _endpoint(
             assert storage is not None
             # A committed mutation may still be replayed at the disk reserve.
             # The service checks capacity after looking up the original result.
-            replayable = (
-                key
-                and spec.tag not in {"Onboarding", "Artifacts"}
-                and (
-                    spec.supports_idempotency
-                    or spec.operation_id in {"renewLease", "releaseLease"}
-                )
+            replayable = key and (
+                spec.supports_idempotency
+                or spec.operation_id in {"renewLease", "releaseLease"}
             )
             if not replayable and (
                 (

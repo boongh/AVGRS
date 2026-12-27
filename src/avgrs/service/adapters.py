@@ -1773,7 +1773,6 @@ class UploadStage:
     """The beta transaction owns the staged links until SQLite commits."""
 
     folder: Path
-    after_commit: Callable[[], None] | None = None
 
 
 upload_stage: ContextVar[UploadStage | None] = ContextVar("upload_stage", default=None)
