@@ -28,6 +28,9 @@ ENV VITE_BETA=true
 RUN npm run build
 
 FROM caddy:2.10.2-alpine AS proxy
+# All listeners use unprivileged ports. Drop the upstream binary's file
+# capability so it can run with an empty capability bounding set.
+RUN setcap -r /usr/bin/caddy
 COPY --from=web-build /app/dist /srv
 COPY deploy/beta/Caddyfile* deploy/beta/global.caddy deploy/beta/routes.caddy /etc/caddy/
 USER 10001:10001
