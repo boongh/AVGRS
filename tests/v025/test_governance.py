@@ -275,3 +275,62 @@ def test_beta_pat_limits(tmp_path: Path) -> None:
     for expired in [raw, token, browser]:
         with pytest.raises(ServiceError):
             policy.authenticate("Bearer " + expired)
+
+
+def test_rejected_invite_is_audited_without_request_data(client: TestClient) -> None:
+    secret = token_urlsafe(32)
+    result = client.post(
+        f"{ADMIN}/invites",
+        json={
+            "label": secret,
+            "roles": ["CONTRIBUTOR"],
+            "expires_in_sec": 60,
+            "existing_actor_id": secret,
+        },
+    )
+    assert result.status_code == 404
+    overview = client.get(f"{ADMIN}/overview")
+    assert secret not in overview.text
+    [entry] = overview.json()["recent_actions"]
+    assert entry["actor_id"] == "owner"
+    assert entry["operation"] == "create_invite"
+    assert entry["result"] == "NOT_FOUND"
+
+
+def test_last_admin_guard_ignores_scoped_credentials(tmp_path: Path) -> None:
+    policy = SqliteTokenAuthPolicy(
+        db_path=str(tmp_path / "owner.db"), clock=ManualClock()
+    )
+    _, raw = policy.bootstrap_admin()
+    owner = policy.authenticate("Bearer " + raw)
+    assert owner.token_id is not None
+    policy.mint_token(
+        actor=owner, label="read only", scopes=frozenset({"READ_DIRECTION"})
+    )
+    with pytest.raises(ServiceError) as error:
+        policy.revoke_token(actor=owner, token_id=owner.token_id)
+    assert error.value.status_code == 409
+    assert policy.authenticate("Bearer " + raw) == owner
+
+
+def test_invite_and_audit_persist_across_restart(tmp_path: Path) -> None:
+    db_path = str(tmp_path / "restart.db")
+    clock = ManualClock()
+    policy = SqliteTokenAuthPolicy(db_path=db_path, clock=clock, beta=True)
+    owner, raw = policy.bootstrap_admin(token=token_urlsafe(32))
+    identifier, code = policy.issue_invite(
+        created_by=owner,
+        label="trial",
+        roles=frozenset({"AUDITOR"}),
+        expires_at=clock.now() + 60,
+    )
+    policy.revoke_invite(actor=owner, invite_id=identifier)
+    policy.store._db.close()
+    reopened = SqliteTokenAuthPolicy(db_path=db_path, clock=clock, beta=True)
+    owner = reopened.authenticate("Bearer " + raw)
+    with pytest.raises(ServiceError):
+        reopened.accept_invite(invite_code=code, username="Lee")
+    data = reopened.overview_admin(actor=owner, version=PROTOCOL_VERSION)
+    assert data["pending_invites"] == 0
+    assert identifier in str(data["recent_actions"])
+    assert code not in str(data)
