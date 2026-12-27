@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Never, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from .auth import Actor
+    from .beta_storage import BetaStorage
 
 from avgrs.core import (
     CoreError,
@@ -2067,6 +2068,7 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
     """v0.1 SQLite WAL `StateStore` with transactional `IdempotencyStore`."""
 
     def __init__(self, db_path: str) -> None:
+        self.beta_storage: BetaStorage | None = None
         self._db_path = db_path
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -2170,19 +2172,84 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         self._last_now: float | None = None
 
     @contextmanager
-    def transaction(self, *, write: bool = True) -> Iterator[None]:
+    def transaction(
+        self, *, write: bool = True, activity_only: bool = False
+    ) -> Iterator[None]:
         """Serialize use of this connection. Nested methods share the outer SQL tx."""
         with self._lock:
             if self._db.in_transaction:
                 yield
                 return
+            storage = self.beta_storage
+            if storage is not None and write and not activity_only:
+                storage.bound_database()
+            changes = self._db.total_changes
             self._db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             try:
                 yield
+                if storage is not None and self._db.total_changes != changes:
+                    from .handlers import ServiceError
+
+                    try:
+                        storage.before_commit()
+                    except ServiceError:
+                        # Login timestamps are optional when space is scarce.
+                        if not activity_only:
+                            raise
+                        self._db.rollback()
+                        return
                 self._db.commit()
+            except sqlite3.Error as exc:
+                self._db.rollback()
+                if (
+                    storage
+                    and getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
+                ):
+                    from .beta_storage import full
+
+                    full()
+                raise
             except BaseException:
                 self._db.rollback()
                 raise
+
+    @_read
+    def beta_storage_usage(self, actor_id: str | None = None) -> int:
+        """Count unique artifact bytes globally or once per uploading participant."""
+        if actor_id is None:
+            return int(
+                self._db.execute(
+                    "SELECT coalesce(sum(json_extract(data,'$[1].size_bytes')),0) "
+                    "FROM blobs"
+                ).fetchone()[0]
+            )
+        if (
+            self.beta_storage is None
+            and not self._db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='beta_uploads'"
+            ).fetchone()
+        ):
+            return 0
+        return int(
+            self._db.execute(
+                "SELECT coalesce(sum(size),0) FROM beta_uploads WHERE actor=?",
+                (actor_id,),
+            ).fetchone()[0]
+        )
+
+    @_read
+    def beta_stream_active(self, actor: Actor, now: float) -> bool:
+        """Recheck the authenticated selector without touching last_used_at."""
+        return (
+            self._db.execute(
+                """SELECT 1 FROM api_tokens t JOIN users u ON t.actor_id=u.actor_id
+               WHERE t.token_id=? AND t.actor_id=? AND u.disabled_at IS NULL
+                 AND t.revoked_at IS NULL
+                 AND (t.expires_at IS NULL OR t.expires_at>?)""",
+                (actor.token_id, actor.actor_id, now),
+            ).fetchone()
+            is not None
+        )
 
     def _one(self, sql: str, *args: object) -> object | None:
         row = self._db.execute(sql, args).fetchone()
