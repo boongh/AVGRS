@@ -14,6 +14,7 @@ import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from http.client import HTTPConnection, HTTPException, HTTPResponse, HTTPSConnection
 from pathlib import Path
 from random import uniform
@@ -636,19 +637,6 @@ def _https_origin(url: SplitResult) -> tuple[str, int]:
     return url.hostname, 443 if url.port is None else url.port
 
 
-def _redact_error(value: JsonValue, secrets: re.Pattern[str]) -> JsonValue:
-    if isinstance(value, str):
-        return secrets.sub("[redacted]", value)
-    if isinstance(value, list):
-        return [_redact_error(item, secrets) for item in value]
-    if isinstance(value, dict):
-        return {
-            secrets.sub("[redacted]", key): _redact_error(item, secrets)
-            for key, item in value.items()
-        }
-    return value
-
-
 class AvgrsClient:
     """Thin pure-stdlib HTTP client for the AVGRS `/api/v1/*` REST API.
 
@@ -698,18 +686,17 @@ class AvgrsClient:
             envelope: JsonValue = json.load(response)
         except (ValueError, UnicodeError):
             envelope = {}
-        request_id = response.getheader("X-Request-Id")
         values = {*self._extra_headers.values(), bearer_token or ""} - {""}
+        redact = None
         if values:
             alternatives = sorted(values, key=len, reverse=True)
             secrets = re.compile("|".join(map(re.escape, alternatives)))
-            envelope = _redact_error(envelope, secrets)
-            if request_id is not None:
-                request_id = secrets.sub("[redacted]", request_id)
+            redact = partial(secrets.sub, "[redacted]")
         return ApiClientError.from_envelope(
             response.status,
             envelope if isinstance(envelope, dict) else {},
-            request_id=request_id,
+            request_id=response.getheader("X-Request-Id"),
+            redact=redact,
         )
 
     @contextmanager

@@ -10,7 +10,12 @@ from http.client import BadStatusLine, HTTPException
 import pytest
 
 from avgrs.client import http_client
-from avgrs.client.errors import ApiClientError
+from avgrs.client.errors import (
+    ApiClientError,
+    ApiErrorCode,
+    LeaseExpiredError,
+    StageInvalidatedError,
+)
 from avgrs.client.http_client import AvgrsClient
 
 ORIGIN = "https://agent.example:8443"
@@ -168,7 +173,7 @@ def test_error_envelopes_redact_credentials(monkeypatch: pytest.MonkeyPatch) -> 
     transport = LocalTransport(monkeypatch)
     reply = {
         "error": {
-            "code": "REJECTED",
+            "code": f"REJECTED-{SERVICE}",
             "message": f"denied {SERVICE}",
             "details": {SERVICE: [{PAT: PAT}]},
         }
@@ -180,11 +185,48 @@ def test_error_envelopes_redact_credentials(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(ApiClientError) as caught:
         client.get_test_clock()
     error = caught.value
-    assert error.code == "REJECTED"
+    assert error.code == "REJECTED-[redacted]"
     for secret in (PAT, SERVICE):
         assert secret not in str(error)
         assert secret not in repr(error)
         assert secret not in str(error.request_id)
+
+
+@pytest.mark.parametrize(
+    ("code", "error_type"),
+    [
+        (ApiErrorCode.STAGE_INVALIDATED, StageInvalidatedError),
+        (ApiErrorCode.LEASE_EXPIRED, LeaseExpiredError),
+    ],
+)
+def test_short_credentials_preserve_typed_lease_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    code: ApiErrorCode,
+    error_type: type[StageInvalidatedError] | type[LeaseExpiredError],
+) -> None:
+    transport = LocalTransport(monkeypatch)
+    headers = {**EXTRA_HEADERS, "X-Short-Secret": "e", "X-Short-Id": "E"}
+    reply = {
+        "error": {
+            "code": code.value,
+            "message": f"e:{SERVICE}",
+            "details": {"lease_id": "id-e", "pinned_tx_id": "tx-3", "E": [{"e": "e"}]},
+        }
+    }
+    transport.replies.append(
+        Reply(HTTPStatus.CONFLICT, json.dumps(reply).encode(), **{"X-Request-Id": "E"})
+    )
+    client = AvgrsClient(ORIGIN, bearer_token=PAT, extra_headers=headers)
+    with pytest.raises(error_type) as caught:
+        client.get_test_clock()
+    error = caught.value
+    assert error.code is code
+    assert error.message == "[redacted]:[redacted]"
+    assert error.request_id == "[redacted]"
+    assert error.lease_id == error.details["lease_id"] == "id-[redacted]"
+    assert error.details["[redacted]"] == [{"[redacted]": "[redacted]"}]
+    if isinstance(error, StageInvalidatedError):
+        assert error.pinned_tx_id == error.details["pinned_tx_id"] == "tx-3"
 
 
 def test_malformed_status_line_does_not_echo_credentials(

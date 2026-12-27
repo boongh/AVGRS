@@ -7,7 +7,7 @@ boundaries (Stage 4.2 failure isolation).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from avgrs.core.types import ArtifactRef, JsonValue
@@ -60,8 +60,9 @@ class ApiClientError(AvgrsClientError):
         envelope: Mapping[str, JsonValue],
         *,
         request_id: str | None = None,
+        redact: Callable[[str], str] | None = None,
     ) -> ApiClientError:
-        """Construct the most specific `ApiClientError` subclass from a JSON body."""
+        """Parse wire fields before redacting untrusted text."""
         raw_error = envelope.get("error")
         if isinstance(raw_error, Mapping):
             raw_code = raw_error.get("code")
@@ -71,7 +72,7 @@ class ApiClientError(AvgrsClientError):
                 raw_code if isinstance(raw_code, str) else ApiErrorCode.INTERNAL_ERROR
             )
             message = (
-                raw_message
+                (redact(raw_message) if redact is not None else raw_message)
                 if isinstance(raw_message, str)
                 else f"HTTP {status_code} error"
             )
@@ -84,6 +85,21 @@ class ApiClientError(AvgrsClientError):
             details = None
 
         coerced = _coerce_error_code(code_str)
+        if redact is not None:
+            if request_id is not None:
+                request_id = redact(request_id)
+            if details is not None:
+                protocol_keys: tuple[str, ...] = ()
+                if coerced == ApiErrorCode.STAGE_INVALIDATED:
+                    protocol_keys = ("lease_id", "pinned_tx_id")
+                elif coerced == ApiErrorCode.LEASE_EXPIRED:
+                    protocol_keys = ("lease_id",)
+                details = {
+                    (key if key in protocol_keys else redact(key)): _redact_detail(
+                        value, redact
+                    )
+                    for key, value in details.items()
+                }
         if coerced == ApiErrorCode.STAGE_INVALIDATED:
             lease_id = _str_detail(details, "lease_id")
             pinned_tx_id = _str_detail(details, "pinned_tx_id")
@@ -104,6 +120,8 @@ class ApiClientError(AvgrsClientError):
                 lease_id=lease_id,
                 request_id=request_id,
             )
+        if redact is not None and not isinstance(coerced, ApiErrorCode):
+            coerced = redact(coerced)
         return cls(
             status_code=status_code,
             code=coerced,
@@ -256,6 +274,18 @@ def _coerce_error_code(code: ApiErrorCode | str) -> ApiErrorCode | str:
         return ApiErrorCode(code)
     except ValueError:
         return code
+
+
+def _redact_detail(value: JsonValue, redact: Callable[[str], str]) -> JsonValue:
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [_redact_detail(item, redact) for item in value]
+    if isinstance(value, dict):
+        return {
+            redact(key): _redact_detail(item, redact) for key, item in value.items()
+        }
+    return value
 
 
 def _str_detail(
