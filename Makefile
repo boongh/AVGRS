@@ -1,9 +1,10 @@
 .PHONY: beta-build beta-init beta-up beta-status beta-logs beta-test beta-backup beta-rehearse \
-	beta-restore beta-down beta-connect beta-disconnect
+	beta-restore beta-down beta-connect beta-disconnect beta-preview beta-preview-down
 
 export BACKUP
 
-beta-build beta-init beta-up beta-status beta-logs beta-down beta-connect beta-disconnect:
+beta-build beta-init beta-up beta-status beta-logs beta-down beta-connect beta-disconnect \
+  beta-preview beta-preview-down:
 	python3 deploy/beta/manage.py $(@:beta-%=%)
 
 beta-backup:

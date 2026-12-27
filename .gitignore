@@ -36,3 +36,4 @@ avgrs.sqlite3-*
 
 # Private beta credentials, capped filesystem, and snapshots
 /deploy/beta/.local/
+/deploy/beta/.preview/

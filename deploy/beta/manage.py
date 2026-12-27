@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -121,6 +122,76 @@ def compose(
     )
 
 
+def preview(*, stop: bool) -> None:
+    """Run an independent loopback project with a disposable Docker volume."""
+    private = BETA / ".preview"
+    if private.is_symlink():
+        raise ValueError("Preview directory must not be a symlink")
+    private_directory(private)
+    project = hashlib.sha256(f"{os.getuid()}:{BETA}".encode()).hexdigest()[:12]
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("BETA_", "AVGRS_", "CF_", "TUNNEL_", "COMPOSE_"))
+    }
+    env.update(
+        BETA_UID=str(os.getuid()),
+        BETA_GID=str(os.getgid()),
+        BETA_PRIVATE_DIR=str(private),
+        COMPOSE_PROJECT_NAME=f"avgrs-preview-{project}",
+    )
+    command = [
+        "docker",
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "-f",
+        str(BETA / "compose.yaml"),
+        "-f",
+        str(BETA / "compose.preview.yaml"),
+    ]
+
+    def discard() -> None:
+        subprocess.run([*command, "down", "--volumes"], env=env, check=True)
+        for name in (*SECRET_FILES, "owner_browser_pat", ".owner_browser_pat.tmp"):
+            (private / name).unlink(missing_ok=True)
+
+    with os.fdopen(lock_directory(private, ".operator.lock"), "rb"):
+        if stop:
+            discard()
+            return
+        active = subprocess.run(
+            [*command, "ps", "--quiet", "--status", "running"],
+            env=env,
+            check=True,
+            stdout=subprocess.PIPE,
+        ).stdout
+        initialize(private)
+        try:
+            subprocess.run(
+                [
+                    *command,
+                    "up",
+                    "-d",
+                    "--no-recreate",
+                    "--wait",
+                    "--wait-timeout",
+                    "60",
+                    "--no-build" if active else "--build",
+                ],
+                env=env,
+                check=True,
+            )
+            mint_owner_pat(private)
+        except (OSError, ValueError, subprocess.CalledProcessError, KeyboardInterrupt):
+            if not active:
+                discard()
+            raise
+        print("Open http://127.0.0.1:8100 and sign in with the saved PAT.")
+        print("Agent API at http://127.0.0.1:8101")
+        print("Stopping the API erases preview data. Use make beta-preview-down.")
+
+
 def prepare_ingress(private: Path) -> tuple[str, str]:
     credentials = private / "tunnel_credentials.json"
     info = snapshot.regular_file(credentials)
@@ -196,6 +267,9 @@ def api_running() -> bool:
 def run(args: argparse.Namespace) -> None:
     if os.getuid() == 0 or os.getgid() == 0:
         raise ValueError("Run beta operator commands as the workstation user")
+    if args.command in {"preview", "preview-down"}:
+        preview(stop=args.command == "preview-down")
+        return
     local = Path(os.environ.get("BETA_LOCAL_DIR", BETA / ".local")).resolve()
     data = Path(os.environ.get("BETA_DATA_DIR", local / "data")).resolve()
     private = Path(os.environ.get("BETA_PRIVATE_DIR", local / "private")).resolve()
@@ -297,6 +371,8 @@ def main() -> None:
     for command in (
         "init",
         "owner-pat",
+        "preview",
+        "preview-down",
         "build",
         "up",
         "status",

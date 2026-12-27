@@ -1,0 +1,16 @@
+# A new tmpfs is mounted each time the preview API starts.
+services:
+  api:
+    volumes:
+      - type: volume
+        source: preview-data
+        target: /data
+        volume: {nocopy: true}
+
+volumes:
+  preview-data:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1536m,uid=${BETA_UID:-1000},gid=${BETA_GID:-1000},mode=0700,nosuid,nodev,noexec"
