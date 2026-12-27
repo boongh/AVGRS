@@ -228,6 +228,8 @@ class LeaseWorker:
                     deadline = renewal.lease_until
             except (ApiClientError, OSError, HTTPException) as exc:
                 error = exc
+                if isinstance(exc, ApiClientError) and exc.status_code in (401, 403):
+                    self.stop()
                 cancel.set()
 
         self._active_cancel = cancel
