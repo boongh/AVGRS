@@ -4,13 +4,14 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_hex
 
 import httpx
 import pytest
-from test_local_trial import run_trial, serve_http, verify_persistence
+from test_local_trial import SAMPLE, run_trial, serve_http, verify_persistence
 
 from avgrs.client import AvgrsClient
 
@@ -18,6 +19,38 @@ ROOT = Path(__file__).resolve().parents[2]
 BETA = ROOT / "deploy/beta"
 WEB = "http://127.0.0.1:8100"
 AGENT = "http://127.0.0.1:8101"
+
+
+def check_observatory(directory, env):
+    from test_browser import SIGN_IN, SIGN_IN_SUBMIT, Browser
+
+    subprocess.run(
+        [sys.executable, str(BETA / "manage.py"), "owner-pat"], env=env, check=True
+    )
+    credential = directory / "private/owner_browser_pat"
+    assert credential.stat().st_mode & 0o777 == 0o600
+    with Browser(directory, "compose") as browser:
+        browser.command("WebDriver:SetWindowRect", {"width": 1440, "height": 900})
+        browser.command("WebDriver:SetTimeouts", {"implicit": 5000})
+        browser.navigate(WEB)
+        browser.assert_signed_out()
+        browser.type_into(
+            f"{SIGN_IN} input[type=password]", credential.read_text().strip()
+        )
+        browser.click(SIGN_IN_SUBMIT)
+        browser.wait_for_role("owner", "SYSTEM_ADMIN")
+        browser.click("nav button:has(.lucide-gauge)")
+        browser.wait_for(
+            "overview metrics through proxy",
+            "return document.querySelector('.beta-overview-metrics')"
+            "?.textContent.includes('Storage used');",
+        )
+        browser.click("nav button:has(.lucide-key-round)")
+        browser.wait_for(
+            "local agent URL",
+            "return document.body.innerText.includes(arguments[0]);",
+            "AVGRS_BASE_URL=" + AGENT,
+        )
 
 
 def check_optional_ingress(directory, monkeypatch, pat):
@@ -77,10 +110,14 @@ def check_optional_ingress(directory, monkeypatch, pat):
 @contextmanager
 def isolated_stack(tmp_path):
     """Never adopt a running stack, operator secrets or an existing data root."""
+    from storage import check_capacity, require_space
+
     project = "avgrs-trial-" + token_hex(6)
     private = tmp_path / "private"
     data = tmp_path / "data"
     data.mkdir(mode=0o700)
+    check_capacity(data)
+    require_space(data, 64 << 20)
     env = {
         k: v
         for k, v in os.environ.items()
@@ -164,8 +201,14 @@ def isolated_stack(tmp_path):
     os.getenv("AVGRS_RUN_BETA_COMPOSE") != "1",
     reason="explicit opt-in required to build and run isolated containers",
 )
-def test_disposable_deployment(tmp_path, monkeypatch):
+def test_disposable_deployment(monkeypatch):
     monkeypatch.syspath_prepend(str(BETA))
+    # Pytest retains tmp_path for later inspection. Discard credentials instead.
+    with tempfile.TemporaryDirectory(prefix="avgrs-trial-") as temp:
+        rehearse(Path(temp), monkeypatch)
+
+
+def rehearse(tmp_path, monkeypatch):
     import snapshot
     from storage import check_capacity
 
@@ -183,6 +226,17 @@ def test_disposable_deployment(tmp_path, monkeypatch):
                     http.get(base, headers={"Host": "other.invalid"}).status_code == 421
                 )
         trial = run_trial(WEB, AGENT, admin)
+        check_observatory(tmp_path, env)
+        with httpx.Client(trust_env=False) as http:
+            result = http.get(
+                f"{AGENT}/api/v1/artifacts/{trial.digest}",
+                headers={"Authorization": f"Bearer {trial.agent}"},
+            )
+            assert result.content == SAMPLE
+            assert result.headers["content-type"] == "application/octet-stream"
+            assert result.headers["content-disposition"] == "attachment"
+            assert "no-store" in result.headers["cache-control"]
+            assert result.headers["x-content-type-options"] == "nosniff"
         check_optional_ingress(tmp_path, monkeypatch, trial.agent)
         logs = compose("logs", capture=True)
         for secret in (admin, trial.agent, trial.participant, trial.auditor):

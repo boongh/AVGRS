@@ -1,4 +1,4 @@
-.PHONY: beta-build beta-init beta-up beta-status beta-logs beta-test beta-backup \
+.PHONY: beta-build beta-init beta-up beta-status beta-logs beta-test beta-backup beta-rehearse \
 	beta-restore beta-down beta-connect beta-disconnect
 
 export BACKUP
@@ -14,3 +14,6 @@ beta-restore:
 
 beta-test:
 	.venv/bin/python -m pytest tests/v025
+
+beta-rehearse:
+	AVGRS_RUN_BETA_COMPOSE=1 .venv/bin/python -m pytest tests/v025 -q
