@@ -13,9 +13,10 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from conftest import PROJECT_ROOT, import_module_from_path
 from test_e2e_visuals_browser import _MarionetteClient
-from test_local_trial import serve_http
+from test_local_trial import DIRECTION, _join, run_trial, serve_http
 
 from avgrs.client import ApiClientError, AvgrsClient
+from avgrs.service import ReputationConfig
 
 WEB = PROJECT_ROOT / "web"
 VITE = WEB / "node_modules/.bin/vite"
@@ -164,6 +165,80 @@ def issue_invitation(browser, url, label):
         """,
         url,
     )
+
+
+def test_pending_reputation_settles_without_refresh(tmp_path, beta_browser_bundle):
+    from avgrs.server import ServerConfig, create_app
+
+    lab = import_module_from_path(
+        "v02_invite_lab", PROJECT_ROOT / "scripts/v02_invite_lab.py"
+    )
+    bootstrap = token_urlsafe(32)
+    config = ServerConfig(
+        beta=True,
+        use_sqlite_auth=True,
+        db_path=str(tmp_path / "beta.db"),
+        blob_root=str(tmp_path / "blobs"),
+        bootstrap_admin_token=bootstrap,
+        assignment_secret=token_bytes(32),
+        reputation_config=ReputationConfig(settle_window_sec=3),
+    )
+    app = lab.wrap_spa(create_app(config=config), beta_browser_bundle)
+    with serve_http(app) as url, Browser(tmp_path, "economy") as browser:
+        (beta_browser_bundle / "beta-config.json").write_text(
+            json.dumps({"agentBaseUrl": url}), encoding="utf-8"
+        )
+        owner = AvgrsClient(url, bearer_token=bootstrap)
+        token = owner.mint_token("browser", expires_in_sec=3600)["token"]
+        # Assigned reviewers must already be members at proposal time.
+        runner = _join(owner, url, "runner", "EVIDENCER")
+        reviewer = _join(owner, url, "reviewer", "REVIEWER")
+        run_trial(url, url, token)
+        browser.command("WebDriver:SetWindowRect", {"width": 1440, "height": 900})
+        browser.navigate(url)
+        browser.assert_signed_out()
+        browser.type_into(f"{SIGN_IN} input[type=password]", token)
+        browser.click(SIGN_IN_SUBMIT)
+        browser.wait_for_role("owner", "SYSTEM_ADMIN")
+        browser.click(ADMIN_NAV)
+        row = """
+            const rows = document.querySelectorAll('#econ-panel-reputation tbody tr');
+            const bob = [...rows].find(r => r.cells[0].textContent.trim() === 'bob');
+            if (!bob) return false;
+            const [,rep,pending,next] = [...bob.cells].map(c => c.textContent.trim());
+        """
+        browser.wait_for(
+            "audit awaiting a final decision",
+            row
+            + "return rep === '15.00' && pending === '+2.00' && next === 'Waiting';",
+        )
+        work = runner.claim_lease(
+            worker_id="runner", direction_ids=[DIRECTION], work_kind="EVIDENCE_RUN"
+        )
+        assert work
+        runner.submit_evidence(
+            work.lease_id, claim_token=work.claim_token, evidence_payload={"sum": 4}
+        )
+        review = reviewer.claim_lease(
+            worker_id="reviewer",
+            direction_ids=[DIRECTION],
+            work_kind="ACCEPTANCE_REVIEW",
+        )
+        assert review
+        reviewer.submit_acceptance_review(
+            review.lease_id,
+            claim_token=review.claim_token,
+            verdict="PASS",
+            review_receipt={"sum": 4},
+        )
+        browser.wait_for(
+            "scheduled credit",
+            row + "return pending === '+2.00' && !!bob.cells[3].querySelector('time');",
+        )
+        browser.wait_for(
+            "idle settlement without another event",
+            row + "return rep === '17.00' && pending === '0.00' && next === '—';",
+        )
 
 
 def test_beta_observatory_browser(tmp_path, beta_browser_bundle):

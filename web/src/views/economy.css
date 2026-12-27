@@ -91,6 +91,11 @@
   gap: var(--space-5);
 }
 
+.econ-pending {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 /* Inline progress meter (epoch gain cap & pair frequency) */
 .econ-meter-cell {
   display: flex;

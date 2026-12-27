@@ -789,6 +789,8 @@ export interface ReputationResponse {
 export interface AdminReputationSponsor {
   sponsor_actor_id: string;
   rep: number;
+  pending_rep?: number;
+  next_settlement_at?: number | null;
   locked_rep: number;
   available_rep: number;
   epoch_gain: number;

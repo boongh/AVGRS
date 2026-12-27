@@ -342,6 +342,41 @@ export function EconomyView() {
     void loadOverview();
   }, [isAuthenticated, isSystemAdmin, loadOverview, clockVersion]);
 
+  // Settlement is time-driven and may occur without a domain event. Keep
+  // the ledger page and the other admin panels untouched while refreshing.
+  useEffect(() => {
+    if (
+      !isAuthenticated || !isSystemAdmin || health?.test_clock_enabled ||
+      overviewLoading || !repData || activeTab !== 'reputation'
+    ) return;
+    const pending = repData.sponsors.filter(s => (s.pending_rep ?? 0) > 0);
+    if (!pending.length) return;
+    const next = pending.reduce(
+      (earliest, s) => Math.min(earliest, s.next_settlement_at ?? Infinity),
+      Infinity,
+    );
+    const remaining = next - effectiveNow();
+    // Check undated holds periodically. Bound retries if clocks disagree.
+    const delay = remaining <= 0 ? 10_000 : Math.min(60_000, remaining * 1000 + 200);
+    const controller = new AbortController();
+    let timer = window.setTimeout(refresh, delay);
+    async function refresh() {
+      try {
+        const data = await client.adminGetReputation(controller.signal);
+        if (!controller.signal.aborted) setRepData(data);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && [401, 403].includes(error.status)) return;
+        timer = window.setTimeout(refresh, 60_000);
+      }
+    }
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeTab, client, effectiveNow, health?.test_clock_enabled, isAuthenticated,
+      isSystemAdmin, overviewLoading, repData]);
+
   useEffect(() => {
     if (!isAuthenticated || !isSystemAdmin) return;
     void loadLedger(appliedFilters, undefined, false);
@@ -719,8 +754,8 @@ export function EconomyView() {
               <div>
                 <h2 className="panel-title">Sponsor leaderboard</h2>
                 <p className="panel-subtitle">
-                  Balances ordered by total reputation. Select a sponsor to
-                  inspect its ledger history.
+                  Pending credit can change before settlement. Select a sponsor
+                  to inspect its ledger.
                 </p>
               </div>
               {epochGainCap !== null ? (
@@ -737,6 +772,8 @@ export function EconomyView() {
                     <tr>
                       <th>Sponsor</th>
                       <th className="num">Rep</th>
+                      <th className="num">Pending</th>
+                      <th>Next settlement</th>
                       <th className="num">Available</th>
                       <th className="num">Locked (bond)</th>
                       <th>Epoch gain / cap</th>
@@ -747,6 +784,8 @@ export function EconomyView() {
                   </thead>
                   <tbody>
                     {repData.sponsors.map((sponsor) => {
+                      const pending = sponsor.pending_rep;
+                      const due = sponsor.next_settlement_at;
                       const ratio =
                         epochGainCap !== null
                           ? Math.min(1, Math.max(0, sponsor.epoch_gain / epochGainCap))
@@ -777,6 +816,25 @@ export function EconomyView() {
                             </button>
                           </td>
                           <td className="num">{formatRep(sponsor.rep)}</td>
+                          <td className="num">
+                            {pending != null && pending > 0 ? (
+                              <strong className="econ-pending">
+                                {pending < 0.005 ? '<0.01' : formatSignedDelta(pending)}
+                              </strong>
+                            ) : (
+                              <span className="text-muted">{formatRep(pending)}</span>
+                            )}
+                          </td>
+                          <td className="mono text-secondary">
+                            {due != null ? (
+                              <time dateTime={new Date(due * 1000).toISOString()}
+                                title={formatTimestamp(due)}>
+                                {due > now ? formatDuration(Math.ceil(due - now)) : 'Due'}
+                              </time>
+                            ) : pending != null && pending > 0 ? (
+                              <span title="Awaiting a decision or release of a hold">Waiting</span>
+                            ) : '—'}
+                          </td>
                           <td className="num">
                             {formatRep(sponsor.available_rep)}
                           </td>
@@ -1033,7 +1091,7 @@ export function EconomyView() {
                       <th className="num">Slashed</th>
                       <th>Node</th>
                       <th>Gate</th>
-                      <th>Settle at</th>
+                      <th title="Decisions and disputes can delay settlement">Earliest settlement</th>
                     </tr>
                   </thead>
                   <tbody>
