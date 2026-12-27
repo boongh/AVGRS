@@ -1439,6 +1439,20 @@ class AvgrsClient:
     def admin_get_scheduler(self) -> dict[str, JsonValue]:
         return self._json("GET", "/admin/scheduler")
 
+    def admin_overview(self) -> dict[str, JsonValue]:
+        return self._json("GET", "/admin/overview")
+
+    def admin_list_user_tokens(self, actor_id: str) -> dict[str, JsonValue]:
+        return self._json("GET", f"/admin/users/{_segment(actor_id)}/tokens")
+
+    def admin_revoke_user_token(self, actor_id: str, token_id: str) -> None:
+        self._json(
+            "DELETE", f"/admin/users/{_segment(actor_id)}/tokens/{_segment(token_id)}"
+        )
+
+    def admin_revoke_invite(self, invite_id: str) -> None:
+        self._json("DELETE", f"/admin/invites/{_segment(invite_id)}")
+
     def admin_list_users(
         self, *, invited_by: str | None = None
     ) -> dict[str, JsonValue]:
