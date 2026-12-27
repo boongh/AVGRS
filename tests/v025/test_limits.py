@@ -385,3 +385,41 @@ def test_live_stream(config: ServerConfig, change: str) -> None:
                 ).status_code
                 == 200
             )
+
+
+@pytest.mark.parametrize("operation", ["upload", "invite"])
+def test_keyed_retries_at_reserve(config, monkeypatch, operation):
+    app = create_app(config=config)
+    storage = app.state.service.auth_policy.store.beta_storage
+    with TestClient(app, headers=headers(config)) as client:
+        if operation == "upload":
+            url = BLOBS
+            body = {"content": b"sample"}
+        else:
+            url = API + "/admin/invites"
+            body = {
+                "json": {
+                    "label": "trial",
+                    "roles": ["CONTRIBUTOR"],
+                    "expires_in_sec": 900,
+                }
+            }
+        key = {"Idempotency-Key": "first"}
+        first = client.post(url, **body, headers=key)
+        assert first.status_code == 201
+        monkeypatch.setattr(storage, "_remaining", lambda: -1)
+        retry = client.post(url, **body, headers=key)
+        if operation == "upload":
+            assert retry.status_code == 201 and retry.json() == first.json()
+            assert (
+                client.post(url, content=b"different", headers=key).status_code == 409
+            )
+        else:
+            assert (
+                retry.status_code == 409
+                and first.json()["invite_code"] not in retry.text
+            )
+        assert (
+            client.post(url, **body, headers={"Idempotency-Key": "next"}).status_code
+            == 507
+        )

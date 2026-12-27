@@ -334,3 +334,39 @@ def test_invite_and_audit_persist_across_restart(tmp_path: Path) -> None:
     assert data["pending_invites"] == 0
     assert identifier in str(data["recent_actions"])
     assert code not in str(data)
+
+
+def test_local_participant_renewal(tmp_path):
+    policy, clock, owner = beta_policy(tmp_path)
+    code = policy.create_invite(
+        created_by=owner,
+        label="trial",
+        roles=frozenset({"CONTRIBUTOR"}),
+        expires_at=clock.now() + 60,
+    )
+    actor, raw = policy.accept_invite(invite_code=code, username="Lee")
+    with pytest.raises(ServiceError):
+        policy.recover_participant(actor=actor, actor_id="lee")
+    with pytest.raises(ServiceError):
+        policy.recover_participant(actor=owner, actor_id="owner")
+    clock.advance(MONTH)
+    with pytest.raises(ServiceError):
+        policy.authenticate("Bearer " + raw)
+    token = policy.recover_participant(actor=owner, actor_id="lee")
+    renewed = policy.authenticate("Bearer " + token)
+    assert renewed.actor_id == actor.actor_id and renewed.roles == actor.roles
+    assert policy.list_tokens(actor=renewed)[-1].expires_at == clock.now() + MONTH
+    action = policy.overview_admin(actor=owner, version="test")["recent_actions"][0]
+    assert action["operation"] == "recover_participant" and action["target"] == "lee"
+    policy.disable_user(actor=owner, target_actor_id="lee")
+    with pytest.raises(ServiceError):
+        policy.recover_participant(actor=owner, actor_id="lee")
+
+
+def test_nonbeta_legacy_admin_shape(client):
+    client.headers.pop("AVGRS-Governance", None)
+    assert set(invite(client)) == {"invite_code"}
+    [row] = client.get(f"{ADMIN}/invites").json()["invites"]
+    assert {"invite_id", "created_at", "revoked_at"}.isdisjoint(row)
+    [owner] = client.get(f"{ADMIN}/users").json()["users"]
+    assert {"last_active_at", "storage_bytes"}.isdisjoint(owner)

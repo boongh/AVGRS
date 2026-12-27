@@ -333,3 +333,33 @@ def test_safe_retries_are_bounded_and_writes_are_not_replayed(
     assert exc.value.status_code == 502
     assert len(transport.requests) == transport.closes == 7
     assert len(waits) == 4
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_denied_heartbeat_stops_worker(status):
+    import time
+    from unittest.mock import Mock
+
+    from avgrs.client import LeaseWorker, SubmissionPayload, WorkerConfig
+    from avgrs.protocol.schemas import WorkKind
+
+    client = Mock()
+    client.claim_lease.return_value.lease_until = time.time() + 60
+    error = ApiClientError(status, "FORBIDDEN", "access denied")
+    client.renew_lease.side_effect = error
+
+    def handler(item, cancel):
+        assert cancel.wait(timeout=2)
+        return SubmissionPayload({})
+
+    worker = LeaseWorker(
+        client,
+        WorkerConfig(WorkKind.EVIDENCE_RUN, "agent", renew_interval_sec=0.01),
+        handler,
+    )
+    ticks = worker.run_forever(max_iterations=2)
+    assert len(ticks) == 1 and ticks[0].error is error
+    assert worker.is_stopped
+    client.claim_lease.assert_called_once()
+    client.submit_lease.assert_not_called()
+    client.release_lease.assert_not_called()
