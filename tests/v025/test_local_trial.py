@@ -128,16 +128,14 @@ def verify_persistence(trial, browser_url, agent_url):
 
 
 @contextmanager
-def _serve(config):
+def serve_http(app, **options):
     import uvicorn
-
-    from avgrs.server.app import create_app
 
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(
             uvicorn.Config(
-                create_app(config=config), access_log=False, log_level="warning"
+                app, access_log=False, log_level="warning", **options
             )
         )
         thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
@@ -147,7 +145,8 @@ def _serve(config):
             while not server.started:
                 assert thread.is_alive() and time.monotonic() < deadline
                 time.sleep(0.01)
-            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+            scheme = "https" if server.config.is_ssl else "http"
+            yield f"{scheme}://127.0.0.1:{sock.getsockname()[1]}"
         finally:
             server.should_exit = True
             thread.join(10)
@@ -157,7 +156,7 @@ def _serve(config):
 @pytest.mark.parametrize("beta", [False, True], ids=["ordinary", "beta"])
 def test_two_participants_across_restart(tmp_path, beta):
     pytest.importorskip("uvicorn")
-    from avgrs.server.app import ServerConfig
+    from avgrs.server.app import ServerConfig, create_app
 
     admin = token_urlsafe(32)
     config = ServerConfig(
@@ -168,7 +167,7 @@ def test_two_participants_across_restart(tmp_path, beta):
         use_sqlite_auth=True,
         **({"beta": True} if beta else {}),
     )
-    with _serve(config) as url:
+    with serve_http(create_app(config=config)) as url:
         trial = run_trial(url, url, admin)
-    with _serve(config) as url:
+    with serve_http(create_app(config=config)) as url:
         verify_persistence(trial, url, url)
