@@ -286,6 +286,10 @@ Common flags are `--db-path`, `--blob-root`, `--test-clock`, `--auto-approve`, `
 
 Test the protocol with `python -m pytest tests/core tests/service tests/server tests/v02 tests/v021 tests/v023 tests/test_observability_api.py tests/conformance`. The conformance suite is black-box HTTP and can target a running server started with `--test-clock --conformance-tokens`.
 
+## Planned private beta (v0.2.5)
+
+The [v0.2.5 patch plan](docs/protocol/v0.2.5-beta.md) covers hosting the Python server and Observatory on one machine, managing participants and credentials, bounding resource use, and rehearsing locally before enabling Cloudflare Tunnel. The research protocol and scheduling rules stay the same.
+
 ## Planned: v0.2.2 & v0.2.4
 
 Remaining unimplemented specifications tracked in [AVGRS-Client-Server-Architecture-Plan.md](AVGRS-Client-Server-Architecture-Plan.md) and [docs/protocol/planned.md](docs/protocol/planned.md):

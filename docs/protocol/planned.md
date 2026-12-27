@@ -6,6 +6,10 @@ Strictly **unimplemented** specifications, unscheduled triage candidates, and po
 - For shipped milestone history (`v0.2`, `v0.2.1`, Admin Observability, `v0.2.3`), see [CHANGELOG.md](CHANGELOG.md) and the 4 code-verified reference docs ([architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), [client-sdk.md](client-sdk.md)).
 - Primary architecture plan: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) (§10, §12, §14).
 
+## v0.2.5 private beta
+
+See the [v0.2.5 patch plan](v0.2.5-beta.md) for the current feature inventory, administrative API and Observatory changes, host resource limits, and local acceptance checklist. Cloudflare commissioning follows an owner review of the working local deployment. The broader production identity work in §10.1 remains deferred.
+
 ## v0.2.2 Hardening Plan (Draft — §12)
 
 > Implemented out of numerical order: `v0.2.3` (§13) shipped ahead of §12. Only dev/test canary seeding (`POST /api/v1/_test/canaries`) and aggregate reporting (`GET /api/v1/admin/canaries/summary`) exist in `src/avgrs/` today.
