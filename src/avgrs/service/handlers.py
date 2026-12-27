@@ -319,6 +319,8 @@ def _write(method: Callable) -> Callable:
                             # A previously public seed may have been rolled back.
                             # Re-evaluate this read under the current visibility policy.
                             return method(*bound.args, **bound.kwargs)
+                        if isinstance(store, SqliteStateStore) and store.beta_storage:
+                            store.beta_storage.check_write()
                     if resource == "lease_id":
                         store.require_lease_actor(request[resource], actor_id)
                     result = method(*bound.args, **bound.kwargs)
@@ -344,7 +346,9 @@ def _write(method: Callable) -> Callable:
                                 key,
                                 fingerprint,
                                 204 if result is None else status,
-                                None if secret_mint else adapters.encode(result),
+                                None
+                                if secret_mint or name == "extract_subgraph"
+                                else adapters.encode(result),
                                 now,
                             )
                         )
@@ -567,10 +571,14 @@ class AvgrsService:
         """Return whether deterministic `--test-clock` advancement is enabled."""
         return self._enable_test_clock
 
-    def read_visibility(self, actor: Actor) -> AbstractContextManager[Visibility]:
+    def read_visibility(
+        self, actor: Actor, *, write: bool = False
+    ) -> AbstractContextManager[Visibility]:
 
         if isinstance(self._state_store, SqliteStateStore):
-            return self._state_store.read_visibility(actor, self._clock.now())
+            return self._state_store.read_visibility(
+                actor, self._clock.now(), write=write
+            )
         return nullcontext(Visibility())
 
     def visible_notification(self, actor: Actor, data: dict) -> bool:

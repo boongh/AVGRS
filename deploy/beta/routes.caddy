@@ -21,7 +21,7 @@
 		path /api/v1/artifacts
 	}
 	@download {
-		method GET HEAD
+		method GET
 		path /api/v1/artifacts/*
 	}
 	handle @upload {

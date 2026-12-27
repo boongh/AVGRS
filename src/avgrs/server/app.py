@@ -347,11 +347,12 @@ def _artifact(
         headers.update(
             {
                 "Content-Disposition": "attachment",
-                "Content-Type": "application/octet-stream",
                 "X-Content-Type-Options": "nosniff",
                 "Cache-Control": "private, no-store",
             }
         )
+        if request.method != "HEAD":
+            headers["Content-Type"] = "application/octet-stream"
     if request.method == "HEAD":
         return Response(headers=headers)
     return StreamingResponse(chunks, headers=headers)
@@ -518,6 +519,7 @@ def _endpoint(
         )
         storage = None
         auth = request.headers.get("authorization")
+        key = request.headers.get("idempotency-key")
         if admission:
             actor = await run_in_threadpool(_beta_actor, service, spec, auth)
             admission.admit(request, actor, spec.operation_id)
@@ -525,15 +527,27 @@ def _endpoint(
             assert isinstance(policy, SqliteTokenAuthPolicy)
             storage = policy.store.beta_storage
             assert storage is not None
-            if (
-                spec.method not in {"GET", "HEAD"}
-                and spec.operation_id != "querySubgraph"
-            ) or spec.operation_id == "getHand":
+            # A committed mutation may still be replayed at the disk reserve.
+            # The service checks capacity after looking up the original result.
+            replayable = (
+                key
+                and spec.tag not in {"Onboarding", "Artifacts"}
+                and (
+                    spec.supports_idempotency
+                    or spec.operation_id in {"renewLease", "releaseLease"}
+                )
+            )
+            if not replayable and (
+                (
+                    spec.method not in {"GET", "HEAD"}
+                    and spec.operation_id != "querySubgraph"
+                )
+                or spec.operation_id == "getHand"
+            ):
                 await run_in_threadpool(storage.check_write)
         else:
             actor = _actor(service, spec, auth, force_auth=force_auth)
         request.state.actor_id = actor.actor_id
-        key = request.headers.get("idempotency-key")
         if admission and spec.operation_id == "getHealth":
             # Health does not need the graph visibility scan used by GET dispatch.
             return JSONResponse(asdict(service.health()))

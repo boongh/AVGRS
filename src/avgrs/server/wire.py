@@ -388,7 +388,9 @@ def dispatch(
             service, spec, actor, path, query, body, key, client_id=client_id
         )
     if spec.method == "GET" or spec.operation_id == "querySubgraph":
-        with service.read_visibility(actor) as access:
+        # A keyed subgraph read persists its fingerprint in the outer transaction.
+        keyed_read = spec.operation_id == "querySubgraph" and bool(key)
+        with service.read_visibility(actor, write=keyed_read) as access:
             if path.get("node_id") in access.hidden:
                 raise ServiceError(code=ApiErrorCode.NOT_FOUND, message="Unknown node")
             result = _dispatch(

@@ -2322,9 +2322,11 @@ class SqliteStateStore(GraphQueries, SqliteReputation):
         return self
 
     @contextmanager
-    def read_visibility(self, actor: Actor, now: float) -> Iterator[Visibility]:
+    def read_visibility(
+        self, actor: Actor, now: float, *, write: bool = False
+    ) -> Iterator[Visibility]:
         """Apply access checks before pagination, graph traversal and aggregation."""
-        with self.transaction(write=False):
+        with self.transaction(write=write):
             hidden = {
                 row[0] for row in self._db.execute("SELECT node_id FROM canary_items")
             }
