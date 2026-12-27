@@ -2,13 +2,13 @@
 
 Strictly **unimplemented** specifications, unscheduled triage candidates, and post-v0.2 backlog items.
 
-- For the currently active `v0.2.4` patch and live swarm-lab verification matrix, see [active-patch.md](active-patch.md).
+- For the currently active `v0.2.5` patch and live swarm-lab verification matrix, see [active-patch.md](active-patch.md).
 - For shipped milestone history (`v0.2`, `v0.2.1`, Admin Observability, `v0.2.3`), see [CHANGELOG.md](CHANGELOG.md) and the 4 code-verified reference docs ([architecture.md](architecture.md), [wire-protocol.md](wire-protocol.md), [server-and-service.md](server-and-service.md), [client-sdk.md](client-sdk.md)).
 - Primary architecture plan: [AVGRS-Client-Server-Architecture-Plan.md](../../AVGRS-Client-Server-Architecture-Plan.md) (§10, §12, §14).
 
 ## v0.2.5 private beta
 
-See the [v0.2.5 patch plan](v0.2.5-beta.md) for the current feature inventory, administrative API and Observatory changes, host resource limits, and local acceptance checklist. Cloudflare commissioning follows an owner review of the working local deployment. The broader production identity work in §10.1 remains deferred.
+The [remaining rollout](v0.2.5-beta.md#b6--owner-trial-before-publishing) starts with a persistent local owner trial (B6). External Access verification (B7) and onboarding one friend (B8) each require a separate decision. The broader production identity work in §10.1 remains deferred.
 
 ## v0.2.2 Hardening Plan (Draft — §12)
 

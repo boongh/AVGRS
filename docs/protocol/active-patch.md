@@ -1,17 +1,19 @@
-# v0.2.4 scheduling and review safeguards
+# v0.2.5 private beta
 
-Last synced commit `02541ae8784033df467389679c2fd6c813ecd94123e19306c8d521064a70a6d3`
+B0–B5 are verified locally. See the [acceptance checklist](v0.2.5-beta.md) and the [operator runbook](../../deploy/beta/README.md). B6 is the owner trial. Public routing and invitations await separate decisions.
+
+Previous scheduled sync `02541ae8784033df467389679c2fd6c813ecd94123e19306c8d521064a70a6d3`
 
 ## Version & Coverage Truth Table
 
 | Component | Verified value |
 | --- | --- |
-| PROTOCOL_VERSION, SCHEMA_VERSION, pyproject.toml, web/package.json | 0.2.4 |
-| ENDPOINT_SPECS | 58 |
+| PROTOCOL_VERSION, SCHEMA_VERSION, pyproject.toml, web/package.json | 0.2.5 |
+| ENDPOINT_SPECS | 62 |
 | OpenAPI parity | True |
-| AvgrsClient | 57/58, SSE outstanding |
+| AvgrsClient | 61/62, SSE outstanding |
 
-## Patch work items
+## v0.2.4 scheduling and review safeguards still awaiting lab evidence
 
 | Item | Code status | Lab status | Notes |
 | --- | --- | --- | --- |

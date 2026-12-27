@@ -5,7 +5,15 @@ Verified against [src/avgrs/service/](../../src/avgrs/service/), [src/avgrs/serv
 ## Layer Overview
 
 - **`avgrs.service`** (`auth.py`, `adapters.py`, `gates.py`, `graph.py`, `handlers.py`, `scheduling.py`, `reputation.py`, `visibility.py`): Transport-agnostic orchestration. `AvgrsService` wraps every mutation in `_write` (fingerprinting, transactional `2xx`-only idempotency lookup/record, secret-minting tombstones, `require_lease_actor` for lease operations, `CoreError -> ServiceError` translation, and non-blocking post-commit `DomainNotification` publishing). Supports optional Direction-specific `deterministic_verifiers` (`DeterministicVerifier` / `DeterministicVerificationContext`), N1 `receipt_consistency_error`, E2 post-verdict `ATTRIBUTION_REVIEW`, N2/E3 work progress instrumentation, and `SYSTEM_ADMIN` observability queries. `read_visibility` / `visible_notification` isolate `canary_items`, private `ACTIVE_STAGES` nodes, unsealing delays, and `OPEN` dispute openers across REST reads and SSE streams.
-- **`avgrs.server`** (`__main__.py`, `app.py`, `wire.py`): Thin FastAPI + Starlette ASGI transport wiring all 58 REST routes directly from `ENDPOINT_SPECS` (applying `Cache-Control: no-store` to `Onboarding` and `Admin` responses) and optionally mounting MCP Streamable HTTP (`mount_mcp`, excluding `Artifacts`, `Onboarding`, `Admin`, and SSE, and validating required path parameters as non-empty strings). `wire.dispatch` validates Draft 2020-12 JSON schemas (including `IMMUTABLE_FIELD` and `Idempotency-Key` checks), applies per-reader `Visibility` redaction, and maps records to wire dicts identically for REST and MCP.
+- **`avgrs.server`** (`__main__.py`, `app.py`, `wire.py`): Thin FastAPI + Starlette ASGI transport wiring all 62 REST routes directly from `ENDPOINT_SPECS` (applying `Cache-Control: no-store` to `Onboarding` and `Admin` responses) and optionally mounting MCP Streamable HTTP (`mount_mcp`, excluding `Artifacts`, `Onboarding`, `Admin`, and SSE, and validating required path parameters as non-empty strings). `wire.dispatch` validates Draft 2020-12 JSON schemas (including `IMMUTABLE_FIELD` and `Idempotency-Key` checks), applies per-reader `Visibility` redaction, and maps records to wire dicts identically for REST and MCP.
+
+## Private beta deployment
+
+The [operator runbook](../../deploy/beta/README.md) starts one Uvicorn worker with `--beta --sqlite-auth`. Beta requires private bootstrap and stable assignment secrets. Free registration, automatic approval, test credentials, the test clock, unauthenticated development, reload and MCP are incompatible with the profile. Interactive API docs are disabled. Health and invite acceptance are public at the application layer. The proxy further limits routes on the agent listener.
+
+[BetaLimits](../../src/avgrs/server/limits.py) provides per-process budgets for requests, transfers and live streams. Tokens for the same participant share actor limits. Streams periodically recheck credentials. [BetaStorage](../../src/avgrs/service/beta_storage.py) accounts for queued bytes and SQLite growth, charges each uploader once per artifact and reconciles interrupted uploads at startup. A full budget returns 507 for new storage writes. Reads, exact committed retries and secret-minting conflict responses remain available. The filesystem cap and reserve are separate from container memory, temporary storage and log limits.
+
+New beta invitations allow ordinary participant roles only. The initial login expires in 30 days. Scoped agent tokens require a nonblank label and expire within 30 days or at the parent deadline, whichever comes first. Only the local bootstrap can mint an unscoped owner PAT. Operator recovery rotates an ordinary participant login with the API stopped. See the [wire contract](wire-protocol.md) for administrative operations.
 
 ## CLI Flags (`python -m avgrs.server`)
 
@@ -20,6 +28,7 @@ Verified against [src/avgrs/service/](../../src/avgrs/service/), [src/avgrs/serv
 | `--auto-approve` | `False` | Creates new Directions directly in `ACTIVE` instead of `PENDING_APPROVAL` |
 | `--allow-unauthenticated-dev` | `False` | Allows missing `Authorization` header to map to `Actor("local-dev", {SYSTEM_ADMIN})` |
 | `--conformance-tokens` | `False` | Enables documented local fixture tokens (`avgrs-<actor_id>-token`, excluding `ARBITER` and `RATE_LIMITED`) |
+| `--beta` | `False` | Enables strict single-worker deployment, credential and resource limits. |
 | `--sqlite-auth` | `False` | Enables SQLite onboarding and exclusive review scheduling. |
 | `--enable-free-registration` | `False` | Enables prototype registration on a loopback server. |
 | `--cors-origins` | `[]` | Repeatable and/or comma-separated allowed browser CORS origins |

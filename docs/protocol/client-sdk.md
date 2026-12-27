@@ -26,7 +26,9 @@ Every module under `src/avgrs/client/` uses **100% Python stdlib** (`http.client
 
 `AvgrsClient` opens a fresh `HTTPConnection`/`HTTPSConnection` per request (avoiding shared socket state between runner and concurrent heartbeat threads, proxies, and redirects).
 
-It covers **57 of 58 endpoints**:
+The optional `extra_headers` mapping carries ingress credentials to the original HTTPS origin only. The SDK protects AVGRS authorization and transport headers, rejects redirects and redacts credentials in error text. With these headers configured it can retry a transient GET or HEAD twice with jitter before consuming the response body. It never automatically retries writes. See the [SDK configuration example](../../src/avgrs/client/README.md).
+
+It covers **61 of 62 endpoints**.
 - **System & Test Clock:** `health()`, `get_test_clock()`, `advance_test_clock(seconds)`
 - **Directions:** `create_direction`, `list_directions`, `get_direction`, `approve_direction`, `deny_direction`, `archive_direction`, `update_direction_config`
 - **Artifacts:** `upload_artifact` (raw streaming + local SHA-256 check), `head_artifact` (returns `exists=False` on `404`), `download_artifact` (streams into `SpooledTemporaryFile`, verifies SHA-256 before writing to `dest` or returning bytes)
@@ -34,7 +36,8 @@ It covers **57 of 58 endpoints**:
 - **Leases:** `claim_lease` (`None` on `204`), `renew_lease`, `submit_lease` (auto-generates UUIDv4 `Idempotency-Key` if omitted), typed helpers (`submit_semantic_audit`, `submit_evidence`, `submit_acceptance_review` [accepts `rejection_scope` (required on `FAIL` in v0.2.3), optional `fault_attestation_indices`], `submit_dispute_review` [accepts optional `dismissal_kind`]), `release_lease` (`retry_after_sec` sent for compatibility; v0.2.3 servers compute item availability from `item_release_delay_sec`)
 - **Disputes & Re-Pins:** `open_dispute`, `list_disputes`, `get_dispute`, `request_repin`, `list_repins`
 
-- **New wrappers** include checkin_worker, get_hand, list_open_work, account and onboarding operations, observability, global re-pins, governance and test hooks. Only GET /events/stream lacks a wrapper.
+- **Beta administration** uses `admin_overview`, `admin_list_user_tokens`, `admin_revoke_user_token` and `admin_revoke_invite`. Current clients request extended metadata on the older admin endpoints.
+- **Other wrappers** include checkin_worker, get_hand, list_open_work, account and onboarding operations, observability, global re-pins, governance and test hooks. Only GET /events/stream lacks a wrapper.
 
 ## `LeaseWorker` Runtime ([worker.py](../../src/avgrs/client/worker.py))
 
@@ -43,7 +46,7 @@ Config (`WorkerConfig`): `work_kind`, `worker_id`, `direction_ids`, `runner_type
 Execution loop (`run_once()` / `run_forever(max_iterations=...)`):
 1. Calls `claim_lease`; returns `WorkerTickStatus.IDLE` on `204`.
 2. Spawns a daemon heartbeat thread calling `renew_lease` at `min(renew_interval_sec, min(remaining, requested_ttl_sec) / 2)`. Detects logical test-clock servers when `lease_until - time.time()` falls outside `(0, requested_ttl_sec]` and `health().test_clock_enabled` is `True`, polling `get_test_clock()`.
-3. On `StageInvalidatedError`, `LeaseExpiredError`, `ApiClientError`, `OSError`, or `HTTPException` during heartbeat: stores error, sets `cancel_event`, and stops renewing.
+3. On `StageInvalidatedError`, `LeaseExpiredError`, `ApiClientError`, `OSError`, or `HTTPException` during heartbeat: stores error, sets `cancel_event`, and stops renewing. A renewal rejected with 401 or 403 also stops the polling loop. Replace the rejected credential before restarting the worker.
 4. Invokes `handler(work_item, cancel_event)`:
    - `CandidateExecutionFailure` → wraps into `EvidenceRunSubmission` payload for `SUBMIT`.
    - `RunnerInfraError` (or `OSError`/`HTTPException`) → schedules `RELEASE`.

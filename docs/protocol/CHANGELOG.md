@@ -6,6 +6,13 @@ Reverse-chronological log of changes across the scoped core paths (`src/avgrs/{c
 
 ## Implemented Core, Protocol, Server & Client
 
+### v0.2.5 · 2026-12-27 · local beta
+
+- `c71a9e9` and `5154386` add audited user, token and invitation management. `e649e3b` adds offline participant recovery. `48a8e84` keeps the older non-beta response shapes by default.
+- `bfef3dc`, `49692f5` and `b11e246` bound requests, streams and storage, recover interrupted uploads and preserve exact retries at the disk reserve.
+- `9344303`, `e73ee94` and `da5a499` add optional origin-bound transport headers, SDK governance methods and worker shutdown on denied renewal. `58ab2e0` aligns package and wire versions. The OpenAPI artifact describes 62 operations.
+- The [private beta checklist](v0.2.5-beta.md) and [operator runbook](../../deploy/beta/README.md) cover the compiled Observatory, local Compose rehearsal and recovery. The core is unchanged.
+
 ### v0.2.4 · 2026-12-27 · `20844da..02541ae`
 
 - `0ecac1a` adds parallel reviews, shadow arbitration, worker routing, delayed finality, scope guidance, summary pointers, MCP friction and disabled-account fixes. All four version identifiers now agree.

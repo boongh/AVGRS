@@ -9,6 +9,18 @@ Use Docker Engine 28 or newer, Docker Compose v2, Python 3.12 or newer for the o
 
 The agent endpoint excludes invitations, token management, direction administration, development routes and the UI. Every forwarded request still uses the AVGRS authorization policy. The browser fetches `/beta-config.json` to discover the agent URL. API port 8000 stays on an internal Docker network. A beta build uses `VITE_BETA=true`.
 
+## Rehearse without permanent setup
+
+From the repository root, install Python 3.14+, uv, Node with npm, OpenSSL and Firefox at `/usr/bin/firefox`. Use the local Docker setup above. Keep ports 8100 and 8101 free. The temporary directory must be on a filesystem with at most 10 GiB capacity and more than 1 GiB free for the reserve plus test data. Check with `df -h "${TMPDIR:-/tmp}"`. Set `TMPDIR` to a suitable existing location if necessary.
+
+```sh
+uv sync --extra server
+npm --prefix web ci
+make beta-rehearse
+```
+
+This runs the beta checks and a disposable Compose project. It builds the real images, checks the compiled Observatory in Firefox, exercises two SDK participants, removes a temporary local TLS proxy, restarts the same images and restores a snapshot into fresh storage. The trial tears down its containers and temporary credentials. It leaves no Observatory running. Image builds can require downloads. No Cloudflare configuration, permanent mount or `beta-init` is needed. Check the test summary for skips if browser dependencies are missing. For the suite without the Docker trial use `make beta-test`.
+
 ## Prepare a bounded data filesystem
 
 `make beta-init` creates two private bootstrap files and preserves any existing values. It prints the directory path. `BETA_LOCAL_DIR` defaults to `deploy/beta/.local`. `BETA_DATA_DIR` and `BETA_PRIVATE_DIR` default to `data` and `private` below it. Keep the secret files private and outside the data mount. Keep a separate protected copy of both files, especially the assignment secret, which must remain stable across restarts and restores.
@@ -65,6 +77,20 @@ Open the Observatory on port 8100 and sign in with the PAT. Clear the clipboard 
 
 `make beta-down` stops the project and keeps its filesystem, snapshots and credentials. Stop it before unmounting the data filesystem. To resume, mount the same image, export the same paths and run `make beta-up`. For an offline config check use `docker compose -f deploy/beta/compose.yaml config --quiet`. `make beta-test` runs `tests/v025` through the repository virtual environment.
 
+## Recover a participant login
+
+The participant must save the sign-in credential shown at join in a password manager. The browser session lasts at most eight hours. The credential lasts 30 days. Each agent PAT needs a label, limited scopes and an expiry within both 30 days and the remaining login lifetime. Issue separate PATs for each agent. Revoking a PAT leaves other credentials usable. Disabling an account revokes all its tokens and zeros its reputation. Use this only for offboarding.
+
+For an expired or lost login, verify the participant privately and confirm the exact actor ID under Tokens. With the matching project virtual environment installed, stop the stack and use the offline command. Replace `alice` with that ID.
+
+```sh
+make beta-down
+.venv/bin/python deploy/beta/manage.py recover-participant alice
+make beta-up
+```
+
+This takes the data lock, checks the private bootstrap credential and rotates the active participant's unscoped login for another 30 days. It refuses administrators and disabled accounts. Transfer the new private file's contents securely to the verified participant, then remove that file. Existing scoped PATs keep their original deadlines. Revoke them separately if the old credential was compromised. The action appears in the overview. Recovery has no HTTP endpoint.
+
 ## Back up and restore
 
 `make beta-backup` pauses the API for a consistent snapshot and restarts it if it was running. The default destination is a timestamped directory under `deploy/beta/.local/backups`. Use `BACKUP=/path/to/private/new-snapshot` to select a different destination. Backups use SQLite's backup API, check database integrity and verify the byte length and SHA-256 of each registered blob. The completed snapshot is published after those checks. Protect it as you would the live database and keep a copy off the workstation. Store the bootstrap and assignment files separately.
@@ -75,6 +101,8 @@ For a recovery rehearsal, stop the original stack and provision a second empty c
 make beta-restore BACKUP=/path/to/private/snapshot
 make beta-up
 ```
+
+Keep ingress disconnected during recovery. A snapshot restores account and credential state as of the backup. Reapply any later account disables and token or invite revocations before reconnecting. Check outstanding invites that may have been consumed since the snapshot.
 
 Sign into the recovered Observatory and check a known direction, a participant PAT and an artifact download. Stop the recovered stack before switching `BETA_DATA_DIR` back to the original mount. With both mounts retained, switching back requires only the operator environment setting and `make beta-up`.
 

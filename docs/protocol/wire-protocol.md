@@ -3,8 +3,8 @@
 Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol/schemas.py), [src/avgrs/protocol/errors.py](../../src/avgrs/protocol/errors.py), and [src/avgrs/protocol/openapi.json](../../src/avgrs/protocol/openapi.json).
 
 - **OpenAPI:** `3.1.0` (`jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema`)
-- **Versions** Both schema and protocol use 0.2.4.
-- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **58** endpoints in `ENDPOINT_SPECS`.
+- **Versions** Both schema and protocol use 0.2.5.
+- **Alignment:** `build_openapi_spec() == load_openapi_spec()` holds across all **62** endpoints in `ENDPOINT_SPECS`.
 - **Constants:** `API_PREFIX = "/api/v1"`, `MAX_ARTIFACT_BYTES = 104_857_600` (100 MiB), `DEFAULT_PAGE_LIMIT = 50`, `MAX_PAGE_LIMIT = 200`, `SHA256_PATTERN = ^[0-9a-f]{64}$`, `DIRECTION_ID_PATTERN = ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`.
 
 ## Canonical HTTP Headers
@@ -19,7 +19,9 @@ Single source of truth: [src/avgrs/protocol/schemas.py](../../src/avgrs/protocol
 | `ETag` | Response | Quoted SHA-256 digest (`"<sha256>"`) on `HEAD`/`GET /artifacts/{sha256}`. |
 | `Cache-Control` | Response | `immutable` on `HEAD`/`GET /artifacts/{sha256}`; `no-cache` on `GET /events/stream`; `no-store` on `Onboarding` and `Admin` responses. |
 
-## Endpoint Reference (58 Endpoints)
+Beta responses use `no-store`. Artifact GET serves an attachment as `application/octet-stream`. HEAD preserves the registered media type for artifact references. In beta, keyed uploads validate exact retries by hashing the bounded stream without another persistent write.
+
+## Endpoint Reference (62 Endpoints)
 
 Auth legend: **Public** (`auth_required=False`), **Bearer** (`auth_required=True`), **Cond.** (public when `uri` query param is present, Bearer when omitted).
 Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency_required=True`), **Tomb.** (secret-minting tombstone; always `409 IDEMPOTENCY_CONFLICT` on reuse), `—` (none).
@@ -88,6 +90,9 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 
 | Method | Path | `operationId` | Auth | Idem | Status | Query / Request | Response |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/workers/checkin` | `checkinWorker` | Bearer | — | `200` | `WorkerCheckinRequest` | `WorkerCheckinResponse` |
+| `GET` | `/api/v1/leases/hand` | `getHand` | Bearer | — | `200` | `direction_id`, `work_kind` | `WorkPreviewResponse` |
+| `GET` | `/api/v1/leases/open` | `listOpenWork` | Bearer | — | `200` | `direction_id`, `work_kind` | `WorkPreviewResponse` |
 | `GET` | `/api/v1/leases` | `listLeases` | Bearer | — | `200` | `direction_id`, `work_kind`, `actor_id`, `status`, `cursor`, `limit` | `LeaseListResponse` (`claim_token` always redacted) |
 | `POST` | `/api/v1/leases/claim` | `claimLease` | Bearer | Opt | `200` / `204` | `LeaseClaimRequest` | `LeaseClaimResponse` (or empty `204`) |
 | `POST` | `/api/v1/leases/{lease_id}/renew` | `renewLease` | Bearer | — | `200` | `LeaseRenewRequest` | `LeaseRenewResponse` |
@@ -113,7 +118,13 @@ Idempotency legend: **Opt** (`supports_idempotency=True`), **Req** (`idempotency
 | `GET` | `/api/v1/actors` | `listActors` | Bearer | — | `200` | `direction_id` | `ActorListResponse` |
 | `GET` | `/api/v1/events/stream` | `streamEvents` | Bearer | — | `200` | — | `text/event-stream` (`event: domain`, `event: friction`, `: keepalive`) |
 
-### Admin Observability & Governance (v0.2+ / v0.2.3)
+### Admin Observability & Governance
+
+Beta includes extended governance metadata by default. Outside beta, send `AVGRS-Governance: extended` on `createInvite`, `adminListInvites` and `adminListUsers`. Without the header, ordinary servers retain the closed v0.2.4 response shapes and omit revoked invites from the old status list.
+
+- Creation returns a one-time `invite_code` and a non-secret `invite_id`. Extended list rows include `invite_id`, `created_at` (null for legacy rows), `revoked_at` and status `active`, `used`, `expired` or `revoked`.
+- Extended user rows include `last_active_at` and `storage_bytes`. Token lists contain metadata only. Overview includes user counts, active leases, pending invitations, storage, version, warnings and the 20 most recent administrative actions.
+- Revocation targets a pending invitation or a specific participant token. Account disable revokes all participant tokens. Existing research history remains intact.
 
 All `Admin` routes require `SYSTEM_ADMIN` Bearer auth, return `Cache-Control: no-store`, and are excluded from `/mcp`.
 
@@ -124,6 +135,10 @@ All `Admin` routes require `SYSTEM_ADMIN` Bearer auth, return `Cache-Control: no
 | `GET` | `/api/v1/admin/reputation/pairs` | `adminListRepPairs` | Bearer (`SYSTEM_ADMIN`) | — | `200` | `limit` | `AdminRepPairsResponse` |
 | `GET` | `/api/v1/admin/canaries/summary` | `adminGetCanariesSummary` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminCanariesSummaryResponse` (aggregate counts without canary identities) |
 | `GET` | `/api/v1/admin/scheduler` | `adminGetScheduler` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminSchedulerResponse` (`assignments`, `rollback_exclusions`, `pending_quorum`, `attribution_reviews`, `work_progress`) |
+| `GET` | `/api/v1/admin/overview` | `adminOverview` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminOverviewResponse` |
+| `GET` | `/api/v1/admin/users/{actor_id}/tokens` | `adminListUserTokens` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `TokenListResponse` |
+| `DELETE` | `/api/v1/admin/users/{actor_id}/tokens/{token_id}` | `adminRevokeUserToken` | Bearer (`SYSTEM_ADMIN`) | — | `204` | — | — |
+| `DELETE` | `/api/v1/admin/invites/{invite_id}` | `adminRevokeInvite` | Bearer (`SYSTEM_ADMIN`) | — | `204` | — | — |
 | `GET` | `/api/v1/admin/users` | `adminListUsers` | Bearer (`SYSTEM_ADMIN`) | — | `200` | `invited_by` | `AdminUserListResponse` |
 | `POST` | `/api/v1/admin/users/{actor_id}/disable` | `adminDisableUser` | Bearer (`SYSTEM_ADMIN`) | — | `200` | — | `AdminDisableUserResponse` |
 | `GET` | `/api/v1/admin/invites` | `adminListInvites` | Bearer (`SYSTEM_ADMIN`) | — | `200` | `created_by` | `AdminInviteListResponse` |
