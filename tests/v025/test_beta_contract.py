@@ -40,6 +40,12 @@ def test_beta_reopens_without_ingress(tmp_path, monkeypatch):
     with TestClient(create_app(config=config)) as client:
         assert client.get("/docs").status_code == 404
         assert client.get("/api/v1/directions").status_code == 401
+        privileged = client.post(
+            "/api/v1/admin/invites",
+            headers={"Authorization": f"Bearer {owner}"},
+            json={"label": "admin", "roles": ["SYSTEM_ADMIN"], "expires_in_sec": 900},
+        )
+        assert privileged.status_code == 403
         invite = client.post(
             "/api/v1/admin/invites",
             headers={"Authorization": f"Bearer {owner}"},
