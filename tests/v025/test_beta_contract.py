@@ -1,5 +1,7 @@
 """Provider-independent contracts for the local beta."""
 
+import json
+import tomllib
 from pathlib import Path
 from secrets import token_bytes, token_urlsafe
 
@@ -7,7 +9,22 @@ import pytest
 import yaml
 
 from avgrs.client import AvgrsClient
-from avgrs.protocol.schemas import ENDPOINT_SPECS
+from avgrs.protocol.schemas import (
+    ENDPOINT_SPECS,
+    PROTOCOL_VERSION,
+    SCHEMA_VERSION,
+    build_openapi_spec,
+    load_openapi_spec,
+)
+
+
+def test_beta_release():
+    root = Path(__file__).resolve().parents[2]
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    web = json.loads((root / "web/package.json").read_text())
+    assert PROTOCOL_VERSION == SCHEMA_VERSION == "0.2.5"
+    assert web["version"] == project["version"] == PROTOCOL_VERSION
+    assert build_openapi_spec() == load_openapi_spec()
 
 
 def test_base_stack_is_standalone():

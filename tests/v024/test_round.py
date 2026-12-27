@@ -5,17 +5,12 @@ from v021.test_mcp_validation import rpc
 from v023.conftest import swarm as swarm
 
 from avgrs.client.http_client import AvgrsClient
-from avgrs.protocol import schemas
 from avgrs.protocol.errors import ApiErrorCode
 from avgrs.service.gates import receipt_consistency_error
 
 AUDIT = "SEMANTIC_AUDIT"
 RUN = "EVIDENCE_RUN"
 VOTE = "ACCEPTANCE_REVIEW"
-
-
-def test_release():
-    assert schemas.PROTOCOL_VERSION == schemas.SCHEMA_VERSION == "0.2.4"
 
 
 def test_conflict():
